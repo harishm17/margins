@@ -105,15 +105,18 @@ class Settings(BaseSettings):
     MODEL_VALIDATION: str = ""
 
     # Reading pages from an image (app/services/page_reader.py), for scans, picture-only slides and pages whose text
-    # read lost maths, tables or text. Off: every page is read from the file's own text and nothing here is used.
-    VISION_READ: bool = False
+    # read lost maths, tables or text.
     # The model for a typed page (the page's text layer goes with the image and checks the read), and for a page with
     # no text layer (nothing to check it against, and handwriting needs the larger model).
     VISION_PAGE_MODEL: str = "claude-haiku-5-5:low"
     VISION_SCAN_MODEL: str = "claude-opus-5-5:low"
-    # Pages read from an image per file; a scan with more pages than this is refused. A typed page over the cap keeps
-    # its text read.
+    # Page images drawn per file for the image reader; a typed page over the cap keeps its text read.
     VISION_MAX_PAGES: int = 120
+    # Pages with no text of their own (scans, handwriting, picture slides) one file may have; a file with more is refused
+    # and the student is asked to split it. A scan page is an Opus read billed to the student, about $0.05 measured
+    # (A1, 2026-11-09), so 60 pages is about $3: half a first day's allowance, leaving the rest for studying
+    # (DECISIONS.md, "Reading a scan and the allowance").
+    VISION_MAX_SCAN_PAGES: int = 60
     # Resolution the page is drawn at, and the longest side the models read without shrinking it (vision docs).
     VISION_DPI: int = 200
     VISION_MAX_EDGE_PX: int = 2576
@@ -285,7 +288,7 @@ class Settings(BaseSettings):
     PARSE_MAX_FIGURES: int = 200  # figures kept per file; further ones are left out, the file is still read
     PARSE_MAX_FIGURE_BYTES: int = 6 * 1024 * 1024  # one stored figure image
     PARSE_MAX_FIGURES_TOTAL_MB: int = 48  # all figure images of one file
-    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file (VISION_READ); a page over it keeps its text read
+    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file; a page over it keeps its text read
 
     # Service Configuration
     AI_SERVICE_URL: str = "http://localhost:8000"

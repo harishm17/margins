@@ -46,12 +46,11 @@ test('WF1 new course: upload a batch, the duplicate dialog, the topic check, con
     const moments = await watchUploads(page, batch, started)
     watched.push(...batch.map((file) => ({ file, earlierDone: false, moments })))
   })
-  await checks.check('WF1.scan-explained', 'the scan says why it cannot be used and how to fix it', async () => {
+  await checks.check('WF1.scan-read-from-images', 'the scan is accepted and read from its page images, not turned away', async () => {
     await openUploadArea(page)
     const scan = page.locator('main table tbody tr', { hasText: FILES.scan })
-    await expect(scan, 'why').toContainText(/scanned|no text/i)
-    await expect(scan, 'how to fix it').toContainText(/text-based PDF|run OCR/i)
-    await expect(page.getByRole('button', { name: /^Remove .*failed file/ }), 'a way to remove it').toBeVisible()
+    await expect(scan, 'ready').toContainText(/Ready/)
+    await expect(scan, 'not refused').not.toContainText(/Not usable|failed|OCR/i)
   })
 
   // The past exam goes in once the topics are found: one added while topic finding is about to start may or may not be
@@ -107,10 +106,10 @@ test('WF1 new course: upload a batch, the duplicate dialog, the topic check, con
     await expect(page.getByRole('heading', { level: 1, name: 'Materials' })).toBeVisible()
     order.materials = (await fileRows(page)).map(shortName)
   })
-  await checks.check('WF1.file-order', 'the files are listed in the order they were added, on the setup page and on Materials (F6)', () => {
-    const added = [...batch, FILES.pastExam]
-    expect(order.setup, `setup page: ${order.setup.join(', ')}`).toEqual(added)
-    expect(order.materials, `Materials page: ${order.materials.join(', ')}`).toEqual(added)
+  await checks.check('WF1.file-order', 'the files are listed newest first, in the reverse of the order they were added, on the setup page and on Materials (F6)', () => {
+    const newestFirst = [...batch, FILES.pastExam].reverse()
+    expect(order.setup, `setup page: ${order.setup.join(', ')}`).toEqual(newestFirst)
+    expect(order.materials, `Materials page: ${order.materials.join(', ')}`).toEqual(newestFirst)
   })
 
   await test.step('the topic check: rename one topic and merge another into it', async () => {

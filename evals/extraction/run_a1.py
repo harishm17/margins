@@ -16,7 +16,8 @@ Usage (from ai-service/):
   uv run python -I ../evals/extraction/run_a1.py --dry-run          # the text arm only, and the cost estimate
   uv run python -I ../evals/extraction/run_a1.py --label a1         # all arms (asks the cap first)
   ... --arms haiku --only os-maths-1 --label a1-smoke               # one page, one arm
-  ... --resume ../evals/results/<date>-a1                            # send only the reads not yet stored
+  ... --resume ../evals/results/<date>-a1                            # send only the reads not yet stored; score
+                                                                     # the stored ones again with today's code
 
 Output: evals/results/<date>-<label>/ (raw/ holds every read and stays local: K21), summary.json, run.json, and the
 report evals/results/<date>-<label>.md (scores and page ids only, no page text).
@@ -216,7 +217,7 @@ def render_report(summary: Dict[str, Any]) -> str:
         "against its hand-checked key (`score.py`). Scores are means over the pages that have the feature; `–` means "
         "no page of the class has it. A read that stopped early or did not parse counts as an empty read.",
         "",
-        "Cost (Batch API, half the app's prices): "
+        "Cost (the reader arms on the Batch API at half the app's prices; the app arm live, estimated at the app's prices): "
         + ", ".join(f"{arm} ${summary['usd'].get(arm, 0.0):.2f}" for arm in arms)
         + f"; total ${sum(summary['usd'].values()):.2f}.",
     ]
@@ -340,18 +341,35 @@ async def _app_arm(run_dir: Path, entry: Dict[str, Any], png: bytes, text: Optio
 
 async def run(args: argparse.Namespace) -> int:
     corpus = pages.load_corpus()
+    unknown = sorted(set(args.only or []) - {e["id"] for e in corpus["pages"]})
+    if unknown:
+        log(f"Not in corpus.json: {', '.join(unknown)} (--only takes ids separated by spaces)")
+        return 2
     entries = [e for e in corpus["pages"] if not args.only or e["id"] in args.only]
     missing = [e["id"] for e in entries if not pages.page_path(e).exists() or not pages.key_path(e).exists()]
     if missing:
         raise SystemExit(f"Pages or keys missing (run pages.py build; local keys live in evals/.cache): {', '.join(missing)}")
     run_dir = args.resume or RESULTS_DIR / f"{date.today().isoformat()}-{args.label}"
     run_dir.mkdir(parents=True, exist_ok=True)
+    keys = {e["id"]: score.parse_markdown(pages.key_path(e).read_text()) for e in entries}
+    # Reads already in the run directory are kept and scored again with today's code: the blocks are turned into
+    # Markdown again (the app's step for the app arm), so a change to that step or to the scorer costs no new reads.
     stored: Dict[tuple, Dict[str, Any]] = {}
     for path in sorted((run_dir / "raw").glob("*.json")) if (run_dir / "raw").exists() else []:
-        record = json.loads(path.read_text())["record"]
+        saved = json.loads(path.read_text())
+        record = saved["record"]
         stored[(record["id"], record["arm"])] = record
+        if record["id"] not in keys:
+            continue
+        markdown = saved["markdown"]
+        if saved.get("reply") and record["arm"] == APP_ARM:
+            _app()
+            import app_reader
 
-    keys = {e["id"]: score.parse_markdown(pages.key_path(e).read_text()) for e in entries}
+            markdown = app_reader.markdown_of(saved["reply"])
+        elif saved.get("reply") and record["arm"] in ARMS:
+            markdown = reader.blocks_to_markdown(saved["reply"])
+        record["scores"] = scores_for(keys[record["id"]], markdown, record["outcome"])
     records: List[Dict[str, Any]] = []
     if "text" in args.arms:
         for entry in entries:
@@ -392,8 +410,10 @@ async def run(args: argparse.Namespace) -> int:
             text = reader.text_layer(pages.page_path(entry)) if pages.is_typed(entry) else None
             width, height = _png_size(png)
             app_todo.append((entry, png, text))
-            # The app's models by default (Opus for a scan, Haiku for a typed page), at live prices.
-            estimate += estimate_usd(ARMS["opus"] if text is None else ARMS["haiku"], width=width, height=height,
+            # The model the app uses for this kind of page (VISION_PAGE_MODEL or VISION_SCAN_MODEL), at live prices.
+            import app_reader
+
+            estimate += estimate_usd(app_reader.model_for(text is not None), width=width, height=height,
                                      prompt_chars=prompt_chars[text is not None], text_chars=len(text or "")) / BATCH_PRICE
     spent = sum(r.get("usd") or 0.0 for r in stored.values())
     log(f"Vision reads to send: {len(todo)} ({', '.join(vision_arms) or 'none'}); estimate ${estimate:.2f} on the "

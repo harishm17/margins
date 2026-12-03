@@ -29,8 +29,8 @@ belongs to which setting:
     voice                   MODEL_VOICE        voice coach turns
     voice_drill             MODEL_VOICE        voice drill packs
     validate_material       MODEL_VALIDATION   upload validation
-    read_page               VISION_PAGE_MODEL  a typed page read from its image (VISION_READ)
-    read_scan               VISION_SCAN_MODEL  a page with no text layer read from its image (VISION_READ)
+    read_page               VISION_PAGE_MODEL  a typed page read from its image
+    read_scan               VISION_SCAN_MODEL  a page with no text layer read from its image
 
 A setting is "<model-id>:<effort>". Accepted forms:
 

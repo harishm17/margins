@@ -1,6 +1,7 @@
 """Read an untrusted upload in a limited child process.
 
-`parse_document` is the one way the app turns a PDF, DOCX, PPTX or DOC into text. The parsers
+`open_document` (and `parse_document`, its text-only form) is the one way the app turns a PDF, DOCX, PPTX or DOC
+into text. The parsers
 run in a separate process (`sandbox_child.py`) with memory, CPU and output-size limits, a
 wall-clock timeout that kills it, a clean environment (no database URL or API keys), and a cap
 on how many parses run at once in this process. A file that goes over any limit raises
@@ -18,8 +19,9 @@ import shutil
 import signal
 import sys
 import tempfile
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 from app.config import settings
 from app.services.document_processor.figures import FIGURE_LINE
@@ -61,7 +63,6 @@ def parse_limits() -> ParseLimits:
         max_figures=settings.PARSE_MAX_FIGURES,
         max_figure_bytes=settings.PARSE_MAX_FIGURE_BYTES,
         max_figures_total_mb=settings.PARSE_MAX_FIGURES_TOTAL_MB,
-        vision_read=settings.VISION_READ,
         vision_dpi=settings.VISION_DPI,
         vision_max_edge=settings.VISION_MAX_EDGE_PX,
         max_page_images=settings.VISION_MAX_PAGES,
@@ -150,9 +151,10 @@ def _read_figures(raw_figures: list, figure_dir: str, limits: ParseLimits) -> li
     return kept
 
 
-def _read_page_image(raw: object, image_dir: str, limits: ParseLimits) -> Optional[PageImage]:
-    """Read back the image file the child wrote for a page. A file that is missing, outside the folder, not a PNG or JPEG
-    or over the size of one image leaves the page without an image (it keeps its text read)."""
+def _page_image(raw: object, image_dir: str, limits: ParseLimits) -> Optional[PageImage]:
+    """The image file the child wrote for a page, left on disk: its bytes are read when the page's call starts
+    (`PageImage.load`). A file that is missing, outside the folder, not a PNG or JPEG or over the size of one image
+    leaves the page without an image (it keeps its text read)."""
     if not isinstance(raw, dict):
         return None
     root = os.path.realpath(image_dir)
@@ -163,11 +165,11 @@ def _read_page_image(raw: object, image_dir: str, limits: ParseLimits) -> Option
         if os.path.getsize(path) > limits.max_figure_bytes:
             return None
         with open(path, "rb") as handle:
-            data = handle.read()
-        mime = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg" if data[:2] == b"\xff\xd8" else None
+            head = handle.read(8)
+        mime = "image/png" if head == b"\x89PNG\r\n\x1a\n" else "image/jpeg" if head[:2] == b"\xff\xd8" else None
         if mime is None:
             return None
-        return PageImage(mime=mime, width=int(raw["width"]), height=int(raw["height"]), data=data)
+        return PageImage(mime=mime, width=int(raw["width"]), height=int(raw["height"]), file=path)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -188,7 +190,7 @@ def _document_from_result(result: dict, figure_dir: str, image_dir: str, limits:
                 from_text_layer=bool(raw.get("from_text_layer", False)),
                 figures=figures,
                 image_reason=raw.get("image_reason"),
-                image=_read_page_image(raw.get("image"), image_dir, limits),
+                image=_page_image(raw.get("image"), image_dir, limits),
                 page_picture_key=raw.get("page_picture_key"),
                 layer_text=raw.get("layer_text"),
             )
@@ -202,12 +204,15 @@ def _document_from_result(result: dict, figure_dir: str, image_dir: str, limits:
     )
 
 
-async def parse_document(local_path: str, filename: str, *, markdown: bool) -> ExtractedDocument:
-    """Read a stored file into pages in a limited child process.
+@asynccontextmanager
+async def open_document(local_path: str, filename: str, *, markdown: bool) -> AsyncIterator[ExtractedDocument]:
+    """Read a stored file into pages in a limited child process, for the length of the block.
 
-    `markdown=False` reads PDFs as plain text (enough for validation). Raises
-    `UnreadableDocumentError` (corrupt, protected, unsupported) or `ParseRefused` (a limit);
-    both carry fixed student-facing notes (see `parse_types.refusal_note`).
+    The pages' images stay files in the parse's work folder, which is removed when the block exits; read
+    one with `PageImage.load` inside the block. Figures are read into memory (they are stored with the chunks).
+    `markdown=False` reads PDFs as plain text (enough for validation). Raises `UnreadableDocumentError` (corrupt,
+    protected, unsupported) or `ParseRefused` (a limit); both carry fixed student-facing notes (see
+    `parse_types.refusal_note`). A parse slot is held only while the child runs.
     """
     limits = parse_limits()
     if infer_extension(filename) not in SUPPORTED_EXTENSIONS:
@@ -217,12 +222,22 @@ async def parse_document(local_path: str, filename: str, *, markdown: bool) -> E
     if os.path.getsize(local_path) > MAX_FILE_BYTES:
         raise ParseRefused("too_large")
 
-    async with _parse_slots():
-        work_dir = tempfile.mkdtemp(prefix="margins-parse-")
-        try:
-            return await _run_child(local_path, filename, markdown, limits, work_dir)
-        finally:
-            await asyncio.to_thread(shutil.rmtree, work_dir, True)
+    work_dir = tempfile.mkdtemp(prefix="margins-parse-")
+    try:
+        async with _parse_slots():
+            document = await _run_child(local_path, filename, markdown, limits, work_dir)
+        yield document
+    finally:
+        await asyncio.to_thread(shutil.rmtree, work_dir, True)
+
+
+async def parse_document(local_path: str, filename: str, *, markdown: bool) -> ExtractedDocument:
+    """`open_document` for a caller that needs only the text and figures: page images do not outlive the parse, so
+    no page carries one."""
+    async with open_document(local_path, filename, markdown=markdown) as document:
+        for page in document.pages:
+            page.image = None
+        return document
 
 
 async def _run_child(

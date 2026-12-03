@@ -217,8 +217,10 @@ export default function EvaluationPage() {
             <strong className="font-medium text-fg">What is not shown here.</strong> Whether the practice tutor, Ask
             and the voice coach give the answer away is checked with scripted students, and those results are in{' '}
             <a href={`${GITHUB_URL}/tree/main/evals/results`} className={link}>the repository</a>, not on this page yet.
-            Not checked at all: scanned or handwritten files, how often the recall grader agrees with hand labels, and
-            whether students learn more with {BRAND_NAME}.
+            How pages are read from their images is checked on its own (December 3, 2026, 20 pages): on scans and
+            handwriting no words were dropped or made up, and 61% of printed formulas and 56% of handwritten ones came
+            out exactly; on typed pages with maths, 94 to 100% of formulas and 98% of table cells. Not checked at all:
+            how often the recall grader agrees with hand labels, and whether students learn more with {BRAND_NAME}.
           </li>
         </ul>
       </section>

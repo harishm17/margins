@@ -247,6 +247,20 @@ test('focus lists misconception then plateau then lowest R, at most three', asyn
   assert.deepEqual(full.focus.map((f) => f.reason), ['misconception', 'misconception', 'plateau'])
   // The more recent misconception comes first.
   assert.deepEqual(full.focus.slice(0, 2).map((f) => f.name), ['Rehashing', 'Collisions'])
+
+  // One answer's mix-up written to two ideas it tags is one card, kept by the first in course order (WF3 recording,
+  // 2026-12-03: the same mix-up under three ideas of the focus).
+  const tagged = await w.concept('Probing', 6)
+  await answer(w, tagged.id, { at: new Date(NOW.getTime() - DAY), score: 0, session: 'mis2', metadata: { missKind: 'misconception', misconception: 'Thinks rehashing keeps the order' } })
+  const once = await get(w)
+  assert.deepEqual(
+    once.focus.map((f) => [f.name, f.reason]),
+    [
+      ['Rehashing', 'misconception'],
+      ['Collisions', 'misconception'],
+      ['Load factor', 'plateau'],
+    ]
+  )
 })
 
 test('progress is the student\'s own and the course\'s own', async (t) => {

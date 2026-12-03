@@ -81,9 +81,13 @@ async function focusConcepts(userId: string, projectId: string, now: Date) {
       if (picked.has(item.row.conceptId)) continue
       const misconception = item.row.misconception?.trim() || null
       const same = `${item.row.concept.topicId}\u0000${item.row.concept.name.trim().toLowerCase()}\u0000${(misconception ?? '').toLowerCase()}`
-      if (said.has(same)) continue
+      // One answer's mix-up is written to every idea the question tags, so one mix-up is one card: the first idea in
+      // course order keeps it, and the others can still come in for a reason of their own (WF3.focus-mix-ups-once).
+      const mixUp = reason === 'misconception' && misconception ? `mix-up\u0000${misconception.toLowerCase()}` : null
+      if (said.has(same) || (mixUp && said.has(mixUp))) continue
       picked.add(item.row.conceptId)
       said.add(same)
+      if (mixUp) said.add(mixUp)
       focus.push({ conceptId: item.row.conceptId, name: item.row.concept.name, topicName: item.row.concept.topic.name, reason, misconception })
     }
   }

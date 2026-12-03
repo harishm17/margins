@@ -1,0 +1,199 @@
+{
+ "arms": [
+  "app"
+ ],
+ "classes": [
+  "scans",
+  "handwriting"
+ ],
+ "by_class": {
+  "scans": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.1119,
+    "words_invented": 0.0,
+    "formulas_exact": 0.6111,
+    "formula_symbols": 0.9677,
+    "table_cells": 0.9091,
+    "table_shape": 0.0,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 0.0,
+    "figures_noted": null
+   }
+  },
+  "handwriting": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.3056,
+    "formula_symbols": 0.7816,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  "all": {
+   "app": {
+    "pages": 6,
+    "words_dropped": 0.0559,
+    "words_invented": 0.0,
+    "formulas_exact": 0.4583,
+    "formula_symbols": 0.8747,
+    "table_cells": 0.9091,
+    "table_shape": 0.0,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 0.0,
+    "figures_noted": null
+   }
+  }
+ },
+ "outcomes": {
+  "app": {
+   "ok": 6
+  }
+ },
+ "usd": {
+  "app": 0.0195
+ },
+ "pages": [
+  {
+   "id": "os-scans-1",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.3333,
+    "formula_symbols": 0.9032,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-scans-2",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.5,
+    "formula_symbols": 1.0,
+    "table_cells": 0.9091,
+    "table_shape": 0.0,
+    "headings_found": null,
+    "heading_levels": null,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "ocw-scans-1",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.3356,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 0.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-1",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.25,
+    "formula_symbols": 0.697,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-2",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.6667,
+    "formula_symbols": 0.9661,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-3",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.0,
+    "formula_symbols": 0.6818,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  }
+ ],
+ "run": {
+  "label": "a2b-app-scan-haiku",
+  "date": "2026-12-03",
+  "commit": "dcee9fd6",
+  "branch": "batch-1",
+  "arms": {
+   "app": "the app's reader"
+  },
+  "reader": {
+   "dpi": 200,
+   "max_side_px": 2576,
+   "effort": "low",
+   "max_tokens": 16000
+  },
+  "pages": [
+   "os-scans-1",
+   "os-scans-2",
+   "ocw-scans-1",
+   "hw-1",
+   "hw-2",
+   "hw-3"
+  ],
+  "dry_run": false,
+  "estimate_usd": 0.0
+ }
+}

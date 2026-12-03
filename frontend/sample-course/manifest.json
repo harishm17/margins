@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "biology-2e-cellular-respiration",
+  "name": "Cellular Respiration",
+  "description": null,
+  "credit": {
+    "title": "Biology 2e, Chapter 7: Cellular Respiration (sections 7.1 to 7.4)",
+    "authors": [
+      "Mary Ann Clark",
+      "Matthew Douglas",
+      "Jung Choi",
+      "OpenStax"
+    ],
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "sourceUrl": "https://openstax.org/books/biology-2e/pages/7-introduction",
+    "changes": "Pages 1 to 15 of the chapter's PDF (sections 7.1 to 7.4); read by Margins into topics, notes, worked examples, practice and quizzes."
+  },
+  "counts": {
+    "materials": 1,
+    "topics": 4,
+    "chunks": 43,
+    "figures": 13
+  }
+}

@@ -5,6 +5,7 @@ Storage is a temp folder; the job handlers run against the test Postgres (see co
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -114,10 +115,10 @@ class TestValidation:
         result = await validate_material("m1", gcs_path, "ok.pdf", "lecture_notes")
 
         assert result.status == "valid"
-        assert result.page_count == 3
+        assert result.page_count == 3 and result.image_pages == 0
         assert "Looks like lecture notes." in result.notes
 
-    async def test_scanned_pdf_is_rejected(self, local_uploads):
+    async def test_scanned_pdf_is_accepted(self, local_uploads):
         pdf = PdfBuilder().image_page()
         for _ in range(3):
             pdf.new_page().image_page()
@@ -125,25 +126,11 @@ class TestValidation:
 
         result = await validate_material("m1", gcs_path, "scan.pdf", "lecture_notes")
 
-        assert result.status == "invalid"
-        assert "scanned" in result.notes
-        assert "OCR is not supported yet" in result.notes
-
-    async def test_scanned_pdf_is_accepted_when_pages_are_read_from_images(self, local_uploads, monkeypatch):
-        monkeypatch.setattr(settings, "VISION_READ", True)
-        pdf = PdfBuilder().image_page()
-        for _ in range(3):
-            pdf.new_page().image_page()
-        gcs_path = put_upload(local_uploads, "scan.pdf", pdf)
-
-        result = await validate_material("m1", gcs_path, "scan.pdf", "lecture_notes")
-
-        assert result.status == "valid" and result.page_count == 4
+        assert result.status == "valid" and result.page_count == 4 and result.image_pages == 4
         assert "read from their images" in result.notes
 
-    async def test_a_scan_over_the_page_cap_is_refused_even_when_pages_are_read_from_images(self, local_uploads, monkeypatch):
-        monkeypatch.setattr(settings, "VISION_READ", True)
-        monkeypatch.setattr(settings, "VISION_MAX_PAGES", 2)
+    async def test_a_scan_over_the_page_cap_is_refused(self, local_uploads, monkeypatch):
+        monkeypatch.setattr(settings, "VISION_MAX_SCAN_PAGES", 2)
         pdf = PdfBuilder().image_page()
         for _ in range(2):
             pdf.new_page().image_page()
@@ -379,27 +366,27 @@ class TestChunkJob:
         job = await setup.job()
         assert (job["status"], job["retryable"]) == ("pending", True)
 
-    async def test_file_without_text_is_a_permanent_failure_and_marks_the_material_invalid(
-        self, db, local_uploads, monkeypatch
+    @pytest.mark.parametrize(
+        "builder,code",
+        [
+            # One blank page: no page went to the image reader, so "check the pages are in focus" would be wrong
+            # (found in review, 2026-12-03).
+            (PdfBuilder(), "NO_CONTENT"),
+            # A scan whose image reads hold nothing: the image wording, with its advice on focus and orientation.
+            (PdfBuilder().image_page(), "NO_CONTENT_IMAGES"),
+        ],
+        ids=["blank", "scan-read-empty"],
+    )
+    async def test_a_file_with_nothing_to_read_names_whether_its_images_were_read(
+        self, db, local_uploads, monkeypatch, builder, code
     ):
-        gcs_path = put_upload(local_uploads, "blank.pdf", PdfBuilder().image_page())
+        gcs_path = put_upload(local_uploads, "empty.pdf", builder)
         self.fake_embeddings(monkeypatch)
-        s = await Setup.create(db, "chunk_material", gcs_path, "blank.pdf", status="valid")
 
-        with pytest.raises(HTTPException) as raised:
-            await jobs.chunk_material_job(s.payload)
+        async def reads_nothing(extracted, **_):  # the image reader ran and found no text on any page
+            return SimpleNamespace(read=0, kept_text=0, not_read=[])
 
-        assert raised.value.status_code == 400
-        assert await db.fetchval("SELECT count(*) FROM material_chunks") == 0
-        assert (await s.material())["validation_status"] == "invalid"
-        job = await s.job()
-        assert (job["error_code"], job["retryable"]) == ("NO_CONTENT", False)
-
-    async def test_blank_file_with_image_reading_on_fails_with_the_image_wording(self, db, local_uploads, monkeypatch):
-        """A file that holds nothing even for the image reader must not tell the student to upload a text copy."""
-        monkeypatch.setattr(settings, "VISION_READ", True)
-        gcs_path = put_upload(local_uploads, "empty.pdf", PdfBuilder())  # one blank page: nothing to read
-        self.fake_embeddings(monkeypatch)
+        monkeypatch.setattr(jobs, "read_pages", reads_nothing)
         s = await Setup.create(db, "chunk_material", gcs_path, "empty.pdf", status="valid")
 
         with pytest.raises(HTTPException) as raised:
@@ -408,7 +395,7 @@ class TestChunkJob:
         assert raised.value.status_code == 400
         assert (await s.material())["validation_status"] == "invalid"
         job = await s.job()
-        assert (job["error_code"], job["retryable"]) == ("NO_CONTENT_IMAGES", False)
+        assert (job["error_code"], job["retryable"]) == (code, False)
 
     @pytest.mark.parametrize(
         "limit,value,note",

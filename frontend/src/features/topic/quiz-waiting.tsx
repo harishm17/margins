@@ -10,7 +10,8 @@ import { Progress } from '@/components/ui/progress'
 import { toast } from '@/components/ui/toaster'
 import { useJob } from '@/features/jobs/use-job'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { GRADING_WAITING_TEXT, GRADING_WAITING_TITLE } from '@/lib/ai/messages'
+import { GRADING_WAITING_TITLE, gradingWaitingText } from '@/lib/ai/messages'
+import { useWaitedFor } from '@/features/ai/ai-status'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { isWaitingForAi } from '@/lib/jobs/poll-job'
 import { partialLine } from '@/lib/learning/quiz-partial'
@@ -130,6 +131,7 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
     },
   })
   const waiting = job ? isWaitingForAi(job) : item.state === 'waiting'
+  const until = useWaitedFor()
 
   // While it waits for the AI (longer than a poll lasts), or after the poller gave up, look now and then.
   const slow = waiting || timedOut
@@ -206,7 +208,7 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
       {waiting ? (
         <>
           <h2 className="text-heading text-fg">{GRADING_WAITING_TITLE}</h2>
-          <p className="mt-1.5 text-small text-fg-2">{GRADING_WAITING_TEXT}</p>
+          <p className="mt-1.5 text-small text-fg-2">{gradingWaitingText(until)}</p>
         </>
       ) : (
         <>

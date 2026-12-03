@@ -1,0 +1,529 @@
+{
+ "arms": [
+  "app"
+ ],
+ "classes": [
+  "tables",
+  "maths",
+  "figures",
+  "code",
+  "scans",
+  "handwriting"
+ ],
+ "by_class": {
+  "tables": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.8889,
+    "formula_symbols": 1.0,
+    "table_cells": 0.9841,
+    "table_shape": 0.8889,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  "maths": {
+   "app": {
+    "pages": 5,
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 0.92,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  "figures": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.5,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": 1.0
+   }
+  },
+  "code": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0045,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": 0.8334,
+    "heading_levels": 0.75,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  "scans": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0,
+    "words_invented": 0.0043,
+    "formulas_exact": 0.6111,
+    "formula_symbols": 0.9677,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 0.3333,
+    "figures_noted": null
+   }
+  },
+  "handwriting": {
+   "app": {
+    "pages": 3,
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.5611,
+    "formula_symbols": 0.9129,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  "all": {
+   "app": {
+    "pages": 20,
+    "words_dropped": 0.0007,
+    "words_invented": 0.0006,
+    "formulas_exact": 0.7755,
+    "formula_symbols": 0.9789,
+    "table_cells": 0.9905,
+    "table_shape": 0.9333,
+    "headings_found": 0.9792,
+    "heading_levels": 0.9437,
+    "code_lines": 0.8889,
+    "figures_noted": 1.0
+   }
+  }
+ },
+ "outcomes": {
+  "app": {
+   "ok": 20
+  }
+ },
+ "usd": {
+  "app": 0.8274
+ },
+ "pages": [
+  {
+   "id": "os-tables-1",
+   "class": "tables",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": null,
+    "heading_levels": null,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-tables-2",
+   "class": "tables",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.8333,
+    "formula_symbols": 1.0,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": null,
+    "heading_levels": null,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-maths-1",
+   "class": "maths",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-maths-2",
+   "class": "maths",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 0.6,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-maths-3",
+   "class": "maths",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-figures-1",
+   "class": "figures",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": 1.0
+   }
+  },
+  {
+   "id": "os-figures-2",
+   "class": "figures",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": 1.0
+   }
+  },
+  {
+   "id": "os-scans-1",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.3333,
+    "formula_symbols": 0.9032,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "os-scans-2",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0129,
+    "formulas_exact": 0.5,
+    "formula_symbols": 1.0,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": null,
+    "heading_levels": null,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "rs-code-1",
+   "class": "code",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": null,
+    "formula_symbols": null,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": null,
+    "heading_levels": null,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "ocw-tables-1",
+   "class": "tables",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.8333,
+    "formula_symbols": 1.0,
+    "table_cells": 0.9524,
+    "table_shape": 0.6667,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "ocw-maths-1",
+   "class": "maths",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "ocw-maths-2",
+   "class": "maths",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "bio-figures-1",
+   "class": "figures",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": null,
+    "formula_symbols": null,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": 1.0
+   }
+  },
+  {
+   "id": "ocw-code-1",
+   "class": "code",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": 1.0,
+    "table_shape": 1.0,
+    "headings_found": 1.0,
+    "heading_levels": 0.5,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "py-code-1",
+   "class": "code",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0134,
+    "words_invented": 0.0,
+    "formulas_exact": null,
+    "formula_symbols": null,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 0.6667,
+    "heading_levels": 1.0,
+    "code_lines": 1.0,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "ocw-scans-1",
+   "class": "scans",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 1.0,
+    "formula_symbols": 1.0,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": 0.3333,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-1",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.5,
+    "formula_symbols": 0.8182,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-2",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.5833,
+    "formula_symbols": 0.9661,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  },
+  {
+   "id": "hw-3",
+   "class": "handwriting",
+   "arm": "app",
+   "outcome": "ok",
+   "scores": {
+    "words_dropped": 0.0,
+    "words_invented": 0.0,
+    "formulas_exact": 0.6,
+    "formula_symbols": 0.9545,
+    "table_cells": null,
+    "table_shape": null,
+    "headings_found": 1.0,
+    "heading_levels": 1.0,
+    "code_lines": null,
+    "figures_noted": null
+   }
+  }
+ ],
+ "run": {
+  "label": "a2b-app",
+  "date": "2026-12-03",
+  "commit": "dcee9fd6",
+  "branch": "batch-1",
+  "arms": {
+   "app": "the app's reader"
+  },
+  "reader": {
+   "dpi": 200,
+   "max_side_px": 2576,
+   "effort": "low",
+   "max_tokens": 16000
+  },
+  "pages": [
+   "os-tables-1",
+   "os-tables-2",
+   "os-maths-1",
+   "os-maths-2",
+   "os-maths-3",
+   "os-figures-1",
+   "os-figures-2",
+   "os-scans-1",
+   "os-scans-2",
+   "rs-code-1",
+   "ocw-tables-1",
+   "ocw-maths-1",
+   "ocw-maths-2",
+   "bio-figures-1",
+   "ocw-code-1",
+   "py-code-1",
+   "ocw-scans-1",
+   "hw-1",
+   "hw-2",
+   "hw-3"
+  ],
+  "dry_run": false,
+  "estimate_usd": 0.0
+ }
+}

@@ -97,7 +97,8 @@ export async function exportSampleCourse(
     ])
   )
 
-  await rm(outDir, { recursive: true, force: true })
+  // The bundle's own files are replaced; anything else in the folder (its README) stays.
+  for (const own of ['files', 'manifest.json', 'course.json']) await rm(path.join(outDir, own), { recursive: true, force: true })
   await mkdir(path.join(outDir, 'files'), { recursive: true })
   let files = 0
   let bytes = 0

@@ -6,7 +6,7 @@ import { prisma } from '@/lib/db/prisma'
 import { getExamTitles } from '@/server/queries/exams'
 import { dueBoundary, isReviewDue, nextStepForCourse, type DueTopic, type NextStep } from '@/lib/learning/next-step'
 import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/active-jobs'
-import { typicalPipelineSeconds } from '@/lib/jobs/estimate'
+import { fitReadTime, type ReadTimeModel } from '@/lib/jobs/estimate'
 import {
   contentTypeLabel,
   describeJobFailure,
@@ -14,7 +14,6 @@ import {
   type GenerationJobRow,
 } from '@/lib/jobs/failure-message'
 import { maxUploadMb } from '@/lib/storage/upload-limits'
-import { visionReadEnabled } from '@/lib/vision-read'
 import { courseMastery, masteryLevel, countMasteryLevels, type MasteryCounts } from '@/lib/mastery'
 import { readRole, type MaterialRole } from '@/lib/materials/role'
 import { practiceDoneTopics } from '@/lib/learning/practice-done'
@@ -80,6 +79,8 @@ export type MaterialRow = {
   /** The reason a file is not usable (validationNotes). */
   notes: string | null
   uploadedAt: string
+  /** Where the file stands in the course's file order (`lib/reader/file-order.ts`); a new batch starts after the highest. */
+  uploadPosition: number
   /** The validate or chunk job to follow while the file is being processed. */
   job: (JobRef & { jobType: string }) | null
   /** A past exam whose style analysis failed: the job's error code (null when it did not fail). */
@@ -88,12 +89,12 @@ export type MaterialRow = {
   topics: { id: string; name: string }[]
   /** Pages (as the student numbers them) that could not be read from their images and were left out or kept as plain text. */
   pagesNotRead: number[]
+  /** Pages the check found will be read from their images, for this file's own "usually about"; null before the check. */
+  imagePages: number | null
 }
 
 export type MaterialsData = {
   maxUploadMb: number
-  /** Whether pages without text (scans) are read from their images, so the page does not tell students scans fail. */
-  readsScans: boolean
   materials: MaterialRow[]
   readyCount: number
   processingCount: number
@@ -102,28 +103,65 @@ export type MaterialsData = {
   /** Why the latest topic-finding job failed, when it did and none is running; shown even when topics exist. */
   extractFailure: string | null
   /**
-   * How long a file usually takes from upload to read, in seconds: the median of recently finished
-   * jobs (all courses, durations only), or null while there are too few of them to say.
+   * How long reading a file takes as a fixed time plus a time per page read from its image, fitted to recently
+   * finished files (all courses, durations and page counts only), or null while there are too few of them to say.
    */
-  typicalReadSeconds: number | null
+  readTimeModel: ReadTimeModel | null
 }
 
 const ESTIMATE_WINDOW_DAYS = 45
 
-/** Durations of recently finished file jobs, for the "usually about" line. Only times, nothing about whose they are. */
-async function typicalReadSeconds(): Promise<number | null> {
+/**
+ * Check and read times of recently finished files, with their pages read from images, for the "usually about" line. Nothing
+ * about whose they are. A job's time runs from its first claim (`startedAt`) to its end, so the queue before it is not
+ * counted, and only jobs that finished on their first attempt count, so a retry's failed attempt and wait are not either
+ * (both were counted before; found in review, 2026-12-03). A hold for the AI gives its attempt back and leaves no mark on a
+ * finished row, so a held job can still count: holds are rare, and the median fit keeps one long file from bending it.
+ */
+async function readTimeModel(): Promise<ReadTimeModel | null> {
   const since = new Date(Date.now() - ESTIMATE_WINDOW_DAYS * 24 * 60 * 60 * 1000)
   const finished = await prisma.processingJob.findMany({
-    where: { jobType: { in: ['validate_material', 'chunk_material'] }, status: 'completed', completedAt: { gte: since } },
+    where: {
+      jobType: { in: ['validate_material', 'chunk_material'] },
+      status: 'completed',
+      completedAt: { gte: since },
+      startedAt: { not: null },
+      attemptCount: 1,
+    },
     orderBy: { completedAt: 'desc' },
-    take: 80,
-    select: { jobType: true, createdAt: true, completedAt: true },
+    take: 200,
+    select: { jobType: true, startedAt: true, completedAt: true, inputData: true },
   })
-  const durations = (type: string) =>
-    finished
-      .filter((job) => job.jobType === type && job.completedAt)
-      .map((job) => (job.completedAt as Date).getTime() - job.createdAt.getTime())
-  return typicalPipelineSeconds([durations('validate_material'), durations('chunk_material')])
+  // Per file: the check and the read, one after the other, from the file's newest run of each (the jobs come newest first,
+  // so an older run of a file read again never replaces it). A file counts only with both finished.
+  const byFile = new Map<string, { validate?: number; chunk?: number }>()
+  for (const job of finished) {
+    const materialId = jobMaterialId(job.inputData)
+    if (!materialId || !job.completedAt || !job.startedAt) continue
+    const entry = byFile.get(materialId) ?? {}
+    const key = job.jobType === 'validate_material' ? 'validate' : 'chunk'
+    if (entry[key] === undefined) entry[key] = job.completedAt.getTime() - job.startedAt.getTime()
+    byFile.set(materialId, entry)
+  }
+  const complete = [...byFile].filter(([, entry]) => entry.validate !== undefined && entry.chunk !== undefined)
+  if (complete.length === 0) return null
+  const checked = await prisma.material.findMany({
+    where: { id: { in: complete.map(([id]) => id) } },
+    select: { id: true, metadata: true },
+  })
+  const imagePagesOf = new Map(checked.map((material) => [material.id, imagePagesIn(material.metadata)]))
+  return fitReadTime(
+    complete.flatMap(([id, entry]) => {
+      const imagePages = imagePagesOf.get(id)
+      return imagePages == null ? [] : [{ imagePages, ms: (entry.validate as number) + (entry.chunk as number) }]
+    })
+  )
+}
+
+/** The pages the check found will be read from their images (`metadata.imagePages`); null before the check. */
+function imagePagesIn(metadata: unknown): number | null {
+  const value = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).imagePages : null
+  return Number.isInteger(value) && (value as number) >= 0 ? (value as number) : null
 }
 
 /** The page numbers the chunk job left in `metadata.pagesNotRead` (image reads that were refused or failed). */
@@ -135,7 +173,7 @@ function pagesNotReadOf(metadata: unknown): number[] {
 export async function getMaterialsData(userId: string, courseId: string): Promise<MaterialsData> {
   // The materials page checks the course first, but runs this at the same time: an unusable id is a 404 either way.
   if (!areRecordIds(courseId)) notFound()
-  const [materials, pipelineJobs, extractJobs, typicalSeconds] = await Promise.all([
+  const [materials, pipelineJobs, extractJobs, model] = await Promise.all([
     prisma.material.findMany({
       where: { projectId: courseId, project: { userId } },
       orderBy: [...FILE_ORDER_NEWEST_FIRST],
@@ -148,6 +186,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         validationStatus: true,
         validationNotes: true,
         uploadedAt: true,
+        uploadPosition: true,
         styleProfile: true,
         metadata: true,
       },
@@ -172,7 +211,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
       take: 3,
       select: { id: true, status: true, stage: true, progressPercent: true, createdAt: true, errorCode: true },
     }),
-    typicalReadSeconds(),
+    readTimeModel(),
   ])
 
   // Past exams: the latest style analysis of each, so a failed one shows on its row with a retry.
@@ -243,12 +282,14 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
       status,
       notes: material.validationNotes,
       uploadedAt: material.uploadedAt.toISOString(),
+      uploadPosition: material.uploadPosition,
       job: active ? { ...toJobRef(active), jobType: active.jobType } : null,
       examAnalysisFailure: examState.failedFileIds.includes(material.id)
         ? { errorCode: examFailureCode.get(material.id) ?? null }
         : null,
       topics: topicsByMaterial.get(material.id) ?? [],
       pagesNotRead: pagesNotReadOf(material.metadata),
+      imagePages: imagePagesIn(material.metadata),
     }
   })
 
@@ -256,7 +297,6 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
   const latestExtract = extractJobs[0]
   return {
     maxUploadMb: maxUploadMb(),
-    readsScans: visionReadEnabled(),
     materials: rows,
     readyCount: rows.filter((row) => row.status === 'ready').length,
     processingCount: rows.filter((row) => row.status === 'processing').length,
@@ -265,7 +305,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
       !activeExtract && latestExtract?.status === 'failed'
         ? describeJobFailure(latestExtract.errorCode, 'extract_topics')
         : null,
-    typicalReadSeconds: typicalSeconds,
+    readTimeModel: model,
   }
 }
 

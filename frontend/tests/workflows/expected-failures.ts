@@ -9,7 +9,6 @@ import type { Expected } from './harness/checks'
 export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   // WF1, a new course
   'WF1.upload-status-not-cut-off': { fixedBy: 'deferred 14', finding: '43' }, // "Getting your pages ready for study and search, step 3 of 3" ends in an ellipsis
-  'WF1.file-order': { fixedBy: 'A2', finding: '4' }, // newest first: quiz-1, scan, lecture-3, lecture-2, lecture-1
   'WF1.one-rename-pattern': { fixedBy: 'deferred 16', finding: '44' }, // a "Rename" button under every topic
   // WF2, the first topic
   'WF2.warm-up.no-percent-yet': { fixedBy: 'deferred 15', finding: '49' }, // "Learning 0%" on the header, sidebar and overview after three warm-up answers
@@ -19,7 +18,8 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF2.recall-check-kept': { fixedBy: 'deferred 15', finding: '96' }, // the first prompt comes back empty with "Check my answer"
   'WF2.recall.no-percent-yet': { fixedBy: 'deferred 15', finding: '49' }, // "Learning 16%" after one written recall and one "I don't remember"
   'WF2.quiz.same-next-step': { fixedBy: 'deferred 15', finding: '10' }, // after the quiz: list "Next: Read that part again", path "Recall (next up) 2/5"
-  'WF2.maths-renders': { fixedBy: 'deferred 14', finding: '93' }, // Examples: a block at the start of the line ends the numbered list, items 3 and 4 run together
+  // WF2.maths-renders (SW2, finding 93) passes on the recording of 2026-12-03: no maths block starts a list item's line in the
+  // model's examples. The fault (such a block ends the numbered list) is not fixed (deferred 14); a recording that shows it fails here.
   'WF2.concept-sentences': { fixedBy: 'deferred 16', finding: '2' }, // "Re-read <idea>" under a worked example, "missed <idea>" on Examples
   'WF2.choice-check-reason': { fixedBy: 'deferred 14', finding: '95' }, // "Type an answer first." beside radio buttons
   'WF2.no-blank-busy-button': { fixedBy: 'deferred 14', finding: '6' }, // sign-in, create course, confirm topics, start, warm-up next, show the source, save note
@@ -30,7 +30,9 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF3.fix-it-now-wait-estimate': { fixedBy: 'deferred 18', finding: '80' }, // "Preparing your questions" and a bar, no time
   'WF3.position-second-browser': { fixedBy: 'deferred 15', finding: '30, 31' }, // a second browser opens the review on the next question, not the feedback
   'WF3.follow-up-wait-estimate': { fixedBy: 'deferred 18', finding: '53' }, // "This takes a moment" while a fresh question is written
-  'WF3.retests-as-announced': { fixedBy: 'deferred 11', finding: '97' }, // the header announced "(+5 to retest)"; three retests came
+  // WF3.retests-as-announced (S4, finding 97) passes on the recording of 2026-12-03: each missed idea got a question of its own. The
+  // cause stays (deferred 11): the header counts missed ideas (`retestsToCome`), while `closingRetests` serves questions, and one
+  // question can cover several missed ideas or none can be written, so fewer retests come than announced.
   'WF3.review-end-one-action': { fixedBy: 'deferred 16', finding: '55' }, // a filled button and an outlined one
   'WF3.drill-end-one-action': { fixedBy: 'deferred 16', finding: '55' }, // a filled button and two outlined ones
   'WF3.practice-confidence': { fixedBy: 'deferred 16', finding: '88' }, // a practice step's answer options have no "How sure are you?" row
