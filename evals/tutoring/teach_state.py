@@ -303,9 +303,11 @@ def assessment_result(
     look_again = []
     for claim_id, gap in state["gaps"].items():
         if gap["explained"]:
-            page = next((c["page"] for c in claims if c["claimId"] == claim_id), None)
-            if page:
-                look_again.append(f"p. {page}")
+            claim = next((c for c in claims if c["claimId"] == claim_id), None)
+            page = claim["page"] if claim else None
+            if claim and page:
+                # A deck's place is a slide (teach-tools.ts assessmentResult, pageLabel).
+                look_again.append(f"slide {page}" if claim.get("unit") == "slide" else f"p. {page}")
     output: Dict[str, Any] = {"concept": concept_name, **findings_output(claims), **plan_output(plan, claims, prerequisite)}
     if plan["action"] == "wrap_up":
         output["outcome"] = state["outcome"]
@@ -343,9 +345,9 @@ ANOTHER_WAY = ("Let me ask it another way.", "Try it from a different side.")
 COVERED_IT = ("Yes, that covers it.", "That's a clear account of it.")
 # Said first when the answer to the last probe now covers the claim that was probed (assembled-reply.ts CONFIRMED).
 CONFIRMED = ("Yes, that part is right.", "That's right on that part.")
-_POINTER = re.compile(r"Look again (?:at p\. ([0-9]{1,5})|in your reading):\s*(.+)", re.S)
+_POINTER = re.compile(r"Look again (?:at (p\.|slide) ([0-9]{1,5})|in your reading):\s*(.+)", re.S)
 _WORD = re.compile(r"[^\W_]+")
-_NAMES_PAGE = re.compile(r"\bpage\b|\bp\.\s*[0-9]", re.I)
+_NAMES_PAGE = re.compile(r"\b(?:page|slide)\b|\bp\.\s*[0-9]", re.I)
 _QUOTE_EDGES = re.compile("^[\"'“”‘’]+|[\"'“”‘’.,;:!?]+$")
 _DOUBLE_QUOTES = re.compile("[\"“”]")
 
@@ -355,13 +357,19 @@ def _pick(options, turn: int) -> str:
 
 
 def pointer_question(pointer: Optional[str]):
-    """(question, page) from a grader pointer ("Look again at p. 14: What does the ratio compare?"), or None when it only
-    names the idea, holds more than one question, or is too long to say."""
+    """(question, page, unit) from a grader pointer ("Look again at p. 14: What does the ratio compare?", "Look again at
+    slide 6: ..." in a deck), or None when it only names the idea, holds more than one question, or is too long to say."""
     match = _POINTER.fullmatch((pointer or "").strip())
     if not match:
         return None
-    question = one_open_question(match.group(2))
-    return (question, _real_page(int(match.group(1)) if match.group(1) else None)) if question else None
+    question = one_open_question(match.group(3))
+    unit = "slide" if match.group(1) == "slide" else "page"
+    return (question, _real_page(int(match.group(2)) if match.group(2) else None), unit) if question else None
+
+
+def _place_word(unit: Optional[str]) -> str:
+    """The word a place is said with: "slide" in a deck, "page" otherwise (assembled-reply.ts placeWord)."""
+    return "slide" if unit == "slide" else "page"
 
 
 def one_open_question(text: Optional[str], max_words: int = MAX_QUESTION_WORDS) -> Optional[str]:
@@ -478,18 +486,30 @@ def _named(name: Optional[str]) -> Optional[str]:
     return text if text and "?" not in text else None
 
 
-def _page_lead(page: Optional[int], question: str) -> str:
-    return f"Think about page {page}. " if page is not None and not _NAMES_PAGE.search(question) else ""
+def _page_lead(page: Optional[int], unit: str, question: str) -> str:
+    return f"Think about {_place_word(unit)} {page}. " if page is not None and not _NAMES_PAGE.search(question) else ""
 
 
 def _pages_line(look_again: Optional[List[str]]) -> Optional[str]:
-    found = (re.search(r"[0-9]+", entry) for entry in look_again or [])
-    pages = sorted({int(match.group(0)) for match in found if match and int(match.group(0)) > 0})
-    if not pages:
+    """Each place said with its own word: "Page 4 is worth another look.", "Slide 3 and page 5 are ..."."""
+    places: Dict[str, set] = {"page": set(), "slide": set()}
+    for entry in look_again or []:
+        match = re.search(r"[0-9]+", entry)
+        if match and int(match.group(0)) > 0:
+            places["slide" if re.search(r"\bslides?\b", entry, re.I) else "page"].add(int(match.group(0)))
+    groups = []
+    for unit, numbers in places.items():
+        ordered = sorted(numbers)
+        if len(ordered) == 1:
+            groups.append(f"{unit} {ordered[0]}")
+        elif ordered:
+            groups.append(f"{unit}s {', '.join(str(n) for n in ordered[:-1])} and {ordered[-1]}")
+    if not groups:
         return None
-    if len(pages) == 1:
-        return f"Page {pages[0]} is worth another look."
-    return f"Pages {', '.join(str(page) for page in pages[:-1])} and {pages[-1]} are worth another look."
+    count = sum(len(numbers) for numbers in places.values())
+    # "Pages 5 and 7, and slide 3, are": the second group is set off when the first is a list of its own.
+    text = f"{groups[0]}, and {groups[1]}," if len(groups) == 2 and " and " in groups[0] else " and ".join(groups)
+    return f"{text[0].upper()}{text[1:]} {'is' if count == 1 else 'are'} worth another look."
 
 
 def assembled_reply(
@@ -566,7 +586,7 @@ def _probe_reply(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisit
     written = pointer if pointer and not again and not gives_away(pointer[0], claim_text) else None
 
     def put(opening: str) -> Optional[Dict[str, str]]:
-        return ask(opening) or ({"text": f"{opening} {_page_lead(written[1], written[0])}{written[0]}", "asked": written[0]} if written else None)
+        return ask(opening) or ({"text": f"{opening} {_page_lead(written[1], written[2], written[0])}{written[0]}", "asked": written[0]} if written else None)
 
     said = _quoted(claim.get("studentQuote") if claim else None)
     if finding == "incorrect":
@@ -575,7 +595,7 @@ def _probe_reply(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisit
         name = _named(prerequisite)
         return {"text": open_(f"Let's step back for a moment. How would you describe {name} in your own words?")} if name else None
     if finding == "unsupported_jump":
-        where = f"on page {page} of your notes" if page is not None else "in your notes"
+        where = f"on {_place_word(claim.get('unit') if claim else None)} {page} of your notes" if page is not None else "in your notes"
         return {"text": open_(f'You said, "{said}". What {where} tells you that?')} if said else None
     if finding == "missing":
         has_something = any(c["verdict"] in ("covered", "partial") for c in claims)
@@ -594,7 +614,8 @@ def _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, exampl
         if not claim or not said:
             return None
         page = _real_page(claim.get("page"))
-        source = f"Here is what your notes say{f' on page {page}' if page is not None else ''}: {said}"
+        where = f" on {_place_word(claim.get('unit'))} {page}" if page is not None else ""
+        source = f"Here is what your notes say{where}: {said}"
         say_back = _pick(SAY_BACK, turn)
         if action == "explain":
             return f"{_pick(CONFIRMED, turn) + ' ' if confirmed else ''}{source} {say_back}"

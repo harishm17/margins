@@ -23,6 +23,7 @@
  * The eval's Python mirror is `assembled_reply` in evals/tutoring/teach_state.py, pinned by the parity fixture.
  */
 import type { AssessedClaim, Plan } from '@/lib/voice/teach-back'
+import type { PlaceUnit } from '@/lib/topics/sources'
 
 /** VOICE_GRADER_LED=true: graded teach-back turns are answered with the reply built here when one can be built. Off by default. */
 export const graderLedVoice = (): boolean => process.env.VOICE_GRADER_LED === 'true'
@@ -78,12 +79,16 @@ const CONFIRMED = ['Yes, that part is right.', "That's right on that part."] as 
  * The question inside a grader pointer ("Look again at p. 14: What does the ratio compare?") and its page. Null when the
  * pointer only names the idea (the grader's fallback), holds more than one question, or is too long to say.
  */
-export function pointerQuestion(pointer: string | null | undefined): { question: string; page: number | null } | null {
-  const match = /^Look again (?:at p\. ([0-9]{1,5})|in your reading):\s*([\s\S]+)$/.exec((pointer ?? '').trim())
+export function pointerQuestion(pointer: string | null | undefined): { question: string; page: number | null; unit: PlaceUnit } | null {
+  // A deck's pointer names a slide ("Look again at slide 6: ..."), as the grader words it for a slide deck.
+  const match = /^Look again (?:at (p\.|slide) ([0-9]{1,5})|in your reading):\s*([\s\S]+)$/.exec((pointer ?? '').trim())
   if (!match) return null
-  const question = oneOpenQuestion(match[2])
-  return question ? { question, page: realPage(match[1] ? Number(match[1]) : null) } : null
+  const question = oneOpenQuestion(match[3])
+  return question ? { question, page: realPage(match[2] ? Number(match[2]) : null), unit: match[1] === 'slide' ? 'slide' : 'page' } : null
 }
+
+/** The word a place is said with: "slide" in a deck, "page" otherwise. */
+const placeWord = (unit: PlaceUnit | undefined): PlaceUnit => (unit === 'slide' ? 'slide' : 'page')
 
 /**
  * The text as one question a student can hold by ear, or null: it must end in its only question mark, be short, and ask
@@ -206,14 +211,27 @@ function named(name: string | null | undefined): string | null {
   return text && !text.includes('?') ? text : null
 }
 
-/** "Think about page 4. " before a question that does not name its page itself. */
-const pageLead = (page: number | null, question: string): string => (page !== null && !/\bpage\b|\bp\.\s*[0-9]/i.test(question) ? `Think about page ${page}. ` : '')
+/** "Think about page 4. " (or "slide 4" in a deck) before a question that does not name its place itself. */
+const pageLead = (page: number | null, unit: PlaceUnit, question: string): string =>
+  page !== null && !/\b(?:page|slide)\b|\bp\.\s*[0-9]/i.test(question) ? `Think about ${placeWord(unit)} ${page}. ` : ''
 
+/** "Page 4 is worth another look.", "Pages 4 and 6 ...", "Slide 3 and page 5 ...": each place said with its own word. */
 function pagesLine(lookAgain: readonly string[] | undefined): string | null {
-  const pages = [...new Set((lookAgain ?? []).map((entry) => Number(/[0-9]+/.exec(entry)?.[0])).filter((page) => Number.isInteger(page) && page > 0))].sort((a, b) => a - b)
-  if (pages.length === 0) return null
-  if (pages.length === 1) return `Page ${pages[0]} is worth another look.`
-  return `Pages ${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]} are worth another look.`
+  const places = new Map<PlaceUnit, Set<number>>([['page', new Set()], ['slide', new Set()]])
+  for (const entry of lookAgain ?? []) {
+    const number = Number(/[0-9]+/.exec(entry)?.[0])
+    if (Number.isInteger(number) && number > 0) places.get(/\bslides?\b/i.test(entry) ? 'slide' : 'page')!.add(number)
+  }
+  const groups = [...places].flatMap(([unit, numbers]) => {
+    const sorted = [...numbers].sort((a, b) => a - b)
+    if (sorted.length === 0) return []
+    return [sorted.length === 1 ? `${unit} ${sorted[0]}` : `${unit}s ${sorted.slice(0, -1).join(', ')} and ${sorted[sorted.length - 1]}`]
+  })
+  if (groups.length === 0) return null
+  const count = [...places.values()].reduce((sum, numbers) => sum + numbers.size, 0)
+  // "Pages 5 and 7, and slide 3, are": the second group is set off when the first is a list of its own.
+  const text = groups.length === 2 && groups[0].includes(' and ') ? `${groups[0]}, and ${groups[1]},` : groups.join(' and ')
+  return `${text[0].toUpperCase()}${text.slice(1)} ${count === 1 ? 'is' : 'are'} worth another look.`
 }
 
 function probeReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'probe' }>): Built | null {
@@ -236,7 +254,7 @@ function probeReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'probe' }>)
   const again = !!pointer && (facts.asked ?? []).some((earlier) => sameQuestion(pointer.question, earlier))
   const written = pointer && !again && !givesAway(pointer.question, claim?.text) ? pointer : null
   const put = (opening: string): Built | null =>
-    ask(opening) ?? (written ? { text: `${opening} ${pageLead(written.page, written.question)}${written.question}`, asked: written.question } : null)
+    ask(opening) ?? (written ? { text: `${opening} ${pageLead(written.page, written.unit, written.question)}${written.question}`, asked: written.question } : null)
   switch (plan.gap.finding) {
     case 'incorrect': {
       // Their own words first, so the question is heard as being about what they said. Nothing says it was wrong.
@@ -249,7 +267,7 @@ function probeReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'probe' }>)
     }
     case 'unsupported_jump': {
       const said = quoted(claim?.studentQuote)
-      return said ? { text: open(`You said, "${said}". What ${page !== null ? `on page ${page} of your notes` : 'in your notes'} tells you that?`) } : null
+      return said ? { text: open(`You said, "${said}". What ${page !== null ? `on ${placeWord(claim?.unit)} ${page} of your notes` : 'in your notes'} tells you that?`) } : null
     }
     case 'missing': {
       const hasSomething = facts.claims.some((entry) => entry.verdict === 'covered' || entry.verdict === 'partial')
@@ -267,7 +285,7 @@ function explainReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'explain'
   const said = statement(claim?.text)
   if (!said) return null
   const page = realPage(claim?.page)
-  const from = `Here is what your notes say${page !== null ? ` on page ${page}` : ''}: ${said}`
+  const from = `Here is what your notes say${page !== null ? ` on ${placeWord(claim?.unit)} ${page}` : ''}: ${said}`
   const sayBack = pick(SAY_BACK, facts.turn)
   if (plan.action === 'explain') return `${facts.confirmed ? `${pick(CONFIRMED, facts.turn)} ` : ''}${from} ${sayBack}`
   const opening = facts.told ? 'No problem.' : facts.dontKnow ? pick(FINE_NOT_TO_KNOW, facts.turn) : "That's okay, let's start from your notes."

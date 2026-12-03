@@ -319,13 +319,15 @@ def _checked(raw: ClaimVerdict, claim: RecallClaim, answer_folded: str, prompt: 
         out.missing_part = missing_part or None
         if not missing_part:
             logger.info("event=recall_partial_without_missing_part claim=%s", claim.id)
+    # A partial verdict that names nothing missing cannot have a question about the missing part: the model's question
+    # asks for the whole claim again, which the student has partly said. Neither the written pointer nor the spoken probe
+    # uses it; the pointer only names the idea (the fallback) and the coach finds its own question.
+    question = None if verdict == "partial" and not missing_part else raw.pointer
     if verdict in ("missing", "partial"):
-        # A partial verdict that names nothing missing cannot have a question about the missing part, so its pointer
-        # only names the idea (the fallback) and never asks for the whole claim again.
-        out.pointer = _pointer(raw.pointer if verdict == "missing" or missing_part else None, claim, prompt)
+        out.pointer = _pointer(question, claim, prompt)
     # Kept when the checks above turned the verdict to missing: the question draws the claim out whatever the finding was.
     if spoken and verdict != "covered":
-        out.probe = _probe(raw.pointer, claim, prompt)
+        out.probe = _probe(question, claim, prompt)
     if verdict == "covered":
         # Only on a verdict whose quote was checked: a gap in the reasoning of a claim that did not stand has no meaning.
         out.reasoning_gap = raw.reasoning_gap

@@ -356,7 +356,7 @@ For each, give 2-4 key points a listener can check, a short sample answer, and t
             purpose="voice_drill",
         )
         # A topic's set is kept below and reused by the next session, so it is finished even when the web app has given
-        # up waiting (its 20 s session-start timeout can be shorter than a busy lane plus the generation); without a
+        # up waiting (its session-start wait, DRILL_WAIT_MS, can be shorter than a busy lane plus the generation); without a
         # topic nothing is kept, and a caller that has gone cancels the call.
         result = await (work if inputs_hash is not None else run_unless_disconnected(request, work))
 

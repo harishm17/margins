@@ -444,6 +444,30 @@ dbTest('W17: a graded item reference loads the answer and explanation for the st
   assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, 'quiz.not-an-id.0'), null)
 })
 
+dbTest('W17 review: an attempt on the first quiz (no set id) is explained from the first quiz, not the newest set that overwrote the topic copy', async () => {
+  const reviewed = await import('./reviewed-item-server')
+  const w = await world()
+  const mc = (text: string, key: string) => ({ question_type: 'multiple_choice', question_text: text, correct_answer: 'A', explanation: `Because ${key}.`, options: [{ id: 'A', text: key }, { id: 'B', text: 'Something else' }] })
+  // How store_quiz leaves a topic after "New questions": the first quiz copied into the oldest set row, and the topic copy
+  // overwritten by the newest set.
+  await prisma.topicQuiz.create({ data: { topicId: w.topic.id, questions: [mc('First quiz question', 'first key')], createdAt: new Date(Date.now() - 60_000) } })
+  await prisma.topicQuiz.create({ data: { topicId: w.topic.id, questions: [mc('Newer question never taken', 'newer key')] } })
+  await prisma.topicContent.create({ data: { topicId: w.topic.id, contentType: 'topic_quiz', contentData: { questions: [mc('Newer question never taken', 'newer key')] } } })
+  const attempt = await prisma.quizAttempt.create({
+    data: { userId: w.user.id, topicId: w.topic.id, quizSetId: null, answers: { '0': 'B' }, results: { '0': { isCorrect: false, pointsEarned: 0, pointsPossible: 1 } }, score: 0 },
+  })
+  const found = await reviewed.loadReviewedItem(w.user.id, w.project.id, { kind: 'quiz', attemptId: attempt.id, index: 0 })
+  assert.equal(found?.facts.question, 'First quiz question')
+  assert.equal(found?.facts.correctAnswer, 'A. first key')
+
+  // A stored question with no text is dropped (the AI service refuses an item without one, and the thread would keep it).
+  const blank = await prisma.topicQuiz.create({ data: { topicId: w.topic.id, questions: [mc('  ', 'blank key')] } })
+  const onBlank = await prisma.quizAttempt.create({
+    data: { userId: w.user.id, topicId: w.topic.id, quizSetId: blank.id, answers: { '0': 'B' }, results: { '0': { isCorrect: false, pointsEarned: 0, pointsPossible: 1 } }, score: 0 },
+  })
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, { kind: 'quiz', attemptId: onBlank.id, index: 0 }), null)
+})
+
 dbTest('W17: an exam attempt that is in progress or not graded yet shows no answer, so its reference is dropped', async () => {
   const reviewed = await import('./reviewed-item-server')
   const w = await world()

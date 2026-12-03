@@ -373,6 +373,11 @@ async def test_a_partial_claim_is_asked_only_for_its_missing_part():
     assert out["cl-1"].pointer == "Look again at p. 4: Which two keys end up sharing a bucket?"
     assert out["cl-1"].missing_part == "which buckets are involved"
     assert out["cl-3"].pointer == "Look again at p. 7: Load factor"
+    # The spoken probe is held to the same rule: the coach does not ask aloud for the whole claim either.
+    with use(Scripted([result([named, unnamed])])):
+        spoken = by_id(await grade_recall(request(spoken=True)))
+    assert spoken["cl-1"].probe == "Which two keys end up sharing a bucket?"
+    assert spoken["cl-3"].probe is None
 
 async def test_a_pointer_into_a_slide_deck_names_the_slide_not_the_page():
     # Production walk 2026-12-03: decks are read one slide per page and are cited as slides.

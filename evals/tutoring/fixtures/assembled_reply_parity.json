@@ -1581,6 +1581,150 @@
   "reply": "That's it, you have it now. Pages 4 and 5 are worth another look. Next idea. Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
  },
  {
+  "name": "a deck: missing claim, the pointer names a slide",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "unit": "slide",
+     "pointer": "Look again at slide 6: What does each bucket hold?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1
+  },
+  "reply": "You have part of it. Think about slide 6. What does each bucket hold?"
+ },
+ {
+  "name": "a deck: a jump on a slide",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "unsupported_jump",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "covered",
+     "unit": "slide",
+     "studentQuote": "each bucket keeps a list"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1
+  },
+  "reply": "You said, \"each bucket keeps a list\". What on slide 5 of your notes tells you that?"
+ },
+ {
+  "name": "a deck: an explanation from a slide",
+  "facts": {
+   "plan": {
+    "action": "explain",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    }
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "unit": "slide"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3
+  },
+  "reply": "Here is what your notes say on slide 5: Chaining keeps a list in each bucket. How would you put that in your own words?"
+ },
+ {
+  "name": "closed after an explanation, a slide and two pages",
+  "facts": {
+   "plan": {
+    "action": "wrap_up"
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "covered"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 4,
+   "outcome": "taught",
+   "lookAgain": [
+    "slide 3",
+    "p. 5",
+    "p. 7"
+   ],
+   "next": {
+    "done": false,
+    "prompt": "Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
+   }
+  },
+  "reply": "That's it, you have it now. Pages 5 and 7, and slide 3, are worth another look. Next idea. Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
+ },
+ {
   "name": "closed with a claim still open",
   "facts": {
    "plan": {

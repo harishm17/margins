@@ -75,7 +75,10 @@ async function send(topicId: string, payload: Payload): Promise<{ completedNow: 
     }
     if (!response.ok) return null
     const body = (await response.json()) as { completedNow?: boolean }
-    if (body.completedNow) window.dispatchEvent(new Event(SAVED_EVENT))
+    // Every stored save can move the topic: each checked step writes evidence and a finished problem changes the next step.
+    // The page reads them again only now, once the server has them; a refresh sent when the step was checked ran before
+    // this request and showed the figure from one step back (production walk 2026-12-03, W12).
+    window.dispatchEvent(new Event(SAVED_EVENT))
     return { completedNow: !!body.completedNow }
   } catch {
     // Offline or the server is down: the browser keeps the progress and uploads it on the next visit.
@@ -286,8 +289,8 @@ export function usePracticeProgress(topicId: string) {
 /**
  * Loads the server's practice progress into the browser's cache when a topic page opens (so a
  * reload or another device shows it), uploads what only the browser has (the first time: the
- * progress kept before the server stored any, without scoring it), and refreshes the page when a
- * finished problem moved the topic's mastery. Renders nothing.
+ * progress kept before the server stored any, without scoring it), and refreshes the page after
+ * each save the server stored, since each can move the topic's progress and next step. Renders nothing.
  */
 export function PracticeProgressSync({ topicId, server }: { topicId: string; server: ProblemProgress[] }) {
   const router = useRouter()

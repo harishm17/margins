@@ -32,7 +32,18 @@ export type TopicWithContent = { id: string; name: string; content: { contentTyp
  * `usable` those the coach can ask aloud.
  */
 export async function topicQuizQuestions(topic: TopicWithContent): Promise<{ total: number; usable: VoiceQuestion[] }> {
-  const sets = await prisma.topicQuiz.findMany({ where: { topicId: topic.id, kind: 'standard' }, orderBy: { createdAt: 'desc' }, select: { questions: true } })
+  return quizQuestionsOf(topic, await standardSets([topic.id]))
+}
+
+type StoredSet = { topicId: string; questions: unknown }
+
+/** The standard sets of these topics, newest first, in one query. */
+function standardSets(topicIds: string[]): Promise<StoredSet[]> {
+  return prisma.topicQuiz.findMany({ where: { topicId: { in: topicIds }, kind: 'standard' }, orderBy: { createdAt: 'desc' }, select: { topicId: true, questions: true } })
+}
+
+function quizQuestionsOf(topic: TopicWithContent, allSets: StoredSet[]): { total: number; usable: VoiceQuestion[] } {
+  const sets = allSets.filter((set) => set.topicId === topic.id)
   const stored = extractQuestionsFromContent(topic.content.find((c) => c.contentType === 'topic_quiz')?.contentData)
   const all = dedupeQuestions(
     [...sets.flatMap((set) => extractQuestionsFromContent(set.questions)), ...stored]
@@ -56,8 +67,10 @@ export async function voiceQuestionSupply(topicIds: string[], userId: string): P
     where: { id: { in: topicIds }, project: { userId } },
     include: { content: { select: { contentType: true, contentData: true } } },
   })
+  // One query for every topic's sets: the project health route counts a whole course.
+  const sets = await standardSets(topics.map((topic) => topic.id))
   for (const topic of topics) {
-    const quiz = await topicQuizQuestions(topic)
+    const quiz = quizQuestionsOf(topic, sets)
     supply.total += quiz.total
     supply.usable += quiz.usable.length
     if (quiz.usable.length === 0 && extractTextFromNotes(topic.content.find((c) => c.contentType === 'section_notes')?.contentData)) supply.writable += 1

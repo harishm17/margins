@@ -3,7 +3,6 @@
 import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { ArrowRight, CaretDown, Plus } from '@phosphor-icons/react/dist/ssr'
 import { SourceLine } from '@/components/learning/source-link'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
@@ -58,20 +57,8 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
 
   const allKeys = problems.flatMap((item, index) => stepKeys(item, index))
   const solvedTotal = allKeys.filter((key) => progress.solved.includes(key)).length
-  // A finished problem has changed what to do next on the topic: the card reads it again.
-  const router = useRouter()
-  const wasComplete = React.useRef(complete)
-  React.useEffect(() => {
-    if (complete && !wasComplete.current) React.startTransition(() => router.refresh())
-    wasComplete.current = complete
-  }, [complete, router])
-  // Every solved step moves the topic's progress, and the header above reads it from the server: without this it kept the figure
-  // from before the practice, and the quiz result later named a different starting point (production walk 2026-12-03).
-  const wasSolved = React.useRef(solvedTotal)
-  React.useEffect(() => {
-    if (solvedTotal !== wasSolved.current) React.startTransition(() => router.refresh())
-    wasSolved.current = solvedTotal
-  }, [solvedTotal, router])
+  // The header's progress and the next-activity card are read again after each save reaches the server
+  // (PracticeProgressSync), not here: a refresh at the check ran before the save and showed the figure from a step back.
   const underWay = feedback !== null || statuses.some((status) => status !== 'open') || keys.some((key) => progress.attempted.includes(key) || (progress.rungs[key] ?? 0) > 0)
   // Work under way (a step checked, a hint or the answer opened): the next-activity card waits. Once the student has begun it stays
   // away until every problem is done; it used to come back at the start of each problem and leave again at the first check.

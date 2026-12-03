@@ -20,7 +20,9 @@ export async function loadReviewedItem(userId: string, projectId: string, raw: u
   const ref = parseItemRef(raw)
   if (!ref) return null
   const facts = ref.kind === 'quiz' ? await quizFacts(userId, projectId, ref) : await examFacts(userId, projectId, ref)
-  return facts && facts.correctAnswer ? { ref, facts } : null
+  // A question with no text or no key cannot be explained (the AI service refuses an item without its question, and the
+  // thread keeps its reference, so every later turn would fail), so it is dropped like any other doubt.
+  return facts && facts.question.trim() && facts.correctAnswer ? { ref, facts } : null
 }
 
 async function quizFacts(userId: string, projectId: string, ref: ItemRef): Promise<ReviewedItemFacts | null> {
