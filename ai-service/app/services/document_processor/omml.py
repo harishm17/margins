@@ -7,7 +7,7 @@ Why this is written here and not taken from a package: `dwml` (the one converter
 in 2018 and fails on common input: a fraction or a delimiter without its property element raises KeyError, the
 first element of a delimiter with a `[`/`]` pair is dropped, and an equation array becomes a one-column
 `array`. The structures Word writes are few, so they are converted here and checked in
-tests/test_omml.py. An element this does not know is read as the concatenation of its children, so nothing
+tests/test_document_processor.py (`test_omml_becomes_latex`). An element this does not know is read as the concatenation of its children, so nothing
 inside it is lost.
 
 The input is an element of a tree the caller already parsed (lxml), so nothing here touches XML parsing.
