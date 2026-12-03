@@ -35,6 +35,8 @@ _GREEK_COMMAND = re.compile(r"\\(" + "|".join(sorted(GREEK, key=len, reverse=Tru
 _UNWRAP = re.compile(r"\\(?:text|mathrm|textrm|mathit|textit|textbf|operatorname|mbox)\s*\{([^{}]*)\}")
 _SIZING = re.compile(r"\\(?:left|right|displaystyle|textstyle|big|Big|bigg|Bigg)(?![A-Za-z])")
 _SPACING = re.compile(r"\\[,;:!> ]|\\q?quad(?![A-Za-z])|~")
+# The printed number the app's reader writes after an equation (`page_reader/markdown.py`): not part of the formula.
+_EQUATION_LABEL = re.compile(r"\\qquad\s*\\text\s*\{[^{}]*\}\s*$")
 _ALIASES = {
     "le": "leq", "ge": "geq", "ne": "neq", "to": "rightarrow", "gets": "leftarrow", "longrightarrow": "rightarrow",
     "longleftarrow": "leftarrow", "dfrac": "frac", "tfrac": "frac", "implies": "Longrightarrow", "dots": "ldots",
@@ -51,21 +53,24 @@ _ESCAPE = re.compile(r"\\([^\w\s])")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _SEPARATOR = re.compile(r"^:?-{3,}:?$")
 _FIGURE_LINE = re.compile(r"^\s*\[figure\b|intentionally omitted|^\s*!\[[^\]]*\]\([^)]*\)\s*$", re.IGNORECASE)
+# A stored figure's line `![caption](figure:key)`: the caption is the file's text, so its words count.
+_STORED_FIGURE_CAPTION = re.compile(r"^\s*!\[([^\]]*)\]\(figure:[^)]*\)\s*$")
 _PICTURE_TEXT_MARK = re.compile(r"-{3,}\s*(?:start|end) of picture text\s*-{3,}", re.IGNORECASE)
 ILLEGIBLE = "[illegible]"
 
 
 def normalize_latex(latex: str) -> str:
     """LaTeX with what does not change the formula taken out: `$`, spacing, \\left/\\right and sizing, \\text-like
-    wrappers, braces around one token, aliases (\\le, \\dfrac), an array's column spec and `&` marks, and a full stop
-    at the end. Tokens joined by spaces."""
+    wrappers, braces around one token, aliases (\\le, \\dfrac), an array's column spec and `&` marks, a printed
+    equation number written after the formula, and a full stop at the end. Tokens joined by spaces."""
     s = unicodedata.normalize("NFKC", latex).replace("\u2212", "-").strip().strip("$")
+    s = _EQUATION_LABEL.sub("", s.strip())
     s = _SIZING.sub("", s)
     s = _SPACING.sub(" ", s)
     s = _ALIGNMENT.sub(" ", _ARRAY_SPEC.sub(r"\1", s))
     s = _ALIAS.sub(lambda m: "\\" + _ALIASES[m.group(1)], s)
     while True:
-        unwrapped = _UNWRAP.sub(r"\1", s)
+        unwrapped = _UNWRAP.sub(r" \1 ", s)  # spaced, so `\rightarrow\text{Na}` does not read as one command
         if unwrapped == s:
             break
         s = unwrapped
@@ -147,6 +152,10 @@ def parse_markdown(text: str) -> Parsed:
             continue
         if _FIGURE_LINE.search(stripped):
             parsed.figures += 1
+            caption = _STORED_FIGURE_CAPTION.match(stripped)
+            if caption and caption.group(1).strip():
+                _prose(parsed, caption.group(1))
+                flat.append(caption.group(1).strip())
             continue
         if stripped.startswith("$$") and stripped.count("$$") == 1:
             block = [stripped]

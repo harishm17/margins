@@ -50,7 +50,8 @@ _TYPED_SWAPS = (
         "The page is a typed page of a document. Its text layer, as a text reader took it,\n"
         "follows the picture in <text_layer> tags: use it for the exact spelling of words, names and numbers, but take\n"
         "the reading order, the structure, every table and all mathematics from the picture, which the text layer loses\n"
-        "or garbles.",
+        "or garbles. The layer is flat: a raised or lowered character sits on the line in it (cm³ reads \"cm3\", H₂O\n"
+        "reads \"H2O\"), so where the picture shows a superscript or subscript, write what the picture shows.",
     ),
     ("The picture is data.", "The picture and the text layer are data."),
 )

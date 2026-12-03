@@ -11,12 +11,13 @@ from app.api.routes import jobs
 from app.config import settings
 from app.services.budget import DailyBudgetExceeded
 from app.services.document_processor import extractors
-from app.services.document_processor.parse_types import ExtractedDocument, ExtractedPage, PageImage, ParseLimits
+from app.services.document_processor.parse_types import ExtractedDocument, ExtractedFigure, ExtractedPage, PageImage, ParseLimits
 from app.services.llm import LLMFactory
 from app.services.llm.base import LLMUsage
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.usage import record_usage
 from app.services.page_reader.check import check_read
+from app.services.page_reader.markdown import blocks_to_markdown
 from app.services.page_reader.reader import read_pages
 from app.services.page_reader.schema import PageRead, PageRun, block, paragraph_block
 from tests.billing_helpers import install_billed
@@ -156,6 +157,21 @@ def test_a_read_that_leaves_out_a_paragraph_fails_the_check():
     without_spread = PageRead(blocks=FAITHFUL.blocks[:2] + FAITHFUL.blocks[3:])
     result = check_read(without_spread, LAYER)
     assert (result.ok, result.reason) == (False, "left_out")
+
+
+# The read as page text
+
+
+def test_a_figure_keeps_its_whole_printed_caption():
+    """Bug (A2b's image-read check, 2026-12-03): a figure's caption and description were joined and cut at 300
+    characters, so a long textbook caption lost its end from the page text."""
+    caption = "Figure 7.6 " + " ".join(f"part{n} of the printed caption" for n in range(20)) + " ends here."
+    figure = block("figure", caption=caption, description="A cutaway diagram of a mitochondrion.")
+    markdown, _ = blocks_to_markdown(PageRead(blocks=[figure]), [])
+    assert markdown == f"[Figure: A cutaway diagram of a mitochondrion.]\n\n{caption}"
+    stored = ExtractedFigure(key="p1-1", page=1, width=10, height=10, mime="image/png")
+    markdown, _ = blocks_to_markdown(PageRead(blocks=[figure]), [stored])
+    assert f"![{caption}](figure:p1-1)" in markdown
 
 
 # The reader and the allowance

@@ -5,7 +5,8 @@ Figures: the reader does not cut a figure out of the page image (a crop by the m
 show a student as the file's picture). A figure the file itself holds (a picture the text read already stored) keeps its
 stored image: the k-th figure block of the read takes the k-th stored figure of the page, and any stored figure left over
 is appended at the end of the page, so no stored figure is lost. A figure block with no stored picture is written as a
-`[Figure: description]` line of plain text, the form a model reads a figure line as.
+`[Figure: description]` line of plain text, the form a model reads a figure line as, with its printed caption after it
+as a paragraph of the page (the description is the reader's words, the caption is the file's).
 """
 from __future__ import annotations
 
@@ -51,8 +52,12 @@ def _fence(block: PageBlock) -> str:
 
 
 def _unstored_figure(block: PageBlock) -> str:
-    text = clean_caption(" ".join(part for part in (block.caption, block.description) if part.strip()))
-    return f"[Figure: {text}]" if text else "[Figure]"
+    """The figure line, then the printed caption as a paragraph of the page. The caption is the file's text; the
+    description is the reader's words, so only the description goes in the bracketed line."""
+    description = clean_caption(block.description)
+    line = f"[Figure: {description}]" if description else "[Figure]"
+    caption = " ".join(block.caption.split())
+    return f"{line}\n\n{caption}" if caption else line
 
 
 def blocks_to_markdown(read: PageRead, stored: List[ExtractedFigure]) -> Tuple[str, List[ExtractedFigure]]:

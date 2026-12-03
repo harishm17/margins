@@ -26,7 +26,6 @@ async def read(png: bytes, text: Optional[str], label: str) -> Tuple[Optional[Di
     """(the blocks as a dict or None, outcome "ok" or the error's name, Markdown). `text` is the typed page's layer."""
     from app.services.billing import unbilled
     from app.services.llm.base import ImagePart
-    from app.services.page_reader.markdown import blocks_to_markdown
     from app.services.page_reader.reader import read_image
 
     width, height = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")  # a PNG's IHDR
@@ -36,6 +35,13 @@ async def read(png: bytes, text: Optional[str], label: str) -> Tuple[Optional[Di
             page_read = await read_image(_llm(), image, label, text)
         except Exception as exc:  # a failed call is an empty read, as in the app
             return None, f"error: {type(exc).__name__}"[:120], ""
-    markdown, _ = blocks_to_markdown(page_read, [])
-    return page_read.model_dump(), "ok", markdown
+    return page_read.model_dump(), "ok", markdown_of(page_read.model_dump())
+
+
+def markdown_of(blocks: Dict[str, Any]) -> str:
+    """A stored read's blocks as the app's page text (no stored figures, as in `read`)."""
+    from app.services.page_reader.markdown import blocks_to_markdown
+    from app.services.page_reader.schema import PageRead
+
+    return blocks_to_markdown(PageRead.model_validate(blocks), [])[0]
 

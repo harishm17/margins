@@ -1,0 +1,25 @@
+{
+  "label": "a2b-app-scan-haiku",
+  "date": "2026-12-03",
+  "commit": "dcee9fd6",
+  "branch": "batch-1",
+  "arms": {
+    "app": "the app's reader"
+  },
+  "reader": {
+    "dpi": 200,
+    "max_side_px": 2576,
+    "effort": "low",
+    "max_tokens": 16000
+  },
+  "pages": [
+    "os-scans-1",
+    "os-scans-2",
+    "ocw-scans-1",
+    "hw-1",
+    "hw-2",
+    "hw-3"
+  ],
+  "dry_run": false,
+  "estimate_usd": 0.0
+}

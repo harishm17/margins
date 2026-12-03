@@ -37,6 +37,8 @@ def test_a_key_is_parsed_into_headings_formulas_tables_code_figures_and_words():
     assert page.figures == 1
     assert "pair" in page.words and "apples" in page.words and "for" in page.words
     assert "frac" not in page.words and "figure" not in page.words
+    stored = score.parse_markdown("![Figure 2: Two pears](figure:p1-1)")  # a stored figure's caption is page text
+    assert stored.figures == 1 and "pears" in stored.words
 
 
 def test_latex_is_normalised_so_spacing_sizing_and_braces_do_not_count():
@@ -49,6 +51,8 @@ def test_latex_is_normalised_so_spacing_sizing_and_braces_do_not_count():
         ("a - b.", "a − b"),
         ("a \\longrightarrow b", "a \\to b"),
         ("a, \\quad b \\qquad c", "a, b c"),
+        ("\\frac{m}{V}\\qquad\\text{(1.1)}", "\\frac{m}{V}"),
+        ("e^{-} \\rightarrow\\text{Na}(s)", "e^- \\rightarrow \\text{Na}(s)"),  # the app's reader writes the printed number after it
         ("a \\implies b, \\dots", "a \\Longrightarrow b, \\ldots"),
         ("\\begin{array}{rcl} a & = & b \\\\ c & = & d \\end{array}", "\\begin{array}{lcl} a &=& b \\\\ c &=& d \\end{array}"),
     ]

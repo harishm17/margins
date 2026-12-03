@@ -434,3 +434,15 @@ One finished course, made once by the real pipeline from openly licensed materia
 - **A route, not a server action** (`POST /api/sample-course`), so the existing mutation limit and course and storage quotas count it like any new course. The copy runs under one advisory lock per account, so two taps at once make one course.
 - **A copy is told apart by `projects.sample_key`** (one per account, a partial unique index) and carries its credit in `projects.sample_credit`, shown on Home's offer, the course overview and the files list.
 - **Ids are all new**, including the ones inside stored notes and quizzes. Files are written first under the account's own course folder, so every delete path and the watchdog sweep treat them as any upload; a failed copy removes them again.
+
+## The image reader, measured through the app's own path (2026-12-03)
+
+A2's check, run on the A1 corpus (20 pages) with the app's reader, prompt, models and Markdown step (`run_a1.py --arms app`; reports `evals/results/2026-12-03-a2b-app*.md`). On typed pages read by Haiku, over three runs: formulas exact on maths pages 94 to 100% (bar 70%), table cells 98% (bar 95%), no words invented and none dropped. Scans and handwriting read by Opus: no words dropped or invented, formulas exact 61% on printed scans and 56% on handwriting.
+
+The check found three faults, each fixed where it starts:
+
+- **A figure's printed caption was cut.** The image reader joined the caption with its own description and cut the line at 300 characters, so a long textbook caption lost its end. A caption is the file's text, so `clean_caption` no longer shortens one in any reader (the readers that find a caption by its look still take only a short paragraph as one). The image reader now writes its description in the `[Figure: ...]` line and the printed caption after it as a paragraph, so the reader's words and the file's words are not mixed in one line.
+- **Superscripts on typed pages came out flat.** The reader copied "g/cm3" from the text layer, which has every raised or lowered character on the line. The typed-page prompt now says the layer is flat in that way and that the picture decides scripts. Run again, the cells read `\text{g/cm}^3`.
+- **The scorer misread the app's form.** It counted an equation's printed number (`\qquad\text{(1.1)}`) as part of the formula, joined `\rightarrow\text{Na}` into one command, and skipped a stored figure's caption. With those fixed, maths pages that had scored 86% score 100% from the same reads. `--resume` now scores stored reads again with the current code, so a scorer or Markdown change costs no new reads.
+
+**Scans stay on Opus.** Haiku through the same path dropped 11% of a printed scan's words and got 31% of handwritten formulas exact, against Opus's 0% and 56%; A1 found the same. Haiku costs about a fortieth as much, so the cost of a scan is settled by the per-account cap decided before `VISION_READ` is turned on, not by a weaker reader. Cost if wrong: scans cost more than they need to, which the cap bounds.

@@ -20,6 +20,8 @@ from typing import Optional
 FIGURE_LINE = re.compile(r"^!\[(?P<alt>[^\]\n]*)\]\(figure:(?P<key>[A-Za-z0-9._-]{1,40})\)[ \t]*$", re.MULTILINE)
 _KEY_PAGE = re.compile(r"^p(\d+)-\d+$")
 
+# The longest paragraph a reader takes for a caption when it finds one by its look (a short line under a picture,
+# "Figure N ..."): a longer one is body text. A caption once found is the file's text and is kept whole.
 MAX_CAPTION_CHARS = 300
 
 # "Figure 3.2: ...", "Fig. 2", "Figure 4 - ...". "Figure 3 shows ..." is body text, not a caption.
@@ -29,12 +31,10 @@ CAPTION_START = re.compile(
 
 
 def clean_caption(text: str) -> str:
-    """One line, no brackets (they would end the markdown alt text), at most MAX_CAPTION_CHARS."""
+    """One line, no brackets (they would end the markdown alt text). Never shortened: a caption is the file's text, and
+    the figure line is the only place it stays in the page."""
     text = re.sub(r"[*_`]{1,3}", "", text)
-    text = " ".join(text.replace("[", "(").replace("]", ")").split())
-    if len(text) > MAX_CAPTION_CHARS:
-        text = text[: MAX_CAPTION_CHARS - 1].rstrip() + "…"
-    return text
+    return " ".join(text.replace("[", "(").replace("]", ")").split())
 
 
 def figure_key(page: Optional[int], number: int) -> str:
