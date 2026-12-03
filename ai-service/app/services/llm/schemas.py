@@ -1992,9 +1992,13 @@ class ClaimVerdict(BaseModel):
         default=None,
         description="For incorrect only. cue_miss: nothing relevant came to mind. discrimination: a wrong but related idea won. execution: right idea, run wrongly. careless: a slip, the rest of the answer shows they know it. misconception: the idea held is itself wrong.",
     )
+    missing_part: Optional[str] = Field(
+        default=None,
+        description="For partial only: the part of the claim the answer does not yet say, in a few words, without repeating what the student did say",
+    )
     pointer: Optional[str] = Field(
         default=None,
-        description="For missing or partial only: one short question that sends the student back to the right place in their pages without stating what the claim says",
+        description="For missing or partial only: one short question that sends the student back to the right place in their pages without stating what the claim says. For partial, it asks only about missing_part, never for the whole claim again",
     )
     reasoning_gap: Optional[bool] = Field(
         default=None,
