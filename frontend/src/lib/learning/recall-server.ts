@@ -31,6 +31,7 @@ import { recallEvidence, recallIdkEvidence, revealEvidence } from './recall-evid
 import { isDontKnow } from './dont-know'
 import { helpAfterMiss } from './instruction-server'
 import type { MissKind } from '@/lib/tutor/state'
+import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 import { localDay } from './plan'
 import { conceptRecallScores, type ClaimVerdictKind } from './recall-scores'
 import { MAX_RECALL_ANSWER_CHARS, type RecallCard, type RecallFeedback, type RecallState, type RevealedClaim } from './recall-shared'
@@ -56,7 +57,7 @@ export type RecallConcept = {
   id: string
   name: string
   objectiveIndexes: number[]
-  claims: { id: string; text: string; quote: string; page: number | null }[]
+  claims: { id: string; text: string; quote: string; page: number | null; unit: PlaceUnit }[]
 }
 
 export type RecallTarget = {
@@ -93,7 +94,7 @@ export async function loadRecallConcepts(topic: OwnedTopic): Promise<RecallConce
       id: true,
       name: true,
       objectiveIndexes: true,
-      claims: { orderBy: { orderIndex: 'asc' }, select: { id: true, text: true, quote: true, pageStart: true } },
+      claims: { orderBy: { orderIndex: 'asc' }, select: { id: true, text: true, quote: true, pageStart: true, material: { select: { filename: true } } } },
     },
   })
   return rows
@@ -102,7 +103,7 @@ export async function loadRecallConcepts(topic: OwnedTopic): Promise<RecallConce
       id: row.id,
       name: row.name,
       objectiveIndexes: row.objectiveIndexes,
-      claims: row.claims.map((claim) => ({ id: claim.id, text: claim.text, quote: claim.quote, page: claim.pageStart })),
+      claims: row.claims.map((claim) => ({ id: claim.id, text: claim.text, quote: claim.quote, page: claim.pageStart, unit: placeUnit(claim.material.filename) })),
     }))
 }
 
@@ -173,7 +174,7 @@ function revealedClaims(stored: StoredClaim[], lookup: ClaimLookup): RevealedCla
   return stored.flatMap((entry) => {
     const found = lookup.get(entry.claim_id)
     if (!found || entry.verdict === 'covered') return []
-    return [{ claimId: entry.claim_id, conceptName: found.conceptName, text: found.claim.text, quote: found.claim.quote, page: found.claim.page }]
+    return [{ claimId: entry.claim_id, conceptName: found.conceptName, text: found.claim.text, quote: found.claim.quote, page: found.claim.page, unit: found.claim.unit }]
   })
 }
 
@@ -205,6 +206,7 @@ export function buildFeedback(attemptId: string, result: unknown, lookup: ClaimL
         misconception: entry.misconception ?? '',
         sourceQuote: found.claim.quote,
         page: found.claim.page,
+        unit: found.claim.unit,
       })
     }
     if (entry.verdict === 'missing' || entry.verdict === 'partial') {
@@ -325,6 +327,7 @@ export function claimsForGrading(concepts: RecallConcept[]): RecallGradeRequest[
       text: claim.text,
       quote: claim.quote.slice(0, MAX_QUOTE_CHARS),
       ...(claim.page !== null ? { page: claim.page } : {}),
+      ...(claim.page !== null && claim.unit === 'slide' ? { page_unit: 'slide' as const } : {}),
     }))
 }
 

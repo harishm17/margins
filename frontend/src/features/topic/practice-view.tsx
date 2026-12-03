@@ -1,5 +1,6 @@
 'use client'
 
+import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -404,7 +405,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
       {pointer ? (
         <a href={pointer.href} className="underline underline-offset-2">
           Re-read {pointer.conceptName}
-          {pointer.page !== null ? `, p. ${pointer.page}` : ''}
+          {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
         </a>
       ) : null}
     </div>

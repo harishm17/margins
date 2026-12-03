@@ -19,6 +19,7 @@
  * probes are spent. Later gaps get `probesBeforeExplaining(band)` probes: one in band 0, two otherwise.
  */
 
+import type { PlaceUnit } from '@/lib/topics/sources'
 import { probesBeforeExplaining, type Band } from '@/lib/learning/level'
 
 export type Finding = 'incorrect' | 'vague' | 'unsupported_jump' | 'missing_prerequisite' | 'missing'
@@ -78,6 +79,8 @@ export type AssessedClaim = {
   claimId: string
   text: string
   page: number | null
+  /** What the page is counted in (slides for a deck); a page when absent. */
+  unit?: PlaceUnit
   verdict: Verdict
   studentQuote?: string | null
   misconception?: string | null

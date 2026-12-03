@@ -1,5 +1,6 @@
 'use client'
 
+import { pointerText } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, ArrowsClockwise, BookOpen, CaretDown, CheckCircle } from '@phosphor-icons/react/dist/ssr'
@@ -374,7 +375,7 @@ function Pointers({ pointers }: { pointers: NonNullable<SessionView['answered'][
         <React.Fragment key={pointer.conceptId}>
           {position > 0 ? ', ' : null}
           <Link href={pointer.href} className="text-fg underline underline-offset-2">
-            {pointer.page ? (pointers.length > 1 ? `p. ${pointer.page} (${pointer.conceptName})` : `p. ${pointer.page}`) : pointer.conceptName}
+            {pointerText(pointer, pointers.length > 1)}
           </Link>
         </React.Fragment>
       ))}

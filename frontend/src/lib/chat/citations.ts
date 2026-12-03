@@ -1,3 +1,5 @@
+import { formatPages, placeUnit } from '@/lib/topics/sources'
+
 /**
  * Citations on a chat answer.
  *
@@ -88,14 +90,13 @@ export function isPdf(filename: string): boolean {
   return filename.toLowerCase().endsWith('.pdf')
 }
 
-/** "p. 4", "pp. 4-5", or null when the source has no pages (DOCX, PPTX). */
-export function pageLabel(source: Pick<ChatSource, 'pageStart' | 'pageEnd'>): string | null {
+/** "p. 4", "pp. 4-5" ("slide 4", "slides 4-5" for a deck), or null when the source has no places (DOCX). */
+export function pageLabel(source: Pick<ChatSource, 'filename' | 'pageStart' | 'pageEnd'>): string | null {
   if (!source.pageStart) return null
-  if (!source.pageEnd || source.pageEnd === source.pageStart) return `p. ${source.pageStart}`
-  return `pp. ${source.pageStart}-${source.pageEnd}`
+  return formatPages(source.pageStart, source.pageEnd || null, placeUnit(source.filename))
 }
 
-/** "notes.pdf, p. 4" or "slides.pptx, Week 2 > Hashing" or just the file name. */
+/** "notes.pdf, p. 4" or "slides.pptx, slide 4" or "notes.docx, Week 2 > Hashing" or just the file name. */
 export function sourceLabel(source: ChatSource): string {
   const pages = pageLabel(source)
   if (pages) return `${source.filename}, ${pages}`

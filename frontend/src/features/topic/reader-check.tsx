@@ -1,5 +1,6 @@
 'use client'
 
+import { placeUnit } from '@/lib/topics/sources'
 import * as React from 'react'
 import { GradeSaved, gradeLabel, SelfGradeRow } from '@/components/learning/self-grade'
 import { SourceLink } from '@/components/learning/source-link'
@@ -176,7 +177,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
                   In your file
                   {source.pageStart !== null ? (
                     <>
-                      , <SourceLink source={{ materialId, filename, pageStart: pdf ? source.pageStart : null, pageEnd: null }} className="text-caption" />
+                      , <SourceLink source={{ materialId, filename, pageStart: pdf || placeUnit(filename) === 'slide' ? source.pageStart : null, pageEnd: null }} className="text-caption" />
                     </>
                   ) : null}
                 </p>

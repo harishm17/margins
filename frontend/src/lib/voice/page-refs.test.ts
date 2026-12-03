@@ -8,12 +8,13 @@ describe('pageLabel', () => {
     assert.equal(pageLabel(5, null), 'p. 5')
     assert.equal(pageLabel(5, 5), 'p. 5')
     assert.equal(pageLabel(5, 7), 'pp. 5-7')
+    assert.equal(pageLabel(5, 7, 'slide'), 'slides 5-7')
   })
 })
 
 describe('parsePageRefs', () => {
   it('reads single pages in every spelling', () => {
-    for (const text of ['p. 5', 'p.5', 'p 5', 'P. 5', 'page 5', 'Page 5', 'see p. 5 for more']) {
+    for (const text of ['slide 5', 'p. 5', 'p.5', 'p 5', 'P. 5', 'page 5', 'Page 5', 'see p. 5 for more']) {
       assert.deepEqual(parsePageRefs(text), [{ start: 5, end: 5 }], text)
     }
   })

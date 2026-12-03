@@ -1,5 +1,6 @@
 'use client'
 
+import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -654,7 +655,7 @@ function FeedbackView({
               <li key={item.claimId} className="text-small text-fg-2">
                 <span className="block text-caption text-fg-3">
                   {item.conceptName}
-                  {item.page !== null ? ` (p. ${item.page})` : ''}
+                  {item.page !== null ? ` (${formatPages(item.page, null, item.unit)})` : ''}
                 </span>
                 <p className="text-fg">{item.text}</p>
               </li>
@@ -750,7 +751,7 @@ const HELP_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text
 function PointerLink({ pointer, label, testId = 'recall-pointer' }: { pointer: Pointer; label?: string; testId?: string }) {
   // The grader's pointer reads "Look again at p. 5: What does each bucket hold?": the place is the link, the question is plain text.
   const split = label?.match(/^(Look again at [^:]{1,40}):\s+(\S[\s\S]*)$/)
-  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at p. ${pointer.page}` : `Look again at ${pointer.conceptName}`))
+  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${pointer.conceptName}`))
   return (
     <>
       {split ? <span className="mt-1 block">{split[2]}</span> : null}

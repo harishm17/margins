@@ -1,5 +1,6 @@
 'use client'
 
+import { pointerText } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -51,7 +52,7 @@ export function pointerLine(pointers: HelpAfterMiss['pointers']): { conceptId: s
   return pointers.map((pointer) => ({
     conceptId: pointer.conceptId,
     href: pointer.href,
-    text: pointer.page ? (several ? `p. ${pointer.page} (${pointer.conceptName})` : `p. ${pointer.page}`) : pointer.conceptName,
+    text: pointerText(pointer, several),
   }))
 }
 

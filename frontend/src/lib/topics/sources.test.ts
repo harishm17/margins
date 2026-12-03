@@ -29,6 +29,12 @@ test('mergeSources keeps a file without pages once and does not mutate its input
   assert.equal(input[0].pageEnd, 3)
 })
 
+test('a slide deck is cited by slides, other files by pages (production walk 2026-12-03)', () => {
+  assert.equal(sourceText(ref('lecture-3.pptx', 1, 2)), 'lecture-3.pptx, slides 1-2')
+  assert.equal(sourceText(ref('lecture-3.pptx', 4, 4)), 'lecture-3.pptx, slide 4')
+  assert.equal(sourceText(ref('lecture-3.pdf', 1, 2)), 'lecture-3.pdf, pp. 1-2')
+})
+
 test('parseSources reads the stored snake_case shape and drops entries without a file', () => {
   assert.deepEqual(
     parseSources([

@@ -5,7 +5,7 @@ import type { ClaimVerdictKind } from '@/lib/learning/recall-scores'
 /** The body of POST /grade/recall (ai-service RecallGradeRequest). */
 export type RecallGradeRequest = {
   prompt: string
-  claims: { id: string; concept_id: string; concept_name: string; text: string; quote: string; page?: number }[]
+  claims: { id: string; concept_id: string; concept_name: string; text: string; quote: string; page?: number; page_unit?: 'slide' }[]
   answer: string
   user_id: string
   project_id: string

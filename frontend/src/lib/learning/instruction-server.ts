@@ -12,13 +12,14 @@ import { instructionInput } from './instruction'
 import type { Db } from './mastery'
 import { loadTopicLearningState, recallGapConcepts } from './next-activity-server'
 import { reviewSessionHref } from './review-links'
+import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 
 /** Where a surface shows the help: the practice step shows an easier problem; the others a worked example. */
 export type HelpSurface = 'practice' | 'recall' | 'quiz' | 'review' | 'drill' | 'voice' | 'map' | 'warmup' | 'exam'
 
 export type HelpAfterMiss = {
   /** One per concept: its first claim, as a link that opens the reader there (and records a `pointer` instruction event). */
-  pointers: { conceptId: string; conceptName: string; page: number | null; chunkId: string | null; href: string }[]
+  pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string | null; href: string }[]
   /** The gap explainer covering these concepts, when one exists or can be made. */
   explainer: { href: string; ready: boolean } | null
   /** Only for a concept in band 0, or one that has failed twice in a row. */
@@ -53,10 +54,10 @@ export async function helpAfterMiss(
   const claims = await db.conceptClaim.findMany({
     where: { conceptId: { in: known } },
     orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
-    select: { conceptId: true, chunkId: true, pageStart: true },
+    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
   })
-  const first = new Map<string, { chunkId: string | null; page: number | null }>()
-  for (const claim of claims) if (!first.has(claim.conceptId)) first.set(claim.conceptId, { chunkId: claim.chunkId, page: claim.pageStart })
+  const first = new Map<string, { chunkId: string | null; page: number | null; unit: PlaceUnit }>()
+  for (const claim of claims) if (!first.has(claim.conceptId)) first.set(claim.conceptId, { chunkId: claim.chunkId, page: claim.pageStart, unit: placeUnit(claim.material.filename) })
 
   // An idea with no claim left (its file was deleted) has no page to point at: it is skipped, not pointed at nothing.
   const pointers = known.filter((conceptId) => first.has(conceptId)).map((conceptId) => {
@@ -66,6 +67,7 @@ export async function helpAfterMiss(
       conceptId,
       conceptName: concept.name,
       page: claim.page,
+      unit: claim.unit,
       chunkId: claim.chunkId,
       href: `${topicBase(topic.projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(conceptId)}${claim.chunkId ? `#chunk-${claim.chunkId}` : ''}`,
     }
