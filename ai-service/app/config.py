@@ -195,8 +195,9 @@ class Settings(BaseSettings):
     # the API key is shared, so this is the ceiling on the day's bill. 0 turns it off (not in production).
     GLOBAL_DAILY_LLM_BUDGET_USD: float = 40.00
     # An account under 24 hours old (by its spend_key's first_seen_at) may spend this much per UTC day instead of
-    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production).
-    FIRST_DAY_LLM_BUDGET_USD: float = 4.00
+    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production). Set from what a first day
+    # costs: topic finding, four topics opened (about $1.04 each) and some Ask turns (docs/design/DECISIONS.md, 2026-12-03).
+    FIRST_DAY_LLM_BUDGET_USD: float = 6.00
     # The share of GLOBAL_DAILY_LLM_BUDGET_USD kept for accounts older than GLOBAL_RESERVE_MIN_AGE_DAYS: a younger
     # account is refused once the day's global spend reaches (1 - share) of the cap.
     GLOBAL_RESERVE_SHARE: float = 0.25
