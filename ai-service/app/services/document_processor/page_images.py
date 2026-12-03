@@ -30,9 +30,13 @@ MAX_PNG_BYTES = 3 * 1024 * 1024
 JPEG_QUALITY = 85
 
 # Fonts the maths of a typeset page is set in (TeX's math italic, symbol and extension fonts, AMS symbols, Office's and
-# STIX's maths fonts). Plain text fonts (Computer Modern Roman) and `Symbol`, which Word uses for bullets, are not.
+# STIX's maths fonts). Plain text fonts are not: Computer Modern Roman, `Symbol` (Word's bullets), and the text faces of
+# families that also have a maths face (STIX Two Text sets many journals' body text, Euclid Circular is a sans), so
+# those families match only by their maths names (STIXTwoMath, XITSMath and Euclid Math by "Math").
 _MATH_FONT = re.compile(
-    r"(CMMI|CMSY|CMEX|CMBSY|MSAM|MSBM|MTMI|MTSY|MTEX|MT-?Extra|MathematicalPi|Math|STIX|XITS|Euclid|MathJax|Asana)", re.IGNORECASE
+    r"(CMMI|CMSY|CMEX|CMBSY|MSAM|MSBM|MTMI|MTSY|MTEX|MT-?Extra|MathematicalPi|Math|"
+    r"STIXSize|STIXIntegrals|STIXNonUnicode|STIXVariants|Euclid-?(?:Symbol|Extra|Fraktur)|Asana)",
+    re.IGNORECASE,
 )
 # Characters from the maths blocks: operators, supplemental operators, miscellaneous maths symbols, plus ± × ÷.
 _MATH_SYMBOLS = re.compile("[∀-⋿⨀-⫿⟀-⟯±×÷]")

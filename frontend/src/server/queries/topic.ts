@@ -188,7 +188,7 @@ export const getTopicPage = cache(async function getTopicPage(
   // Concepts that finished after the overview was last opened: convert this topic now, so the path and the explainer gate are right from the first view.
   if (!hidden) await convertTopicIfDue(userId, courseId, topicId, { timeZone: await getTimeZone() }).catch((error) => logServerError('Topic conversion failed', error))
 
-  const [contentRows, quizRows, attemptRows, jobRows, structureRow, sourceRows, practiceRows, learningState, waitingQuizzes, effortIntro] = await Promise.all([
+  const [contentRows, quizRows, attemptRows, jobRows, structureRow, sourceRows, practiceRows, learningState, waitingQuizzes, effortIntro, warmupRows] = await Promise.all([
     prisma.topicContent.findMany({
       where: { topicId },
       select: { id: true, contentType: true, contentData: true, metadata: true, updatedAt: true },
@@ -223,6 +223,7 @@ export const getTopicPage = cache(async function getTopicPage(
     loadTopicLearningState({ userId, topicId }),
     getWaitingQuizzes(userId, topicId),
     prisma.user.findUnique({ where: { id: userId }, select: { seenEffortIntroAt: true } }),
+    prisma.topicQuiz.findMany({ where: { topicId, kind: 'warmup' }, select: { id: true } }),
   ])
 
   const unit = shellTopic.unitId ? (course.units.find((item) => item.id === shellTopic.unitId) ?? null) : null
@@ -341,10 +342,15 @@ export const getTopicPage = cache(async function getTopicPage(
     Object.keys(failures).length === 0 &&
     (nextWithHref.kind === 'start' || preparingConcepts || (await preparationInFlight(topicId)))
 
-  // Per content type, so a client following several jobs at once can tell which one's content has landed.
+  // Per job content type (the last part of a job's target key), so a client following several jobs at once can tell
+  // which one's content has landed. The preparation jobs count too: the warm-up writes a bank of its own, the concepts
+  // job the topic's concepts.
   const contentVersions: Record<string, string> = {}
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort().join('|')
   for (const row of contentRows) contentVersions[row.contentType] = String(row.updatedAt.getTime())
-  contentVersions[CONTENT_TYPE_BY_KIND.quiz] = quizRows.map((row) => row.id).sort().join('|')
+  contentVersions[CONTENT_TYPE_BY_KIND.quiz] = ids(quizRows)
+  contentVersions.warmup = ids(warmupRows)
+  contentVersions.concepts = ids(learningState.concepts)
 
   return {
     course: { id: course.id, name: course.name },

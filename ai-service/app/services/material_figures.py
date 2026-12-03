@@ -12,8 +12,10 @@ If the transaction fails, `discard_figures` removes the objects step 1 wrote; th
 backstop (it counts every `material_figures.storage_path` as known, and anything else under a user's folder as an
 orphan after its grace period).
 
-Deleting a material, a course or an account needs nothing here: the rows go with the material (ON DELETE CASCADE) and
-the figures folder is queued with the file (see frontend/src/lib/materials/references.ts).
+Deleting a material, a course or an account needs nothing here: the rows go with the material (ON DELETE CASCADE). The
+web app queues a deleted file's figure paths with it, read under a lock on the material row so a chunk job committing
+new rows meanwhile is waited for (or fails on the deleted row and discards its images), and a deleted course's or
+account's folder whole (frontend/src/lib/materials/references.ts).
 """
 import logging
 import uuid
