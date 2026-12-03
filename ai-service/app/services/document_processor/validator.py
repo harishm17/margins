@@ -42,7 +42,7 @@ class ValidationResult(BaseModel):
     status: str  # 'valid' or 'invalid'
     notes: str
     page_count: Optional[int] = None
-    # Pages the chunk job will read from their images (a scan page, or a typed page with maths, tables or figures),
+    # Pages the chunk job will read from their images (a scan page, or a typed page with maths or a table),
     # within `VISION_MAX_PAGES`. Reading them is most of the time a file takes, so the upload estimate is built on it.
     image_pages: Optional[int] = None
     has_text: bool = False
