@@ -134,7 +134,7 @@ export function NodePanel({
       <p className="mt-1 text-small text-fg-2">{words.reason}</p>
       {panel.misconception ? (
         <InlineAlert className="mt-3" tone="warning" icon={<WarningCircle />}>
-          A wrong idea is on record: {panel.misconception}
+          A wrong idea is on record: <MathText>{panel.misconception}</MathText>
         </InlineAlert>
       ) : null}
 

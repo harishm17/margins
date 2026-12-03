@@ -121,3 +121,15 @@ export function pointerText(pointer: { page: number | null; unit: PlaceUnit; con
   const place = formatPages(pointer.page, null, pointer.unit)
   return several ? `${place} (${pointer.conceptName})` : place
 }
+
+/**
+ * The "Where to look" pointers that say something the card does not already: the card of a missed question ends with
+ * "From lecture1.pdf, p. 2", so a pointer to p. 2 would give the same place twice. A pointer with no page names its idea
+ * instead of a place, so it stays.
+ */
+export function pointersNotShown<P extends { page: number | null }>(pointers: readonly P[], shown: readonly SourceRef[] | undefined): P[] {
+  const ranges = (shown ?? []).filter((source) => source.pageStart !== null)
+  return pointers.filter(
+    (pointer) => pointer.page === null || !ranges.some((source) => pointer.page! >= source.pageStart! && pointer.page! <= (source.pageEnd ?? source.pageStart!))
+  )
+}

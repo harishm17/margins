@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parsePracticeProblems, parseSolvedExamples } from '@/features/topic/content'
-import { formatPages, fromLabel, fromLine, mergeSources, parseSources, sourceText, type SourceRef } from './sources'
+import { formatPages, fromLabel, fromLine, mergeSources, parseSources, pointersNotShown, sourceText, type SourceRef } from './sources'
 
 const ref = (filename: string, pageStart: number | null, pageEnd: number | null, materialId: string | null = 'm1'): SourceRef => ({
   materialId,
@@ -98,4 +98,14 @@ test('practice steps carry their options and tolerance', () => {
   assert.equal(count.tolerance, 0.005)
   assert.deepEqual(count.options, [])
   assert.equal(name.tolerance, null)
+})
+
+test('a pointer to a place the card already shows is left out, one to another place or with no page stays (production walk 2026-12-03)', () => {
+  const pointers = [
+    { conceptId: 'a', page: 2 },
+    { conceptId: 'b', page: 9 },
+    { conceptId: 'c', page: null },
+  ]
+  assert.deepEqual(pointersNotShown(pointers, [ref('lecture-1.pdf', 1, 3)]).map((p) => p.conceptId), ['b', 'c'])
+  assert.deepEqual(pointersNotShown(pointers, undefined).map((p) => p.conceptId), ['a', 'b', 'c'])
 })
