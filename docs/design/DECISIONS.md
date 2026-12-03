@@ -404,3 +404,13 @@ The walkthrough's Ask check (A3, 2026-11-09) found that a follow-up was searched
 **Alternative not taken: the Ask router writes the follow-up as a whole question.** Version 7 of the plan had the routing call, which already reads the conversation, write the search. It changes the router's prompt (a recording before merge and more output on every follow-up), searches with the bare message whenever the router times out, and makes a turn opened from a topic wait for routing before its second search. The merged search found every follow-up with none of that. Kept on the branch `a4-router-rewrite` should real conversations show follow-ups the merge misses: a pronoun far back in a long thread, or a switch the earlier messages pull away from.
 
 **Cost if wrong.** One more local search on each follow-up; a question on a new topic shares its excerpts with the earlier topic's (4.3 of its own passages in 12 against 5.0 alone).
+
+## The first-day allowance (2026-12-03)
+
+**$6 on an account's first day, up from $4.** The $4 was set before the cost of opening a topic was measured. Opening a topic writes its concepts, warm-up, notes, both example sets and the quiz, about $1.04 at today's prices (FINDINGS 58). A first day that does what the app is for (finding the topics, then four topics opened, some review items and twenty or thirty Ask turns) costs about $0.15 + $4.16 + $0.30 + $0.60, about $5.20. At $4 the fourth topic is refused partway. A mock exam (about $1.28) is left for the second day, when the allowance is the usual $8.
+
+The first-day figure is not what limits a wave of new accounts: the global reserve does. Accounts under seven days old are refused once the day's global spend reaches 75% of $40, so new accounts together spend at most $30 a day whatever each one's own allowance is. Cost if wrong: a few new accounts on one day reach that $30 a little sooner.
+
+## Voice: "next" fetches the next question before the coach speaks (2026-12-03)
+
+After a graded answer, a "next" (said, typed, or sent by the Next question button) runs `get_next_question` in oral quiz, or `next_claim` in guided reading, before the coach model is called, and the coach gets the result as the app's step. Moving on is one model call, and it no longer depends on the coach choosing the tool. Before the answer has its verdict, a "next" goes to the coach as before, because `get_next_question` would serve the same question. Teach-back is left to the coach: its next idea follows the explanation's grade, which the coach is already given. This replaces the "Left for the step that moves the coach's fixed turns into the app" line of the voice screen decision above for the move itself; the coach still words the question.
