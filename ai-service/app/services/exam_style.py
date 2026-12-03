@@ -25,7 +25,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, ExamStyleProfileV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.file_order import file_order_sql
+from app.services.file_order import MATERIALS_FILE_ORDER
 
 logger = logging.getLogger(__name__)
 
@@ -356,7 +356,7 @@ async def project_style_profile(project_id: str) -> Optional[Dict[str, Any]]:
         f"""
         SELECT style_profile FROM materials
         WHERE project_id = $1 AND role = 'exam' AND validation_status = 'valid' AND style_profile IS NOT NULL
-        ORDER BY {file_order_sql('')}
+        ORDER BY {MATERIALS_FILE_ORDER}
         """,
         project_id,
     )

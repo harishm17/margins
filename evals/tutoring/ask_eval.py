@@ -156,7 +156,7 @@ def install_course(scenarios: Dict[str, Dict[str, Any]]):
     async def allowance(user_id):
         return Allowance(limit_usd=None, used_usd=0.0, resets_at=datetime.datetime.now(datetime.timezone.utc))
 
-    async def retrieve(project_id, question, topic_id):
+    async def retrieve(project_id, question, topic_id, history=()):
         return chunks_of(scenario_of(project_id))
 
     async def concept_names(project_id, topic_id, chunk_ids=()):

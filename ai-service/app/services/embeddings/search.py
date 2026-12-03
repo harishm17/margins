@@ -19,7 +19,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.db.connection import execute_in_transaction, execute_query
 from app.services.embeddings.generator import generate_query_embedding
-from app.services.file_order import file_order_sql, row_file_place
+from app.services.file_order import FILE_ORDER, row_file_place
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +286,7 @@ async def _fulltext_leg(
           AND m.validation_status = 'valid'
           AND mc.search_vector @@ q.query
           {filter_sql}
-        ORDER BY text_rank DESC, {file_order_sql()}, mc.chunk_index
+        ORDER BY text_rank DESC, {FILE_ORDER}, mc.chunk_index
         LIMIT {int(pool_size)}
     """
     rows = await execute_query(sql, *params)

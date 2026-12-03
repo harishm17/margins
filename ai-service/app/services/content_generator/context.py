@@ -31,7 +31,7 @@ from app.services.embeddings.topic_mapping import ensure_topic_mappings
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
-from app.services.file_order import file_order_sql
+from app.services.file_order import FILE_ORDER
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ async def _primary_chunks(topic_id: str) -> tuple[List[Dict[str, Any]], int]:
         JOIN materials m ON m.id = ts.material_id
         WHERE ts.topic_id = $1 AND ts.role = 'primary'
           AND m.validation_status = 'valid' AND m.role <> ALL($2::text[])
-        ORDER BY {file_order_sql()}, ts.chunk_index_start
+        ORDER BY {FILE_ORDER}, ts.chunk_index_start
         """,
         topic_id,
         list(NON_CONTENT_ROLES),
@@ -135,7 +135,7 @@ async def _primary_chunks(topic_id: str) -> tuple[List[Dict[str, Any]], int]:
         + f"""
         JOIN unnest($1::text[], $2::int[], $3::int[]) AS s(material_id, first_index, last_index)
           ON s.material_id = mc.material_id AND mc.chunk_index BETWEEN s.first_index AND s.last_index
-        ORDER BY {file_order_sql()}, mc.chunk_index
+        ORDER BY {FILE_ORDER}, mc.chunk_index
         """,
         [row["material_id"] for row in sources],
         [row["chunk_index_start"] for row in sources],
@@ -219,7 +219,7 @@ async def _mapped_chunks(topic_id: str, limit: int) -> List[Dict[str, Any]]:
         JOIN material_chunks mc ON tcm.chunk_id = mc.id
         JOIN materials m ON mc.material_id = m.id
         WHERE tcm.topic_id = $1 AND m.role <> ALL($3::text[])
-        ORDER BY tcm.relevance_score DESC, {file_order_sql()}, mc.chunk_index
+        ORDER BY tcm.relevance_score DESC, {FILE_ORDER}, mc.chunk_index
         LIMIT $2
         """,
         topic_id,

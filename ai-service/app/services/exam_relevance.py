@@ -34,7 +34,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import ExamTopicMap, ExamTopicMapV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.file_order import file_order_sql
+from app.services.file_order import FILE_ORDER
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
         FROM materials m
         JOIN material_chunks mc ON mc.material_id = m.id
         WHERE m.project_id = $1 AND m.role = 'exam' AND m.validation_status = 'valid'
-        ORDER BY {file_order_sql()}, mc.chunk_index
+        ORDER BY {FILE_ORDER}, mc.chunk_index
         """,
         project_id,
     )
