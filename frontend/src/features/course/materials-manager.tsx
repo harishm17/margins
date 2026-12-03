@@ -45,11 +45,11 @@ import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
 import { Tooltip } from '@/components/ui/tooltip'
-import { stageLabel, useElapsed } from '@/components/ui/job-status'
+import { stageLabel, useClockSecond, useElapsed } from '@/components/ui/job-status'
 import { useJob } from '@/features/jobs/use-job'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { track as trackEvent } from '@/lib/analytics/track'
-import { estimateWords, readSecondsFor, secondsLeft, type ReadTimeModel } from '@/lib/jobs/estimate'
+import { estimateWords, readSecondsFor, secondsLeft, type ReadPace, type ReadTimeModel } from '@/lib/jobs/estimate'
 import { formatBytes, formatElapsed, pluralize } from '@/lib/format'
 import { isMaterialRole, MATERIAL_ROLES, ROLE_LABELS, roleBadgeLabel, roleForCategory, type MaterialRole } from '@/lib/materials/role'
 import { UploadAbortedError, uploadMaterial } from '@/lib/uploads/upload-file'
@@ -181,9 +181,34 @@ function pipelineIndex(stage: string | null | undefined, jobType?: string): numb
 }
 
 /**
+ * The pace of the image read as the student watches it: from the first count seen to the latest change, the pages read
+ * and the seconds they took. It starts again after a hold for the AI and on a new count, so the queue, the check and a
+ * hold never count. Null until a page has been seen read.
+ */
+function useReadPace(imageRead: { done: number; total: number } | null, waiting: boolean): ReadPace | null {
+  const now = useClockSecond(imageRead !== null && !waiting)
+  type Seen = { done: number; at: number }
+  const [seen, setSeen] = React.useState<{ total: number; first: Seen; latest: Seen } | null>(null)
+  if (imageRead === null || waiting || now === null) {
+    if (seen !== null) setSeen(null)
+    return null
+  }
+  if (seen === null || seen.total !== imageRead.total || imageRead.done < seen.latest.done) {
+    const first = { done: imageRead.done, at: now }
+    setSeen({ total: imageRead.total, first, latest: first })
+    return null
+  }
+  const latest = imageRead.done > seen.latest.done ? { done: imageRead.done, at: now } : seen.latest
+  if (latest !== seen.latest) setSeen({ ...seen, latest })
+  const pages = latest.done - seen.first.done
+  return pages > 0 ? { pages, seconds: latest.at - seen.first.at } : null
+}
+
+/**
  * A file being read: the current phase with its position ("step 2 of 3"), three segments for the
  * phases, the time so far and the usual time for a file with this many pages to read from images (or, while those are read,
- * the time left at its own pace; before the check has counted them, no figure). The block keeps the height of a finished row's
+ * the time left at the pace seen on this file, or at the usual time per page until a page is seen read; before the check has
+ * counted them, no figure). The block keeps the height of a finished row's
  * status, so nothing below it moves when the file is ready. While the file's job is held for the AI (`waiting`) there is no
  * time at all: it waits for the reset or for the outage to end, and the label says which.
  */
@@ -213,7 +238,8 @@ function PipelineStatus({
   const elapsed = waiting ? null : ticking
   const current = PIPELINE[index]
   const typicalSeconds = !waiting && model && imagePages !== null ? readSecondsFor(model, imagePages) : null
-  const left = imageRead && elapsed !== null ? secondsLeft(imageRead.done, imageRead.total, elapsed) : null
+  const pace = useReadPace(imageRead ?? null, waiting)
+  const left = imageRead && !waiting ? secondsLeft(imageRead.total - imageRead.done, pace, model) : null
   return (
     <div aria-live="polite" className="min-h-[38px]">
       <StatusText icon={<Spinner className="text-accent" />}>

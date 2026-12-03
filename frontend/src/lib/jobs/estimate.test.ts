@@ -29,13 +29,17 @@ test('too few finished files give no model rather than a guess', () => {
   assert.equal(fitReadTime([]), null)
 })
 
-test('seconds left follow the pages left at the pace so far', () => {
-  const table: [number, number, number, number | null][] = [
-    // done, total, elapsed seconds, left
-    [0, 40, 12, null],
-    [10, 40, 30, 90],
-    [39, 40, 60, 2],
-    [40, 40, 90, null],
+test('seconds left follow the pace seen on the file, then the usual time per page', () => {
+  const usual = { fixedSeconds: 8, secondsPerImagePage: 4 }
+  const table: [string, number, { pages: number; seconds: number } | null, typeof usual | null, number | null][] = [
+    // case, pages left, pace seen, model, seconds left
+    ['seen pace', 30, { pages: 10, seconds: 30 }, usual, 90],
+    ['one page left', 1, { pages: 39, seconds: 78 }, usual, 2],
+    // An hour-long hold before the read must not stretch the estimate: the pace counts only pages seen read.
+    ['nothing seen yet: usual per page', 30, null, usual, 120],
+    ['no page seen in a whole second yet', 30, { pages: 3, seconds: 0 }, usual, 120],
+    ['nothing known', 30, null, null, null],
+    ['nothing left', 0, { pages: 40, seconds: 90 }, usual, null],
   ]
-  for (const [done, total, elapsed, left] of table) assert.equal(secondsLeft(done, total, elapsed), left, `${done} of ${total}`)
+  for (const [name, pagesLeft, seen, model, left] of table) assert.equal(secondsLeft(pagesLeft, seen, model), left, name)
 })

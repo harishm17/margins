@@ -111,24 +111,36 @@ export type MaterialsData = {
 
 const ESTIMATE_WINDOW_DAYS = 45
 
-/** Check and read times of recently finished files, with their pages read from images, for the "usually about" line. Nothing about whose they are. */
+/**
+ * Check and read times of recently finished files, with their pages read from images, for the "usually about" line. Nothing
+ * about whose they are. A job's time runs from its first claim (`startedAt`) to its end, so the queue before it is not
+ * counted, and only jobs that finished on their first attempt count, so a retry's failed attempt and wait are not either
+ * (both were counted before; found in review, 2026-12-03). A hold for the AI gives its attempt back and leaves no mark on a
+ * finished row, so a held job can still count: holds are rare, and the median fit keeps one long file from bending it.
+ */
 async function readTimeModel(): Promise<ReadTimeModel | null> {
   const since = new Date(Date.now() - ESTIMATE_WINDOW_DAYS * 24 * 60 * 60 * 1000)
   const finished = await prisma.processingJob.findMany({
-    where: { jobType: { in: ['validate_material', 'chunk_material'] }, status: 'completed', completedAt: { gte: since } },
+    where: {
+      jobType: { in: ['validate_material', 'chunk_material'] },
+      status: 'completed',
+      completedAt: { gte: since },
+      startedAt: { not: null },
+      attemptCount: 1,
+    },
     orderBy: { completedAt: 'desc' },
     take: 200,
-    select: { jobType: true, createdAt: true, completedAt: true, inputData: true },
+    select: { jobType: true, startedAt: true, completedAt: true, inputData: true },
   })
-  // Per file: the check and the read, one after the other. A file counts only with both finished.
+  // Per file: the check and the read, one after the other, from the file's newest run of each (the jobs come newest first,
+  // so an older run of a file read again never replaces it). A file counts only with both finished.
   const byFile = new Map<string, { validate?: number; chunk?: number }>()
   for (const job of finished) {
     const materialId = jobMaterialId(job.inputData)
-    if (!materialId || !job.completedAt) continue
+    if (!materialId || !job.completedAt || !job.startedAt) continue
     const entry = byFile.get(materialId) ?? {}
-    const ms = job.completedAt.getTime() - job.createdAt.getTime()
-    if (job.jobType === 'validate_material') entry.validate = ms
-    else entry.chunk = ms
+    const key = job.jobType === 'validate_material' ? 'validate' : 'chunk'
+    if (entry[key] === undefined) entry[key] = job.completedAt.getTime() - job.startedAt.getTime()
     byFile.set(materialId, entry)
   }
   const complete = [...byFile].filter(([, entry]) => entry.validate !== undefined && entry.chunk !== undefined)

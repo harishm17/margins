@@ -75,13 +75,18 @@ const subscribeToClock = (callback: () => void) => {
   return () => clearInterval(timer)
 }
 
-/** Seconds since `since`, ticking once a second while `running`. Null on the server. */
-export function useElapsed(since: JobStatusProps['since'], running: boolean): number | null {
-  const second = React.useSyncExternalStore(
+/** The current whole second, ticking while `running`. Null on the server. */
+export function useClockSecond(running: boolean): number | null {
+  return React.useSyncExternalStore(
     running ? subscribeToClock : () => () => {},
     () => Math.floor(Date.now() / 1000),
     () => null
   )
+}
+
+/** Seconds since `since`, ticking once a second while `running`. Null on the server. */
+export function useElapsed(since: JobStatusProps['since'], running: boolean): number | null {
+  const second = useClockSecond(running)
   if (!running || since === null || since === undefined || second === null) return null
   return Math.max(0, second - new Date(since).getTime() / 1000)
 }

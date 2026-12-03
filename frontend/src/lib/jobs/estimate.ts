@@ -54,13 +54,20 @@ export function readSecondsFor(model: ReadTimeModel, imagePages: number): number
   return roundSeconds(model.fixedSeconds + model.secondsPerImagePage * Math.max(0, imagePages))
 }
 
+/** Pages seen read from images while the student watched, and the seconds those pages took. */
+export type ReadPace = { pages: number; seconds: number }
+
 /**
- * Seconds still to go while pages are read from images, "done of total": the pages left at the pace this file
- * has kept so far (the time so far counts the check too, so early on this errs long). Null before the first page.
+ * Seconds still to go while pages are read from images: the pages left at the pace seen on this file, or, before a page
+ * has been seen read, at the usual time per page. The pace counts only time while pages were being read, never the
+ * queue, the check or a hold for the AI (an earlier pace measured from the upload counted all three; found in review,
+ * 2026-12-03). Null when neither pace is known or nothing is left.
  */
-export function secondsLeft(done: number, total: number, elapsedSeconds: number): number | null {
-  if (done <= 0 || total <= done || elapsedSeconds <= 0) return null
-  return roundSeconds((elapsedSeconds / done) * (total - done))
+export function secondsLeft(pagesLeft: number, seen: ReadPace | null, model: ReadTimeModel | null): number | null {
+  if (pagesLeft <= 0) return null
+  if (seen && seen.pages > 0 && seen.seconds > 0) return roundSeconds((seen.seconds / seen.pages) * pagesLeft)
+  if (model && model.secondsPerImagePage > 0) return roundSeconds(model.secondsPerImagePage * pagesLeft)
+  return null
 }
 
 /** "a few seconds", "about 20 seconds", "about a minute", "about 2 minutes". */
