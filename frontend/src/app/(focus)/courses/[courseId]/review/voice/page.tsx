@@ -8,7 +8,8 @@ import { VoiceFocus } from '@/features/voice/voice-focus'
 import { getCourseShell } from '@/server/queries/courses'
 import { describeSprintTopics, getSprintTopics } from '@/server/queries/voice'
 import { requireUser } from '@/server/session'
-import { sprintPreview, voiceQuizStatus } from '@/lib/voice/drill-pack'
+import { sprintPreview } from '@/lib/voice/drill-pack'
+import { voiceQuizStatus } from '@/lib/voice/question-supply'
 
 export const metadata: Metadata = { title: 'Voice practice' }
 

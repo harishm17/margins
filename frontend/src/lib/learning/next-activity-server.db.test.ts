@@ -181,7 +181,7 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   assert.equal(sa.needsInstruction, true)
   assert.ok(sa.lastFailAt)
   assert.equal(sa.hasCard, true)
-  assert.deepEqual(sa.firstClaim, { page: 3, chunkId: 'chunk-1' })
+  assert.deepEqual(sa.firstClaim, { page: 3, unit: 'page', chunkId: 'chunk-1' })
   assert.equal(sb.needsInstruction, false)
   assert.equal(sb.firstClaim, null)
   assert.equal(sb.latestGroupGoodToday, true)

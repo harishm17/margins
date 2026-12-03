@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { prisma } from '@/lib/db/prisma'
 import { getCourseShell } from '@/server/queries/courses'
 import { healthReadiness } from '@/lib/project-health'
-import { voiceQuestionSupply } from '@/lib/voice/drill-pack'
+import { voiceQuestionSupply } from '@/lib/voice/question-supply'
 import {
   apiInternal,
   apiNotFound,

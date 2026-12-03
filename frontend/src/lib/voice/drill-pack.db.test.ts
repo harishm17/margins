@@ -8,11 +8,13 @@ import assert from 'node:assert/strict'
 type Prisma = typeof import('@/lib/db/prisma').prisma
 let prisma: Prisma
 let pack: typeof import('./drill-pack')
+let supply: typeof import('./question-supply')
 let available = false
 
 before(async () => {
   ;({ prisma } = await import('@/lib/db/prisma'))
   pack = await import('./drill-pack')
+  supply = await import('./question-supply')
   available = await prisma.$queryRaw`SELECT 1 FROM topics LIMIT 1`.then(
     () => true,
     () => false
@@ -84,8 +86,8 @@ dbTest('Quiz me status: a typeset quiz is ready, notes alone are not "ready" but
   const working = await make('Arithmetic', 2)
   await prisma.topicContent.create({ data: { topicId: working.id, contentType: 'topic_quiz', contentData: { questions: [{ question_type: 'numerical', question_text: 'How many?', correct_answer: 4 }] } } })
 
-  assert.deepEqual(await pack.voiceQuizStatus([typeset.id], user.id), { state: 'ready' })
-  assert.deepEqual(await pack.voiceQuizStatus([notesOnly.id], user.id), { state: 'writes' })
-  assert.deepEqual(await pack.voiceQuizStatus([working.id], user.id), { state: 'missing', reason: 'not_speakable', total: 1 })
-  assert.deepEqual(await pack.voiceQuizStatus([], user.id), { state: 'missing', reason: 'no_quiz', total: 0 })
+  assert.deepEqual(await supply.voiceQuizStatus([typeset.id], user.id), { state: 'ready' })
+  assert.deepEqual(await supply.voiceQuizStatus([notesOnly.id], user.id), { state: 'writes' })
+  assert.deepEqual(await supply.voiceQuizStatus([working.id], user.id), { state: 'missing', reason: 'not_speakable', total: 1 })
+  assert.deepEqual(await supply.voiceQuizStatus([], user.id), { state: 'missing', reason: 'no_quiz', total: 0 })
 })
