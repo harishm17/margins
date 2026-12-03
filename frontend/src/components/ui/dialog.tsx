@@ -5,6 +5,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from '@phosphor-icons/react/dist/ssr'
 import { cn } from '@/lib/utils'
 import { IconButton } from './icon-button'
+import { useReturnFocus } from './return-focus'
 
 export const Dialog = DialogPrimitive.Root
 export const DialogClose = DialogPrimitive.Close
@@ -30,14 +31,17 @@ export function DialogOverlay({ className, ...props }: React.ComponentProps<type
   )
 }
 
-/** Centered, 440 / 560 / 720 wide. Escape closes; focus is trapped and returned by Radix. */
+/** Centered, 440 / 560 / 720 wide. Escape closes; focus is trapped by Radix and returned to what opened it (return-focus.ts). */
 export function DialogContent({
   className,
   children,
   size = 'md',
   hideClose,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: DialogContentProps) {
+  const returnFocus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus)
   return (
     <DialogPrimitive.Portal>
       <DialogOverlay />
@@ -50,6 +54,7 @@ export function DialogContent({
           className
         )}
         {...props}
+        {...returnFocus}
       >
         {children}
         {hideClose ? null : (

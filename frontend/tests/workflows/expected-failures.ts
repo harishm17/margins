@@ -75,7 +75,6 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF10.touch-targets-ipad': { fixedBy: 'deferred 14', finding: '41' }, // the menu button 34x34, the course's action links 34 px tall, radio chips 30 px: touch sizes are keyed to phone width
   'WF10.cut-off-text-ipad': { fixedBy: 'deferred 14', finding: '20, 43, 87' }, // topic names clamped on the course page, plan items cut with an ellipsis
   'WF10.cut-off-text-phone': { fixedBy: 'deferred 14', finding: '20, 43' }, // the same, and "and 1 more task" plan rows
-  'WF10.palette-focus-returns': { fixedBy: 'deferred 14', finding: '100' }, // closing the command palette leaves the focus on the page
 
   // WF12, deletion
   'WF12.course-references-cleared': { fixedBy: 'deferred 17', finding: '101' }, // the course's Ask and practice tutor states stay: TutorState has no course key

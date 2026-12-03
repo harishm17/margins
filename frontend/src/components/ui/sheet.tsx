@@ -6,6 +6,7 @@ import { X } from '@phosphor-icons/react/dist/ssr'
 import { cn } from '@/lib/utils'
 import { DialogOverlay } from './dialog'
 import { IconButton } from './icon-button'
+import { useReturnFocus } from './return-focus'
 
 export const Sheet = DialogPrimitive.Root
 export const SheetClose = DialogPrimitive.Close
@@ -57,10 +58,13 @@ export function SheetContent({
   children,
   side = 'right',
   hideClose,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: SheetContentProps) {
   const ref = React.useRef<HTMLDivElement>(null)
   const closeRef = React.useRef<HTMLButtonElement>(null)
+  const returnFocus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus)
 
   return (
     <DialogPrimitive.Portal>
@@ -81,6 +85,7 @@ export function SheetContent({
           className
         )}
         {...props}
+        {...returnFocus}
       >
         {side === 'right' ? (
           <DragHandle contentRef={ref} onDismiss={() => closeRef.current?.click()} />

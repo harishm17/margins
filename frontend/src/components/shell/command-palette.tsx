@@ -28,6 +28,7 @@ import {
 } from '@phosphor-icons/react/dist/ssr'
 import { DialogOverlay } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
+import { useReturnFocus } from '@/components/ui/return-focus'
 import { Kbd, KeyHint } from '@/components/ui/kbd'
 import { cn } from '@/lib/utils'
 import { paletteFilter, paletteItem } from './palette-search'
@@ -282,6 +283,8 @@ function PaletteBody() {
 export function CommandPalette() {
   const { paletteOpen, setPaletteOpen } = useShell()
   const pathname = usePathname()
+  // Opened from the keyboard, it has no trigger for Radix to give the focus back to.
+  const returnFocus = useReturnFocus()
   React.useEffect(() => {
     const topicId = /^\/courses\/[^/]+\/topics\/([^/]+)/.exec(pathname)?.[1]
     if (topicId) rememberId(`topic:${topicId}`)
@@ -291,6 +294,7 @@ export function CommandPalette() {
       <DialogPrimitive.Portal>
         <DialogOverlay />
         <DialogPrimitive.Content
+          {...returnFocus}
           aria-describedby={undefined}
           className={cn(
             'fixed inset-x-0 top-[20vh] z-modal mx-auto w-[calc(100%-32px)] max-w-[600px] overflow-hidden outline-none',
