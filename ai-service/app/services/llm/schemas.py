@@ -678,9 +678,19 @@ class InteractiveStep(BaseModel):
             "3 decimals; 0 only for exact integers"
         ),
     )
-    explanation: str
-    feedback_correct: str
-    feedback_incorrect: str
+    explanation: str = Field(
+        description="The worked answer: how to get the step's answer and why it is right. Shown once the student has the answer or asks to see it"
+    )
+    feedback_correct: str = Field(
+        description="One short sentence confirming what the student got right. It does not explain, because the explanation is shown beside it"
+    )
+    feedback_incorrect: str = Field(
+        description=(
+            "A nudge shown on the first wrong answer: one or two short sentences that name what to check or compare, "
+            "without giving the answer, an intermediate result or the working. The student still has the hints and the "
+            "explanation to come, so this must leave them something to find"
+        )
+    )
 
     def normalized(self) -> Optional[Dict[str, Any]]:
         """The stored step dict, or None when the step cannot be used.
