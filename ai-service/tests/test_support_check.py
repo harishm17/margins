@@ -85,6 +85,13 @@ async def test_item_with_no_listed_excerpt_is_checked_against_all():
     with use(Scripted([verdict(1, citations=((2, "how far values spread"),))])):
         kept, dropped = await check_support([item(excerpts=())], CHUNKS)
     assert len(kept) == 1 and dropped == 0
+    # Production walk 2026-12-03: a warm-up came back with no source on any question, so its results had no "You'll find
+    # this on ...". The passages the check quotes for such an item become its sources.
+    assert kept[0]["source_excerpts"] == [2]
+    # An item that did list an excerpt keeps its own list.
+    with use(Scripted([verdict(1)])):
+        kept, _ = await check_support([item(excerpts=(1,))], CHUNKS)
+    assert kept[0]["source_excerpts"] == [1]
 
 
 @pytest.mark.parametrize(
