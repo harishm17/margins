@@ -42,6 +42,7 @@ Concepts ({MIN_CONCEPTS} to {MAX_CONCEPTS}):
 
 Claims (2 to 5 per concept):
 - A claim is one thing a student who knows the concept can state, written in your own words in the text field.
+- Claims are the general statements that make up the idea: definitions, rules, properties and reasons that hold beyond one case. A worked example, a case study or the steps of one procedure run on one input is not a claim of the idea; it may be the quote that supports a general claim, but the claim states what the example shows. A student is later asked to explain the idea in their own words and is finished when they have stated every claim, so a claim that can only be said by retelling the lecture's example would keep them from ever finishing.
 - The quote field copies the supporting words from one excerpt exactly, character for character, at most 300 characters, and chunk_id names that excerpt. A quote that is not in the excerpt is discarded, so copy rather than paraphrase.
 
 Edges:
@@ -55,7 +56,8 @@ Reading and recall:
 
 Example of one concept with its claim:
 concept: key "c1", name "Compute a sample mean", kind "procedure", summary "The sample mean is the sum of the values divided by how many there are.", objective_indexes [0]
-claim: concept_key "c1", text "The mean is found by adding all values and dividing by the count.", quote "the sum of the values divided by n", chunk_id "<the id of the excerpt containing that sentence>"."""
+claim: concept_key "c1", text "The mean is found by adding all values and dividing by the count.", quote "the sum of the values divided by n", chunk_id "<the id of the excerpt containing that sentence>".
+Not a claim of this concept: "For the heights 150, 160 and 170, the mean is 160." That is one worked case. It can be the quote behind the claim above, but the claim itself is the general rule."""
 
 # Audited (v2) instructions, used when prompts_v2("ingest") is on: a standard for claims and its
 # purpose, one shared definition of the edge types, and an "illustrative" label on the example.
