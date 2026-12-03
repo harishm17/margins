@@ -1,6 +1,7 @@
 /**
  * An instruction the student was shown in the browser (spec 18.5): a page pointer opened, a gap-explainer section or the
- * full explainer read. The reader opened with `focus=` is recorded by the topic page itself, on the server.
+ * full explainer read, a worked example looked at. The topic page's reader and explainer opened with `focus=` post here too
+ * (features/topic/instruction-seen.tsx), once they are on screen: never from a server render, which a prefetch also runs.
  * POST /api/topics/[topicId]/instruction { kind, conceptIds, ref }
  * Writes one weight-0 `source=instruction` event per concept, once per (item key, local day): `recorded: false` when it was
  * already written today. It never moves a card, mastery or a due date; it tells next activity that the idea was shown.

@@ -215,9 +215,12 @@ test.describe('knowledge map', () => {
     await screenshotIfAsked(page, 'v31r-map-read-first-390x844')
     await page.setViewportSize({ width: 1440, height: 900 })
 
-    // Opening the pointer is the instruction: back on the map the panel leads with practice.
+    // Opening the pointer is the instruction: back on the map the panel leads with practice. The reader posts it once it
+    // is on screen, so the test waits for that post as a student's next page would follow it.
+    const recorded = page.waitForResponse((response) => response.url().endsWith('/instruction') && response.request().method() === 'POST')
     await panel.getByTestId('read-first').click()
     await expect(page).toHaveURL(/view=read/)
+    expect((await recorded).ok()).toBe(true)
     await open(page, mapUrl(w, `?unit=${w.units.Hashing}&node=${conceptId}`))
     await expect(page.getByTestId('node-panel').getByText('Missed last time')).toHaveCount(0)
     await expect(page.getByTestId('node-panel').getByRole('link', { name: 'Read about it first' })).toHaveCount(0)

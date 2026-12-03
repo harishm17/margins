@@ -1,4 +1,3 @@
-import { logServerError } from '@/lib/ops/log'
 import { notFound, redirect } from 'next/navigation'
 import { ChatsCircle, Hourglass } from '@phosphor-icons/react/dist/ssr'
 import { bareTopicRedirect } from '@/features/topic/activity-copy'
@@ -20,7 +19,7 @@ import { voiceQuizStatus } from '@/lib/voice/question-supply'
 import { explainerAccess, loadGapExplainer } from '@/lib/learning/explainer-server'
 import { prisma } from '@/lib/db/prisma'
 import { fadeStart, type FadeLevel } from '@/lib/learning/fade'
-import { recordInstruction } from '@/lib/learning/instruction-server'
+import { InstructionSeen } from '@/features/topic/instruction-seen'
 import { teachBackClaims } from '@/lib/voice/topic-claims'
 import { loadRecallState } from '@/lib/learning/recall-server'
 import { latestWarmupResults, loadWarmupState } from '@/lib/learning/warmup-session'
@@ -158,14 +157,15 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'read': {
       // The student's own pages as text (spec §5.2). A topic with no text to read from shows its notes instead.
       const reader = await loadReader(user.id, topicId)
-      // Opening a pointer (the reader at a concept) is an instruction event (spec 18.5); once per concept per day.
-      if (focusConceptId) await recordInstruction(prisma, { userId: user.id, topicId, kind: 'pointer', conceptIds: [focusConceptId], ref: focusConceptId }).catch((error) => logServerError('Recording a pointer failed', error))
+      // Opening a pointer (the reader at a concept) is an instruction event (spec 18.5), posted once the reading is on screen.
+      const pointerSeen = focusConceptId ? <InstructionSeen topicId={topicId} kind="pointer" conceptId={focusConceptId} /> : null
       if (reader && reader.files.length > 0) {
         // Whether the student closed the "About this reading" row before, on any device.
         const noteDismissed = (await prisma.user.findUnique({ where: { id: user.id }, select: { seenReaderNoteAt: true } }))?.seenReaderNoteAt != null
         return (
           <>
             <RecallAbandonOnOpen topicId={topicId} />
+            {pointerSeen}
             <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterNotes.href} nextLabel={afterNotes.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
           </>
         )
@@ -174,12 +174,18 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       if (reader && reader.detachedNotes.length > 0) {
         return (
           <>
+            {pointerSeen}
             {notesView()}
             <RemovedFileNotes topicId={topicId} notes={reader.detachedNotes} />
           </>
         )
       }
-      return notesView()
+      return (
+        <>
+          {pointerSeen}
+          {notesView()}
+        </>
+      )
     }
     // The explainer (spec §5.4): locked until a recall or the thin-source unlock, and the server refuses its text until then.
     case 'explainer': {
@@ -187,24 +193,23 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       if (!access?.open) return <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
       const gaps = await loadGapExplainer(user.id, topicId)
       // The explainer opened for a concept (from the next activity, a pointer list or the map) is instruction on it
-      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Once per concept per day.
-      if (focusConceptId) {
-        const kind = gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'
-        await recordInstruction(prisma, { userId: user.id, topicId, kind, conceptIds: [focusConceptId], ref: focusConceptId }).catch((error) => logServerError('Recording an explainer visit failed', error))
-      }
+      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen.
       return (
-        <ExplainerView
-          topicId={topicId}
-          gaps={gaps}
-          nextHref={`${base}?view=practice`}
-          nextLabel="Next: Practice"
-          focusConceptId={focusConceptId}
-          full={
-            <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
-              {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={`${base}?view=practice`} nextLabel="Next: Practice" form="explainer" /> : null}
-            </ContentGate>
-          }
-        />
+        <>
+          {focusConceptId ? <InstructionSeen topicId={topicId} kind={gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'} conceptId={focusConceptId} /> : null}
+          <ExplainerView
+            topicId={topicId}
+            gaps={gaps}
+            nextHref={`${base}?view=practice`}
+            nextLabel="Next: Practice"
+            focusConceptId={focusConceptId}
+            full={
+              <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
+                {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={`${base}?view=practice`} nextLabel="Next: Practice" form="explainer" /> : null}
+              </ContentGate>
+            }
+          />
+        </>
       )
     }
     case 'examples': {

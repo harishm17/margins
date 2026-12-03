@@ -30,8 +30,8 @@ const topicBase = (projectId: string, topicId: string) => `/courses/${projectId}
 
 /**
  * What every surface shows after an "I don't know" or a failed first try (spec 18.3). Pointers come from stored claims, so
- * they work with the AI down. The pointer links need no model; opening one records the instruction (the topic page does it
- * server-side, `POST /api/topics/[topicId]/instruction` for a client view).
+ * they work with the AI down. The pointer links need no model; opening one records the instruction (the opened page posts
+ * `POST /api/topics/[topicId]/instruction` once it is on screen, features/topic/instruction-seen.tsx).
  *
  * `db` serves the reads of this function; the learning state behind the easier step is read from the shared client.
  */
