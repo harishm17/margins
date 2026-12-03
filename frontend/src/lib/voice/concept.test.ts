@@ -39,3 +39,19 @@ test('numerical questions and spoken calculations are left out', () => {
   ])
   assert.deepEqual(kept.map((item) => item.question_text), ['Why use a hash table?'])
 })
+
+test('typeset notation can be said aloud, working cannot (production walk 2026-12-03: Quiz me lost every question of a typeset quiz)', () => {
+  const table: Array<[string, boolean]> = [
+    ['What does $\\Theta(n^2)$ say about growth?', false],
+    ['Is $f(n) = 3n^2 + 5n$ in $O(n^3)$?', false],
+    ['Why does the loop run $k\'+1$ times when $n = 10$?', false],
+    ['Why is $$\\sum_{i=1}^{n} i$$ quadratic?', false],
+    ['Does $\\frac{a}{b}$ shrink as $b$ grows?', false],
+    // Working written out in plain text, or asked for in words, still cannot.
+    ['If x = 5, what is y?', true],
+    ['Compute $3 + 4$', true],
+    ['Solve $x^2 = 4$ for x', true],
+    ['What is 12 / 4?', true],
+  ]
+  for (const [text, working] of table) assert.equal(hasMath(text), working, text)
+})

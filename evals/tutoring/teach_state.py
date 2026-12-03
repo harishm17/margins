@@ -52,11 +52,11 @@ FINDING_ORDER = ["incorrect", "vague", "unsupported_jump", "missing_prerequisite
 
 
 def empty_state() -> Dict[str, Any]:
-    return {"assessments": 0, "said": [], "gaps": {}, "sayBack": None, "exampleAsked": False, "outcome": None}
+    return {"assessments": 0, "said": [], "gaps": {}, "covered": [], "probed": None, "sayBack": None, "exampleAsked": False, "outcome": None}
 
 
 def copy_state(state: Dict[str, Any]) -> Dict[str, Any]:
-    return {**state, "said": list(state["said"]), "gaps": {key: dict(gap) for key, gap in state["gaps"].items()}}
+    return {**state, "said": list(state["said"]), "covered": list(state["covered"]), "gaps": {key: dict(gap) for key, gap in state["gaps"].items()}}
 
 
 def assessed_claims(concept: Dict[str, Any], verdicts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -119,6 +119,9 @@ def plan_next(
     probes_allowed = probes_before_explaining(band)
     state = copy_state(before)
     state["assessments"] = before["assessments"] + 1
+    # What this assessment found in the student's own words (teach-back.ts ConceptState.covered); any move but a probe clears `probed`.
+    state["covered"] = [claim["claimId"] for claim in claims if claim["verdict"] == "covered"]
+    state["probed"] = None
     if told:
         state["helpAsked"] = 0
     already_explained = before["sayBack"] is not None or any(gap["explained"] for gap in before["gaps"].values())
@@ -152,6 +155,7 @@ def plan_next(
         state["sayBack"] = gap["claimId"]
         return {"action": "explain", "gap": gap}, state
     state["gaps"][gap["claimId"]] = {"probes": probes + 1, "explained": False}
+    state["probed"] = gap["claimId"]
     return {"action": "probe", "gap": gap, "probe": probe_for(gap["finding"], probes, v2), "probeNumber": probes + 1}, state
 
 
@@ -164,11 +168,25 @@ def after_example(claims: List[Dict[str, Any]], before: Dict[str, Any], passed: 
         return {"action": "wrap_up"}, {**copy_state(before), "outcome": "explained"}
     shown = [{**claim, "verdict": "covered"} if claim["verdict"] == "missing" else claim for claim in claims]
     plan, state = plan_next(shown, {**copy_state(before), "exampleAsked": True}, v2=voice_v2())
+    # The example's verdicts were lifted to "covered" for the claims it did not touch: they say nothing of what the student's
+    # own words covered, so that record stays as the explanation left it.
+    state["covered"] = list(before["covered"])
     if plan["action"] == "ask_new_example":
         return {"action": "wrap_up"}, {**state, "outcome": state["outcome"] or "taught"}
     if plan["action"] == "wrap_up":
         state["outcome"] = state["outcome"] or "taught"
     return plan, state
+
+
+def confirmed_probe(before: Dict[str, Any], claims: List[Dict[str, Any]], plan: Dict[str, Any]) -> bool:
+    """The claim probed last turn is covered by the answer just assessed and this turn moves on to something else (teach-back.ts
+    `confirmedProbe`): never when the claim is still the one asked or explained, never for a claim not marked covered."""
+    probed = before.get("probed")
+    if not probed:
+        return False
+    if "gap" in plan and plan["gap"]["claimId"] == probed:
+        return False
+    return any(claim["claimId"] == probed and claim["verdict"] == "covered" for claim in claims)
 
 
 def tagged(name: str, text: Optional[str]) -> Optional[str]:
@@ -323,6 +341,8 @@ FINE_NOT_TO_KNOW = ("That's fine, no need to have it yet.", "That's okay, this o
 LAST_IDEA = "That was the last idea for this topic. Good work, and goodbye."
 ANOTHER_WAY = ("Let me ask it another way.", "Try it from a different side.")
 COVERED_IT = ("Yes, that covers it.", "That's a clear account of it.")
+# Said first when the answer to the last probe now covers the claim that was probed (assembled-reply.ts CONFIRMED).
+CONFIRMED = ("Yes, that part is right.", "That's right on that part.")
 _POINTER = re.compile(r"Look again (?:at p\. ([0-9]{1,5})|in your reading):\s*(.+)", re.S)
 _WORD = re.compile(r"[^\W_]+")
 _NAMES_PAGE = re.compile(r"\bpage\b|\bp\.\s*[0-9]", re.I)
@@ -485,9 +505,10 @@ def assembled_reply(
     next_idea: Optional[Dict[str, Any]] = None,
     asked: Sequence[str] = (),
     new_case: Optional[str] = None,
+    confirmed: bool = False,
 ) -> Optional[str]:
     """The reply to say for this step, or None when the coach model should word it (the text of `assembled`)."""
-    built = assembled(plan, claims, prerequisite, turn, dont_know, told, outcome, look_again, example_passed, next_idea, asked, new_case)
+    built = assembled(plan, claims, prerequisite, turn, dont_know, told, outcome, look_again, example_passed, next_idea, asked, new_case, confirmed)
     return built["text"] if built else None
 
 
@@ -504,33 +525,42 @@ def assembled(
     next_idea: Optional[Dict[str, Any]] = None,
     asked: Sequence[str] = (),
     new_case: Optional[str] = None,
+    confirmed: bool = False,
 ) -> Optional[Dict[str, str]]:
     """The reply to say for this step as {"text": ...}, with "asked" when it is a probe built from the grader's question, or
     None when the coach model should word it. `next_idea` is what follows a closing turn, as the tools give it:
     {"done": True, ...} or {"done": False, "prompt": ...}. `asked`: the questions already put for the claim being probed.
-    `new_case`: the new example the grader wrote for an answer that covers every claim."""
+    `new_case`: the new example the grader wrote for an answer that covers every claim. `confirmed`: the claim probed last turn is
+    covered now (`confirmed_probe`), so a probe or an explanation says so first."""
     if plan["action"] == "probe":
-        return _probe_reply(plan, claims, prerequisite, turn, asked)
+        return _probe_reply(plan, claims, prerequisite, turn, asked, confirmed)
     if plan["action"] == "ask_new_example":
         question = one_open_question(new_case, MAX_NEW_CASE_WORDS)
         return {"text": f"{_pick(COVERED_IT, turn)} Here's a new case. {question}"} if question else None
-    text = _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, example_passed, next_idea)
+    text = _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, example_passed, next_idea, confirmed)
     return {"text": text} if text is not None else None
 
 
-def _probe_reply(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisite: Optional[str], turn: int, asked: Sequence[str]) -> Optional[Dict[str, str]]:
+def _probe_reply(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisite: Optional[str], turn: int, asked: Sequence[str], confirmed: bool = False) -> Optional[Dict[str, str]]:
     claim = next((c for c in claims if c["claimId"] == plan["gap"]["claimId"]), None)
     finding, page = plan["gap"]["finding"], _real_page(plan["gap"]["page"])
     claim_text = claim.get("text") if claim else None
     # The grader's question written for the ear, when there is one the app can say.
     spoken = spoken_question(claim.get("probe") if claim else None, claim_text, asked)
 
+    # The last probe was answered: say so first (CONFIRMED). Where the opening only says how far the student got, the
+    # confirmation takes its place; where it gives the question its context, the confirmation goes in front of it.
+    lead = _pick(CONFIRMED, turn) if confirmed else None
+
+    def open_(opening: str) -> str:
+        return f"{lead} {opening}" if lead else opening
+
     def ask(opening: str) -> Optional[Dict[str, str]]:
         return {"text": f"{opening} {spoken}", "asked": spoken} if spoken else None
 
     # The second probe on a gap must be another, smaller question than the first: only the grader writes one.
     if plan["probeNumber"] != 1:
-        return ask(_pick(ANOTHER_WAY, turn))
+        return ask(open_(_pick(ANOTHER_WAY, turn)))
     pointer = None if spoken else pointer_question(claim.get("pointer") if claim else None)
     again = pointer is not None and any(same_question(pointer[0], earlier) for earlier in asked)
     written = pointer if pointer and not again and not gives_away(pointer[0], claim_text) else None
@@ -540,22 +570,22 @@ def _probe_reply(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisit
 
     said = _quoted(claim.get("studentQuote") if claim else None)
     if finding == "incorrect":
-        return ask(f'You said, "{said}".' if said else "Let's look closer at one part of that.")
+        return ask(open_(f'You said, "{said}".' if said else "Let's look closer at one part of that."))
     if finding == "missing_prerequisite":
         name = _named(prerequisite)
-        return {"text": f"Let's step back for a moment. How would you describe {name} in your own words?"} if name else None
+        return {"text": open_(f"Let's step back for a moment. How would you describe {name} in your own words?")} if name else None
     if finding == "unsupported_jump":
         where = f"on page {page} of your notes" if page is not None else "in your notes"
-        return {"text": f'You said, "{said}". What {where} tells you that?'} if said else None
+        return {"text": open_(f'You said, "{said}". What {where} tells you that?')} if said else None
     if finding == "missing":
         has_something = any(c["verdict"] in ("covered", "partial") for c in claims)
-        return put("You have part of it." if has_something else "Let's try another piece of it.")
+        return put(lead or ("You have part of it." if has_something else "Let's try another piece of it."))
     if finding == "vague":
-        return put("You're close on one part.") or ({"text": f'When you say "{said}", what exactly do you mean?'} if said else None)
+        return put(lead or "You're close on one part.") or ({"text": open_(f'When you say "{said}", what exactly do you mean?')} if said else None)
     return None
 
 
-def _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, example_passed, next_idea) -> Optional[str]:
+def _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, example_passed, next_idea, confirmed=False) -> Optional[str]:
     """An explanation with its say-back request, or a closing turn."""
     action = plan["action"]
     claim = next((c for c in claims if "gap" in plan and c["claimId"] == plan["gap"]["claimId"]), None)
@@ -567,7 +597,7 @@ def _said_reply(plan, claims, turn, dont_know, told, outcome, look_again, exampl
         source = f"Here is what your notes say{f' on page {page}' if page is not None else ''}: {said}"
         say_back = _pick(SAY_BACK, turn)
         if action == "explain":
-            return f"{source} {say_back}"
+            return f"{_pick(CONFIRMED, turn) + ' ' if confirmed else ''}{source} {say_back}"
         opening = "No problem." if told else (_pick(FINE_NOT_TO_KNOW, turn) if dont_know else "That's okay, let's start from your notes.")
         return f"{opening} {source} {say_back}"
     if action == "wrap_up":
@@ -626,8 +656,9 @@ def trace_idea(concept: Dict[str, Any], turns: List[Dict[str, Any]], band: int =
         if turn["kind"] == "explain":
             covered_something = any(claim["verdict"] in ("covered", "partial") for claim in claims)
             prerequisite = None if covered_something else concept["prerequisite"]
+            before = state
             output, state, plan = assessment_result(concept["name"], claims, state, prerequisite, bool(turn.get("dont_know")), band)
-            facts = {"prerequisite": prerequisite, "dont_know": bool(turn.get("dont_know")), "look_again": output.get("look_again")}
+            facts = {"prerequisite": prerequisite, "dont_know": bool(turn.get("dont_know")), "look_again": output.get("look_again"), "confirmed": confirmed_probe(before, claims, plan)}
         else:
             output, state, passed, plan = example_result(concept["name"], claims, state)
             facts = {"prerequisite": None, "example_passed": passed}

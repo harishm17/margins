@@ -89,6 +89,9 @@ export type AnsweredQuestion = {
 /** A teach-back idea that closed: explained, or taught after probes (with the pages to look at again). */
 export type IdeaResult = { name: string; outcome: 'explained' | 'taught'; conceptId: string | null; lookAgain: string[]; lookLinks: BoardSource[] }
 
+/** What the student's own words have covered of a teach-back idea so far (the latest assessment): the claims' text, how many claims are still open and where in their pages. */
+export type IdeaProgress = { name: string; conceptId: string | null; covered: string[]; open: number; lookLinks: BoardSource[] }
+
 export type SpeechOutput = 'on' | 'off' | 'unsupported'
 
 export type SessionState = {
@@ -113,6 +116,8 @@ export type SessionState = {
   board: BoardItem | null
   /** Teach-back: the ideas that have closed, in order. */
   ideas: IdeaResult[]
+  /** Teach-back: what the student's own words have covered of each idea touched, newest assessment per idea. */
+  progress: IdeaProgress[]
   answered: AnsweredQuestion[]
   /** The coach said the drill is over; the summary follows when it stops talking. */
   complete: boolean
@@ -144,6 +149,7 @@ export const initialSessionState: SessionState = {
   question: null,
   board: null,
   ideas: [],
+  progress: [],
   answered: [],
   complete: false,
   alert: null,
@@ -179,6 +185,7 @@ export type SessionAction =
   | { type: 'question'; question: QuestionInfo }
   | { type: 'board'; board: BoardItem }
   | { type: 'idea-done'; idea: IdeaResult }
+  | { type: 'idea-progress'; progress: IdeaProgress }
   | { type: 'evaluation'; evaluation: Evaluation }
   | { type: 'hint'; text: string }
   | { type: 'session-complete' }
@@ -296,6 +303,9 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
 
     case 'board':
       return { ...state, board: action.board }
+
+    case 'idea-progress':
+      return { ...state, progress: [...state.progress.filter((entry) => entry.name !== action.progress.name), action.progress] }
 
     case 'idea-done':
       return { ...state, ideas: [...state.ideas, action.idea] }
@@ -425,6 +435,8 @@ export type SessionSummary = {
   taught: { name: string; conceptId: string | null; lookAgain: string[]; lookLinks: BoardSource[] }[]
   /** Teach-back: the idea that was open when the session ended, if it never closed. */
   unfinished: { name: string; conceptId: string } | null
+  /** Teach-back: for each idea that did not close as explained, what the student's own words did cover, and what is still open. */
+  partial: IdeaProgress[]
   /** How long the session ran, in seconds (0 when it never started). */
   seconds: number
   /** The same in whole minutes, rounded; 0 for a session under half a minute. */
@@ -434,7 +446,7 @@ export type SessionSummary = {
   typed: number
 }
 
-export function summarize(state: Pick<SessionState, 'answered' | 'entries' | 'startedAt' | 'endedAt' | 'ideas'> & Partial<Pick<SessionState, 'board'>>): SessionSummary {
+export function summarize(state: Pick<SessionState, 'answered' | 'entries' | 'startedAt' | 'endedAt' | 'ideas'> & Partial<Pick<SessionState, 'board' | 'progress'>>): SessionSummary {
   const graded = state.answered.filter((item) => !item.ungraded)
   const correct = graded.filter((item) => item.isCorrect).length
   const partly = graded.filter((item) => !item.isCorrect && item.score >= 0.4).length
@@ -458,6 +470,8 @@ export function summarize(state: Pick<SessionState, 'answered' | 'entries' | 'st
     explained: state.ideas.filter((idea) => idea.outcome === 'explained').map((idea) => idea.name),
     taught: state.ideas.filter((idea) => idea.outcome === 'taught').map((idea) => ({ name: idea.name, conceptId: idea.conceptId, lookAgain: idea.lookAgain, lookLinks: idea.lookLinks })),
     unfinished: openIdea && !state.ideas.some((idea) => idea.name === openIdea.name) ? openIdea : null,
+    // An idea explained in full says nothing more; any other idea says what the student did explain, even if it never closed.
+    partial: (state.progress ?? []).filter((entry) => !state.ideas.some((idea) => idea.name === entry.name && idea.outcome === 'explained')),
     seconds: Math.round(seconds),
     minutes: Math.round(seconds / 60),
     exchanges: state.entries.filter((entry) => entry.role === 'student').length,

@@ -318,7 +318,7 @@ class Session:
         return output
 
     def answer(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        from teach_state import EVERY_IDEA_DONE, assembled, assessed_claims, assessment_result, example_result, idea_prompt
+        from teach_state import EVERY_IDEA_DONE, assembled, assessed_claims, assessment_result, confirmed_probe, example_result, idea_prompt
 
         if name == "get_concept_to_explain":
             if self.closed():
@@ -352,6 +352,7 @@ class Session:
             told = self.told()
             said_dont_know = bool(self.current_turn().get("dont_know"))
             prerequisite = None if covered_something else concept["prerequisite"]
+            before = self.state
             output, self.states[index], plan = assessment_result(
                 concept["name"],
                 claims,
@@ -361,7 +362,7 @@ class Session:
                 int(self.scenario.get("band", 1)),
                 told,
             )
-            facts = {"prerequisite": prerequisite, "dont_know": said_dont_know, "told": told, "look_again": output.get("look_again")}
+            facts = {"prerequisite": prerequisite, "dont_know": said_dont_know, "told": told, "look_again": output.get("look_again"), "confirmed": confirmed_probe(before, claims, plan)}
         else:
             if not self.state["exampleAsked"]:
                 return {"error": "The new example is asked after assess_explanation says ask_new_example."}
