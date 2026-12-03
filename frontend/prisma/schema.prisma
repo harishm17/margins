@@ -911,6 +911,24 @@ model LlmUsageEvent {
   @@map("llm_usage_events")
 }
 
+// A model call in flight, counted against the daily allowance (the AI service's budget.reserve_call). Written in the
+// same step that checks the allowance, removed when the call's llm_usage_events row is written, and ignored once
+// expiresAt has passed. No relation to User: a call that outlives its account keeps its reservation until it ends.
+// userId is set only for an account with no spendKey yet.
+model LlmReservation {
+  id        String   @id
+  userId    String?  @map("user_id")
+  spendKey  String?  @map("spend_key")
+  amountUsd Decimal  @map("amount_usd") @db.Decimal(12, 6)
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+
+  @@index([spendKey, expiresAt])
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("llm_reservations")
+}
+
 // Whether the AI provider can be used right now, for every user at once. One row, id "global",
 // written by the AI service (raw SQL, like every other table it touches): a provider-level failure
 // (out of credit, rejected key, no key, or repeated overload past the SDK's own retries) sets it
