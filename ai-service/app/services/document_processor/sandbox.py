@@ -63,7 +63,6 @@ def parse_limits() -> ParseLimits:
         max_figures=settings.PARSE_MAX_FIGURES,
         max_figure_bytes=settings.PARSE_MAX_FIGURE_BYTES,
         max_figures_total_mb=settings.PARSE_MAX_FIGURES_TOTAL_MB,
-        vision_read=settings.VISION_READ,
         vision_dpi=settings.VISION_DPI,
         vision_max_edge=settings.VISION_MAX_EDGE_PX,
         max_page_images=settings.VISION_MAX_PAGES,
@@ -209,7 +208,7 @@ def _document_from_result(result: dict, figure_dir: str, image_dir: str, limits:
 async def open_document(local_path: str, filename: str, *, markdown: bool) -> AsyncIterator[ExtractedDocument]:
     """Read a stored file into pages in a limited child process, for the length of the block.
 
-    The pages' images (VISION_READ) stay files in the parse's work folder, which is removed when the block exits; read
+    The pages' images stay files in the parse's work folder, which is removed when the block exits; read
     one with `PageImage.load` inside the block. Figures are read into memory (they are stored with the chunks).
     `markdown=False` reads PDFs as plain text (enough for validation). Raises `UnreadableDocumentError` (corrupt,
     protected, unsupported) or `ParseRefused` (a limit); both carry fixed student-facing notes (see

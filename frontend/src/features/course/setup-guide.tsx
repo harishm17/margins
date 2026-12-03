@@ -131,7 +131,6 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
                     courseId={courseId}
                     maxUploadMb={materials.maxUploadMb}
                     materials={materials.materials}
-                    readsScans={materials.readsScans}
                     typicalReadSeconds={materials.typicalReadSeconds}
                   />
                 </Disclosure>
@@ -141,7 +140,6 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
                   courseId={courseId}
                   maxUploadMb={materials.maxUploadMb}
                   materials={materials.materials}
-                  readsScans={materials.readsScans}
                   typicalReadSeconds={materials.typicalReadSeconds}
                 />
               )}

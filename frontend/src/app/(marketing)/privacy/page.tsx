@@ -1,7 +1,6 @@
 import { phoneInlineHit } from '@/components/ui/styles'
 import type { Metadata } from 'next'
 import { CONTACT_EMAIL } from '@/config/site'
-import { visionReadEnabled } from '@/lib/vision-read'
 import { LegalContents, LegalList, LegalPage, LegalSection } from '@/features/marketing/legal-page'
 
 export const metadata: Metadata = {
@@ -18,11 +17,10 @@ const SECTIONS = [
   { id: 'contact', heading: 'Contact' },
 ]
 
-// Pages are sent as images only when Margins reads them that way (the VISION_READ setting): a scan, a slide saved as a picture,
-// or a page whose maths or table the text read got wrong. The images are not stored; what the model read from them is.
-const ANTHROPIC_TEXT = visionReadEnabled()
-  ? 'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and your questions, to create study material and answers. It does not use this data to train its models by default.'
-  : 'processes the text of your files and your questions to create study material and answers. It does not use this data to train its models by default.'
+// Pages are sent as images when Margins reads them that way: a scan, a slide saved as a picture, or a page whose maths
+// or table the text read got wrong. The images are not stored; what the model read from them is.
+const ANTHROPIC_TEXT =
+  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and your questions, to create study material and answers. It does not use this data to train its models by default.'
 
 export default function PrivacyPage() {
   return (

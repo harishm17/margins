@@ -1,4 +1,4 @@
-"""Pages drawn as pictures for the image reader (VISION_READ). Runs only inside the limited child process.
+"""Pages drawn as pictures for the image reader. Runs only inside the limited child process.
 
 A page image is a PNG (a JPEG when the PNG is large) written as a file in the work directory the parent gave the child,
 like a figure (`figure_sink.py`): the result names the file and never carries image bytes, and the parent reads it back

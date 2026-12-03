@@ -329,9 +329,9 @@ async def _store_image_read_outcome(conn, material_id: str, pages_not_read: list
     label="Chunking",
     default_error_code="CHUNKING_FAILED",
     stage="chunking",
-    # With VISION_READ on, pages are read from images and a scan page waits for the allowance like other AI jobs. The job
-    # has no `uses_llm`: a file with a text layer must still be read when the allowance is used up.
-    wait_for_ai=lambda: settings.VISION_READ,
+    # Pages are read from images, and a scan page waits for the allowance like other AI jobs. The job has no
+    # `uses_llm`: a file with a text layer must still be read when the allowance is used up.
+    wait_for_ai=True,
 )
 async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Split a validated file into chunks and embed them."""
@@ -363,9 +363,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             # The file is read in a limited child process (see sandbox.py). Its page images stay in the parse's work
             # folder until the block exits, and the image reader reads each one when its call starts.
             async with open_document(local_path, material["filename"], markdown=True) as extracted:
-                pages_not_read: list[int] = []
-                if settings.VISION_READ:
-                    pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
+                pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
         chunks = await asyncio.to_thread(chunk_pages, extracted.pages)
         if len(chunks) > settings.PARSE_MAX_CHUNKS:
             raise ParseRefused("too_many_chunks")
@@ -396,10 +394,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         await _mark_material_invalid(
             input_data.materialId, "No readable text could be extracted from this file."
         )
-        if settings.VISION_READ:
-            # The pages were read from their images as well, so "upload a copy with selectable text" would be the wrong advice.
-            raise PermanentJobError("No readable text was found in this file.", "NO_CONTENT_IMAGES") from exc
-        raise
+        # The pages were read from their images as well, so "upload a copy with selectable text" would be the wrong advice.
+        raise PermanentJobError("No readable text was found in this file.", "NO_CONTENT_IMAGES") from exc
 
     # Replace the material's chunks in one transaction, so a re-run (a retry after a crash)
     # leaves exactly one set of chunks.
@@ -430,8 +426,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             input_data.materialId,
         )
         await replace_figures(conn, input_data.materialId, stored_figures)
-        if settings.VISION_READ:
-            await _store_image_read_outcome(conn, input_data.materialId, pages_not_read)
+        await _store_image_read_outcome(conn, input_data.materialId, pages_not_read)
         for start in range(0, len(records), INSERT_BATCH_SIZE):
             await conn.executemany(
                 f"""

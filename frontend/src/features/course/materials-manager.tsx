@@ -66,7 +66,6 @@ import {
   imageReadProgress,
   pagesNotReadNote,
   problemMessage,
-  scanHint,
 } from './summary'
 import { useAiStatus } from '@/features/ai/ai-status'
 import { fillResetTime } from '@/lib/budget/copy'
@@ -619,8 +618,6 @@ type MaterialsManagerProps = {
   courseId: string
   maxUploadMb: number
   materials: MaterialRow[]
-  /** Pages without text are read from their images (the hint stops saying scans fail). */
-  readsScans?: boolean
   /** "page" draws the title and the empty state; "inline" is the setup guide's step. */
   variant?: 'page' | 'inline'
   /** Shown between the title and the uploader (topic finding banners). */
@@ -639,7 +636,6 @@ export function MaterialsManager({
   courseId,
   maxUploadMb,
   materials,
-  readsScans = false,
   variant = 'page',
   banner,
   credit,
@@ -954,7 +950,7 @@ export function MaterialsManager({
           Choose files
         </Button>
         <p className="text-small text-fg-2">
-          PDF, DOCX, PPTX or DOC, up to {maxUploadMb} MB each. {scanHint(readsScans)}
+          PDF, DOCX, PPTX or DOC, up to {maxUploadMb} MB each. Scans and slides saved as pictures are read from their images.
         </p>
         <input
           ref={inputRef}

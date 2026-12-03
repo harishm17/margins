@@ -105,8 +105,7 @@ class Settings(BaseSettings):
     MODEL_VALIDATION: str = ""
 
     # Reading pages from an image (app/services/page_reader.py), for scans, picture-only slides and pages whose text
-    # read lost maths, tables or text. Off: every page is read from the file's own text and nothing here is used.
-    VISION_READ: bool = False
+    # read lost maths, tables or text.
     # The model for a typed page (the page's text layer goes with the image and checks the read), and for a page with
     # no text layer (nothing to check it against, and handwriting needs the larger model).
     VISION_PAGE_MODEL: str = "claude-haiku-5-5:low"
@@ -289,7 +288,7 @@ class Settings(BaseSettings):
     PARSE_MAX_FIGURES: int = 200  # figures kept per file; further ones are left out, the file is still read
     PARSE_MAX_FIGURE_BYTES: int = 6 * 1024 * 1024  # one stored figure image
     PARSE_MAX_FIGURES_TOTAL_MB: int = 48  # all figure images of one file
-    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file (VISION_READ); a page over it keeps its text read
+    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file; a page over it keeps its text read
 
     # Service Configuration
     AI_SERVICE_URL: str = "http://localhost:8000"

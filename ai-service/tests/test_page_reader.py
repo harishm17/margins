@@ -1,4 +1,4 @@
-"""Reading pages from images (VISION_READ): which pages go to the image reader, the check against the text layer, the
+"""Reading pages from images: which pages go to the image reader, the check against the text layer, the
 reader's allowance behaviour, and the chunk job end to end with the mock provider."""
 import io
 import json
@@ -52,7 +52,7 @@ def test_routing_sends_scans_and_maths_pages_to_the_image_reader_and_leaves_type
     doc.close()
 
     read = extractors.extract_document(
-        str(path), "mixed.pdf", True, ParseLimits(vision_read=True), page_image_dir=str(tmp_path / "pages")
+        str(path), "mixed.pdf", True, ParseLimits(), page_image_dir=str(tmp_path / "pages")
     )
 
     assert [page.image_reason for page in read.pages] == [None, "no_text_layer", "math", None]
@@ -61,9 +61,6 @@ def test_routing_sends_scans_and_maths_pages_to_the_image_reader_and_leaves_type
     assert "x ± y" in maths.layer_text
     assert [page.image is not None for page in read.pages] == [False, True, True, False]
     assert scan.image.mime == "image/png" and open(scan.image.file, "rb").read(8) == PNG
-    # Off, none of it runs.
-    plain = extractors.extract_document(str(path), "mixed.pdf", True, ParseLimits())
-    assert [page.image_reason for page in plain.pages] == [None] * 4
 
 
 def test_routing_sends_a_page_the_text_read_dropped_to_the_image_reader(tmp_path, monkeypatch):
@@ -82,7 +79,7 @@ def test_routing_sends_a_page_the_text_read_dropped_to_the_image_reader(tmp_path
     )
 
     read = extractors.extract_document(
-        str(path), "typed.pdf", True, ParseLimits(vision_read=True), page_image_dir=str(tmp_path / "pages")
+        str(path), "typed.pdf", True, ParseLimits(), page_image_dir=str(tmp_path / "pages")
     )
 
     assert [page.image_reason for page in read.pages] == [None, "text_read_short"]
@@ -102,7 +99,7 @@ def test_routing_sends_a_slide_that_is_one_picture_to_the_image_reader(tmp_path)
     deck.save(str(path))
 
     read = extractors.extract_document(
-        str(path), "deck.pptx", True, ParseLimits(vision_read=True),
+        str(path), "deck.pptx", True, ParseLimits(),
         figure_dir=str(tmp_path / "figures"), page_image_dir=str(tmp_path / "pages"),
     )
 
@@ -272,7 +269,6 @@ def vision_job(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "ENABLE_PROCESSING", True)
     monkeypatch.setattr(settings, "LOCAL_UPLOADS_DIR", str(uploads))
     monkeypatch.setattr(settings, "AUTO_EXTRACT_TOPICS_ON_CHUNK", False)
-    monkeypatch.setattr(settings, "VISION_READ", True)
     monkeypatch.setattr(settings, "LLM_PROVIDER", "mock")
     monkeypatch.setattr(settings, "FIRST_DAY_LLM_BUDGET_USD", 0)
 

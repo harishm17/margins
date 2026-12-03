@@ -198,15 +198,14 @@ def _extract_pdf(
         # Heading levels come from font sizes over the whole document, computed once.
         headers = pymupdf4llm.IdentifyHeaders(doc, body_limit=10) if markdown else None
         figures = PdfFigureReader(doc, sink, sink.directory) if markdown and sink.enabled else None
-        routing = PdfPageFacts(doc) if limits.vision_read else None
+        routing = PdfPageFacts(doc)
         for index in range(doc.page_count):
             text, from_layer, page_figures = _read_pdf_page(doc, index, headers, markdown, figures)
             budget.add(text)
             page = ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer, figures=page_figures)
-            if routing is not None:
-                _route_pdf_page(routing, doc[index], page, markdown)
+            _route_pdf_page(routing, doc[index], page, markdown)
             pages.append(page)
-        if routing is not None and markdown:
+        if markdown:
             draw_pages(
                 pages,
                 images,
@@ -361,15 +360,14 @@ def _join_pieces(parts: list) -> str:
 class _DocxReader:
     """Reads the body of a Word file into markdown blocks: text, equations, tables, pictures, text boxes, notes."""
 
-    def __init__(self, document, sink: FigureSink, find_page_pictures: bool = False):
+    def __init__(self, document, sink: FigureSink):
         self.document = document
         self.sink = sink
-        self.find_page_pictures = find_page_pictures
         self.notes: dict[str, dict[str, str]] = {"footnote": {}, "endnote": {}}
         self.cited: dict[str, List[str]] = {"footnote": [], "endnote": []}
         self.blocks: List[_DocxBlock] = []
-        # Pictures that cover most of a page's text area: (the figure kept for it or None, the image bytes). With
-        # VISION_READ on these decide whether the file is a picture of pages (`_extract_docx`).
+        # Pictures that cover most of a page's text area: (the figure kept for it or None, the image bytes).
+        # These decide whether the file is a picture of pages (`_extract_docx`).
         self.page_pictures: List[tuple[Optional[ExtractedFigure], bytes]] = []
         self.text_area = self._text_area()
         self._load_notes()
@@ -490,7 +488,7 @@ class _DocxReader:
             figure = self.sink.add(data, None)
             if figure is not None:
                 self.blocks.append(_DocxBlock("figure", figure=figure))
-            if self.find_page_pictures and extent is not None and self.text_area > 0:
+            if extent is not None and self.text_area > 0:
                 share = min(1.0, extent[0] * extent[1] / self.text_area)
                 if share >= PICTURE_PAGE_SHARE:
                     if figure is not None:
@@ -630,7 +628,7 @@ def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
     _check_zip_package(file_path, limits)
     document = Document(file_path)
     budget = _TextBudget(limits.max_chars)
-    reader = _DocxReader(document, sink, limits.vision_read)
+    reader = _DocxReader(document, sink)
     for element in _iter_docx_blocks(document.element.body):
         before = len(reader.blocks)
         if element.tag == qn("w:p"):
@@ -644,7 +642,7 @@ def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
     page = ExtractedPage(number=None, text=_normalize_text(reader.markdown()))
     page.figures = [block.figure for block in reader.blocks if block.kind == "figure"]
     page_count = max(1, len(without_figures(page.text)) // DOCX_CHARS_PER_PAGE)
-    pages = _picture_pages(reader, page, images, limits) if limits.vision_read else [page]
+    pages = _picture_pages(reader, page, images, limits)
     if not (len(pages) == 1 and pages[0] is page):
         page_count = len(pages)
     return ExtractedDocument(pages=pages, extension=".docx", page_count=page_count)
@@ -939,7 +937,7 @@ def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
     presentation = Presentation(file_path)
     budget = _TextBudget(limits.max_chars)
     slides = list(presentation.slides)
-    repeated = _repeated_pictures(slides) if sink.enabled or limits.vision_read else frozenset()
+    repeated = _repeated_pictures(slides)
     slide_area = (presentation.slide_width or 0) * (presentation.slide_height or 0)
     pages = []
     blobs: dict[int, bytes] = {}
@@ -948,23 +946,22 @@ def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
         text = _normalize_text(markdown)
         budget.add(text)
         page = ExtractedPage(number=number, text=text, figures=figures)
-        if limits.vision_read:
-            share, blob = _largest_slide_picture(slide, repeated, slide_area)
-            page.image_reason = route_page(
-                PageFacts(
-                    kind="slide",
-                    layer_chars=_alnum_count(without_figures(text)),
-                    text_chars=_alnum_count(without_figures(text)),
-                    picture_share=share,
-                )
+        share, blob = _largest_slide_picture(slide, repeated, slide_area)
+        page.image_reason = route_page(
+            PageFacts(
+                kind="slide",
+                layer_chars=_alnum_count(without_figures(text)),
+                text_chars=_alnum_count(without_figures(text)),
+                picture_share=share,
             )
-            if page.image_reason and blob is not None:
-                blobs[number] = blob
-                big = max(figures, key=lambda figure: figure.page_share, default=None)
-                if big is not None and big.page_share >= PICTURE_PAGE_SHARE:
+        )
+        if page.image_reason and blob is not None:
+            blobs[number] = blob
+            big = max(figures, key=lambda figure: figure.page_share, default=None)
+            if big is not None and big.page_share >= PICTURE_PAGE_SHARE:
                     page.page_picture_key = big.key
         pages.append(page)
-    if limits.vision_read and sink.enabled:
+    if sink.enabled:
         draw_pages(
             pages,
             images,
@@ -1040,8 +1037,8 @@ def extract_document(
         )
 
     sink = FigureSink(figure_dir if markdown else None, limits)
-    # Page images exist only for a markdown read with VISION_READ on: a validation read needs the reasons, not the pictures.
-    images = PageImageSink(page_image_dir if markdown and limits.vision_read else None, limits)
+    # Page images exist only for a markdown read: a validation read needs the reasons, not the pictures.
+    images = PageImageSink(page_image_dir if markdown else None, limits)
     try:
         if extension == ".pdf":
             result = _extract_pdf(file_path, markdown, limits, sink, images)

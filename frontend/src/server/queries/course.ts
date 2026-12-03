@@ -14,7 +14,6 @@ import {
   type GenerationJobRow,
 } from '@/lib/jobs/failure-message'
 import { maxUploadMb } from '@/lib/storage/upload-limits'
-import { visionReadEnabled } from '@/lib/vision-read'
 import { courseMastery, masteryLevel, countMasteryLevels, type MasteryCounts } from '@/lib/mastery'
 import { readRole, type MaterialRole } from '@/lib/materials/role'
 import { practiceDoneTopics } from '@/lib/learning/practice-done'
@@ -92,8 +91,6 @@ export type MaterialRow = {
 
 export type MaterialsData = {
   maxUploadMb: number
-  /** Whether pages without text (scans) are read from their images, so the page does not tell students scans fail. */
-  readsScans: boolean
   materials: MaterialRow[]
   readyCount: number
   processingCount: number
@@ -256,7 +253,6 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
   const latestExtract = extractJobs[0]
   return {
     maxUploadMb: maxUploadMb(),
-    readsScans: visionReadEnabled(),
     materials: rows,
     readyCount: rows.filter((row) => row.status === 'ready').length,
     processingCount: rows.filter((row) => row.status === 'processing').length,

@@ -1,4 +1,4 @@
-"""Which pages are read from an image instead of from the file's own text (VISION_READ).
+"""Which pages are read from an image instead of from the file's own text.
 
 One rule, written once: `route_page` takes facts the parse already has about a page and returns the reason the page is
 read from its image, or None when the text read stands. The parsers fill in the facts (`PageFacts`); nothing here

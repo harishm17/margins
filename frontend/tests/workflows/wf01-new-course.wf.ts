@@ -46,12 +46,11 @@ test('WF1 new course: upload a batch, the duplicate dialog, the topic check, con
     const moments = await watchUploads(page, batch, started)
     watched.push(...batch.map((file) => ({ file, earlierDone: false, moments })))
   })
-  await checks.check('WF1.scan-explained', 'the scan says why it cannot be used and how to fix it', async () => {
+  await checks.check('WF1.scan-read-from-images', 'the scan is accepted and read from its page images, not turned away', async () => {
     await openUploadArea(page)
     const scan = page.locator('main table tbody tr', { hasText: FILES.scan })
-    await expect(scan, 'why').toContainText(/scanned|no text/i)
-    await expect(scan, 'how to fix it').toContainText(/text-based PDF|run OCR/i)
-    await expect(page.getByRole('button', { name: /^Remove .*failed file/ }), 'a way to remove it').toBeVisible()
+    await expect(scan, 'ready').toContainText(/Ready/)
+    await expect(scan, 'not refused').not.toContainText(/Not usable|failed|OCR/i)
   })
 
   // The past exam goes in once the topics are found: one added while topic finding is about to start may or may not be

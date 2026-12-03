@@ -94,10 +94,3 @@ export function pagesNotReadNote(pages: number[]): string | null {
   const noun = pages.length === 1 ? 'Page' : 'Pages'
   return `${noun} ${listed} couldn't be read from ${pages.length === 1 ? 'its image' : 'their images'}. Replace the file to try again.`
 }
-
-/** The upload hint's sentence about scans, which depends on whether pages are read from images. */
-export function scanHint(readsScans: boolean): string {
-  return readsScans
-    ? 'Scans and slides saved as pictures are read from their images.'
-    : "PDFs need selectable text. Scans can't be read."
-}

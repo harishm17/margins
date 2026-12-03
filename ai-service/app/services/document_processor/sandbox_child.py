@@ -2,7 +2,7 @@
 
 Started by `sandbox.parse_document` as `python -m app.services.document_processor.sandbox_child`.
 Arguments: input path, original filename, output path, "1" for markdown or "0" for plain text,
-the limits as JSON, the folder the figures are written to and the folder page images are written to (VISION_READ).
+the limits as JSON, the folder the figures are written to and the folder page images are written to.
 Figures and page images are image files in those folders; the result names them and never carries image bytes. It sets its CPU and file-size limits, imports the parsers, then sets the
 memory limit, reads the file and writes one JSON result to the output path. Nothing is printed.
 

@@ -62,34 +62,8 @@ def _page_list(pages: List[int]) -> str:
     return listed + (", ..." if len(pages) > MAX_PAGES_LISTED else "")
 
 
-def _empty_page_check(extracted: ExtractedDocument, extension: str) -> tuple[Optional[str], str]:
-    """(reason to reject or None, note to add) from how many pages carry no text."""
-    empty = extracted.empty_pages
-    if not empty:
-        return None, ""
-    total = len(extracted.pages)
-    if len(empty) / total > SCANNED_PAGE_SHARE:
-        if extension == ".pdf":
-            return (
-                f"This PDF looks scanned: {len(empty)} of {total} pages have no text. "
-                "OCR is not supported yet, so upload a text-based PDF or run OCR on the "
-                "scan first.",
-                "",
-            )
-        return (
-            f"{len(empty)} of {total} slides have no text (they are probably images), so "
-            "there is not enough to study from.",
-            "",
-        )
-    unit = "pages" if extension == ".pdf" else "slides"
-    return None, (
-        f" {len(empty)} of {total} {unit} have no extractable text (images or scans) and "
-        f"will be skipped: {_page_list(empty)}."
-    )
-
-
 def _scan_check(extracted: ExtractedDocument, extension: str) -> tuple[Optional[str], str]:
-    """(reason to reject or None, note to add) with VISION_READ on: pages without text of their own are read from their
+    """(reason to reject or None, note to add): pages without text of their own are read from their
     images (`page_reader`), so a scan is accepted up to `VISION_MAX_SCAN_PAGES` such pages. Pages that are blank are skipped."""
     scans = extracted.scan_pages
     total = len(extracted.pages)
@@ -122,7 +96,7 @@ async def validate_material(
 
     Steps:
     1. Check if file type is supported
-    2. Read the file and check it has text (scans are rejected; with VISION_READ on they are accepted)
+    2. Read the file and check it has text (a scan is accepted: its pages are read from images)
     3. Use LLM to validate content relevance
 
     Raises `StorageError` (and other non-content errors) without deciding anything about
@@ -167,10 +141,7 @@ async def validate_material(
             status="invalid", notes="Document has no readable pages/slides", page_count=0
         )
 
-    if settings.VISION_READ:
-        reject_reason, page_note = _scan_check(extracted, extension)
-    else:
-        reject_reason, page_note = _empty_page_check(extracted, extension)
+    reject_reason, page_note = _scan_check(extracted, extension)
     if reject_reason:
         return ValidationResult(
             status="invalid", notes=reject_reason, page_count=page_count, has_text=False
@@ -178,7 +149,7 @@ async def validate_material(
 
     sample_text = extracted.text[:6000]
     has_text = len(sample_text.strip()) > 100
-    if not has_text and settings.VISION_READ and extracted.scan_pages:
+    if not has_text and extracted.scan_pages:
         # A scan has no text to judge yet: its pages are read from their images when the file is chunked, and a file
         # that turns out to hold nothing readable is marked unreadable there.
         return ValidationResult(
