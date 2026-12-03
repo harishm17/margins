@@ -64,6 +64,18 @@ export const REFERENCES: readonly Reference[] = [
     note: 'The file’s text. On Replace, chunks whose text is unchanged keep their ids (F2), the rest are new.',
   },
   {
+    id: 'figures',
+    columns: ['MaterialFigure.materialId'],
+    shape: 'foreign key',
+    holds: 'material',
+    onDelete: 'remove',
+    onReplace: 'remove',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'fk-cascade',
+    note: 'Pictures read from the file; the new file’s reader makes its own. The images are stored objects: deleteMaterial queues them with the file, and course and account deletion queue the folder they sit in.',
+  },
+  {
     id: 'topic-sources',
     columns: ['TopicSource.materialId'],
     shape: 'foreign key, with a range of chunk indexes',
