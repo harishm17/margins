@@ -218,14 +218,13 @@ test('next card offers reading after a failed drill, and the reading ends the wa
   await page.goto(`/courses/${course.courseId}/topics/${topic}`)
   await expect(page).toHaveURL(new RegExp(`view=read&focus=${conceptId}`))
 
-  // Opening the pointer is an instruction event, once, and moves no card.
-  await withPrisma(async (prisma) => {
-    const events = await prisma.evidenceEvent.findMany({ where: { conceptId, source: 'instruction' } })
-    expect(events).toHaveLength(1)
-    expect([events[0].assistance, events[0].weight, events[0].score, events[0].itemKey]).toEqual([3, 0, 0, `instruction:pointer:${conceptId}`])
-  })
+  // Opening the pointer is an instruction event, once, and moves no card. The reader posts it once it is on screen.
+  const events = () => withPrisma((prisma) => prisma.evidenceEvent.findMany({ where: { conceptId, source: 'instruction' } }))
+  await expect.poll(async () => (await events()).map((e) => [e.assistance, e.weight, e.score, e.itemKey])).toEqual([[3, 0, 0, `instruction:pointer:${conceptId}`]])
+  const again = page.waitForResponse((response) => response.url().endsWith('/instruction') && response.request().method() === 'POST')
   await page.reload()
-  await withPrisma(async (prisma) => expect(await prisma.evidenceEvent.count({ where: { conceptId, source: 'instruction' } })).toBe(1))
+  await again
+  expect(await events()).toHaveLength(1)
 
   // The fail has been followed by instruction: the card no longer says to read about it.
   await page.goto(`/courses/${course.courseId}/topics/${topic}?view=examples`)
