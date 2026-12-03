@@ -170,7 +170,9 @@ async def _begin(estimate: Callable[[], float]) -> Optional[tuple[Scope, _Call]]
         )
     if not scope.billed:
         return None
-    return scope, _Call(reservation_id=await reserve_call(scope.user_id, estimate()))
+    # A job's call waits for room held by calls in flight; a call the student is waiting on does not (reserve_call).
+    background = scope.source == "job"
+    return scope, _Call(reservation_id=await reserve_call(scope.user_id, estimate(), background=background))
 
 
 class BillingProvider(LLMProvider):

@@ -111,9 +111,12 @@ class DailyBudgetExceeded(Exception):
     code = "LLM_DAILY_BUDGET"
     retryable = False
 
-    def __init__(self, message: str, reason: Optional[str] = None):
+    def __init__(self, message: str, reason: Optional[str] = None, held: bool = False):
         super().__init__(message)
         self.reason = reason
+        # Refused only because calls in flight hold the room left (`Allowance.held`): a job waits for them to settle,
+        # not for the reset.
+        self.held = held
 
 
 @dataclass(frozen=True)
@@ -122,8 +125,9 @@ class Allowance:
     settled spend plus the reservations of calls in flight (`reserved_usd` is the second part). `refused` is why a
     call is refused now, or None: "user" (the day's allowance is spent), "first_day" (the smaller allowance of an
     account under 24 hours old), "reserve" (a young account while the shared cap is down to the share kept for older
-    accounts) or "global" (the shared cap is spent). `message` is for logs and job errors; students see the web
-    app's own text for the reason."""
+    accounts) or "global" (the shared cap is spent). `held` is true when the refusal is only because calls in flight
+    hold the room left (a background call's decision, see `_decide`). `message` is for logs and job errors; students
+    see the web app's own text for the reason."""
 
     limit_usd: Optional[float]
     used_usd: float
@@ -131,6 +135,7 @@ class Allowance:
     refused: Optional[str] = None
     message: Optional[str] = None
     reserved_usd: float = 0.0
+    held: bool = False
 
 
 # Runs one query on the connection a decision is made on: the pool for a plain read, the transaction's for a reservation.
@@ -247,13 +252,19 @@ def _log_global_trip(spent: float, budget: float) -> None:
     _global_log["blocked"] = 0
 
 
-async def _decide(user_id: str, fetchrow: FetchRow = execute_one) -> tuple[Allowance, Optional[str]]:
-    """The allowance decision (see `allowance_today`) and the account's spend_key, on the given connection."""
+async def _decide(user_id: str, fetchrow: FetchRow = execute_one, *, hold: bool = False) -> tuple[Allowance, Optional[str]]:
+    """The allowance decision (see `allowance_today`) and the account's spend_key, on the given connection.
+
+    A refusal is decided on settled spend (the ledger): that room is gone until the reset. With `hold` (a background
+    call, see `reserve_call`), a call is also turned away while the room left is held by calls in flight (the ledger
+    plus the unexpired reservations reaches a cap): `held` is then true, and the room comes back as those calls settle,
+    which is usually well under a reservation's estimate."""
     # Vision's half allowance (PR 8) is decided here too: it will lower `limit` for that purpose.
     resets_at = ai_status.next_reset_utc()
     spend_key, age_seconds = await _account_facts(user_id, fetchrow)
     reserved = await _reserved(user_id, spend_key, fetchrow)
-    spent = await _spent_today(user_id, spend_key, fetchrow) + reserved
+    settled = await _spent_today(user_id, spend_key, fetchrow)
+    used = settled + reserved
 
     limit: Optional[float] = None
     reason = "user"
@@ -262,33 +273,39 @@ async def _decide(user_id: str, fetchrow: FetchRow = execute_one) -> tuple[Allow
         first_day = settings.FIRST_DAY_LLM_BUDGET_USD
         if first_day > 0 and age_seconds is not None and age_seconds < 24 * 3600 and first_day < limit:
             limit, reason = first_day, "first_day"
-    if limit is not None and spent >= limit:
+    if limit is not None and (settled >= limit or (hold and used >= limit)):
+        held = settled < limit
         message = (
-            f"Daily AI usage limit reached (${spent:.2f} of ${limit:.2f} used today, UTC"
-            f"{', first-day allowance' if reason == 'first_day' else ''}). It is available again after midnight UTC."
+            f"Daily AI usage limit reached (${used:.2f} of ${limit:.2f} used today, UTC"
+            f"{', first-day allowance' if reason == 'first_day' else ''}). "
+            + ("The calls in flight hold the rest; it frees up as they finish." if held
+               else "It is available again after midnight UTC.")
         )
         logger.info("User %s is over the daily AI budget: %s", user_id, message)
-        return Allowance(limit, spent, resets_at, reason, message, reserved), spend_key
+        return Allowance(limit, used, resets_at, reason, message, reserved, held), spend_key
 
     global_budget = settings.GLOBAL_DAILY_LLM_BUDGET_USD
     if global_budget > 0:
-        global_spent = await global_spent_today_usd(fetchrow) + await _global_reserved(fetchrow)
-        if global_spent >= global_budget:
-            _log_global_trip(global_spent, global_budget)
+        global_settled = await global_spent_today_usd(fetchrow)
+        global_used = global_settled + await _global_reserved(fetchrow)
+        global_counted = global_used if hold else global_settled
+        if global_counted >= global_budget:
+            _log_global_trip(global_used, global_budget)
             message = (
-                f"Daily AI usage limit reached for the whole service (${global_spent:.2f} of "
+                f"Daily AI usage limit reached for the whole service (${global_used:.2f} of "
                 f"${global_budget:.2f} used today, UTC). It is available again after midnight UTC."
             )
-            return Allowance(limit, spent, resets_at, "global", message, reserved), spend_key
+            return Allowance(limit, used, resets_at, "global", message, reserved, global_settled < global_budget), spend_key
         young = age_seconds is None or age_seconds < settings.GLOBAL_RESERVE_MIN_AGE_DAYS * 86400
-        if young and global_spent >= global_budget * (1 - settings.GLOBAL_RESERVE_SHARE):
-            _log_global_trip(global_spent, global_budget)
+        threshold = global_budget * (1 - settings.GLOBAL_RESERVE_SHARE)
+        if young and global_counted >= threshold:
+            _log_global_trip(global_used, global_budget)
             message = (
-                f"New accounts are paused for today: the service is at ${global_spent:.2f} of ${global_budget:.2f} "
+                f"New accounts are paused for today: the service is at ${global_used:.2f} of ${global_budget:.2f} "
                 "(UTC), and the rest is kept for older accounts. It is available again after midnight UTC."
             )
-            return Allowance(limit, spent, resets_at, "reserve", message, reserved), spend_key
-    return Allowance(limit, spent, resets_at, reserved_usd=reserved), spend_key
+            return Allowance(limit, used, resets_at, "reserve", message, reserved, global_settled < threshold), spend_key
+    return Allowance(limit, used, resets_at, reserved_usd=reserved), spend_key
 
 
 async def allowance_today(user_id: str) -> Allowance:
@@ -299,7 +316,8 @@ async def allowance_today(user_id: str) -> Allowance:
     FIRST_DAY_LLM_BUDGET_USD while the account is under 24 hours old. For everyone together: GLOBAL_DAILY_LLM_BUDGET_USD;
     an account younger than GLOBAL_RESERVE_MIN_AGE_DAYS is refused once the day's global spend reaches
     (1 - GLOBAL_RESERVE_SHARE) of it, so a few new accounts cannot use up what older accounts rely on. A cap set to 0
-    is off. Every figure is the ledger plus the reservations of calls in flight.
+    is off. A refusal is decided on settled spend; `used_usd` also counts the reservations of calls in flight, so what
+    a student is shown includes the work running for them.
     """
     return (await _decide(user_id))[0]
 
@@ -319,15 +337,21 @@ def _lock_key(user_id: str, spend_key: Optional[str]) -> str:
     return f"allowance:{spend_key}" if spend_key else f"allowance:user:{user_id}"
 
 
-async def reserve_call(user_id: str, estimate_usd: float) -> str:
+async def reserve_call(user_id: str, estimate_usd: float, *, background: bool = False) -> str:
     """Check the allowance and record a reservation for a call that is about to start, in one step. Returns the
     reservation's id (pass it to `record_usage_event`, or `release_reservation` if the call never ran). Raises
     DailyBudgetExceeded, reserving nothing, when the allowance is spent.
 
     One transaction: it takes the advisory transaction lock of the account (and of the global cap while that is on),
-    decides on the ledger plus the unexpired reservations, and inserts the reservation. A second start for the same
-    account waits for the lock and then sees the first's reservation, whichever replica it runs on. The locks are
-    always taken in the same order (account, then global) and held only for these few queries.
+    decides, and inserts the reservation. A second start for the same account waits for the lock and then sees the
+    first's reservation, whichever replica it runs on. The locks are always taken in the same order (account, then
+    global) and held only for these few queries.
+
+    A `background` call (a job) is decided on the ledger plus the unexpired reservations, so jobs started together
+    cannot all pass on the last cent; refused only because of calls in flight, it raises with `held` set and the job
+    waits for them to settle (job_runner._defer), not for the reset. A call the student is waiting on (Ask, a tutor
+    reply, a voice turn) is decided on the ledger alone, as one call has always been, so a student's own running jobs
+    never turn their question away; it still reserves, so the jobs see it.
     """
     spend_key, _ = await _account_facts(user_id)
     reservation_id = uuid.uuid4().hex
@@ -336,7 +360,7 @@ async def reserve_call(user_id: str, estimate_usd: float) -> str:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", _lock_key(user_id, spend_key))
         if settings.GLOBAL_DAILY_LLM_BUDGET_USD > 0:
             await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('allowance:global', 0))")
-        allowance, key = await _decide(user_id, conn.fetchrow)
+        allowance, key = await _decide(user_id, conn.fetchrow, hold=background)
         if allowance.refused:
             return allowance
         await conn.execute(
@@ -356,7 +380,7 @@ async def reserve_call(user_id: str, estimate_usd: float) -> str:
 
     refused = await execute_in_transaction(reserve)
     if refused is not None:
-        raise DailyBudgetExceeded(refused.message or "Daily AI usage limit reached", refused.refused)
+        raise DailyBudgetExceeded(refused.message or "Daily AI usage limit reached", refused.refused, refused.held)
     return reservation_id
 
 
