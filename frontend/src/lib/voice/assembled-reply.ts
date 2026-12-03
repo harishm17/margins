@@ -47,6 +47,8 @@ export type ReplyFacts = {
   next?: SpokenNext | null
   /** Questions the app has already put to the student for the claim of the gap being probed. */
   asked?: readonly string[]
+  /** The claim probed last turn is now covered and the reply moves on (teach-back.ts `confirmedProbe`): it says so before anything else. */
+  confirmed?: boolean
   /** The new example the grader wrote for an answer that covers every claim: a small case and one question about it. */
   newCase?: string | null
 }
@@ -68,6 +70,9 @@ const FINE_NOT_TO_KNOW = ["That's fine, no need to have it yet.", "That's okay, 
 const LAST_IDEA = 'That was the last idea for this topic. Good work, and goodbye.'
 const ANOTHER_WAY = ['Let me ask it another way.', 'Try it from a different side.'] as const
 const COVERED_IT = ['Yes, that covers it.', "That's a clear account of it."] as const
+// Said first when the answer to the last probe now covers the claim that was probed. Short, and only ever for a claim the
+// grader marked covered: nothing is praised that was not shown.
+const CONFIRMED = ['Yes, that part is right.', "That's right on that part."] as const
 
 /**
  * The question inside a grader pointer ("Look again at p. 14: What does the ratio compare?") and its page. Null when the
@@ -216,9 +221,15 @@ function probeReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'probe' }>)
   const page = realPage(plan.gap.page)
   // The grader's question written for the ear, when there is one the app can say.
   const spoken = spokenQuestion(claim?.probe, claim?.text, facts.asked)
+  // The last probe was answered: say so first (CONFIRMED). Where the opening only says how far the student got ("You have
+  // part of it."), the confirmation takes its place, because that line was said whatever had just happened (production
+  // walk 2026-12-03: a right answer to the last probe was never confirmed). Where the opening gives the question its
+  // context, the confirmation goes in front of it.
+  const lead = facts.confirmed ? pick(CONFIRMED, facts.turn) : null
+  const open = (opening: string): string => (lead ? `${lead} ${opening}` : opening)
   const ask = (opening: string): Built | null => (spoken ? { text: `${opening} ${spoken}`, asked: spoken } : null)
   // The second probe on a gap must be another, smaller question than the first: only the grader writes one.
-  if (plan.probeNumber !== 1) return ask(pick(ANOTHER_WAY, facts.turn))
+  if (plan.probeNumber !== 1) return ask(open(pick(ANOTHER_WAY, facts.turn)))
   // Without one, the question of a written pointer ("Look again at p. 5: ..."), unless it says the claim it is asking
   // for or the student has already been asked it.
   const pointer = spoken ? null : pointerQuestion(claim?.pointer)
@@ -230,23 +241,23 @@ function probeReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'probe' }>)
     case 'incorrect': {
       // Their own words first, so the question is heard as being about what they said. Nothing says it was wrong.
       const said = quoted(claim?.studentQuote)
-      return ask(said ? `You said, "${said}".` : "Let's look closer at one part of that.")
+      return ask(open(said ? `You said, "${said}".` : "Let's look closer at one part of that."))
     }
     case 'missing_prerequisite': {
       const name = named(facts.prerequisite)
-      return name ? { text: `Let's step back for a moment. How would you describe ${name} in your own words?` } : null
+      return name ? { text: open(`Let's step back for a moment. How would you describe ${name} in your own words?`) } : null
     }
     case 'unsupported_jump': {
       const said = quoted(claim?.studentQuote)
-      return said ? { text: `You said, "${said}". What ${page !== null ? `on page ${page} of your notes` : 'in your notes'} tells you that?` } : null
+      return said ? { text: open(`You said, "${said}". What ${page !== null ? `on page ${page} of your notes` : 'in your notes'} tells you that?`) } : null
     }
     case 'missing': {
       const hasSomething = facts.claims.some((entry) => entry.verdict === 'covered' || entry.verdict === 'partial')
-      return put(hasSomething ? 'You have part of it.' : "Let's try another piece of it.")
+      return put(lead ?? (hasSomething ? 'You have part of it.' : "Let's try another piece of it."))
     }
     case 'vague': {
       const said = quoted(claim?.studentQuote)
-      return put("You're close on one part.") ?? (said ? { text: `When you say "${said}", what exactly do you mean?` } : null)
+      return put(lead ?? "You're close on one part.") ?? (said ? { text: open(`When you say "${said}", what exactly do you mean?`) } : null)
     }
   }
 }
@@ -258,7 +269,7 @@ function explainReply(facts: ReplyFacts, plan: Extract<Plan, { action: 'explain'
   const page = realPage(claim?.page)
   const from = `Here is what your notes say${page !== null ? ` on page ${page}` : ''}: ${said}`
   const sayBack = pick(SAY_BACK, facts.turn)
-  if (plan.action === 'explain') return `${from} ${sayBack}`
+  if (plan.action === 'explain') return `${facts.confirmed ? `${pick(CONFIRMED, facts.turn)} ` : ''}${from} ${sayBack}`
   const opening = facts.told ? 'No problem.' : facts.dontKnow ? pick(FINE_NOT_TO_KNOW, facts.turn) : "That's okay, let's start from your notes."
   return `${opening} ${from} ${sayBack}`
 }

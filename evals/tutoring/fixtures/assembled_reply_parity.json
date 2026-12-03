@@ -979,6 +979,270 @@
   "reply": "Try it from a different side. Two keys land on index 3: where is the second one stored?"
  },
  {
+  "name": "last probe answered, next probe on a missing claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "probe": "What does each bucket hold?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": "Yes, that part is right. What does each bucket hold?"
+ },
+ {
+  "name": "last probe answered, next probe on a loose claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "vague",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "partial",
+     "probe": "What does each bucket hold?",
+     "studentQuote": "it keeps stuff"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. What does each bucket hold?"
+ },
+ {
+  "name": "last probe answered, next probe on a loose claim with no question",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "vague",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "partial",
+     "studentQuote": "it keeps stuff"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. When you say \"it keeps stuff\", what exactly do you mean?"
+ },
+ {
+  "name": "last probe answered, next probe on a wrong claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "incorrect",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "incorrect",
+     "studentQuote": "the table doubles",
+     "probe": "Where does a second key with the same index go?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": "Yes, that part is right. You said, \"the table doubles\". Where does a second key with the same index go?"
+ },
+ {
+  "name": "last probe answered, second probe on another gap",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 2
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "probe": "Two keys land on index 3: where is the second one stored?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3,
+   "asked": [
+    "What does each bucket hold?"
+   ],
+   "confirmed": true
+  },
+  "reply": "That's right on that part. Try it from a different side. Two keys land on index 3: where is the second one stored?"
+ },
+ {
+  "name": "last probe answered, then an explanation of the next gap",
+  "facts": {
+   "plan": {
+    "action": "explain",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    }
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. Here is what your notes say on page 5: Chaining keeps a list in each bucket. How would you put that in your own words?"
+ },
+ {
+  "name": "last probe answered, but no question can be built",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": null
+ },
+ {
   "name": "a quote with quotation marks in it",
   "facts": {
    "plan": {

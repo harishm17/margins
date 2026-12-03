@@ -996,6 +996,9 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
             ctx.toolRan = true
             dispatch({ type: 'idea-done', idea: { name: event.name, outcome: event.outcome, conceptId: event.conceptId ?? null, lookAgain: event.lookAgain ?? [], lookLinks: event.lookLinks ?? [] } })
             break
+          case 'idea_progress':
+            dispatch({ type: 'idea-progress', progress: { name: event.name, conceptId: event.conceptId ?? null, covered: event.covered, open: event.open, lookLinks: event.lookLinks ?? [] } })
+            break
           case 'board':
             ctx.toolRan = true
             dispatch({ type: 'board', board: { kind: event.kind, text: event.text, question: event.question, source: event.source, idea: event.idea } })

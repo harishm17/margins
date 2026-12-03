@@ -157,6 +157,15 @@ export type ConceptState = {
   /** What the student has said about the idea, in order. The follow-up answers are assessed together with it. */
   said: string[]
   gaps: Record<string, GapState>
+  /**
+   * The claims the student's own words covered, by the latest assessment. Each assessment grades everything said about the
+   * idea so far, so the latest covers all of `said` and replaces the one before. `gaps[...].explained` is something else: it
+   * means the coach explained that claim. Without this, three good answers that covered two of three claims ended as "No
+   * idea was finished" (production walk 2026-12-03).
+   */
+  covered: string[]
+  /** The claim the last turn probed, so the next reply can confirm it when the answer now covers it. Null after any other move. */
+  probed: string | null
   /** The gap whose explanation the coach just gave: the next answer is the student saying it back. */
   sayBack: string | null
   /** The new example or prediction has been asked. */
@@ -169,7 +178,7 @@ export type ConceptState = {
   asked?: Record<string, string[]>
 }
 
-export const emptyConceptState = (): ConceptState => ({ assessments: 0, said: [], gaps: {}, sayBack: null, exampleAsked: false, outcome: null })
+export const emptyConceptState = (): ConceptState => ({ assessments: 0, said: [], gaps: {}, covered: [], probed: null, sayBack: null, exampleAsked: false, outcome: null })
 
 export type Plan =
   | { action: 'probe'; gap: Gap; probe: ProbeKind; probeNumber: number }
@@ -191,7 +200,14 @@ export type Plan =
  */
 export function planNext(claims: AssessedClaim[], before: ConceptState, options: PlanOptions = {}): { plan: Plan; state: ConceptState } {
   const probesAllowed = probesBeforeExplaining(options.band ?? DEFAULT_BAND)
-  const state: ConceptState = { ...before, assessments: before.assessments + 1, gaps: { ...before.gaps } }
+  const state: ConceptState = {
+    ...before,
+    assessments: before.assessments + 1,
+    gaps: { ...before.gaps },
+    // What this assessment found in the student's own words (see ConceptState.covered); any move but a probe clears `probed`.
+    covered: claims.filter((claim) => claim.verdict === 'covered').map((claim) => claim.claimId),
+    probed: null,
+  }
   // Being told answers the requests so far: the count starts again for the next gap.
   if (options.told === true) state.helpAsked = 0
   // Whether anything was explained on this concept before this assessment: the say-back that this one answers counts.
@@ -232,6 +248,7 @@ export function planNext(claims: AssessedClaim[], before: ConceptState, options:
     return { plan: { action: 'explain', gap }, state }
   }
   state.gaps[gap.claimId] = { probes: probes + 1, explained: false }
+  state.probed = gap.claimId
   return { plan: { action: 'probe', gap, probe: probeFor(gap.finding, probes, options.v2 === true), probeNumber: probes + 1 }, state }
 }
 
@@ -248,6 +265,9 @@ export function afterExample(
   if (passed) return { plan: { action: 'wrap_up' }, state: { ...before, outcome: 'explained' } }
   const shown = claims.map((claim) => (claim.verdict === 'missing' ? { ...claim, verdict: 'covered' as const } : claim))
   const next = planNext(shown, { ...before, exampleAsked: true }, options)
+  // The example's verdicts were lifted to "covered" for the claims it did not touch: they say nothing of what the student's own
+  // words covered, so that record stays as the explanation left it.
+  next.state.covered = before.covered
   // Nothing wrong came out of it: the example did not show the idea, so the concept is taught, not explained.
   if (next.plan.action === 'ask_new_example') return { plan: { action: 'wrap_up' }, state: { ...next.state, outcome: next.state.outcome ?? 'taught' } }
   if (next.plan.action === 'wrap_up') next.state.outcome = next.state.outcome ?? 'taught'
@@ -257,4 +277,16 @@ export function afterExample(
 /** The example passes when it holds no wrong claim and shows at least one claim of the concept. */
 export function exampleHeld(claims: AssessedClaim[]): boolean {
   return !claims.some((claim) => claim.verdict === 'incorrect') && claims.some((claim) => claim.verdict === 'covered' || claim.verdict === 'partial')
+}
+
+/**
+ * The claim probed last turn is covered by the answer just assessed, and this turn moves on to something else: the reply
+ * says so first. Never when the claim is still the one being asked or explained (a covered claim can still be an
+ * `unsupported_jump`), and never for a claim the grader did not mark covered.
+ * The eval's Python mirror is `confirmed_probe` in evals/tutoring/teach_state.py.
+ */
+export function confirmedProbe(before: ConceptState, claims: AssessedClaim[], plan: Plan): boolean {
+  if (!before.probed) return false
+  if ('gap' in plan && plan.gap.claimId === before.probed) return false
+  return claims.some((claim) => claim.claimId === before.probed && claim.verdict === 'covered')
 }

@@ -78,6 +78,7 @@ test('the replies the app builds equal the committed fixture, never give an open
     'a spoken question that says the claim', 'second probe, the question already asked',
     'a prerequisite named as a question', 'a claim too long to say', 'a claim worded as a question', 'the next idea is named as a question',
     'a closing turn with nothing known to follow', 'new example, no case from the grader', 'new example, a case with no question in it',
+    'last probe answered, but no question can be built',
   ]
   for (const name of left) assert.equal(reply(name), null, name)
   assert.equal(cases.filter((entry) => entry.reply === null).length, left.length)
@@ -97,4 +98,10 @@ test('the replies the app builds equal the committed fixture, never give an open
   assert.ok(reply('wrong claim, a spoken question joining two')!.endsWith('Where does the second key go?'))
   assert.ok(reply('new example, a case joining two questions')!.endsWith('How long is a typical chain?'))
   assert.ok(reply('closed with a claim still open')!.startsWith("Let's leave that one there"), 'no praise for what was not shown')
+  // A right answer to the last probe is confirmed first, and "You have part of it." is not said over it (production walk 2026-12-03).
+  for (const entry of cases.filter((item) => item.name.startsWith('last probe answered') && item.reply !== null)) {
+    assert.match(entry.reply!, /^(Yes, that part is right\.|That's right on that part\.)/, entry.name)
+    assert.equal(entry.reply!.includes('You have part of it'), false, entry.name)
+  }
+  assert.ok(reply('missing claim, grader question, part already covered')!.startsWith('You have part of it.'), 'a turn with nothing to confirm is as before')
 })

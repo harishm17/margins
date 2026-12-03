@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   afterExample,
+  confirmedProbe,
   emptyConceptState,
   findGaps,
   planNext,
@@ -118,4 +119,40 @@ describe('explain first (spec 18.6)', () => {
     assert.equal(back.state.outcome, 'taught')
   })
 
+})
+
+describe('what the student covered (production walk 2026-12-03)', () => {
+  it('three answers that cover two of three claims record those two, while no idea is finished', () => {
+    const answer1 = planNext([claim('a', 'partial'), claim('b', 'missing'), claim('c', 'missing')], emptyConceptState())
+    assert.deepEqual(answer1.state.covered, [])
+    const answer2 = planNext([claim('a', 'covered'), claim('b', 'partial'), claim('c', 'missing')], answer1.state)
+    assert.deepEqual(answer2.state.covered, ['a'])
+    // The latest assessment grades everything said so far, so it replaces the one before.
+    const answer3 = planNext([claim('a', 'covered'), claim('b', 'covered'), claim('c', 'missing')], answer2.state)
+    assert.deepEqual(answer3.state.covered, ['a', 'b'])
+    assert.equal(answer3.state.outcome, null)
+    // What the coach explained is not what the student covered.
+    assert.equal(Object.values(answer3.state.gaps).some((gap) => gap.explained), false)
+  })
+
+  it('a new example that fails does not credit the claims it did not touch', () => {
+    const asked = planNext([claim('a', 'covered'), claim('b', 'covered')], emptyConceptState())
+    assert.equal(asked.plan.action, 'ask_new_example')
+    const failed = afterExample([claim('a', 'incorrect'), claim('b', 'missing')], asked.state, false)
+    assert.deepEqual(failed.state.covered, ['a', 'b'])
+  })
+
+  it('the claim probed last turn is confirmed once it is covered and the turn moves on, never while it is still the question', () => {
+    const probed = planNext([claim('a', 'partial'), claim('b', 'covered')], emptyConceptState())
+    assert.equal(probed.plan.action, 'probe')
+    assert.equal(probed.state.probed, 'a')
+    const now = [claim('a', 'covered'), claim('b', 'missing')]
+    assert.equal(confirmedProbe(probed.state, now, planNext(now, probed.state).plan), true)
+    // Still open, or covered but still being asked about: nothing to confirm.
+    const still = [claim('a', 'partial'), claim('b', 'missing')]
+    assert.equal(confirmedProbe(probed.state, still, planNext(still, probed.state).plan), false)
+    const jump = [claim('a', 'covered', 14, { reasoningGap: true }), claim('b', 'covered')]
+    assert.equal(confirmedProbe(probed.state, jump, planNext(jump, probed.state).plan), false)
+    assert.equal(confirmedProbe(emptyConceptState(), now, { action: 'wrap_up' }), false)
+  })
 })

@@ -65,6 +65,7 @@ import {
   HELP_ASKS_BEFORE_TELLING,
   afterExample,
   emptyConceptState,
+  confirmedProbe,
   exampleHeld,
   planNext,
   type AssessedClaim,
@@ -175,6 +176,8 @@ export function readCoachState(value: unknown): CoachState {
         assessments: typeof entry.assessments === 'number' ? entry.assessments : 0,
         said: Array.isArray(entry.said) ? entry.said.filter((text): text is string => typeof text === 'string') : [],
         gaps,
+        covered: Array.isArray(entry.covered) ? entry.covered.filter((id): id is string => typeof id === 'string') : [],
+        probed: typeof entry.probed === 'string' ? entry.probed : null,
         sayBack: typeof entry.sayBack === 'string' ? entry.sayBack : null,
         exampleAsked: entry.exampleAsked === true,
         outcome: entry.outcome === 'explained' || entry.outcome === 'taught' ? entry.outcome : null,
@@ -481,7 +484,8 @@ async function withWhatFollows(
   concept: RecallConcept,
   output: Record<string, unknown>,
   conceptState: ConceptState,
-  reply: Omit<ReplyFacts, 'next'>
+  reply: Omit<ReplyFacts, 'next'>,
+  progress: VoiceEvent[] = []
 ): Promise<TeachToolResult> {
   const closed = await ideaDone(concept, output, conceptState)
   // With VOICE_GRADER_LED the app words the reply itself where it can (assembled-reply.ts); the turn then makes no model call.
@@ -489,11 +493,11 @@ async function withWhatFollows(
     const text = graderLedVoice() ? assembledReply({ ...reply, next }) : null
     return text ? { spoken: text } : {}
   }
-  if (output.action !== 'wrap_up') return { output, events: closed, ...spoken(null) }
+  if (output.action !== 'wrap_up') return { output, events: [...progress, ...closed], ...spoken(null) }
   const next = await nextIdea(ctx, state, concepts)
   return {
     output: { ...output, next_idea: next.output },
-    events: [...closed, ...next.events],
+    events: [...progress, ...closed, ...next.events],
     ...(next.sessionComplete ? { sessionComplete: true } : {}),
     ...spoken(next.output.done ? { done: true } : { done: false, prompt: next.output.prompt }),
   }
@@ -654,6 +658,7 @@ export async function assessExplanation(ctx: TeachToolContext, state: CoachState
     turn: next.state.assessments,
     dontKnow: isDontKnow(explanation),
     told,
+    confirmed: confirmedProbe(before, claims, next.plan),
     outcome: next.state.outcome,
     lookAgain: next.lookAgain,
     ...(next.plan.action === 'probe' ? { asked: before.asked?.[next.plan.gap.claimId] ?? [] } : {}),
@@ -687,7 +692,27 @@ export async function assessExplanation(ctx: TeachToolContext, state: CoachState
     }).catch((failure) => logServerError('Recording the voice explanation failed', failure))
   }
 
-  return withWhatFollows(ctx, state, concepts, concept, next.output, next.state, reply)
+  return withWhatFollows(ctx, state, concepts, concept, next.output, next.state, reply, await ideaProgress(concept, next.state))
+}
+
+/**
+ * The browser is told what the student's own words have covered of the idea after every assessment, so the summary can say
+ * it even when the idea never closes: the covered claims (their text) and where the claims still open are in the student's
+ * pages. Claims the coach explained are neither: they are the "taught" part of the summary.
+ */
+async function ideaProgress(concept: RecallConcept, state: ConceptState): Promise<VoiceEvent[]> {
+  const covered = concept.claims.filter((claim) => state.covered.includes(claim.id)).map((claim) => claim.text)
+  const openIds = concept.claims.filter((claim) => !state.covered.includes(claim.id) && !state.gaps[claim.id]?.explained).map((claim) => claim.id)
+  let lookLinks: PageLink[] = []
+  if (openIds.length > 0) {
+    const rows = await prisma.conceptClaim.findMany({
+      where: { id: { in: openIds }, conceptId: concept.id },
+      orderBy: { orderIndex: 'asc' },
+      select: { pageStart: true, pageEnd: true, materialId: true, material: { select: { filename: true } } },
+    })
+    lookLinks = pageLinksOf(rows)
+  }
+  return [{ type: 'idea_progress', name: concept.name, conceptId: concept.id, covered, open: openIds.length, ...(lookLinks.length > 0 ? { lookLinks } : {}) }]
 }
 
 /**
