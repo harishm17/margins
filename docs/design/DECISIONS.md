@@ -456,3 +456,11 @@ The first-day figure stays at $6: four topics opened (about $4.16) and a 30-page
 Alternatives. Not billing file reading to the student (as ingestion the app pays for): rejected, because it needs a second ledger rule and its own cap, and a student could then upload scans without limit inside the global cap. A daily share of the allowance kept for reading: rejected for now; the per-file cap gives the same bound with no new rule, and real uploads will show whether students bring more. Cost if wrong: a student with a long scanned reader splits it, and the later parts wait a day.
 
 Page images are no longer all held in memory (review finding 8). `sandbox.open_document` keeps the parse's work folder for the length of the chunk job's read, and the reader loads each page image when its call starts, so only the pages in flight (`VISION_CONCURRENCY`) are in memory.
+
+## Pages are read from their images, with no setting to turn it off (2026-12-03)
+
+`VISION_READ` shipped off until two things were settled: what a scan costs the student (above) and that a file's page images are not all held in memory at once (finding 8). Both are settled and A2's check met its bar through the app's own path, so the setting and its off path are deleted rather than left as a switch. A scan is accepted up to 60 pages of pictures and read by Opus; a typed page with maths, tables or figures is read by Haiku and checked against its text layer; other pages keep their text read. The upload hint, the FAQ and the privacy page say that scans are read from their images, and a file with nothing readable says so without telling the student to find a copy with selectable text.
+
+A switch was not kept because an off path nobody runs stops working without anyone noticing, and the workflow suite can record only one of the two. Cost if wrong: a fault in the image reader needs a code change to route around, not a setting; a failed page read already falls back to the page's text layer, so a fault costs quality on those pages, not the upload.
+
+A1's timing accept (quiz ready in about half of PERF-BASELINE's 393 s from concepts queued to quiz done) is measured from the real-course walk's job rows on production, not from a timed run on the mock model, whose made-up model times would mostly measure themselves.
