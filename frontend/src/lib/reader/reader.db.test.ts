@@ -130,9 +130,11 @@ test('files uploaded in one moment read in the order they were chosen in, on eve
   const w = await world('rd-batch')
   const moment = new Date('2026-12-01T10:00:00Z')
   // The first file's id sorts after the second's, and both arrived in the same moment: only the batch position puts it first.
-  await prisma.material.update({ where: { id: w.material.id }, data: { id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', uploadedAt: moment, uploadPosition: 0 } })
+  // Fresh ids each run, so the test runs again on the same database.
+  const [later, earlier] = [crypto.randomUUID(), crypto.randomUUID()].sort().reverse()
+  await prisma.material.update({ where: { id: w.material.id }, data: { id: later, uploadedAt: moment, uploadPosition: 0 } })
   const second = await prisma.material.create({
-    data: { id: '00000000-0000-4000-8000-000000000001', projectId: w.project.id, category: 'lecture_notes', filename: 'second.pdf', gcsPath: 'e2e/rd-batch-2.pdf', sizeBytes: BigInt(10), validationStatus: 'valid', uploadedAt: moment, uploadPosition: 1 },
+    data: { id: earlier, projectId: w.project.id, category: 'lecture_notes', filename: 'second.pdf', gcsPath: 'e2e/rd-batch-2.pdf', sizeBytes: BigInt(10), validationStatus: 'valid', uploadedAt: moment, uploadPosition: 1 },
   })
   await prisma.materialChunk.create({ data: { materialId: second.id, chunkText: 'Second file text.', chunkIndex: 0, pageStart: 1, pageEnd: 1 } })
   await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: second.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
