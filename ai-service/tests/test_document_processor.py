@@ -504,6 +504,29 @@ async def test_running_headers_and_footers_kept_in_page_text_sample_course_run_2
             assert f"Body paragraph {number} explains" in pg.text
 
 
+@pytest.mark.parametrize("heading", ["Problem {n}", "{n} Introduction to part", "Question {n}"])
+async def test_a_numbered_heading_on_every_page_is_kept_found_in_review_2026_12_03(tmp_path, heading):
+    """One numbered heading per page, in body size and well above its text, fits the page numbering ("Problem 3" on
+    page 3) and its text repeats with the digits replaced, so it was cut as running text. A printed page number beside
+    it is still cut."""
+    import pymupdf
+
+    pdf = pymupdf.open()
+    for n in range(1, 5):
+        pg = pdf.new_page()
+        pg.insert_text((50, 40), heading.format(n=n), fontsize=11)
+        pg.insert_textbox(pymupdf.Rect(50, 100, 540, 600), f"Body of part {n} works through one example.", fontsize=11)
+        pg.insert_text((300, 790), str(n), fontsize=8)
+    path = tmp_path / "parts.pdf"
+    pdf.save(str(path))
+    pdf.close()
+    for doc in (await extract_document(path, "parts.pdf"), await extract_document(path, "parts.pdf", markdown=False)):
+        for n, pg in enumerate(doc.pages, start=1):
+            assert heading.format(n=n) in pg.text
+            assert f"Body of part {n}" in pg.text
+            assert not re.search(rf"(^|\n)\s*{n}\s*($|\n)", pg.text)
+
+
 async def test_a_two_page_document_keeps_its_text_but_loses_a_lone_page_number(tmp_path):
     import pymupdf
 

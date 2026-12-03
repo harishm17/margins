@@ -360,6 +360,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             response={"dev_mode": True},
         )
 
+    read_images = False
     try:
         # The source file is a local copy for the length of the job; downloaded copies are
         # deleted when the block exits.
@@ -368,6 +369,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             # folder until the block exits, and the image reader reads each one when its call starts.
             async with open_document(local_path, material["filename"], markdown=True) as extracted:
                 pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
+        read_images = any(page.image_reason for page in extracted.pages)
         chunks = await asyncio.to_thread(chunk_pages, extracted.pages)
         if len(chunks) > settings.PARSE_MAX_CHUNKS:
             raise ParseRefused("too_many_chunks")
@@ -398,8 +400,10 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         await _mark_material_invalid(
             input_data.materialId, "No readable text could be extracted from this file."
         )
-        # The pages were read from their images as well, so "upload a copy with selectable text" would be the wrong advice.
-        raise PermanentJobError("No readable text was found in this file.", "NO_CONTENT_IMAGES") from exc
+        # When pages were read from their images as well, the advice is to check the pages are in focus; a file with no
+        # page to read from an image (a blank document) gets the plain note.
+        code = "NO_CONTENT_IMAGES" if read_images else "NO_CONTENT"
+        raise PermanentJobError("No readable text was found in this file.", code) from exc
 
     # Replace the material's chunks in one transaction, so a re-run (a retry after a crash)
     # leaves exactly one set of chunks.

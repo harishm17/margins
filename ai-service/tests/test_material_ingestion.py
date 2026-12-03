@@ -5,6 +5,7 @@ Storage is a temp folder; the job handlers run against the test Postgres (see co
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -365,10 +366,27 @@ class TestChunkJob:
         job = await setup.job()
         assert (job["status"], job["retryable"]) == ("pending", True)
 
-    async def test_blank_file_fails_with_the_image_wording(self, db, local_uploads, monkeypatch):
-        """A file that holds nothing even for the image reader must not tell the student to upload a text copy."""
-        gcs_path = put_upload(local_uploads, "empty.pdf", PdfBuilder())  # one blank page: nothing to read
+    @pytest.mark.parametrize(
+        "builder,code",
+        [
+            # One blank page: no page went to the image reader, so "check the pages are in focus" would be wrong
+            # (found in review, 2026-12-03).
+            (PdfBuilder(), "NO_CONTENT"),
+            # A scan whose image reads hold nothing: the image wording, with its advice on focus and orientation.
+            (PdfBuilder().image_page(), "NO_CONTENT_IMAGES"),
+        ],
+        ids=["blank", "scan-read-empty"],
+    )
+    async def test_a_file_with_nothing_to_read_names_whether_its_images_were_read(
+        self, db, local_uploads, monkeypatch, builder, code
+    ):
+        gcs_path = put_upload(local_uploads, "empty.pdf", builder)
         self.fake_embeddings(monkeypatch)
+
+        async def reads_nothing(extracted, **_):  # the image reader ran and found no text on any page
+            return SimpleNamespace(read=0, kept_text=0, not_read=[])
+
+        monkeypatch.setattr(jobs, "read_pages", reads_nothing)
         s = await Setup.create(db, "chunk_material", gcs_path, "empty.pdf", status="valid")
 
         with pytest.raises(HTTPException) as raised:
@@ -377,7 +395,7 @@ class TestChunkJob:
         assert raised.value.status_code == 400
         assert (await s.material())["validation_status"] == "invalid"
         job = await s.job()
-        assert (job["error_code"], job["retryable"]) == ("NO_CONTENT_IMAGES", False)
+        assert (job["error_code"], job["retryable"]) == (code, False)
 
     @pytest.mark.parametrize(
         "limit,value,note",
