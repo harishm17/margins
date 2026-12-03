@@ -124,6 +124,12 @@ test('cloud speech: the lobby says where the voice goes, the page streams audio,
   await expect(page.getByTestId('voice-privacy')).toContainText('Margins sends your voice to Deepgram')
   await expect(page.getByTestId('voice-privacy')).toContainText('AssemblyAI if it is unavailable')
   await expect(page.getByTestId('voice-cloud-toggle')).toBeVisible()
+  // Typing sends no audio: the speech notice and the better-recognition box go (production walk 2026-12-03).
+  await page.getByRole('radio', { name: 'Type answers instead' }).click()
+  await expect(page.getByTestId('voice-privacy')).toHaveCount(0)
+  await expect(page.getByTestId('voice-cloud-toggle')).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Speak your answers' }).click()
+  await expect(page.getByTestId('voice-cloud-toggle')).toBeVisible()
   await expect(startButton(page)).toBeEnabled({ timeout: 15_000 })
   await startButton(page).click()
   await expect(page.getByTestId('voice-question')).toBeVisible({ timeout: 30_000 })

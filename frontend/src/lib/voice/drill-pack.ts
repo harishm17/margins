@@ -18,6 +18,15 @@ import { SPRINT_MAX_QUESTIONS, SPRINT_QUESTIONS_PER_TOPIC, type SprintPreview } 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000'
 const MAX_NOTES_CHARS = 24000
 
+/**
+ * How long Start waits for questions written from the notes. Ten questions are about 4,300 output tokens, which took
+ * more than the old 20 s on Haiku: the request failed after the model had been paid for (production walk 2026-12-03).
+ * The wait is sized to the real time (a minute or so, with a busy lane on top), not to a request that "should" be quick.
+ * Nothing is lost if it is still exceeded: the AI service finishes a topic's set and keeps it (voice_drill_sets), so
+ * the next Start gets it back at once, and the lobby says the questions are being written while the student waits.
+ */
+export const DRILL_WAIT_MS = 150_000
+
 /** The AI service refused the drill because its voice flag differs from the web app's (R9). */
 export const PROMPTS_MISMATCH = 'PROMPTS_MISMATCH'
 export class PromptsMismatchError extends Error {
@@ -73,7 +82,7 @@ const buildConceptQuestionsFromNotes = async (
   try {
     response = await fetch(`${AI_SERVICE_URL}/voice/generate-drill`, {
       method: 'POST',
-      signal: callSignal(20000),
+      signal: callSignal(DRILL_WAIT_MS),
       headers: aiServiceHeaders(),
       body: JSON.stringify({
         user_id: billing.userId,
@@ -137,24 +146,38 @@ async function topicQuizQuestions(topic: TopicWithContent): Promise<{ total: num
 }
 
 /**
- * Whether Quiz me can begin on these topics, worked out without a model call, so the lobby can say so before Start. It can when
- * a topic has a quiz question the coach can ask aloud, or has notes the coach can write questions from. Otherwise it says which
- * is missing: no quiz at all, or a quiz whose questions are all working that cannot be asked out loud.
+ * What these topics can be asked from, worked out without a model call: `usable` quiz questions the coach can ask aloud,
+ * `writable` topics that have none but have notes the coach writes questions from at Start, and `total` quiz questions of
+ * any kind (the ones that cannot be asked aloud included). The lobby's status and the project health route both read this,
+ * so neither says "ready" for a topic whose questions are only a promise.
  */
-export async function voiceQuizStatus(topicIds: string[], userId: string): Promise<VoiceQuizStatus> {
-  if (topicIds.length === 0) return { state: 'missing', reason: 'no_quiz', total: 0 }
+export async function voiceQuestionSupply(topicIds: string[], userId: string): Promise<{ usable: number; writable: number; total: number }> {
+  const supply = { usable: 0, writable: 0, total: 0 }
+  if (topicIds.length === 0) return supply
   const topics = await prisma.topic.findMany({
     where: { id: { in: topicIds }, project: { userId } },
     include: { content: { select: { contentType: true, contentData: true } } },
   })
-  let total = 0
   for (const topic of topics) {
     const quiz = await topicQuizQuestions(topic)
-    if (quiz.usable.length > 0) return { state: 'ready' }
-    if (extractTextFromNotes(topic.content.find((c) => c.contentType === 'section_notes')?.contentData)) return { state: 'ready' }
-    total += quiz.total
+    supply.total += quiz.total
+    supply.usable += quiz.usable.length
+    if (quiz.usable.length === 0 && extractTextFromNotes(topic.content.find((c) => c.contentType === 'section_notes')?.contentData)) supply.writable += 1
   }
-  return { state: 'missing', reason: total > 0 ? 'not_speakable' : 'no_quiz', total }
+  return supply
+}
+
+/**
+ * Whether Quiz me can begin on these topics, so the lobby can say so before Start. `ready`: a quiz question the coach can
+ * ask aloud exists. `writes`: none does but a topic has notes, so Start writes the questions (about a minute, and kept for
+ * next time); this used to say "ready" and then fail at Start (production walk 2026-12-03). Otherwise it says which is
+ * missing: no quiz at all, or a quiz whose questions are all working that cannot be asked out loud.
+ */
+export async function voiceQuizStatus(topicIds: string[], userId: string): Promise<VoiceQuizStatus> {
+  const supply = await voiceQuestionSupply(topicIds, userId)
+  if (supply.usable > 0) return { state: 'ready' }
+  if (supply.writable > 0) return { state: 'writes' }
+  return { state: 'missing', reason: supply.total > 0 ? 'not_speakable' : 'no_quiz', total: supply.total }
 }
 
 export const buildTopicQuestionSet = async (
@@ -235,31 +258,33 @@ export const buildSprintQuestionSet = async (
   projectId: string,
   userId: string
 ): Promise<VoiceQuestion[]> => {
-  const combined: VoiceQuestion[] = []
   let failed: DrillGenerationError | null = null
 
-  for (const topic of await sprintTopics(projectId, userId)) {
-    let questions = topic.ready
-    if (topic.notes) {
-      try {
-        questions = (await buildConceptQuestionsFromNotes({ userId, projectId }, topic.name, topic.id, topic.notes, 6))
-          .map(q => ({ ...q, topic_id: topic.id }))
-          .slice(0, SPRINT_QUESTIONS_PER_TOPIC)
-      } catch (error) {
-        // One topic's questions could not be written: the sprint goes on with the others.
-        if (!(error instanceof DrillGenerationError)) throw error
-        failed ??= error
-        // The service is down or the allowance is spent: the next topic would fail the same way.
-        continue
+  // The topics' questions are written side by side: one after another, three topics would wait three generations
+  // (each about a minute, DRILL_WAIT_MS) before the round could start.
+  const perTopic = await Promise.all(
+    (await sprintTopics(projectId, userId)).map(async (topic) => {
+      let questions = topic.ready
+      if (topic.notes) {
+        try {
+          questions = (await buildConceptQuestionsFromNotes({ userId, projectId }, topic.name, topic.id, topic.notes, 6))
+            .map(q => ({ ...q, topic_id: topic.id }))
+            .slice(0, SPRINT_QUESTIONS_PER_TOPIC)
+        } catch (error) {
+          // One topic's questions could not be written: the sprint goes on with the others.
+          if (!(error instanceof DrillGenerationError)) throw error
+          failed ??= error
+          return []
+        }
       }
-    }
-
-    combined.push(...questions.map(q => ({
-      ...q,
-      source: q.source || topic.name,
-      topic_id: q.topic_id || topic.id,
-    })))
-  }
+      return questions.map(q => ({
+        ...q,
+        source: q.source || topic.name,
+        topic_id: q.topic_id || topic.id,
+      }))
+    })
+  )
+  const combined = perTopic.flat()
 
   const pack = sprintPack(combined)
   // Nothing to ask, and writing questions failed on the way: that failure is the reason, not a course without a quiz.

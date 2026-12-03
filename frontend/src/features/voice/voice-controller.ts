@@ -846,12 +846,15 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       ctx.fillerTimer = null
       if (ctx.ended || ctx.generation !== generation || ctx.turnId !== turnId || !ctx.turnActive) return
       if (ctx.timing.firstSentence !== null) return
+      // A filler covers the silence of audio, so it is only ever spoken: with speech off (typed practice, or replies
+      // muted) the student sees the thinking state, and the transcript does not open with "Let me look at that."
+      // (production walk 2026-12-03). Spoken, it is not written into the transcript either: it is not part of the
+      // reply the server stores.
+      if (!ctx.speechOn || !ctx.speaker) return
       const line = pickFiller(ctx.config?.language ?? 'en', ctx.lastFiller)
       ctx.lastFiller = line
       ctx.echoExtra = line
-      // Shown as text, and spoken when speech is on. It is not part of the reply the server stores.
-      dispatch({ type: 'coach-text', delta: `${line} ` })
-      if (ctx.speechOn && ctx.speaker) ctx.speaker.enqueue({ speech: line })
+      ctx.speaker.enqueue({ speech: line })
     }, fillerWaitMs(ctx.timing.turnEnd, performance.now()))
   }
 
