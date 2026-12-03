@@ -82,6 +82,14 @@ class ParseLimits:
     max_figures: int = 200
     max_figure_bytes: int = 6 * 1024 * 1024
     max_figures_total_mb: int = 48
+    # Reading pages from an image (VISION_READ): the child decides which pages are read that way and draws them.
+    # Off, none of it runs and the result is what it was before. `max_page_images` pages per file at most, all
+    # images together under `max_page_images_total_mb`, drawn at `vision_dpi` and shrunk to `vision_max_edge` pixels.
+    vision_read: bool = False
+    vision_dpi: int = 200
+    vision_max_edge: int = 2576
+    max_page_images: int = 120
+    max_page_images_total_mb: int = 96
 
 
 @dataclass
@@ -98,6 +106,21 @@ class ExtractedFigure:
     data: bytes = b""
     # In the child: where the image file was written. Not part of the result the parent builds.
     file: Optional[str] = None
+    # The share of its slide or page the picture covers (0 to 1), known for slides and Word pictures only.
+    page_share: float = 0.0
+
+
+@dataclass
+class PageImage:
+    """A page drawn as a picture for the image reader (`page_reader`), with the facts that sent it there."""
+
+    mime: str  # image/png or image/jpeg
+    width: int
+    height: int
+    # The image bytes: filled in by the parent from the file the child wrote (`sandbox.parse_document`).
+    data: bytes = b""
+    # In the child: where the image file was written. Not part of the result the parent builds.
+    file: Optional[str] = None
 
 
 @dataclass
@@ -110,6 +133,16 @@ class ExtractedPage:
     # A PDF page read from its own text layer because the markdown read of it came back much shorter (finding 104).
     from_text_layer: bool = False
     figures: List[ExtractedFigure] = field(default_factory=list)
+    # Why this page is read from an image (`vision_routing.REASONS`); None when the text read stands. Set only with
+    # VISION_READ on. A page with a reason and no `image` met a cap (it keeps its text read).
+    image_reason: Optional[str] = None
+    image: Optional[PageImage] = None
+    # The key of the figure that is the whole page (a slide or Word page that is one picture): the image read
+    # replaces it, so it is dropped when the read is used and kept (as a figure) when it is not.
+    page_picture_key: Optional[str] = None
+    # The text of the page as the file's own text layer gives it (what the image read is checked against). None when the
+    # page has no text layer to check against (a scan).
+    layer_text: Optional[str] = None
 
 
 def _alnum_count(text: str) -> int:
@@ -122,6 +155,7 @@ class ExtractedDocument:
     extension: str
     page_count: int
     figures_left_out: int = 0  # figures that met a cap and were not kept
+    page_images_left_out: int = 0  # pages with a reason to be read from an image that met a cap and were not drawn
 
     @property
     def text(self) -> str:
@@ -135,6 +169,19 @@ class ExtractedDocument:
             for page in self.pages
             if page.number is not None and _alnum_count(without_figures(page.text)) < EMPTY_PAGE_ALNUM_CHARS
         ]
+
+    @property
+    def image_pages(self) -> List[ExtractedPage]:
+        """Pages to read from an image, in file order."""
+        return [page for page in self.pages if page.image_reason and page.image is not None]
+
+    @property
+    def scan_pages(self) -> List[ExtractedPage]:
+        """Pages that have no text of their own (a scan, a picture-only slide): only the image read can give them text.
+        Decided by `vision_routing`, set with VISION_READ on in a validation read too."""
+        from app.services.document_processor.vision_routing import SCAN_REASONS
+
+        return [page for page in self.pages if page.image_reason in SCAN_REASONS]
 
     @property
     def figures(self) -> List[ExtractedFigure]:

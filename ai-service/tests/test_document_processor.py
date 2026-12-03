@@ -452,7 +452,7 @@ def test_only_the_child_module_uses_the_parsers():
     from pathlib import Path
 
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    allowed = {"extractors.py", "sandbox_child.py", "figure_sink.py", "pdf_figures.py"}
+    allowed = {"extractors.py", "sandbox_child.py", "figure_sink.py", "pdf_figures.py", "page_images.py"}
     pattern = re.compile(
         r"^\s*(import|from)\s+(pymupdf|pymupdf4llm|docx|pptx|fitz)\b"
         r"|document_processor(\.extractors|\s+import\s+extractors)"

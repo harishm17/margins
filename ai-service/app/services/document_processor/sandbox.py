@@ -29,6 +29,7 @@ from app.services.document_processor.parse_types import (
     ExtractedDocument,
     ExtractedFigure,
     ExtractedPage,
+    PageImage,
     ParseLimits,
     ParseRefused,
     UnreadableDocumentError,
@@ -60,6 +61,11 @@ def parse_limits() -> ParseLimits:
         max_figures=settings.PARSE_MAX_FIGURES,
         max_figure_bytes=settings.PARSE_MAX_FIGURE_BYTES,
         max_figures_total_mb=settings.PARSE_MAX_FIGURES_TOTAL_MB,
+        vision_read=settings.VISION_READ,
+        vision_dpi=settings.VISION_DPI,
+        vision_max_edge=settings.VISION_MAX_EDGE_PX,
+        max_page_images=settings.VISION_MAX_PAGES,
+        max_page_images_total_mb=settings.PARSE_MAX_PAGE_IMAGES_TOTAL_MB,
     )
 
 
@@ -144,7 +150,29 @@ def _read_figures(raw_figures: list, figure_dir: str, limits: ParseLimits) -> li
     return kept
 
 
-def _document_from_result(result: dict, figure_dir: str, limits: ParseLimits) -> ExtractedDocument:
+def _read_page_image(raw: object, image_dir: str, limits: ParseLimits) -> Optional[PageImage]:
+    """Read back the image file the child wrote for a page. A file that is missing, outside the folder, not a PNG or JPEG
+    or over the size of one image leaves the page without an image (it keeps its text read)."""
+    if not isinstance(raw, dict):
+        return None
+    root = os.path.realpath(image_dir)
+    try:
+        path = os.path.realpath(str(raw.get("file")))
+        if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+            return None
+        if os.path.getsize(path) > limits.max_figure_bytes:
+            return None
+        with open(path, "rb") as handle:
+            data = handle.read()
+        mime = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg" if data[:2] == b"\xff\xd8" else None
+        if mime is None:
+            return None
+        return PageImage(mime=mime, width=int(raw["width"]), height=int(raw["height"]), data=data)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _document_from_result(result: dict, figure_dir: str, image_dir: str, limits: ParseLimits) -> ExtractedDocument:
     pages = []
     for raw in result["pages"]:
         figures = _read_figures(raw.get("figures") or [], figure_dir, limits)
@@ -159,6 +187,10 @@ def _document_from_result(result: dict, figure_dir: str, limits: ParseLimits) ->
                 text=text,
                 from_text_layer=bool(raw.get("from_text_layer", False)),
                 figures=figures,
+                image_reason=raw.get("image_reason"),
+                image=_read_page_image(raw.get("image"), image_dir, limits),
+                page_picture_key=raw.get("page_picture_key"),
+                layer_text=raw.get("layer_text"),
             )
         )
     return ExtractedDocument(
@@ -166,6 +198,7 @@ def _document_from_result(result: dict, figure_dir: str, limits: ParseLimits) ->
         extension=result["extension"],
         page_count=result["page_count"],
         figures_left_out=int(result.get("figures_left_out", 0)),
+        page_images_left_out=int(result.get("page_images_left_out", 0)),
     )
 
 
@@ -197,6 +230,7 @@ async def _run_child(
 ) -> ExtractedDocument:
     out_path = os.path.join(work_dir, "result.json")
     figure_dir = os.path.join(work_dir, "figures")
+    page_image_dir = os.path.join(work_dir, "pages")
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -207,6 +241,7 @@ async def _run_child(
         "1" if markdown else "0",
         json.dumps(dataclasses.asdict(limits)),
         figure_dir,
+        page_image_dir,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -241,7 +276,7 @@ async def _run_child(
 
     status = result.get("status")
     if status == "ok":
-        return await asyncio.to_thread(_document_from_result, result, figure_dir, limits)
+        return await asyncio.to_thread(_document_from_result, result, figure_dir, page_image_dir, limits)
     if status == "refused":
         raise ParseRefused(str(result.get("reason")), max_pages=limits.max_pdf_pages)
     if status == "unreadable":

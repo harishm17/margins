@@ -101,6 +101,22 @@ class Settings(BaseSettings):
     MODEL_VOICE: str = ":low"
     MODEL_VALIDATION: str = ""
 
+    # Reading pages from an image (app/services/page_reader.py), for scans, picture-only slides and pages whose text
+    # read lost maths, tables or text. Off: every page is read from the file's own text and nothing here is used.
+    VISION_READ: bool = False
+    # The model for a typed page (the page's text layer goes with the image and checks the read), and for a page with
+    # no text layer (nothing to check it against, and handwriting needs the larger model).
+    VISION_PAGE_MODEL: str = "claude-haiku-5-5:low"
+    VISION_SCAN_MODEL: str = "claude-opus-5-5:low"
+    # Pages read from an image per file; a scan with more pages than this is refused. A typed page over the cap keeps
+    # its text read.
+    VISION_MAX_PAGES: int = 120
+    # Resolution the page is drawn at, and the longest side the models read without shrinking it (vision docs).
+    VISION_DPI: int = 200
+    VISION_MAX_EDGE_PX: int = 2576
+    # Page reads in flight at once for one file (the process-wide model slots still bound all calls together).
+    VISION_CONCURRENCY: int = 6
+
     VOICE_MAX_TOKENS: int = 800
     # Voice transcripts (what a student said out loud) are deleted after this many days; evidence events stay.
     # 0 keeps them. The purge runs every VOICE_RETENTION_INTERVAL_SECONDS (0 = off; POST /voice/retention still works).
@@ -263,6 +279,7 @@ class Settings(BaseSettings):
     PARSE_MAX_FIGURES: int = 200  # figures kept per file; further ones are left out, the file is still read
     PARSE_MAX_FIGURE_BYTES: int = 6 * 1024 * 1024  # one stored figure image
     PARSE_MAX_FIGURES_TOTAL_MB: int = 48  # all figure images of one file
+    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file (VISION_READ); a page over it keeps its text read
 
     # Service Configuration
     AI_SERVICE_URL: str = "http://localhost:8000"
@@ -277,7 +294,7 @@ class Settings(BaseSettings):
     @field_validator(
         "MODEL_NOTES", "MODEL_EXAMPLES", "MODEL_PRACTICE", "MODEL_QUIZ", "MODEL_EXAM",
         "MODEL_GRADING", "MODEL_TOPICS", "MODEL_CONCEPTS", "MODEL_WARMUP", "MODEL_GAP_EXPLAINER", "MODEL_ROUTER", "MODEL_TUTOR", "MODEL_RECALL_GRADING", "MODEL_CHAT",
-        "MODEL_VOICE", "MODEL_VALIDATION",
+        "MODEL_VOICE", "MODEL_VALIDATION", "VISION_PAGE_MODEL", "VISION_SCAN_MODEL",
     )
     @classmethod
     def _check_model_spec(cls, value: str) -> str:

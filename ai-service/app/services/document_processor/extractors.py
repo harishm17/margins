@@ -48,7 +48,22 @@ from app.services.document_processor.figures import (
     without_figures,
 )
 from app.services.document_processor.omml import M_NS, omml_to_latex
+from app.services.document_processor.page_images import (
+    PageImageSink,
+    PdfPageFacts,
+    draw_pages,
+    render_pdf_page,
+    render_picture,
+)
 from app.services.document_processor.pdf_figures import PdfFigureReader
+from app.services.document_processor.vision_routing import (
+    PICTURE_PAGE,
+    PICTURE_PAGE_MAX_CHARS,
+    PICTURE_PAGE_SHARE,
+    SCAN_REASONS,
+    PageFacts,
+    route_page,
+)
 from app.services.document_processor.parse_types import (
     EMPTY_PAGE_ALNUM_CHARS,
     SUPPORTED_EXTENSIONS,
@@ -143,7 +158,34 @@ def _read_pdf_page(
     return text, False, page_figures
 
 
-def _extract_pdf(file_path: str, markdown: bool, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
+def _route_pdf_page(facts: PdfPageFacts, pdf_page, page: ExtractedPage, markdown: bool) -> None:
+    """Decide whether a PDF page is read from its image (`vision_routing.route_page`) and keep the text layer that a typed
+    page's read is checked against. A validation read (`markdown=False`) has only the text layer, which is all the scan
+    reasons need."""
+    layer = _normalize_text(pdf_page.get_text())
+    layer_chars = _alnum_count(layer)
+    reason = route_page(
+        PageFacts(
+            kind="pdf",
+            layer_chars=layer_chars,
+            text_chars=_alnum_count(without_figures(page.text)),
+            area_pt2=pdf_page.rect.width * pdf_page.rect.height,
+            picture_share=facts.picture_share(pdf_page),
+            math_marks=facts.math_marks(pdf_page, layer) if markdown else 0,
+            has_table=facts.has_table(page.text) if markdown else False,
+            from_text_layer=page.from_text_layer,
+            blank=facts.blank(pdf_page, layer_chars),
+        )
+    )
+    page.image_reason = reason
+    # A page with no text of its own has no layer to check a read against; a typed page keeps its layer for the check.
+    if reason is not None and reason not in SCAN_REASONS:
+        page.layer_text = layer
+
+
+def _extract_pdf(
+    file_path: str, markdown: bool, limits: ParseLimits, sink: FigureSink, images: PageImageSink
+) -> ExtractedDocument:
     doc = pymupdf.open(file_path)
     try:
         if doc.needs_pass:
@@ -156,11 +198,19 @@ def _extract_pdf(file_path: str, markdown: bool, limits: ParseLimits, sink: Figu
         # Heading levels come from font sizes over the whole document, computed once.
         headers = pymupdf4llm.IdentifyHeaders(doc, body_limit=10) if markdown else None
         figures = PdfFigureReader(doc, sink, sink.directory) if markdown and sink.enabled else None
+        routing = PdfPageFacts(doc) if limits.vision_read else None
         for index in range(doc.page_count):
             text, from_layer, page_figures = _read_pdf_page(doc, index, headers, markdown, figures)
             budget.add(text)
-            pages.append(
-                ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer, figures=page_figures)
+            page = ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer, figures=page_figures)
+            if routing is not None:
+                _route_pdf_page(routing, doc[index], page, markdown)
+            pages.append(page)
+        if routing is not None and markdown:
+            draw_pages(
+                pages,
+                images,
+                lambda page: render_pdf_page(doc[page.number - 1], limits.vision_dpi, limits.vision_max_edge),
             )
         return ExtractedDocument(pages=pages, extension=".pdf", page_count=doc.page_count)
     finally:
@@ -311,13 +361,28 @@ def _join_pieces(parts: list) -> str:
 class _DocxReader:
     """Reads the body of a Word file into markdown blocks: text, equations, tables, pictures, text boxes, notes."""
 
-    def __init__(self, document, sink: FigureSink):
+    def __init__(self, document, sink: FigureSink, find_page_pictures: bool = False):
         self.document = document
         self.sink = sink
+        self.find_page_pictures = find_page_pictures
         self.notes: dict[str, dict[str, str]] = {"footnote": {}, "endnote": {}}
         self.cited: dict[str, List[str]] = {"footnote": [], "endnote": []}
         self.blocks: List[_DocxBlock] = []
+        # Pictures that cover most of a page's text area: (the figure kept for it or None, the image bytes). With
+        # VISION_READ on these decide whether the file is a picture of pages (`_extract_docx`).
+        self.page_pictures: List[tuple[Optional[ExtractedFigure], bytes]] = []
+        self.text_area = self._text_area()
         self._load_notes()
+
+    def _text_area(self) -> int:
+        """Width times height of the first section's text area, in EMU squared (0 when the page size is not stated)."""
+        try:
+            section = self.document.sections[0]
+            width = section.page_width - section.left_margin - section.right_margin
+            height = section.page_height - section.top_margin - section.bottom_margin
+            return int(width) * int(height) if width > 0 and height > 0 else 0
+        except (AttributeError, IndexError, TypeError):
+            return 0
 
     # Footnotes and endnotes live in their own parts. A reference in the text becomes a superscript number and the
     # notes follow the body, so they are read and never lost.
@@ -425,6 +490,12 @@ class _DocxReader:
             figure = self.sink.add(data, None)
             if figure is not None:
                 self.blocks.append(_DocxBlock("figure", figure=figure))
+            if self.find_page_pictures and extent is not None and self.text_area > 0:
+                share = min(1.0, extent[0] * extent[1] / self.text_area)
+                if share >= PICTURE_PAGE_SHARE:
+                    if figure is not None:
+                        figure.page_share = share
+                    self.page_pictures.append((figure, data))
 
     def add_paragraph(self, element) -> None:
         paragraph = Paragraph(element, self.document)
@@ -524,11 +595,42 @@ def _is_caption(text: str, caption_style: bool) -> bool:
     return caption_style and not re.match(r"^table\b", plain, re.IGNORECASE)
 
 
-def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
+def _picture_pages(reader: _DocxReader, page: ExtractedPage, images: PageImageSink, limits: ParseLimits) -> List[ExtractedPage]:
+    """A Word file whose pictures each cover most of a page and that has little text besides them is pictures of pages (a
+    scan saved as Word): one page for each, to be read from its image. Word has no pages to read from, so the picture
+    is the page. Any other Word file is the one page it always was."""
+    word_text = _alnum_count(without_figures(page.text))
+    pictures = reader.page_pictures
+    if not pictures or word_text >= PICTURE_PAGE_MAX_CHARS * len(pictures):
+        return [page]
+    pages: List[ExtractedPage] = []
+    taken = {figure.key for figure, _ in pictures if figure is not None}
+    spare = [figure for figure in page.figures if figure.key not in taken]
+    for position, (figure, blob) in enumerate(pictures):
+        lead = without_figures(page.text).strip() if position == 0 else ""
+        parts = [part for part in (lead, figure_line(figure.key, figure.caption) if figure is not None else "") if part]
+        entry = ExtractedPage(
+            number=None,
+            text="\n\n".join(parts),
+            figures=[figure] if figure is not None else [],
+            image_reason=PICTURE_PAGE,
+            page_picture_key=figure.key if figure is not None else None,
+        )
+        if images.enabled:
+            drawn = render_picture(blob, limits.vision_max_edge)
+            entry.image = images.add(drawn) if drawn is not None else None
+        pages.append(entry)
+    for figure in spare:  # the other pictures of the file follow the last page
+        pages[-1].figures.append(figure)
+        pages[-1].text = (pages[-1].text + "\n\n" + figure_line(figure.key, figure.caption)).strip()
+    return pages
+
+
+def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink, images: PageImageSink) -> ExtractedDocument:
     _check_zip_package(file_path, limits)
     document = Document(file_path)
     budget = _TextBudget(limits.max_chars)
-    reader = _DocxReader(document, sink)
+    reader = _DocxReader(document, sink, limits.vision_read)
     for element in _iter_docx_blocks(document.element.body):
         before = len(reader.blocks)
         if element.tag == qn("w:p"):
@@ -542,7 +644,10 @@ def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink) -> Extr
     page = ExtractedPage(number=None, text=_normalize_text(reader.markdown()))
     page.figures = [block.figure for block in reader.blocks if block.kind == "figure"]
     page_count = max(1, len(without_figures(page.text)) // DOCX_CHARS_PER_PAGE)
-    return ExtractedDocument(pages=[page], extension=".docx", page_count=page_count)
+    pages = _picture_pages(reader, page, images, limits) if limits.vision_read else [page]
+    if not (len(pages) == 1 and pages[0] is page):
+        page_count = len(pages)
+    return ExtractedDocument(pages=pages, extension=".docx", page_count=page_count)
 
 
 # PPTX
@@ -751,9 +856,9 @@ def _caption_index(blocks: List[_SlideBlock], picture_index: int) -> Optional[in
 
 
 def _pptx_slide_markdown(
-    slide, number: int, sink: Optional[FigureSink] = None, repeated: frozenset = frozenset()
+    slide, number: int, sink: Optional[FigureSink] = None, repeated: frozenset = frozenset(), slide_area: int = 0
 ) -> tuple[str, List[ExtractedFigure]]:
-    """(markdown of one slide, the figures in it)."""
+    """(markdown of one slide, the figures in it). `slide_area` (EMU squared) lets each figure know how much of the slide it covers."""
     title_shape = slide.shapes.title
     title = ""
     if title_shape is not None and title_shape.has_text_frame:
@@ -781,6 +886,8 @@ def _pptx_slide_markdown(
             if figure is None:
                 continue
             block = _SlideBlock(figure=figure, shape=shape)
+            if slide_area > 0:
+                figure.page_share = min(1.0, (shape.width or 0) * (shape.height or 0) / slide_area)
         if block.text or block.figure is not None:
             blocks.append(block)
 
@@ -812,18 +919,57 @@ def _pptx_slide_markdown(
     return "\n\n".join(parts), figures
 
 
-def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
+def _largest_slide_picture(slide, repeated: frozenset, slide_area: int) -> tuple[float, Optional[bytes]]:
+    """(share of the slide the largest picture covers, its bytes). A picture that repeats across the deck is not counted."""
+    best, best_blob = 0.0, None
+    if slide_area <= 0:
+        return best, best_blob
+    for shape in _iter_pptx_shapes(slide.shapes):
+        blob = _pptx_picture_blob(shape)
+        if not blob or hashlib.sha1(blob).hexdigest() in repeated:
+            continue
+        share = min(1.0, (shape.width or 0) * (shape.height or 0) / slide_area)
+        if share > best:
+            best, best_blob = share, blob
+    return best, best_blob
+
+
+def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink, images: PageImageSink) -> ExtractedDocument:
     _check_zip_package(file_path, limits)
     presentation = Presentation(file_path)
     budget = _TextBudget(limits.max_chars)
     slides = list(presentation.slides)
-    repeated = _repeated_pictures(slides) if sink.enabled else frozenset()
+    repeated = _repeated_pictures(slides) if sink.enabled or limits.vision_read else frozenset()
+    slide_area = (presentation.slide_width or 0) * (presentation.slide_height or 0)
     pages = []
+    blobs: dict[int, bytes] = {}
     for number, slide in enumerate(slides, start=1):
-        markdown, figures = _pptx_slide_markdown(slide, number, sink if sink.enabled else None, repeated)
+        markdown, figures = _pptx_slide_markdown(slide, number, sink if sink.enabled else None, repeated, slide_area)
         text = _normalize_text(markdown)
         budget.add(text)
-        pages.append(ExtractedPage(number=number, text=text, figures=figures))
+        page = ExtractedPage(number=number, text=text, figures=figures)
+        if limits.vision_read:
+            share, blob = _largest_slide_picture(slide, repeated, slide_area)
+            page.image_reason = route_page(
+                PageFacts(
+                    kind="slide",
+                    layer_chars=_alnum_count(without_figures(text)),
+                    text_chars=_alnum_count(without_figures(text)),
+                    picture_share=share,
+                )
+            )
+            if page.image_reason and blob is not None:
+                blobs[number] = blob
+                big = max(figures, key=lambda figure: figure.page_share, default=None)
+                if big is not None and big.page_share >= PICTURE_PAGE_SHARE:
+                    page.page_picture_key = big.key
+        pages.append(page)
+    if limits.vision_read and sink.enabled:
+        draw_pages(
+            pages,
+            images,
+            lambda page: render_picture(blobs[page.number], limits.vision_max_edge) if page.number in blobs else None,
+        )
     return ExtractedDocument(pages=pages, extension=".pptx", page_count=len(pages))
 
 
@@ -878,6 +1024,7 @@ def extract_document(
     markdown: bool = True,
     limits: Optional[ParseLimits] = None,
     figure_dir: Optional[str] = None,
+    page_image_dir: Optional[str] = None,
 ) -> ExtractedDocument:
     """Read a supported file into pages. Runs only in the limited child process.
 
@@ -893,16 +1040,19 @@ def extract_document(
         )
 
     sink = FigureSink(figure_dir if markdown else None, limits)
+    # Page images exist only for a markdown read with VISION_READ on: a validation read needs the reasons, not the pictures.
+    images = PageImageSink(page_image_dir if markdown and limits.vision_read else None, limits)
     try:
         if extension == ".pdf":
-            result = _extract_pdf(file_path, markdown, limits, sink)
+            result = _extract_pdf(file_path, markdown, limits, sink, images)
         elif extension == ".docx":
-            result = _extract_docx(file_path, limits, sink)
+            result = _extract_docx(file_path, limits, sink, images)
         elif extension == ".pptx":
-            result = _extract_pptx(file_path, limits, sink)
+            result = _extract_pptx(file_path, limits, sink, images)
         else:
             result = _extract_doc(file_path, limits)
         result.figures_left_out = sink.left_out
+        result.page_images_left_out = images.left_out
         return result
     except (UnreadableDocumentError, ParseRefused, MemoryError):
         raise
