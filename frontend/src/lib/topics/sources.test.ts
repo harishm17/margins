@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parsePracticeProblems, parseSolvedExamples } from '@/features/topic/content'
-import { formatPages, fromLabel, fromLine, mergeSources, parseSources, sourceText, type SourceRef } from './sources'
+import { formatPages, fromLabel, fromLine, mergeSources, parseSources, pointersNotShown, sourceText, type SourceRef } from './sources'
 
 const ref = (filename: string, pageStart: number | null, pageEnd: number | null, materialId: string | null = 'm1'): SourceRef => ({
   materialId,
@@ -27,6 +27,12 @@ test('mergeSources keeps a file without pages once and does not mutate its input
   const merged = mergeSources(input)
   assert.deepEqual(merged.map(sourceText), ['a.pdf, pp. 3-4', 'deck.pptx'])
   assert.equal(input[0].pageEnd, 3)
+})
+
+test('a slide deck is cited by slides, other files by pages (production walk 2026-12-03)', () => {
+  assert.equal(sourceText(ref('lecture-3.pptx', 1, 2)), 'lecture-3.pptx, slides 1-2')
+  assert.equal(sourceText(ref('lecture-3.pptx', 4, 4)), 'lecture-3.pptx, slide 4')
+  assert.equal(sourceText(ref('lecture-3.pdf', 1, 2)), 'lecture-3.pdf, pp. 1-2')
 })
 
 test('parseSources reads the stored snake_case shape and drops entries without a file', () => {
@@ -92,4 +98,14 @@ test('practice steps carry their options and tolerance', () => {
   assert.equal(count.tolerance, 0.005)
   assert.deepEqual(count.options, [])
   assert.equal(name.tolerance, null)
+})
+
+test('a pointer to a place the card already shows is left out, one to another place or with no page stays (production walk 2026-12-03)', () => {
+  const pointers = [
+    { conceptId: 'a', page: 2 },
+    { conceptId: 'b', page: 9 },
+    { conceptId: 'c', page: null },
+  ]
+  assert.deepEqual(pointersNotShown(pointers, [ref('lecture-1.pdf', 1, 3)]).map((p) => p.conceptId), ['b', 'c'])
+  assert.deepEqual(pointersNotShown(pointers, undefined).map((p) => p.conceptId), ['a', 'b', 'c'])
 })

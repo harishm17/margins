@@ -41,6 +41,8 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
   const quiz = summary.answered > 0
   const note = reason ? REASON_NOTE[reason] : undefined
   const nextStep = nextStepFor(style, summary)
+  const ownWords = summary.partial.filter((idea) => idea.covered.length > 0)
+  const stillOpen = summary.unfinished ? summary.partial.find((idea) => idea.name === summary.unfinished?.name && idea.open > 0) : undefined
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   React.useEffect(() => headingRef.current?.focus(), [])
 
@@ -80,13 +82,26 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
 
         {style === 'teach_back' ? (
           <div className="mt-6 flex flex-col gap-4 border-t border-border pt-4" data-testid="voice-ideas">
-            {summary.explained.length > 0 ? (
+            {summary.explained.length > 0 || ownWords.length > 0 ? (
               <div>
                 <h3 className="text-subheading text-fg">Explained in your own words</h3>
                 <ul className="mt-2 flex flex-col gap-1" data-testid="voice-ideas-explained">
                   {summary.explained.map((name) => (
                     <li key={name} className="text-small text-fg-2">
                       {name}
+                    </li>
+                  ))}
+                  {/* An idea that did not close still credits what the student's own words covered of it. */}
+                  {ownWords.map((idea) => (
+                    <li key={idea.name} className="text-small text-fg-2" data-testid="voice-ideas-own-words">
+                      {idea.name}, in part:
+                      <ul className="mt-0.5 flex list-disc flex-col gap-0.5 pl-5">
+                        {idea.covered.map((claim) => (
+                          <li key={claim}>
+                            <MathText>{claim}</MathText>
+                          </li>
+                        ))}
+                      </ul>
                     </li>
                   ))}
                 </ul>
@@ -104,7 +119,7 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
                 </ul>
               </div>
             ) : null}
-            {summary.explained.length === 0 && summary.taught.length === 0 ? (
+            {summary.explained.length === 0 && summary.taught.length === 0 && ownWords.length === 0 ? (
               <div>
                 <h3 className="text-subheading text-fg">Explained in your own words</h3>
                 <p className="mt-1 text-small text-fg-2" data-testid="voice-ideas-none">
@@ -125,6 +140,12 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
                   {summary.unfinished ? (
                     <li className="text-small text-fg-2">
                       {summary.unfinished.name}: not finished
+                      {stillOpen ? (
+                        <>
+                          , {stillOpen.open === 1 ? '1 point is' : `${stillOpen.open} points are`} still open
+                          {stillOpen.lookLinks.length > 0 ? <>: look again at <PageLinks labels={stillOpen.lookLinks.map((link) => link.label)} links={stillOpen.lookLinks} /></> : null}
+                        </>
+                      ) : null}
                     </li>
                   ) : null}
                 </ul>

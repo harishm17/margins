@@ -29,6 +29,8 @@ export type AskRoute = {
   conceptIds: string[]
   broad: boolean
   degraded: boolean
+  /** The message is about the graded item the thread was opened from, and was answered as an explanation of it. */
+  reviewedItem?: boolean
 }
 
 export function parseRoute(raw: unknown): AskRoute | null {
@@ -41,6 +43,7 @@ export function parseRoute(raw: unknown): AskRoute | null {
     conceptIds: strings(raw.concept_ids),
     broad: raw.broad === true,
     degraded: raw.degraded === true,
+    reviewedItem: raw.reviewed_item === true,
   }
 }
 

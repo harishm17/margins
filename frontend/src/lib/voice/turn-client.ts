@@ -57,6 +57,8 @@ export type VoiceEvent =
   | { type: 'session_complete' }
   /** A teach-back idea closed: explained (the new example held), or taught after probes, with the pages to look at again. */
   | { type: 'idea_done'; name: string; outcome: 'explained' | 'taught'; conceptId?: string; lookAgain?: string[]; lookLinks?: BoardSource[] }
+  /** After each teach-back assessment: the claims (their text) the student's own words have covered so far, how many are still open, and where those are in their pages. */
+  | { type: 'idea_progress'; name: string; conceptId?: string; covered: string[]; open: number; lookLinks?: BoardSource[] }
   | VoiceStreamExtra
   | { type: 'done'; text: string }
   | { type: 'error'; code: string; message: string; retryable: boolean }
@@ -147,6 +149,18 @@ export function parseVoiceEvent(line: string): VoiceEvent | null {
         outcome: raw.outcome,
         ...(typeof raw.conceptId === 'string' && raw.conceptId ? { conceptId: raw.conceptId } : {}),
         ...(lookAgain.length > 0 ? { lookAgain } : {}),
+        ...(lookLinks.length > 0 ? { lookLinks } : {}),
+      }
+    }
+    case 'idea_progress': {
+      if (typeof raw.name !== 'string' || !raw.name || !Array.isArray(raw.covered) || typeof raw.open !== 'number') return null
+      const lookLinks = readLinks(raw.lookLinks)
+      return {
+        type: 'idea_progress',
+        name: raw.name,
+        ...(typeof raw.conceptId === 'string' && raw.conceptId ? { conceptId: raw.conceptId } : {}),
+        covered: raw.covered.filter((claim): claim is string => typeof claim === 'string'),
+        open: Math.max(0, Math.floor(raw.open)),
         ...(lookLinks.length > 0 ? { lookLinks } : {}),
       }
     }

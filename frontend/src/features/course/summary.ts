@@ -77,9 +77,9 @@ export function imageReadProgress(stage: string | null | undefined): { done: num
   return total > 0 ? { done: Math.min(Number(match[1]), total), total } : null
 }
 
-/** "Reading pages from images, 3 of 40". */
-export function imageReadLabel(progress: { done: number; total: number }): string {
-  return `Reading pages from images, ${progress.done} of ${progress.total}`
+/** "3 of 40": how far the read of a file's pages from their images is. */
+export function imageReadCount(progress: { done: number; total: number }): string {
+  return `${progress.done} of ${progress.total}`
 }
 
 const MAX_UNREAD_LISTED = 8

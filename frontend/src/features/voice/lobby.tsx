@@ -15,7 +15,7 @@ import { Select } from '@/components/ui/select'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import { quizIsMissing, quizMissingCopy, styleNeedsQuiz, type VoiceQuizStatus } from './quiz-status'
+import { quizIsMissing, quizMissingCopy, startWritesQuestions, styleNeedsQuiz, WRITES_AT_START_LINE, WRITING_QUESTIONS_LINE, type VoiceQuizStatus } from './quiz-status'
 import { startingStyleFor } from './starting-style'
 import { BUSY_ELSEWHERE, type LobbyAlert } from './errors'
 import { focusPlaceholder, minutesLeftLabel } from './format'
@@ -155,19 +155,24 @@ export function Lobby({
   // AI unavailable or the day's allowance used: the coach cannot reply, so the session cannot start.
   const { blocked } = useAiStatus()
   const effectiveStyle: VoiceStyle = mode === 'sprint' ? 'oral_quiz' : style
+  // Typing: the browser cannot listen, or the student chose to type. Nothing is heard, so nothing about speech recognition applies
+  // (production walk 2026-12-03: the typed lobby still named Deepgram, offered better recognition and asked for a microphone).
+  const typing = !recognitionSupported || answerBy === 'type'
 
   const note = blocked
     ? blocked.text
     : outOfTime
       ? "You've used today's voice time. It resets within 24 hours."
-      : cloudChosen
-        ? 'Works best with a microphone and headphones.'
-        : recognitionSupported
-          ? 'Works best in Chrome, Edge or Safari with a microphone.'
-          : null
+      : typing
+        ? null
+        : cloudChosen
+          ? 'Works best with a microphone and headphones.'
+          : 'Works best in Chrome, Edge or Safari with a microphone.'
 
   // Quiz me with nothing to ask from cannot begin: said here, before Start, with what is missing.
   const quizBlocked = quizIsMissing(quiz) && styleNeedsQuiz(mode, effectiveStyle)
+  // Start writes the questions first when none can be asked yet: said before, and while it waits (it can take about a minute).
+  const writesQuestions = startWritesQuestions(mode, effectiveStyle, quiz, sprint?.writes.length ?? 0)
   // Why Teach it back is not on offer stays said even when Quiz me cannot begin either: the quiz line follows it.
   // A voice practice open in another tab or on another device (the usage said so, or a start was just refused for it):
   // starting here ends it there, and the start button says so.
@@ -222,7 +227,7 @@ export function Lobby({
           </div>
         </div>
         <p className="text-body text-fg-2">
-          {recognitionSupported ? 'Answer questions out loud and get feedback, like a study partner.' : 'Answer questions and get feedback, like a study partner.'}
+          {typing ? 'Answer questions and get feedback, like a study partner.' : 'Answer questions out loud and get feedback, like a study partner.'}
         </p>
         {mode === 'sprint' && sprint ? (
           // The round's own size, known before the start: said here, beside the minutes left.
@@ -343,7 +348,7 @@ export function Lobby({
             type="submit"
             variant="primary"
             size="lg"
-            icon={recognitionSupported && answerBy === 'type' ? <Keyboard /> : <Microphone />}
+            icon={typing ? <Keyboard /> : <Microphone />}
             loading={starting}
             disabled={outOfTime || usage === null || !!blocked || quizBlocked}
             disabledReason={startReason}
@@ -352,8 +357,13 @@ export function Lobby({
           </Button>
           {note ? <p className="max-w-[34ch] text-small text-fg-2">{note}</p> : null}
         </div>
+        {writesQuestions ? (
+          <p className="text-small text-fg-2" role="status" data-testid="voice-writing-questions">
+            {starting ? WRITING_QUESTIONS_LINE : WRITES_AT_START_LINE}
+          </p>
+        ) : null}
 
-        {recognitionSupported ? (
+        {!typing ? (
           <div className="flex flex-col gap-3">
             <p className="text-small text-fg-2" data-testid="voice-privacy">
               {privacyLine} {PRIVACY_TYPING}

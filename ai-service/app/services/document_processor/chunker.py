@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from app.services.document_processor.figures import FIGURE_LINE, model_text, without_figures
 from app.services.document_processor.parse_types import ExtractedPage
+from app.services.document_processor.lists import tidy_lists
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +159,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
     for page in pages:
         if current.lines and current.lines[-1][1].strip():
             current.add_line(page.number, "")  # a page break ends the paragraph
-        for raw_line in page.text.split("\n"):
+        for raw_line in tidy_lists(page.text).split("\n"):
             line = raw_line.rstrip()
             if CODE_FENCE.match(line):
                 in_code = not in_code

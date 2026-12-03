@@ -9,6 +9,7 @@ import { CheckGradeContext, ExplainerDraftContext } from '@/components/ui/check-
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { viewerUrl } from '@/lib/chat/citations'
+import { formatPageText } from '@/lib/topics/sources'
 import { formatDate } from '@/lib/format'
 import { extractOutline } from '@/lib/markdown-outline'
 import { cn } from '@/lib/utils'
@@ -26,7 +27,7 @@ import { useMarkComplete } from './use-mark-complete'
 import type { NotesContent, TopicCitation } from './types'
 
 function citationLabel(citation: TopicCitation): string {
-  return citation.pages ? `${citation.filename}, p. ${citation.pages}` : citation.filename
+  return citation.pages ? `${citation.filename}, ${formatPageText(citation.pages, citation.filename)}` : citation.filename
 }
 
 function SourcesList({ citations, className, id }: { citations: TopicCitation[]; className?: string; id: string }) {

@@ -885,6 +885,10 @@ model ChatThread {
   userId    String   @map("user_id")
   projectId String   @map("project_id")
   title     String?
+  // The graded quiz or exam question this conversation was opened from ("Explain this mistake"): only the reference
+  // ({kind, attemptId, index}), checked again on every turn. The question, answers and explanation are read from the
+  // attempt each time and are never stored here. Null for an ordinary conversation.
+  reviewedItem Json?   @map("reviewed_item")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

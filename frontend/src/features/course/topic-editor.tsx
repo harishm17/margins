@@ -201,6 +201,11 @@ export function TopicEditor({
   const listConfirmed = topicList.listConfirmed && topicList.unconfirmed === 0
 
   const [items, setItems] = React.useState(() => byOrder(serverTopics))
+  // The list as now shown, for Confirm, which reads it after waiting for the requests still queued.
+  const itemsRef = React.useRef(items)
+  React.useEffect(() => {
+    itemsRef.current = items
+  })
   const [unitItems, setUnitItems] = React.useState(() => byOrder(serverUnits))
   const [seen, setSeen] = React.useState({ topics: serverTopics, units: serverUnits })
   if (serverTopics !== seen.topics || serverUnits !== seen.units) {
@@ -573,13 +578,16 @@ export function TopicEditor({
         setConfirming(false)
         return
       }
-      await apiFetch(`/api/projects/${courseId}/topics/confirm`, { method: 'POST' })
+      // The ids on screen: the server confirms nothing if the list changed since the page loaded it.
+      await apiFetch(`/api/projects/${courseId}/topics/confirm`, { method: 'POST', json: { topicIds: itemsRef.current.map((topic) => topic.id) } })
       trackEvent('plan_created')
       router.push(`/courses/${courseId}`)
       router.refresh()
     } catch (error) {
       toast.error(isApiError(error) ? error.message : "Couldn't confirm the topics. Try again.")
       setConfirming(false)
+      // The list changed on the server (found again, or still being found): show it as it is now.
+      if (isApiError(error) && error.status === 409) router.refresh()
     }
   }
 

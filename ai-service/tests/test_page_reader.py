@@ -171,6 +171,33 @@ def test_a_figure_keeps_its_whole_printed_caption():
     assert f"![{caption}](figure:p1-1)" in markdown
 
 
+def test_list_items_from_an_image_read_are_markdown_lists_with_their_nesting():
+    """Production walk 2026-12-03: lecture-1.pdf, read from page images, showed each bullet as a paragraph that began with a
+    typed bullet or dash, with a paragraph gap between items and no nesting. The reader returns the marker as printed."""
+
+    def item(marker, level, text):
+        return block("list_item", marker=marker, level=level, runs=[PageRun(kind="text", value=text)])
+
+    page = PageRead(
+        blocks=[
+            paragraph_block("Induction"),
+            item("•", 1, "For small inputs, use case analysis"),
+            item("–", 2, "Induct on k"),
+            item("–", 3, "Assume it holds for k"),
+            item("•", 1, "Done"),
+            paragraph_block("Steps"),
+            item("1.", 1, "First"),
+            item("(a)", 2, "Part a"),
+            item("2)", 1, "Second"),
+        ]
+    )
+    markdown, _ = blocks_to_markdown(page, [])
+    assert markdown == (
+        "Induction\n\n- For small inputs, use case analysis\n    - Induct on k\n        - Assume it holds for k\n- Done\n\n"
+        "Steps\n\n1. First\n    - (a) Part a\n2. Second"
+    )
+
+
 # The reader and the allowance
 
 

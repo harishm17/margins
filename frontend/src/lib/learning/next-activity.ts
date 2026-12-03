@@ -1,3 +1,4 @@
+import { formatPages, type PlaceUnit } from '@/lib/topics/sources'
 import type { ConceptLabel } from './concept-mastery'
 import type { Band } from './level'
 import { reviewSessionHref } from './review-links'
@@ -61,7 +62,7 @@ export type TopicConceptState = {
   /** When its latest retrieval failed (an Again group or an IDK), or null. */
   lastFailAt: Date | null
   /** Where the source first makes its first claim: the page and chunk a pointer opens, or null when it has no claim. */
-  firstClaim: { page: number | null; chunkId: string | null } | null
+  firstClaim: { page: number | null; unit?: PlaceUnit; chunkId: string | null } | null
   /** The prerequisite with the lowest mastery (any topic); the loader resolves it for concepts that keep failing. */
   weakestPrerequisiteId?: string | null
   /** That prerequisite has R under 0.8 or mastery under 0.4. */
@@ -168,7 +169,7 @@ function instructReason(concept: TopicConceptState, via: InstructTarget['via']):
   const name = concept.name ? concept.name : 'this'
   if (via === 'explainer') return `You missed ${name} last time. Read the explanation of just that part before trying again.`
   const page = concept.firstClaim?.page
-  return page ? `You missed ${name} last time. Read p. ${page} again before trying again.` : `You missed ${name} last time. Read that part of the pages again before trying again.`
+  return page ? `You missed ${name} last time. Read ${formatPages(page, null, concept.firstClaim?.unit)} again before trying again.` : `You missed ${name} last time. Read that part of the pages again before trying again.`
 }
 
 export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): NextActivity {

@@ -360,3 +360,28 @@ def body(**over):
     base.update(over)
     return base
 
+
+
+@pytest.mark.asyncio
+async def test_a_partial_claim_is_asked_only_for_its_missing_part():
+    """Production walk 2026-12-03: a partial verdict had no field saying what was missing, so its pointer asked for the whole
+    claim again while the page showed the student's own words for it. The question stands only when the verdict names the part."""
+    named = verdict("cl-1", "partial", "they collide", missing_part="which buckets are involved", pointer="Which two keys end up sharing a bucket?")
+    unnamed = verdict("cl-3", "partial", "bigger table has a lower load factor", pointer="What is the load factor and how do you find it?")
+    with use(Scripted([result([named, verdict("cl-2", "missing", pointer="What goes in each bucket?"), unnamed])])):
+        out = by_id(await grade_recall(request()))
+    assert out["cl-1"].pointer == "Look again at p. 4: Which two keys end up sharing a bucket?"
+    assert out["cl-1"].missing_part == "which buckets are involved"
+    assert out["cl-3"].pointer == "Look again at p. 7: Load factor"
+    # The spoken probe is held to the same rule: the coach does not ask aloud for the whole claim either.
+    with use(Scripted([result([named, unnamed])])):
+        spoken = by_id(await grade_recall(request(spoken=True)))
+    assert spoken["cl-1"].probe == "Which two keys end up sharing a bucket?"
+    assert spoken["cl-3"].probe is None
+
+async def test_a_pointer_into_a_slide_deck_names_the_slide_not_the_page():
+    # Production walk 2026-12-03: decks are read one slide per page and are cited as slides.
+    claims = [RecallClaim(id="s-1", concept_id="co-3", concept_name="Hashing", text="A hash function maps a key to a bucket.", quote="maps a key to a bucket", page=6, page_unit="slide")]
+    with use(Scripted([result([verdict("s-1", "missing", pointer="Where does a key go?")])])):
+        out = await grade_recall(request(claims=claims))
+    assert by_id(out)["s-1"].pointer == "Look again at slide 6: Where does a key go?"

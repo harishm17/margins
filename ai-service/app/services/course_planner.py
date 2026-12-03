@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.config import settings
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_query
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query
 from app.services.document_processor.chunker import count_tokens
 from app.services.embeddings.search import NON_CONTENT_ROLES
 from app.services.embeddings.topic_mapping import replace_topic_mappings
@@ -759,6 +759,23 @@ class PlanJob:
     sections: List[Section]
     existing_topics: List[ExistingTopic]
     existing_units: List[ExistingUnit]
+    # What the plan was made from (`plan_inputs_key`), stored with the job's result.
+    inputs: str = ""
+
+
+async def plan_inputs_key(project_id: str) -> str:
+    """A key for what a plan is made from: the stored text of the course's content files and of its syllabus. A past
+    exam is not in it (the planner gets only its file name, and it adds no sections), so reading one changes nothing a
+    plan would be made from. The chunks are replaced when a file is read again, so their ids change with the text."""
+    row = await execute_one(
+        """
+        SELECT md5(coalesce(string_agg(mc.id, ',' ORDER BY mc.id), '')) AS key
+        FROM material_chunks mc JOIN materials m ON m.id = mc.material_id
+        WHERE m.project_id = $1 AND m.validation_status = 'valid' AND m.role <> 'exam'
+        """,
+        project_id,
+    )
+    return row["key"] if row else ""
 
 
 def _spans_text(sources: Sequence[Dict[str, Any]]) -> str:
@@ -836,6 +853,8 @@ async def plan_course(project_id: str) -> PlanJob:
     Makes the model call(s) and writes nothing; `write_plan` stores the result. Raises
     `NoPlannableMaterialError` when no file is course content with text.
     """
+    # Read first: a file stored while the model works makes the key older than the plan, never newer, so it is planned again.
+    inputs = await plan_inputs_key(project_id)
     project = (await execute_query("SELECT name FROM projects WHERE id = $1", project_id))
     course_name = project[0]["name"] if project else "Course"
 
@@ -895,7 +914,7 @@ async def plan_course(project_id: str) -> PlanJob:
 
     if not confirmed:
         plan = await plan_sections(course_name, all_sections, syllabus_text=syllabus, exam_names=exam_names)
-        return PlanJob(project_id, "full", plan, all_sections, [], [])
+        return PlanJob(project_id, "full", plan, all_sections, [], [], inputs)
 
     # Confirmed topics exist: place only the sections they do not cover. A project planned before
     # sources existed has none anywhere; its files count as planned when they were uploaded before
@@ -925,7 +944,7 @@ async def plan_course(project_id: str) -> PlanJob:
     ]
     if not new_sections:
         logger.info("Project %s: nothing new to place", project_id)
-        return PlanJob(project_id, "incremental", ValidPlan(units=[]), [], topics, units)
+        return PlanJob(project_id, "incremental", ValidPlan(units=[]), [], topics, units, inputs)
 
     # Units that only hold unconfirmed topics are about to go; leave them out of the context.
     confirmed_unit_ids = {t.unit_id for t in topics if t.unit_id}
@@ -939,7 +958,7 @@ async def plan_course(project_id: str) -> PlanJob:
         existing_topic_keys=[t.key for t in topics],
         existing_unit_keys=[u.key for u in context_units],
     )
-    return PlanJob(project_id, "incremental", plan, new_sections, topics, context_units)
+    return PlanJob(project_id, "incremental", plan, new_sections, topics, context_units, inputs)
 
 
 # ---------------------------------------------------------------------------------------

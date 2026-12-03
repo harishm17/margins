@@ -8,11 +8,13 @@ import assert from 'node:assert/strict'
 type Prisma = typeof import('@/lib/db/prisma').prisma
 let prisma: Prisma
 let pack: typeof import('./drill-pack')
+let supply: typeof import('./question-supply')
 let available = false
 
 before(async () => {
   ;({ prisma } = await import('@/lib/db/prisma'))
   pack = await import('./drill-pack')
+  supply = await import('./question-supply')
   available = await prisma.$queryRaw`SELECT 1 FROM topics LIMIT 1`.then(
     () => true,
     () => false
@@ -69,4 +71,23 @@ dbTest('Quiz me keeps the questions of earlier sets when a newer set is written,
   assert.equal(preview.ready, (await pack.buildSprintQuestionSet(project.id, user.id)).length)
   assert.equal(preview.ready, 4)
   assert.deepEqual(preview.writes, [])
+})
+
+dbTest('Quiz me status: a typeset quiz is ready, notes alone are not "ready" but "writes" (production walk 2026-12-03)', async () => {
+  const user = await prisma.user.create({ data: { email: `status-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com` } })
+  const project = await prisma.project.create({ data: { userId: user.id, name: 'P' } })
+  const make = async (name: string, orderIndex: number) => prisma.topic.create({ data: { projectId: project.id, name, orderIndex, userConfirmed: true } })
+  const typeset = await make('Growth', 0)
+  await prisma.topicContent.create({
+    data: { topicId: typeset.id, contentType: 'topic_quiz', contentData: { questions: [{ question_type: 'multiple_choice', question_text: 'Is $f(n) = 3n^2 + 5n$ in $O(n^3)$?', correct_answer: 'A', options: [{ id: 'A', text: 'Yes, since $n^2 \\le n^3$' }] }] } },
+  })
+  const notesOnly = await make('Hashing', 1)
+  await prisma.topicContent.create({ data: { topicId: notesOnly.id, contentType: 'section_notes', contentData: { sections: [{ body: 'A hash table maps keys to buckets.' }] } } })
+  const working = await make('Arithmetic', 2)
+  await prisma.topicContent.create({ data: { topicId: working.id, contentType: 'topic_quiz', contentData: { questions: [{ question_type: 'numerical', question_text: 'How many?', correct_answer: 4 }] } } })
+
+  assert.deepEqual(await supply.voiceQuizStatus([typeset.id], user.id), { state: 'ready' })
+  assert.deepEqual(await supply.voiceQuizStatus([notesOnly.id], user.id), { state: 'writes' })
+  assert.deepEqual(await supply.voiceQuizStatus([working.id], user.id), { state: 'missing', reason: 'not_speakable', total: 1 })
+  assert.deepEqual(await supply.voiceQuizStatus([], user.id), { state: 'missing', reason: 'no_quiz', total: 0 })
 })

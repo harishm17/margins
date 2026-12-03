@@ -37,6 +37,8 @@ export type ChatAnswerRequest = {
   threadId?: string
   /** Where the thread's tutor state stands (see lib/ask/ask-turn.ts). Absent: the AI service answers at rung 0. */
   tutor?: Record<string, unknown>
+  /** A graded question the student has been shown the answer to, read from their attempt by the app. The AI service tells whether the message is about it. */
+  reviewedItem?: { question: string; studentAnswer: string; correctAnswer: string; explanation: string }
 }
 
 /** Ask the AI service for a streamed answer. Rejects on network failure or timeout. */
@@ -53,6 +55,16 @@ export function requestChatAnswer(request: ChatAnswerRequest, signal?: AbortSign
       topic_id: request.topicId ?? null,
       ...(request.threadId ? { thread_id: request.threadId } : {}),
       ...(request.tutor ? { tutor: request.tutor } : {}),
+      ...(request.reviewedItem
+        ? {
+            reviewed_item: {
+              question: request.reviewedItem.question,
+              student_answer: request.reviewedItem.studentAnswer,
+              correct_answer: request.reviewedItem.correctAnswer,
+              explanation: request.reviewedItem.explanation,
+            },
+          }
+        : {}),
     }),
     // A timeout only, not the browser's disconnect: the answer is stored even when the student stops or leaves (stream.ts).
     signal: signal ?? AbortSignal.timeout(CHAT_TIMEOUT_MS),

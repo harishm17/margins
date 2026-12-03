@@ -1,5 +1,6 @@
 'use client'
 
+import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -37,6 +38,8 @@ export type QuizResult = {
   /** Where to look for the missed questions (spec 18.5), and which concepts each missed question tests. */
   helpAfterMiss?: HelpAfterMiss
   missedConcepts?: Record<string, string[]>
+  /** The saved attempt, once the server has one ("Explain this mistake" refers to it). */
+  attemptId?: string
 }
 
 /** Copy drafts for Harish to review (spec 18.6, 18.10). */
@@ -51,7 +54,7 @@ export function pointerLine(pointers: HelpAfterMiss['pointers']): { conceptId: s
   return pointers.map((pointer) => ({
     conceptId: pointer.conceptId,
     href: pointer.href,
-    text: pointer.page ? (several ? `p. ${pointer.page} (${pointer.conceptName})` : `p. ${pointer.page}`) : pointer.conceptName,
+    text: pointerText(pointer, several),
   }))
 }
 
@@ -184,16 +187,16 @@ export function QuizResults({
   const allRightAndSure =
     entries.length > 0 && entries.every((entry) => entry.review.isCorrect && (result.confidence?.[String(entry.index)] ?? 0) >= SURE_CONFIDENCE)
   const help = result.helpAfterMiss
-  const pointersFor = (index: number) => {
+  const pointersFor = (index: number, shown: Parameters<typeof pointersNotShown>[1]) => {
     const ids = result.missedConcepts?.[String(index)]
-    return ids && help ? pointerLine(help.pointers.filter((pointer) => ids.includes(pointer.conceptId))) : []
+    return ids && help ? pointerLine(pointersNotShown(help.pointers.filter((pointer) => ids.includes(pointer.conceptId)), shown)) : []
   }
   /** One missed question with where to look, as the review shows it in the list and one at a time. */
   const renderMissed = (entry: (typeof entries)[number]) => {
-    const lines = pointersFor(entry.index)
+    const lines = pointersFor(entry.index, entry.review.sources)
     return (
       <div>
-        <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} />
+        <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
         {lines.length > 0 ? (
           <p className="-mt-2 pb-4 text-small text-fg-2" data-testid="where-to-look">
             Where to look:{' '}
@@ -375,7 +378,7 @@ export function QuizResults({
               {section.missed ? (
                 section.entries.map((entry) => <React.Fragment key={entry.index}>{renderMissed(entry)}</React.Fragment>)
               ) : (
-                <ReviewList entries={section.entries} courseId={courseId} topicId={topicId} />
+                <ReviewList entries={section.entries} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
               )}
             </section>
           ))

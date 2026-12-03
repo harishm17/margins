@@ -1,6 +1,7 @@
 import { viewerUrl } from '@/lib/chat/citations'
 import { prisma } from '@/lib/db/prisma'
 import { pageLabel } from './page-refs'
+import { placeUnit } from '@/lib/topics/sources'
 
 export type PageLink = { label: string; href: string }
 
@@ -15,7 +16,7 @@ export function pageLinksOf(claims: ClaimPages[]): PageLink[] {
   for (const claim of claims) {
     if (!claim.pageStart) continue
     const link = {
-      label: pageLabel(claim.pageStart, claim.pageEnd),
+      label: pageLabel(claim.pageStart, claim.pageEnd, placeUnit(claim.material.filename)),
       href: viewerUrl({ materialId: claim.materialId, filename: claim.material.filename, pageStart: claim.pageStart }),
     }
     if (!links.some((seen) => seen.label === link.label && seen.href === link.href)) links.push(link)

@@ -18,6 +18,10 @@ from app.services.llm.schemas import DrillQuestion, DrillQuestionSet
         ("Why is a 95% confidence interval wider than a 90% one?", True),
         ("What percentage of the variance does the first component explain, and why does that matter?", True),
         ("What is 15% of 80?", False),
+        # Typeset notation is said aloud, not worked out (production walk 2026-12-03: every typeset question was dropped).
+        ("What does $\\Theta(n^2)$ say about growth?", True),
+        ("Is $f(n) = 3n^2 + 5n$ in $O(n^3)$?", True),
+        ("Solve $x^2 = 4$ for x", False),
     ],
 )
 def test_math_filter_uses_word_boundaries(text, conceptual):

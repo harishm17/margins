@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { prisma } from '@/lib/db/prisma'
 import { getCourseShell } from '@/server/queries/courses'
 import { healthReadiness } from '@/lib/project-health'
-import { extractQuestionsFromContent, filterConceptQuestions } from '@/lib/voice/concept'
+import { voiceQuestionSupply } from '@/lib/voice/question-supply'
 import {
   apiInternal,
   apiNotFound,
@@ -83,17 +83,14 @@ export async function GET(
       ? quizScores.reduce((sum, score) => sum + score, 0) / quizReadyTopics
       : 0
 
-    const conceptualQuestionCount = topics.reduce((count, topic) => {
-      const quizContent = topic.content.find((content) => content.contentType === 'topic_quiz')
-      const conceptualQuestions = filterConceptQuestions(
-        extractQuestionsFromContent(quizContent?.contentData)
-      )
-      return count + conceptualQuestions.length
-    }, 0)
+    // The same supply the voice lobby reads (every standard quiz set, not only the one stored with the topic), so the two
+    // agree: voice is ready when a question can be asked aloud now, or a topic has notes Start writes questions from.
+    const supply = await voiceQuestionSupply(topics.map((topic) => topic.id), auth.user.id)
+    const conceptualQuestionCount = supply.usable
     const notesTopicCount = topics.filter((topic) =>
       topic.content.some((content) => content.contentType === 'section_notes')
     ).length
-    const voiceReady = conceptualQuestionCount > 0 || notesTopicCount > 0
+    const voiceReady = supply.usable > 0 || supply.writable > 0
 
     // Materials are missing only where every other screen says so: setup at step 1 (a course that has
     // content stays set up after its files are deleted).

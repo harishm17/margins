@@ -125,6 +125,27 @@ describe('summarize', () => {
     assert.equal(run([{ type: 'reset' }], state).ideas.length, 0)
   })
 
+  it('teach-back: an idea that never closed still says what the student explained and what is open (production walk 2026-12-03)', () => {
+    const open = { kind: 'concept' as const, text: 'Explain "Function" in your own words', idea: { name: 'Function', conceptId: 'c1' } }
+    const link = { label: 'p. 2', href: '/api/materials/m1/file#page=2' }
+    const state = run(
+      [
+        { type: 'idea-progress', progress: { name: 'Function', conceptId: 'c1', covered: ['Every input has an output.'], open: 2, lookLinks: [] } },
+        { type: 'idea-progress', progress: { name: 'Function', conceptId: 'c1', covered: ['Every input has an output.', 'One output per input.'], open: 1, lookLinks: [link] } },
+        { type: 'board', board: open },
+      ],
+      live()
+    )
+    const summary = summarize(state)
+    assert.equal(summary.explained.length, 0)
+    assert.deepEqual(summary.unfinished, { name: 'Function', conceptId: 'c1' })
+    // The latest assessment replaces the one before.
+    assert.deepEqual(summary.partial, [{ name: 'Function', conceptId: 'c1', covered: ['Every input has an output.', 'One output per input.'], open: 1, lookLinks: [link] }])
+    // An idea explained in full says nothing more than its name.
+    const done = run([{ type: 'idea-done', idea: { name: 'Function', outcome: 'explained', conceptId: 'c1', lookAgain: [], lookLinks: [] } }], state)
+    assert.deepEqual(summarize(done).partial, [])
+  })
+
   it('teach-back ended early: the idea that was open and never closed is named, and a closed one is not', () => {
     const open = { kind: 'concept' as const, text: 'Explain "Load factor" in your own words', idea: { name: 'Load factor', conceptId: 'c1' } }
     const early = summarize({ answered: [], entries: [], startedAt: 0, endedAt: 1000, ideas: [], board: open })

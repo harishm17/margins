@@ -279,6 +279,7 @@ export const NOT_REFERENCES: Readonly<Record<string, string>> = {
   'ExamSubmission.answers': 'the student’s answers',
   'ExamSubmission.aiFeedback': 'feedback text',
   'ChatMessage.tutor': 'Ask’s route and check card; the card names a concept, not a file',
+  'ChatThread.reviewedItem': 'the graded quiz or exam question an “Explain this mistake” thread is about (kind, attempt id, index); the answer is read from the attempt, not from a file',
   'ConceptMemory.card': 'the review schedule card',
   'ConceptMemory.derived': 'derived numbers',
   'RecallAttempt.result': 'verdicts per claim with the claim’s text and quote copied in; claim ids go with the file',

@@ -187,7 +187,10 @@ Difficulty: {difficulty_level}. {guidance}
 - Each step asks the student one short question and has the correct answer plus other acceptable forms of it.
 - Give three hints that get gradually more specific: where to look, which idea applies, then the general form of the step. None of them contains the answer. Put them in `hints`, in that order.
 - Each step builds on the one before.
-- Give an explanation, feedback for a correct answer, and guidance for a wrong one.
+- Each step has three pieces of text, and each does one job:
+  - `explanation` is the worked answer: how to reach the step's answer and why it is right. The student sees it only after they have the answer or ask for it, so it may state the answer and the working.
+  - `feedback_correct` is one short sentence that confirms what the student got right. The explanation is shown beside it, so do not explain or restate the answer in it.
+  - `feedback_incorrect` is a nudge shown right after a first wrong answer, beside "Try again" and the hints. Name what to check or compare ("Check the pair against the rule for what counts as a match") without stating the answer, a partial result or the working. If it already gives the answer away, "Try again" and the hints have nothing left to offer, which defeats the practice.
 - Answer types. Anything whose answer is a number (a count, a probability, a fraction, the result of arithmetic) is answer_type numeric: correct_answer is the number as a plain decimal or fraction, with no units or words, and tolerance is the accepted absolute difference (for example 0.005 for a probability to 3 decimals; 0 only for exact integers). Use multiple_choice when the student picks from options: put 2 to 5 options (ids A, B, C...) in `options`, never in the question text, and give the option id as correct_answer. {OPTION_SIMILARITY_RULE} Use text only for a short canonical word, term or expression (for example "independent" or "(1-p)^k p"); write it in one standard form. acceptable_answers lists other forms of the same answer, one form per entry; never put several answers in one entry.
 - In explanations and feedback, refer to options by their content, never by letter. The options are shuffled after you write them.
 - List in source_excerpts the index of every excerpt a problem is based on."""

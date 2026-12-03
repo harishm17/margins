@@ -11,6 +11,7 @@ import { ALL_MATERIALS } from './composer'
 import { Conversation } from './conversation'
 import type { ThreadSummary } from './thread-groups'
 import { ThreadList, ThreadPicker } from './thread-list'
+import type { ItemRef } from '@/lib/ask/reviewed-item'
 import { useAskChat } from './use-ask-chat'
 
 export type AskPageProps = {
@@ -26,6 +27,8 @@ export type AskPageProps = {
   hasMaterials: boolean
   /** Text for the question box, from a link such as "Explain this mistake". Empty for none. */
   initialDraft?: string
+  /** The graded question the draft is about ("Explain this mistake"); the first message of a new conversation carries it. */
+  initialItem?: ItemRef | null
   /** Server time, so the thread groups match between server and browser renders. */
   now: number
 }
@@ -40,6 +43,7 @@ export default function AskPage({
   initialConcept = null,
   hasMaterials,
   initialDraft = '',
+  initialItem = null,
   now,
 }: AskPageProps) {
   const base = `/courses/${courseId}/ask`
@@ -47,12 +51,15 @@ export default function AskPage({
   const [scope, setScope] = React.useState(initialTopicId ?? ALL_MATERIALS)
   // The concept holds for the conversation this page opened with; another conversation or a new chat leaves it.
   const [concept, setConcept] = React.useState(initialConcept)
+  // Like the concept: for the conversation this page opened with only.
+  const [item, setItem] = React.useState(initialItem)
   const [pendingDelete, setPendingDelete] = React.useState<ThreadSummary | null>(null)
 
   const chat = useAskChat({
     courseId,
     topicId: scope === ALL_MATERIALS ? null : scope,
     conceptId: concept?.id ?? null,
+    item,
     initialThreadId: initialThread?.id ?? null,
     initialMessages: initialThread?.messages ?? [],
     initialWorkedAllowed: initialThread?.workedAllowed ?? false,
@@ -79,6 +86,7 @@ export default function AskPage({
       if (id === threadId) return
       window.history.pushState(null, '', `${base}?thread=${id}`)
       setConcept(null)
+      setItem(null)
       void loadThread(id)
     },
     [base, loadThread, threadId]
@@ -87,6 +95,7 @@ export default function AskPage({
   const newChat = React.useCallback(() => {
     if (threadId || chat.messages.length > 0) window.history.pushState(null, '', base)
     setConcept(null)
+    setItem(null)
     reset()
     document.getElementById('ask-composer')?.focus()
   }, [base, reset, threadId, chat.messages.length])
@@ -96,6 +105,7 @@ export default function AskPage({
     const onPopState = () => {
       const id = new URLSearchParams(window.location.search).get('thread')
       setConcept(null)
+      setItem(null)
       if (id) void loadThread(id)
       else reset()
     }

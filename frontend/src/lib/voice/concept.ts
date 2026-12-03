@@ -1,3 +1,5 @@
+import { MATH_SPAN } from '@/lib/voice/speakable'
+
 /**
  * Working that cannot be asked or answered out loud: an expression with operators between numbers, an equation, a math symbol,
  * or a word that asks for a calculation. A bare number is not math ("step 2", "O(1) lookup", "a tree with 5 nodes"), and a word
@@ -5,9 +7,14 @@
  * any substring, which dropped most questions of a real quiz and left Quiz me with "no questions". A percentage is working
  * only when it is taken of a number ("15% of 80"): "a 95% confidence interval" and "a 5% significance level" are said as
  * easily as any other words, and a statistics quiz lost most of its questions to them.
+ *
+ * Typeset notation is not working. The quiz writer typesets every symbol ("$n$", "$f(n) = 3n^2$"), `speakable.ts` says those
+ * spans in words and the board shows the question rendered, so `hasMath` takes the spans out before it looks for working
+ * (production walk 2026-12-03: all ten questions of one quiz were dropped and Quiz me could not start). What stays is
+ * working written out in plain text, or asked for in words.
  */
-export const MATH_PATTERN =
-  /(\d\s*[-+*/^×÷±<>]\s*\d|\d\s*%\s*of\s+\$?\d|[\w)\]]\s*[=≈≠≤≥]\s*[\w(\[-]|[±√∫∑∆]|\\[a-z]+|\$[^$]+\$|\b(sqrt|integral|derivative|derive|calculate|solve|equation|formula|compute)\b)/i
+export const WORKING_PATTERN =
+  /(\d\s*[-+*/^×÷±<>]\s*\d|\d\s*%\s*of\s+\$?\d|[\w)\]]\s*[=≈≠≤≥]\s*[\w(\[-]|[±√∫∑∆]|\b(sqrt|integral|derivative|derive|calculate|solve|equation|formula|compute)\b)/i
 
 export type VoiceQuestion = {
   question_type: string
@@ -33,7 +40,7 @@ const safeStringArray = (value: unknown): string[] =>
       .filter(Boolean)
     : []
 
-export const hasMath = (value: string) => MATH_PATTERN.test(value)
+export const hasMath = (value: string) => WORKING_PATTERN.test(value.replace(MATH_SPAN, ' '))
 
 export const normalizeVoiceQuestion = (question: Partial<VoiceQuestion>): VoiceQuestion | null => {
   const questionText = safeString(question.question_text).trim()

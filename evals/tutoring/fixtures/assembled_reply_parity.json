@@ -979,6 +979,270 @@
   "reply": "Try it from a different side. Two keys land on index 3: where is the second one stored?"
  },
  {
+  "name": "last probe answered, next probe on a missing claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "probe": "What does each bucket hold?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": "Yes, that part is right. What does each bucket hold?"
+ },
+ {
+  "name": "last probe answered, next probe on a loose claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "vague",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "partial",
+     "probe": "What does each bucket hold?",
+     "studentQuote": "it keeps stuff"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. What does each bucket hold?"
+ },
+ {
+  "name": "last probe answered, next probe on a loose claim with no question",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "vague",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "partial",
+     "studentQuote": "it keeps stuff"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. When you say \"it keeps stuff\", what exactly do you mean?"
+ },
+ {
+  "name": "last probe answered, next probe on a wrong claim",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "incorrect",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "incorrect",
+     "studentQuote": "the table doubles",
+     "probe": "Where does a second key with the same index go?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": "Yes, that part is right. You said, \"the table doubles\". Where does a second key with the same index go?"
+ },
+ {
+  "name": "last probe answered, second probe on another gap",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 2
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "probe": "Two keys land on index 3: where is the second one stored?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3,
+   "asked": [
+    "What does each bucket hold?"
+   ],
+   "confirmed": true
+  },
+  "reply": "That's right on that part. Try it from a different side. Two keys land on index 3: where is the second one stored?"
+ },
+ {
+  "name": "last probe answered, then an explanation of the next gap",
+  "facts": {
+   "plan": {
+    "action": "explain",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    }
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3,
+   "confirmed": true
+  },
+  "reply": "That's right on that part. Here is what your notes say on page 5: Chaining keeps a list in each bucket. How would you put that in your own words?"
+ },
+ {
+  "name": "last probe answered, but no question can be built",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 2,
+   "confirmed": true
+  },
+  "reply": null
+ },
+ {
   "name": "a quote with quotation marks in it",
   "facts": {
    "plan": {
@@ -1315,6 +1579,150 @@
    }
   },
   "reply": "That's it, you have it now. Pages 4 and 5 are worth another look. Next idea. Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
+ },
+ {
+  "name": "a deck: missing claim, the pointer names a slide",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "unit": "slide",
+     "pointer": "Look again at slide 6: What does each bucket hold?"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1
+  },
+  "reply": "You have part of it. Think about slide 6. What does each bucket hold?"
+ },
+ {
+  "name": "a deck: a jump on a slide",
+  "facts": {
+   "plan": {
+    "action": "probe",
+    "gap": {
+     "claimId": "k2",
+     "finding": "unsupported_jump",
+     "page": 5
+    },
+    "probe": {
+     "probe": "implication",
+     "label": ""
+    },
+    "probeNumber": 1
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "covered",
+     "unit": "slide",
+     "studentQuote": "each bucket keeps a list"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 1
+  },
+  "reply": "You said, \"each bucket keeps a list\". What on slide 5 of your notes tells you that?"
+ },
+ {
+  "name": "a deck: an explanation from a slide",
+  "facts": {
+   "plan": {
+    "action": "explain",
+    "gap": {
+     "claimId": "k2",
+     "finding": "missing",
+     "page": 5
+    }
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "missing",
+     "unit": "slide"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 3
+  },
+  "reply": "Here is what your notes say on slide 5: Chaining keeps a list in each bucket. How would you put that in your own words?"
+ },
+ {
+  "name": "closed after an explanation, a slide and two pages",
+  "facts": {
+   "plan": {
+    "action": "wrap_up"
+   },
+   "claims": [
+    {
+     "claimId": "k1",
+     "text": "Two keys that share a bucket collide.",
+     "page": 4,
+     "verdict": "covered",
+     "studentQuote": "two keys in one bucket collide"
+    },
+    {
+     "claimId": "k2",
+     "text": "Chaining keeps a list in each bucket.",
+     "page": 5,
+     "verdict": "covered"
+    }
+   ],
+   "prerequisite": null,
+   "turn": 4,
+   "outcome": "taught",
+   "lookAgain": [
+    "slide 3",
+    "p. 5",
+    "p. 7"
+   ],
+   "next": {
+    "done": false,
+    "prompt": "Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
+   }
+  },
+  "reply": "That's it, you have it now. Pages 5 and 7, and slide 3, are worth another look. Next idea. Explain \"Load factor\" in your own words, as if you were teaching it to a classmate."
  },
  {
   "name": "closed with a claim still open",

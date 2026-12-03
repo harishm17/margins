@@ -8,6 +8,7 @@ import { outcomeLabel } from '@/lib/learning/outcome-words'
 import { SourceLink } from '@/components/learning/source-link'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { MathText } from '@/components/ui/math-text'
 import { Progress } from '@/components/ui/progress'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { QuestionText } from '@/components/ui/question-text'
@@ -263,14 +264,14 @@ function ResultRow({ item }: { item: WarmupDoneItem }) {
             <div>
               <dt className="text-caption text-fg-3">Your answer</dt>
               <dd className="mt-0.5 text-small text-fg">
-                {item.idk ? "I don't know" : given || 'No answer'}
+                {item.idk ? "I don't know" : given ? item.question.question_type === 'multiple_choice' ? <MathText>{given}</MathText> : given : 'No answer'}
                 {level && !item.idk ? <span className="text-fg-3"> ({LEVEL_WORDS[level]})</span> : null}
               </dd>
             </div>
             {item.correct ? null : (
               <div>
                 <dt className="text-caption text-fg-3">Answer</dt>
-                <dd className="mt-0.5 text-small text-fg">{key}</dd>
+                <dd className="mt-0.5 text-small text-fg"><MathText>{key}</MathText></dd>
               </div>
             )}
           </dl>

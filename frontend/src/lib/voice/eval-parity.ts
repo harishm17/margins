@@ -9,7 +9,7 @@ import { buildCoachSystemPrompt, startMessage } from '@/lib/voice/coach-prompt'
 import { selectCourseTerms } from '@/lib/voice/course-terms'
 import { assessmentResult, exampleResult } from '@/lib/voice/teach-tools'
 import { assembledReply, type ReplyFacts } from '@/lib/voice/assembled-reply'
-import { emptyConceptState, type AssessedClaim, type ConceptState, type Gap, type Plan, type ProbeKind } from '@/lib/voice/teach-back'
+import { confirmedProbe, emptyConceptState, type AssessedClaim, type ConceptState, type Gap, type Plan, type ProbeKind } from '@/lib/voice/teach-back'
 import { toolsForStyle } from '@/lib/voice/tools'
 import { appResultBlock, exampleCheckStep } from '@/lib/voice/pre-run'
 import { promptsV2 } from '@/lib/prompt-revision'
@@ -88,13 +88,14 @@ export function teachParityFixture(scenarios: TeachScenario[]) {
             dontKnow: turn.dont_know === true,
             band: scenario.band ?? 1,
           })
+          const confirmed = confirmedProbe(state, claims, next.plan)
           state = next.state
           steps.push({
             kind: 'explain',
             output: next.output,
             state,
             app_result: appResultBlock('assess_explanation', next.output).text,
-            ...said({ plan: next.plan, claims, prerequisite, turn: state.assessments, dontKnow: turn.dont_know === true, outcome: state.outcome, lookAgain: next.lookAgain }),
+            ...said({ plan: next.plan, claims, prerequisite, turn: state.assessments, dontKnow: turn.dont_know === true, confirmed, outcome: state.outcome, lookAgain: next.lookAgain }),
           })
         } else {
           const next = exampleResult(idea.concept.name, claims, state)
@@ -190,6 +191,14 @@ const REPLY_CASES: { name: string; facts: ReplyFacts }[] = [
   { name: 'second probe, a new spoken question', facts: { plan: probeOn('missing', 2), claims: replyClaims('missing', { probe: 'Two keys land on index 3: where is the second one stored?' }), prerequisite: null, turn: 2, asked: [QUESTION] } },
   { name: 'second probe, the question already asked', facts: { plan: probeOn('missing', 2), claims: replyClaims('missing', { probe: 'What does each bucket hold then?' }), prerequisite: null, turn: 2, asked: [QUESTION] } },
   { name: 'second probe on a wrong claim, a new spoken question', facts: { plan: probeOn('incorrect', 2), claims: replyClaims('incorrect', { studentQuote: 'the table doubles', probe: 'Two keys land on index 3: where is the second one stored?' }), prerequisite: null, turn: 3, asked: ['Where does a second key with the same index go?'] } },
+  // The claim probed last turn is covered now (teach-back.ts confirmedProbe): the reply says so before the next question.
+  { name: 'last probe answered, next probe on a missing claim', facts: { plan: probeOn('missing'), claims: replyClaims('missing', { probe: QUESTION }), prerequisite: null, turn: 2, confirmed: true } },
+  { name: 'last probe answered, next probe on a loose claim', facts: { plan: probeOn('vague'), claims: replyClaims('partial', { probe: QUESTION, studentQuote: 'it keeps stuff' }), prerequisite: null, turn: 1, confirmed: true } },
+  { name: 'last probe answered, next probe on a loose claim with no question', facts: { plan: probeOn('vague'), claims: replyClaims('partial', { studentQuote: 'it keeps stuff' }), prerequisite: null, turn: 1, confirmed: true } },
+  { name: 'last probe answered, next probe on a wrong claim', facts: { plan: probeOn('incorrect'), claims: replyClaims('incorrect', { studentQuote: 'the table doubles', probe: 'Where does a second key with the same index go?' }), prerequisite: null, turn: 2, confirmed: true } },
+  { name: 'last probe answered, second probe on another gap', facts: { plan: probeOn('missing', 2), claims: replyClaims('missing', { probe: 'Two keys land on index 3: where is the second one stored?' }), prerequisite: null, turn: 3, asked: [QUESTION], confirmed: true } },
+  { name: 'last probe answered, then an explanation of the next gap', facts: { plan: { action: 'explain', gap: { claimId: 'k2', finding: 'missing', page: 5 } }, claims: replyClaims('missing'), prerequisite: null, turn: 3, confirmed: true } },
+  { name: 'last probe answered, but no question can be built', facts: { plan: probeOn('missing'), claims: replyClaims('missing'), prerequisite: null, turn: 2, confirmed: true } },
   { name: 'a quote with quotation marks in it', facts: { plan: probeOn('unsupported_jump'), claims: replyClaims('covered', { studentQuote: '"each bucket" keeps a "list".' }), prerequisite: null, turn: 1 } },
   { name: 'a quote with a question in it', facts: { plan: probeOn('unsupported_jump'), claims: replyClaims('covered', { studentQuote: 'is it a list? or a tree' }), prerequisite: null, turn: 1 } },
   { name: 'a prerequisite named with a full stop, page 0', facts: { plan: probeOn('missing_prerequisite', 1, 0), claims: replyClaims('missing', {}, 'missing'), prerequisite: ' Hash  functions. ', turn: 1 } },
@@ -200,6 +209,11 @@ const REPLY_CASES: { name: string; facts: ReplyFacts }[] = [
   { name: 'a claim too long to say', facts: { plan: { action: 'explain', gap: { claimId: 'k2', finding: 'missing', page: 5 } }, claims: replyClaims('missing', { text: 'Chaining keeps a list. '.repeat(16) }), prerequisite: null, turn: 3 } },
   { name: 'asked to be told', facts: { plan: { action: 'explain_first', gap: { claimId: 'k2', finding: 'missing', page: 5 } }, claims: replyClaims('missing'), prerequisite: null, turn: 2, told: true } },
   { name: 'closed after an explanation, two pages, another idea follows', facts: { plan: { action: 'wrap_up' }, claims: replyClaims('covered'), prerequisite: null, turn: 4, outcome: 'taught', lookAgain: ['p. 5', 'pp. 4-5', 'p. 4'], next: THEN } },
+  // A slide deck: every place the reply says is a slide (the grader's pointer names one, and the claim carries its unit).
+  { name: 'a deck: missing claim, the pointer names a slide', facts: { plan: probeOn('missing'), claims: replyClaims('missing', { unit: 'slide', pointer: `Look again at slide 6: ${QUESTION}` }), prerequisite: null, turn: 1 } },
+  { name: 'a deck: a jump on a slide', facts: { plan: probeOn('unsupported_jump'), claims: replyClaims('covered', { unit: 'slide', studentQuote: 'each bucket keeps a list' }), prerequisite: null, turn: 1 } },
+  { name: 'a deck: an explanation from a slide', facts: { plan: { action: 'explain', gap: { claimId: 'k2', finding: 'missing', page: 5 } }, claims: replyClaims('missing', { unit: 'slide' }), prerequisite: null, turn: 3 } },
+  { name: 'closed after an explanation, a slide and two pages', facts: { plan: { action: 'wrap_up' }, claims: replyClaims('covered'), prerequisite: null, turn: 4, outcome: 'taught', lookAgain: ['slide 3', 'p. 5', 'p. 7'], next: THEN } },
   { name: 'closed with a claim still open', facts: { plan: { action: 'wrap_up' }, claims: replyClaims('missing'), prerequisite: null, turn: 4, outcome: 'taught', lookAgain: ['p. 5'], next: THEN } },
   { name: 'the new example was passed on the last idea', facts: { plan: { action: 'wrap_up' }, claims: replyClaims('missing'), prerequisite: null, turn: 2, outcome: 'explained', examplePassed: true, next: { done: true } } },
   { name: 'new example, the case the grader wrote', facts: { plan: { action: 'ask_new_example' }, claims: replyClaims('covered'), prerequisite: null, turn: 1, newCase: 'Three keys all hash to bucket five. What does bucket five hold after the third one goes in?' } },

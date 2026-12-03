@@ -1,9 +1,11 @@
 'use client'
 
+import { placeUnit } from '@/lib/topics/sources'
 import * as React from 'react'
 import { GradeSaved, gradeLabel, SelfGradeRow } from '@/components/learning/self-grade'
 import { SourceLink } from '@/components/learning/source-link'
 import { Button } from '@/components/ui/button'
+import { MathText } from '@/components/ui/math-text'
 import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Textarea } from '@/components/ui/textarea'
@@ -159,7 +161,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
       <h3 id={headingId} className="text-caption text-fg-3">
         Quick check <span className="font-normal">(optional)</span>
       </h3>
-      <p className="mt-0.5 text-body-strong text-fg">{check.question}</p>
+      <p className="mt-0.5 text-body-strong text-fg"><MathText>{check.question}</MathText></p>
 
       {settled?.state === 'done' ? (
         <GradeSaved ref={focus.register('saved')}>
@@ -176,7 +178,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
                   In your file
                   {source.pageStart !== null ? (
                     <>
-                      , <SourceLink source={{ materialId, filename, pageStart: pdf ? source.pageStart : null, pageEnd: null }} className="text-caption" />
+                      , <SourceLink source={{ materialId, filename, pageStart: pdf || placeUnit(filename) === 'slide' ? source.pageStart : null, pageEnd: null }} className="text-caption" />
                     </>
                   ) : null}
                 </p>

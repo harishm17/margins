@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { CaretRight } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
+import { MathText } from '@/components/ui/math-text'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { CALIBRATION_DAYS, MIN_WEEK_EVENTS, type Progress } from '@/server/queries/progress'
 import { pluralize } from '@/lib/format'
@@ -49,7 +50,7 @@ export function WeeklyFocus({ courseId, focus, optional = false }: { courseId: s
                 {item.name}
                 <span className="text-caption font-normal text-fg-3"> · {item.topicName}</span>
               </h3>
-              <p className="mt-0.5 text-small text-fg-2">{focusReason(item)}</p>
+              <p className="mt-0.5 text-small text-fg-2"><MathText>{focusReason(item)}</MathText></p>
             </div>
             <Button asChild variant="secondary" size="sm" className="shrink-0">
               <Link href={reviewSessionHref(courseId, { conceptId: item.conceptId })} aria-label={`Practice this: ${item.name}`}>

@@ -48,7 +48,9 @@ router = APIRouter(prefix="/voice")
 # unless they form an expression; keywords need word boundaries ("sum" is not "summarize").
 # A percentage is working only when it is taken of a number ("15% of 80", "20 percent of 50"):
 # "a 95% confidence interval" or "what percentage of variance" is said aloud like any other
-# words. The web app's filter (frontend/src/lib/voice/concept.ts) reads percentages the same way.
+# words. The web app's filter (frontend/src/lib/voice/concept.ts) reads percentages the same way, and typeset
+# notation ("$f(n) = 3n^2$") is not working either: MATH_SPAN is taken out before the check, as there (production
+# walk 2026-12-03, where every typeset question was dropped).
 MATH_PATTERN = re.compile(
     r"(\d\s*[-+*/^=<>]\s*\d|[=±√∑∫]"
     r"|\d\s*(?:%|percent)\s*of\s+\$?\d"
@@ -58,6 +60,10 @@ MATH_PATTERN = re.compile(
 )
 
 
+# Mirror of MATH_SPAN in frontend/src/lib/voice/speakable.ts.
+MATH_SPAN = re.compile(r"\$\$[\s\S]+?\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$(?!\s)(?:\\.|[^$\n\\])+?(?<!\s)\$(?!\d)")
+
+
 # Requested on top of `count`, because the math filter drops some questions.
 DRILL_EXTRA_QUESTIONS = 3
 
@@ -65,7 +71,7 @@ DRILL_EXTRA_QUESTIONS = 3
 def _is_conceptual_text(value: Optional[str]) -> bool:
     if not value:
         return True
-    return MATH_PATTERN.search(value) is None
+    return MATH_PATTERN.search(MATH_SPAN.sub(" ", value)) is None
 
 
 def _filter_concept_questions(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -350,7 +356,7 @@ For each, give 2-4 key points a listener can check, a short sample answer, and t
             purpose="voice_drill",
         )
         # A topic's set is kept below and reused by the next session, so it is finished even when the web app has given
-        # up waiting (its 20 s session-start timeout can be shorter than a busy lane plus the generation); without a
+        # up waiting (its session-start wait, DRILL_WAIT_MS, can be shorter than a busy lane plus the generation); without a
         # topic nothing is kept, and a caller that has gone cancels the call.
         result = await (work if inputs_hash is not None else run_unless_disconnected(request, work))
 

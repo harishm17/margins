@@ -122,9 +122,10 @@ export function SessionView({ state, orb, controller, courseId, title, hasQuesti
 
         <div className="flex flex-1 flex-col gap-6 pb-6 pt-5 max-md:min-h-0 max-md:gap-3 max-md:pb-0 max-md:pt-3">
           {/* The board shows a whole question with its options when it can: the coach's reading of it is one line in the
-              conversation, so the board, not the conversation, holds the words. It keeps 24rem of the screen for the
-              header, the status line, a few lines of conversation and the dock, and never more than 55% of the height. */}
-          <Board board={board} className="max-md:max-h-[min(55dvh,calc(100dvh_-_24rem))] max-md:shrink-0 max-md:overflow-y-auto" />
+              conversation, so the board, not the conversation, holds the words. On the phone sheet it takes at most 55% of
+              the height and is what gives way: the conversation below keeps the room the coach's latest turn needs
+              (transcript.tsx), and a question taller than what is left scrolls inside the board. */}
+          <Board board={board} className="max-md:max-h-[55dvh] max-md:min-h-0 max-md:overflow-y-auto" />
 
           {/* The status and the turn's one control: stacked and centred on a wide screen, one row on the phone sheet. */}
           {/* The 44 px row is for the orb and its control; typed practice keeps only the status line's height. */}

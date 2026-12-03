@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { Spinner } from '@/components/ui/spinner'
+import { TypedText } from '@/components/ui/typed-text'
 import { insertCitationMarkers, type ChatSource, type CitationMark } from '@/lib/chat/citations'
 import { cn } from '@/lib/utils'
 import { CheckCard } from './check-card'
@@ -18,7 +19,7 @@ export function UserBubble({ text }: { text: string }) {
     <div className="flex justify-end">
       <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2.5 text-[15px] leading-6 text-fg">
         <span className="sr-only">You: </span>
-        {text}
+        <TypedText>{text}</TypedText>
       </div>
     </div>
   )

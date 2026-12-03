@@ -497,6 +497,29 @@ class TestAutoTopicExtraction:
         assert extraction["target_key"] == f"extract:{a.project_id}"
         assert dispatched == [(extraction["id"], a.project_id)]
 
+    async def test_a_file_with_nothing_to_plan_from_does_not_plan_the_course_again(self, db, local_uploads, dispatched):
+        """Production walk, 2026-12-03: a past exam read after the plan made the whole topic list again while the
+        student was checking the first one. A new lecture still plans again."""
+        path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
+        a = await Setup.create(db, "chunk_material", path, "doc.pdf", status="valid")
+        await jobs.chunk_material_job(a.payload)
+        (plan,) = await self.extraction_jobs(db)
+        await db.execute(
+            "UPDATE processing_jobs SET status = 'completed', completed_at = now(), result_data = $2::jsonb WHERE id = $1",
+            plan["id"], json.dumps({"inputs": await jobs.plan_inputs_key(a.project_id)}),
+        )
+
+        async def read(filename: str, role: str) -> None:
+            material = await seed_material(db, a.project_id, path, filename, "valid", role=role)
+            job = await seed_job(db, a.user_id, "chunk_material", project_id=a.project_id, input_data={"materialId": material})
+            await jobs.chunk_material_job(JobPayload(jobId=job, jobType="", data={"materialId": material}))
+
+        await read("quiz-1.pdf", "exam")
+        assert len(await self.extraction_jobs(db)) == 1
+
+        await read("lecture-2.pdf", "content")
+        assert len(await self.extraction_jobs(db)) == 2
+
     async def test_simultaneous_starts_create_a_single_extraction_job(
         self, db, local_uploads, dispatched
     ):

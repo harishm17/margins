@@ -169,5 +169,6 @@ def test_the_mirror_builds_the_same_reply_as_the_app_for_cases_the_scenarios_do_
             next_idea=facts.get("next"),
             asked=facts.get("asked", ()),
             new_case=facts.get("newCase"),
+            confirmed=facts.get("confirmed", False),
         )
         assert reply == case["reply"], case["name"]

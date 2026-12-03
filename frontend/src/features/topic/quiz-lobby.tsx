@@ -84,7 +84,7 @@ function Attempt({
       {open ? (
         <div id={panelId} className="mt-2 rounded-card border border-border px-4">
           {entries.length > 0 ? (
-            <ReviewList entries={entries} courseId={courseId} topicId={topicId} />
+            <ReviewList entries={entries} courseId={courseId} topicId={topicId} attemptId={attempt.id} />
           ) : (
             <p className="py-4 text-small text-fg-2">The review isn&apos;t available for this attempt any more.</p>
           )}

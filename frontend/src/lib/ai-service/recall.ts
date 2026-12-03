@@ -5,7 +5,7 @@ import type { ClaimVerdictKind } from '@/lib/learning/recall-scores'
 /** The body of POST /grade/recall (ai-service RecallGradeRequest). */
 export type RecallGradeRequest = {
   prompt: string
-  claims: { id: string; concept_id: string; concept_name: string; text: string; quote: string; page?: number }[]
+  claims: { id: string; concept_id: string; concept_name: string; text: string; quote: string; page?: number; page_unit?: 'slide' }[]
   answer: string
   user_id: string
   project_id: string
@@ -22,6 +22,8 @@ export type RecallClaimVerdict = {
   student_quote?: string | null
   misconception?: string | null
   kind?: MissKind | null
+  /** For a partial claim: the part of it the answer does not say yet. The pointer of a partial claim asks only about this. */
+  missing_part?: string | null
   /** "Look again at p. 14: ...", for a missing or partial claim. */
   pointer?: string | null
   /** For a spoken answer: the question the coach may ask aloud for a missing, partial or incorrect claim. */

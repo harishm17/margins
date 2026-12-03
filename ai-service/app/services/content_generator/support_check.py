@@ -171,6 +171,10 @@ async def check_support(items: List[Dict[str, Any]], chunks: List[Dict[str, Any]
     for item_id, item in enumerate(items, 1):
         reason = _drop_reason(verdicts[item_id], shown, chunks)
         if reason is None:
+            if not cited[item_id - 1]:
+                # The generator listed no excerpt, so the student would be told nowhere to look. The check has read the
+                # excerpts and quoted the passages that support the key (each quote verified above): those are the sources.
+                item["source_excerpts"] = sorted({citation.index for citation in verdicts[item_id].citations})
             kept.append(item)
             continue
         logger.info("Dropped item %s: %s", item_id, reason)

@@ -2,7 +2,9 @@ import { readSession } from '@/lib/auth/get-session'
 /**
  * POST /api/projects/[projectId]/chat: ask a question about the project's materials.
  *
- * Body: { question, threadId?, topicId?, conceptId?, event?: 'show_worked' }. A new conversation started with
+ * Body: { question, threadId?, topicId?, conceptId?, item?, event?: 'show_worked' }. `item` ("Explain this mistake") is a reference to a
+ * graded quiz or exam question; a new conversation keeps it, and every turn of that conversation has the item's facts read from the
+ * database again and sent to the AI service (see lib/ask/reviewed-item-server.ts). A reference that does not check out is dropped. A new conversation started with
  * `conceptId` (the knowledge map's "Ask about this") has that concept as a routed concept from its first turn.
  * Answers with a stream of
  * newline-delimited JSON events (see src/lib/chat/events.ts): `thread`, `user_message`, then the
@@ -27,6 +29,7 @@ import { EXAM_GUARD_NOTE, EXAM_GUARD_TITLE, declinedStream, examTakeHref, guardi
 import { finishAskTurn, loadAskState, loadUnderstand, planAskTurn, type AskPlan } from '@/lib/ask/ask-turn'
 import { WORKED_EXAMPLE_REQUEST, browserCard, parseCard, parseRoute, toStoredTutor, type AskRoute } from '@/lib/ask/tutor-message'
 import { studentTimeZone } from '@/lib/learning/student-time-zone'
+import { loadReviewedItem } from '@/lib/ask/reviewed-item-server'
 import { seedTutorConcepts } from '@/lib/tutor/store'
 import { chatErrorMessage } from '@/lib/chat/errors'
 import {
@@ -57,6 +60,8 @@ const bodySchema = z.object({
   conceptId: z.string().uuid().optional(),
   // "Show me a worked example" (spec 6.2): the student's button, allowed after one genuine attempt.
   event: z.enum(['show_worked']).optional(),
+  // The graded question a new conversation is about (a reference only; the server finds the answer itself).
+  item: z.unknown().optional(),
   // The browser's id for this send. The same id again (a double Enter, a retry after a dropped connection, a reload while the
   // request was in flight) is answered with the conversation that already holds the question instead of storing it twice.
   clientRequestId: z.string().uuid().optional(),
@@ -129,12 +134,15 @@ async function handlePOST(
   let thread = threadId
     ? await prisma.chatThread.findFirst({
         where: { id: threadId, projectId, userId },
-        select: { id: true, title: true },
+        select: { id: true, title: true, reviewedItem: true },
       })
     : null
   if (threadId && !thread) return apiNotFound('Conversation not found')
 
   const isNewThread = !thread
+  // A new conversation takes the reference the browser sent; an existing one keeps the one it was opened with. Either is read from
+  // the database now, so a reference that is not the student's own, not graded yet or gone is dropped and the turn is an ordinary one.
+  const reviewed = showWorked ? null : await loadReviewedItem(userId, projectId, thread ? thread.reviewedItem : parsed.data.item)
   // Refuse a new conversation past the cap before the model is asked; the create below checks again under the lock.
   if (isNewThread) {
     const refused = await prisma.$transaction((tx) => quota(tx, { id: userId }, 'chatThreads', { projectId }))
@@ -179,7 +187,7 @@ async function handlePOST(
   } else {
     let response: Response
     try {
-      response = await requestChatAnswer({ projectId, userId, threadId: thread?.id, question, history, topicId, tutor: plan.tutor })
+      response = await requestChatAnswer({ projectId, userId, threadId: thread?.id, question, history, topicId, tutor: plan.tutor, reviewedItem: reviewed?.facts })
     } catch (error) {
       logServerError('Chat: The AI service is not reachable', error)
       return chatFailure('CHAT_UNAVAILABLE')
@@ -198,8 +206,8 @@ async function handlePOST(
       thread = await prisma.$transaction(async (tx) => {
         await assertQuota(tx, { id: userId }, 'chatThreads', { projectId })
         return tx.chatThread.create({
-          data: { userId, projectId, title: declined ? EXAM_GUARD_TITLE : titleFromQuestion(question) },
-          select: { id: true, title: true },
+          data: { userId, projectId, title: declined ? EXAM_GUARD_TITLE : titleFromQuestion(question), ...(reviewed ? { reviewedItem: reviewed.ref } : {}) },
+          select: { id: true, title: true, reviewedItem: true },
         })
       })
     }

@@ -1,3 +1,4 @@
+import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 import { prisma } from '@/lib/db/prisma'
 import { blockedCode } from '@/lib/ai/status'
 import { getAiStatus } from '@/server/ai-status'
@@ -168,10 +169,10 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
       select: { conceptId: true },
     }),
     latestWarmupResults(userId, topicId),
-    prisma.conceptClaim.findMany({ where: { conceptId: { in: ids } }, orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }], select: { conceptId: true, chunkId: true, pageStart: true } }),
+    prisma.conceptClaim.findMany({ where: { conceptId: { in: ids } }, orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }], select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } } }),
   ])
-  const firstClaim = new Map<string, { page: number | null; chunkId: string | null }>()
-  for (const claim of claims) if (!firstClaim.has(claim.conceptId)) firstClaim.set(claim.conceptId, { page: claim.pageStart, chunkId: claim.chunkId })
+  const firstClaim = new Map<string, { page: number | null; unit: PlaceUnit; chunkId: string | null }>()
+  for (const claim of claims) if (!firstClaim.has(claim.conceptId)) firstClaim.set(claim.conceptId, { page: claim.pageStart, unit: placeUnit(claim.material.filename), chunkId: claim.chunkId })
   const prior = warmupPriorByConcept(warmup ?? [])
   const memoryOf = new Map(memories.map((m) => [m.conceptId, m]))
   const quizzed = new Set(quizEvents.map((e) => e.conceptId))

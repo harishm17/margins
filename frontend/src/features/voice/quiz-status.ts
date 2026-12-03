@@ -5,7 +5,7 @@ import type { VoiceStyle } from './voice-api'
  * questions the coach can ask aloud, or notes to write questions from. Otherwise `reason` says which is missing: no quiz at all,
  * or a quiz made only of working that cannot be asked out loud (`total` is how many questions it has).
  */
-export type VoiceQuizStatus = { state: 'ready' } | { state: 'missing'; reason: 'no_quiz' | 'not_speakable'; total: number }
+export type VoiceQuizStatus = { state: 'ready' } | { state: 'writes' } | { state: 'missing'; reason: 'no_quiz' | 'not_speakable'; total: number }
 
 export const quizIsMissing = (quiz: VoiceQuizStatus | undefined): quiz is Extract<VoiceQuizStatus, { state: 'missing' }> => quiz?.state === 'missing'
 
@@ -33,4 +33,14 @@ export function quizMissingCopy(mode: 'topic' | 'sprint', quiz: Extract<VoiceQui
       ` Write one, then come back.${others}`,
     action: mode === 'sprint' ? 'Go to topics' : 'Write the quiz',
   }
+}
+
+/** What the lobby says while Start writes the questions from the notes (it can take a minute), and before Start when it will. */
+export const WRITING_QUESTIONS_LINE = 'Writing your questions from your notes. This can take about a minute.'
+export const WRITES_AT_START_LINE = 'Margins writes the questions from your notes when you start. That takes about a minute, and the questions are kept for next time.'
+
+/** Whether Start has to write questions first: the topic has no quiz question to ask aloud, or a quick round has topics like that. */
+export function startWritesQuestions(mode: 'topic' | 'sprint', style: VoiceStyle, quiz: VoiceQuizStatus | undefined, sprintWrites: number): boolean {
+  if (!styleNeedsQuiz(mode, style)) return false
+  return mode === 'sprint' ? sprintWrites > 0 : quiz?.state === 'writes'
 }

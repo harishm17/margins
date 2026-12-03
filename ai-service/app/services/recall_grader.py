@@ -62,7 +62,9 @@ _RULES_BEFORE_POINTER = (
 How you work:
 - Give each claim one verdict. Covered: the answer states the idea, """
     + IN_ANY_WORDING_OR_METHOD
-    + """. Partial: it states part of the idea, or only vaguely. Missing: the answer does not touch it. Incorrect: the answer says something that contradicts the claim.
+    + """. Partial: it states part of the idea and leaves a specific part out, or states it only vaguely. Missing: the answer does not touch it. Incorrect: the answer says something that contradicts the claim.
+- Judge meaning, not wording. A student who says the idea in other words, shorter words or an everyday example has covered it, even when they share few words with the claim: "works for inputs of any size" covers "defined over arbitrarily large inputs rather than one small instance". Use partial only when you can say what the answer leaves out or leaves vague; if you cannot name a missing part, the claim is covered.
+- For a partial claim, write missing_part: the part of the claim the answer does not yet say, in a few words, without repeating what the student did say. It is what the student is sent back to find, so it must not overlap the student_quote.
 - For covered, partial and incorrect, copy the student's own words that show it into student_quote, exactly as written in the answer. A claim you cannot support with the student's own words is missing.
 - For an incorrect claim, also write the misconception, the wrong idea the student seems to hold, in one short sentence, and its kind: misconception when the idea itself is wrong, discrimination when a related idea won, execution when the idea is right but run wrongly, careless when it is a slip and the rest of the answer shows they know it, cue_miss when nothing relevant came to mind.
 - For a covered claim, say in reasoning_gap whether the answer gives the support or reason that the source gives for it: true when the student states the idea as a bare conclusion, false when the reason is there. Leave it out for every other verdict.
@@ -82,13 +84,14 @@ TASK_LINE = "Grade the answer against each claim above."
 # wrong claim got none, so the voice coach's small model was left to write those questions itself.
 _POINTER_RULE = (
     "- For a missing or partial claim, write a pointer: one short question that sends the student back to the right place "
-    "in their pages without saying what the claim says. "
+    "in their pages without saying what the claim says. For a partial claim the question asks only about its missing_part, "
+    "because the student has already shown the rest and asking for the whole claim again sends them back to what they know. "
 )
 _POINTER_RULE_SPOKEN = """- For a missing, partial or incorrect claim, write a pointer. The student is talking with a voice coach, and the pointer is the one question the coach asks them aloud next to draw that claim out. They hear it once and answer from memory, so:
   - Ask one thing. A second question joined on ("..., and why is that?", "how many are there, and how much work is each?") is too much to hold by ear, and a choice between named answers ("is it A or B?") hands over the answer. When you want both a fact and its reason, ask for the reason alone: a student who can give it has to state the fact on the way.
   - Keep it to one short sentence, around fifteen words, in plain spoken words, with no symbols, formulas or page numbers.
   - Do not say what the claim says. Ask about the situation the claim explains, so that the answer is the claim in the student's own words.
-  - For a partial claim, ask for the part that is loose or left out. For an incorrect claim, do not say that it is wrong and do not give the right idea: ask about the case or the assumption their statement gets wrong, so that they test it themselves.
+  - For a partial claim, ask only for its missing_part, the part that is loose or left out, and not for what the student has already said. For an incorrect claim, do not say that it is wrong and do not give the right idea: ask about the case or the assumption their statement gets wrong, so that they test it themselves.
   - A claim may come with questions in <already_asked>: the coach has put those to the student and the claim is still open. Ask something different and smaller, about one concrete case or one step of the idea.
   For example (illustrative, write the question for the claim and the answer at hand): for a missing claim that colliding keys share a bucket, "What happens to a key whose bucket is already taken?"; for a student who said a plant builds its wood out of the soil, "Where do the carbon atoms in the wood come from?"
 """
@@ -274,7 +277,8 @@ def _restates(pointer: str, claim: RecallClaim, prompt: str, spoken: bool = Fals
 
 def _pointer(question: Optional[str], claim: RecallClaim, prompt: str) -> str:
     """"Look again at p. 14: ...", from the model's question when it does not state the claim, else from the concept's name."""
-    where = f"p. {claim.page}" if claim.page is not None else None
+    word = "slide" if claim.page_unit == "slide" else "p."
+    where = f"{word} {claim.page}" if claim.page is not None else None
     text = limit_reply((question or "").strip(), MAX_POINTER_WORDS)
     if not text or _restates(text, claim, prompt):
         text = claim.concept_name.strip() or "this idea"
@@ -310,11 +314,20 @@ def _checked(raw: ClaimVerdict, claim: RecallClaim, answer_folded: str, prompt: 
     if verdict == "incorrect":
         out.misconception = (raw.misconception or "").strip() or quote
         out.kind = raw.kind or "misconception"
+    missing_part = (raw.missing_part or "").strip()
+    if verdict == "partial":
+        out.missing_part = missing_part or None
+        if not missing_part:
+            logger.info("event=recall_partial_without_missing_part claim=%s", claim.id)
+    # A partial verdict that names nothing missing cannot have a question about the missing part: the model's question
+    # asks for the whole claim again, which the student has partly said. Neither the written pointer nor the spoken probe
+    # uses it; the pointer only names the idea (the fallback) and the coach finds its own question.
+    question = None if verdict == "partial" and not missing_part else raw.pointer
     if verdict in ("missing", "partial"):
-        out.pointer = _pointer(raw.pointer, claim, prompt)
+        out.pointer = _pointer(question, claim, prompt)
     # Kept when the checks above turned the verdict to missing: the question draws the claim out whatever the finding was.
     if spoken and verdict != "covered":
-        out.probe = _probe(raw.pointer, claim, prompt)
+        out.probe = _probe(question, claim, prompt)
     if verdict == "covered":
         # Only on a verdict whose quote was checked: a gap in the reasoning of a claim that did not stand has no meaning.
         out.reasoning_gap = raw.reasoning_gap

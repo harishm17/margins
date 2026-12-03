@@ -9,6 +9,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
+import { formatPages, placeUnit } from '@/lib/topics/sources'
 import { cn } from '@/lib/utils'
 import { figureBaseFor } from '@/lib/markdown/figure-components'
 import { demoteHeadings } from '@/lib/reader/passage-text'
@@ -142,7 +143,7 @@ function originalHref(file: ReaderFile, page: number | null): string {
 function PageDivider({ file, page }: { file: ReaderFile; page: number }) {
   return (
     <div className="mb-3 mt-10 flex items-center gap-3 text-caption text-fg-3 first:mt-0">
-      <span className="tabular shrink-0 font-medium text-fg-2">p. {page}</span>
+      <span className="tabular shrink-0 font-medium text-fg-2">{formatPages(page, null, placeUnit(file.filename))}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
       {file.pdf ? (
         <a

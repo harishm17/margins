@@ -62,7 +62,7 @@ import {
   ACCEPT_ATTRIBUTE,
   CATEGORY_LABELS,
   fileProblem,
-  imageReadLabel,
+  imageReadCount,
   imageReadProgress,
   pagesNotReadNote,
   problemMessage,
@@ -136,9 +136,11 @@ type StatusProps = {
   icon: React.ReactNode
   /** A failure that just happened in this browser (an upload refused or broken): announced as an alert. */
   announce?: boolean
+  /** Said after the words and never cut: when the column is too narrow for both, the words give way, not this. */
+  suffix?: React.ReactNode
 }
 
-function StatusText({ children, tone = 'neutral', icon, announce }: StatusProps) {
+function StatusText({ children, tone = 'neutral', icon, announce, suffix }: StatusProps) {
   return (
     <span
       role={announce ? 'alert' : undefined}
@@ -151,6 +153,7 @@ function StatusText({ children, tone = 'neutral', icon, announce }: StatusProps)
     >
       <span className={cn('inline-flex shrink-0', tone === 'danger' && 'mt-0.5')}>{icon}</span>
       <span className={cn('min-w-0', tone === 'danger' ? 'break-words' : 'truncate')}>{children}</span>
+      {suffix ? <span className="shrink-0 whitespace-nowrap text-fg-3">{suffix}</span> : null}
     </span>
   )
 }
@@ -242,9 +245,10 @@ function PipelineStatus({
   const left = imageRead && !waiting ? secondsLeft(imageRead.total - imageRead.done, pace, model) : null
   return (
     <div aria-live="polite" className="min-h-[38px]">
-      <StatusText icon={<Spinner className="text-accent" />}>
-        {label ?? current.label}
-        <span className="text-fg-3">{`, step ${index + 1} of ${PIPELINE.length}`}</span>
+      {/* How far it is (the count and the step) is what the line is for: the phase word is what gives way in a narrow column.
+          The comma ends the phase word, so the row's gap reads as the space after it ("Reading pages, step 2 of 3"). */}
+      <StatusText icon={<Spinner className="text-accent" />} suffix={`${imageRead && !waiting ? `${imageReadCount(imageRead)}, ` : ''}step ${index + 1} of ${PIPELINE.length}`}>
+        {`${label ?? current.label},`}
       </StatusText>
       <div className="mt-0.5 flex h-4 items-center gap-2 text-caption font-normal text-fg-3">
         <span aria-hidden="true" className="flex w-16 shrink-0 gap-0.5">
@@ -263,7 +267,8 @@ function PipelineStatus({
             />
           ))}
         </span>
-        <span className="min-w-0">
+        {/* One line, cut at its end rather than wrapped: a second line would make the row taller and move the rows below. */}
+        <span className="min-w-0 truncate whitespace-nowrap">
           {elapsed !== null ? <span className="tabular">{formatElapsed(elapsed)}</span> : null}
           {/* Past the usual time, "usually about 10 s" would only be wrong; the file is just taking longer. */}
           {left !== null
@@ -333,7 +338,7 @@ function RowShell({
       <td className="whitespace-nowrap px-3 py-2.5 text-small tabular text-fg-2 max-md:hidden">
         {unused ? <span aria-hidden="true" className="text-fg-3">&ndash;</span> : formatBytes(size)}
       </td>
-      <td className="min-w-0 px-3 py-2.5 max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:pl-8"><div className="md:w-52">{status}</div></td>
+      <td className="min-w-0 px-3 py-2.5 max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:pl-8"><div className="md:w-64 lg:w-[22rem]">{status}</div></td>
       <td className="py-1.5 pl-3 text-right max-md:col-start-2 max-md:row-start-1 max-md:p-0">{menu}</td>
     </tr>
   )
@@ -434,7 +439,7 @@ function ServerRow({
   const until = useWaitedFor()
   // Only a job held for the AI has this stage (the page's own read of the row knows the stage, not the status).
   const waiting = stage === WAITING_FOR_AI_STAGE
-  const statusLabel = queued || waiting ? stageLabel(stage, 'queued', undefined, until) : imageRead ? imageReadLabel(imageRead) : undefined
+  const statusLabel = queued || waiting ? stageLabel(stage, 'queued', undefined, until) : imageRead ? stageLabel(stage) : undefined
 
   let status: React.ReactNode
   if (row.status === 'processing') {
