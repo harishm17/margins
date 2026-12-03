@@ -9,6 +9,7 @@ import { applyPendingQuizResults } from '@/lib/learning/quiz-submissions'
 import { topicStandings } from '@/lib/learning/topic-standing'
 import { dueBoundary, isReviewDue } from '@/lib/learning/next-step'
 import { masteryLevel, type MasteryLevel } from '@/lib/mastery'
+import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
 /** Everything here is filtered by the user id; an id that is not theirs is simply not found. */
 
@@ -325,7 +326,7 @@ export const getNavIndex = cache(async (userId: string, timeZone = 'UTC'): Promi
         select: { id: true, title: true, weekLabel: true, orderIndex: true },
       },
       materials: {
-        orderBy: { uploadedAt: 'desc' },
+        orderBy: [...FILE_ORDER_NEWEST_FIRST],
         select: { id: true, filename: true },
       },
       topics: {

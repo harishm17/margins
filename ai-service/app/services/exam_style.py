@@ -26,6 +26,7 @@ from app.prompt_revision import prompts_v2
 from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, ExamStyleProfileV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.file_order import file_order_sql
 
 logger = logging.getLogger(__name__)
 
@@ -376,10 +377,10 @@ async def profile_exam_material(material_id: str) -> Dict[str, Any]:
 async def project_style_profile(project_id: str) -> Optional[Dict[str, Any]]:
     """The merged profile of the project's past exams, or None when no exam has one."""
     rows = await execute_query(
-        """
+        f"""
         SELECT style_profile FROM materials
         WHERE project_id = $1 AND role = 'exam' AND validation_status = 'valid' AND style_profile IS NOT NULL
-        ORDER BY uploaded_at, id
+        ORDER BY {file_order_sql('')}
         """,
         project_id,
     )

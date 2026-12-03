@@ -250,9 +250,11 @@ def mock_llm(monkeypatch):
 
 
 async def add_file(db, project_id: str, filename: str, sections: List[tuple], role: str = "content",
-                   status: str = "valid", uploaded: str = "") -> str:
+                   status: str = "valid", uploaded: str = "", position: int = 0, material_id: str = "") -> str:
     """A material with one chunk per (heading, text) pair; page = chunk number + 1."""
-    material_id = await seed_material(db, project_id, filename=filename, status=status, role=role, uploaded_at=uploaded)
+    material_id = await seed_material(
+        db, project_id, filename=filename, status=status, role=role, uploaded_at=uploaded, position=position, material_id=material_id
+    )
     for index, (heading, text) in enumerate(sections):
         await db.execute(
             "INSERT INTO material_chunks (id, material_id, chunk_text, section_hierarchy, page_start, page_end, "
@@ -322,6 +324,21 @@ class TestPlanningRun:
         assert any(t["prerequisite_ids"] for t in topics)
         job = await db.fetchrow("SELECT result_data FROM processing_jobs WHERE job_type = 'extract_topics'")
         assert json.loads(job["result_data"])["mode"] == "full"
+
+    async def test_a_batch_uploaded_in_one_moment_is_planned_in_the_order_it_was_chosen(self, course):
+        db = course.db
+        moment = "SQL:TIMESTAMP '2026-12-01 10:00:00'"
+        # The ids sort against the batch order, and the later-chosen file is stored first.
+        second = await add_file(db, course.project_id, "week2.pdf", lecture("Bayes", 3), uploaded=moment, position=1,
+                                material_id="00000000000040008000000000000001")
+        first = await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3), uploaded=moment, position=0,
+                               material_id="ffffffffffff4fffbfffffffffffffff")
+
+        await run_extract(course)
+
+        topics = await topics_of(db, course.project_id)
+        assert topics[0]["source_material_ids"] == [first]
+        assert topics[-1]["source_material_ids"] == [second]
 
     async def test_syllabus_and_exam_files_are_not_sources(self, course):
         db = course.db

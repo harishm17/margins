@@ -32,6 +32,7 @@ from app.prompt_revision import prompts_v2
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
+from app.services.file_order import file_order_sql
 
 logger = logging.getLogger(__name__)
 
@@ -117,13 +118,13 @@ async def _primary_chunks(topic_id: str) -> tuple[List[Dict[str, Any]], int]:
     """(chunks of the topic's primary sources in document order within the token budget, number
     of sections left out). Empty when the topic has no usable source rows."""
     sources = await execute_query(
-        """
+        f"""
         SELECT ts.material_id, ts.chunk_index_start, ts.chunk_index_end
         FROM topic_sources ts
         JOIN materials m ON m.id = ts.material_id
         WHERE ts.topic_id = $1 AND ts.role = 'primary'
           AND m.validation_status = 'valid' AND m.role <> ALL($2::text[])
-        ORDER BY m.uploaded_at, m.id, ts.chunk_index_start
+        ORDER BY {file_order_sql()}, ts.chunk_index_start
         """,
         topic_id,
         list(NON_CONTENT_ROLES),
@@ -132,10 +133,10 @@ async def _primary_chunks(topic_id: str) -> tuple[List[Dict[str, Any]], int]:
         return [], 0
     rows = await execute_query(
         _CHUNK_SQL
-        + """
+        + f"""
         JOIN unnest($1::text[], $2::int[], $3::int[]) AS s(material_id, first_index, last_index)
           ON s.material_id = mc.material_id AND mc.chunk_index BETWEEN s.first_index AND s.last_index
-        ORDER BY m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY {file_order_sql()}, mc.chunk_index
         """,
         [row["material_id"] for row in sources],
         [row["chunk_index_start"] for row in sources],
@@ -212,14 +213,14 @@ async def _supporting_chunks(topic: Dict[str, Any], primary: Sequence[Dict[str, 
 async def _mapped_chunks(topic_id: str, limit: int) -> List[Dict[str, Any]]:
     await ensure_topic_mappings(topic_id, limit)
     rows = await execute_query(
-        """
+        f"""
         SELECT mc.id, mc.chunk_text, mc.section_hierarchy, mc.page_start, mc.page_end, mc.chunk_index,
                mc.token_count, m.id AS material_id, m.filename, m.category, tcm.relevance_score
         FROM topic_chunk_mappings tcm
         JOIN material_chunks mc ON tcm.chunk_id = mc.id
         JOIN materials m ON mc.material_id = m.id
         WHERE tcm.topic_id = $1 AND m.role <> ALL($3::text[])
-        ORDER BY tcm.relevance_score DESC, m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY tcm.relevance_score DESC, {file_order_sql()}, mc.chunk_index
         LIMIT $2
         """,
         topic_id,

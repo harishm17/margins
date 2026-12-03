@@ -126,6 +126,8 @@ model Material {
   validationNotes  String?   @map("validation_notes")
   metadata         Json?
   uploadedAt       DateTime  @default(now()) @map("uploaded_at")
+  // The file's place in the batch it was uploaded with. Files sort by it, then uploadedAt, then id (ai-service file_order.py).
+  uploadPosition   Int       @default(0) @map("upload_position")
   validatedAt      DateTime? @map("validated_at")
   // What the file is for: content|syllabus|exam|other. Set at validation (the student's category
   // wins for syllabus and sample_exams, otherwise the validator's "kind") and editable by the

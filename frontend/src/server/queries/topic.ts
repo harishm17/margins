@@ -216,7 +216,7 @@ export const getTopicPage = cache(async function getTopicPage(
     }),
     prisma.topicSource.findMany({
       where: { topicId, role: 'primary' },
-      orderBy: [{ material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
+      orderBy: [{ material: { uploadPosition: 'asc' } }, { material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
       select: { materialId: true, pageStart: true, pageEnd: true, material: { select: { filename: true } } },
     }),
     prisma.practiceProgress.findMany({ where: { userId, topicId }, orderBy: { problemIndex: 'asc' } }),

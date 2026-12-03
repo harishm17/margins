@@ -677,7 +677,7 @@ export function MaterialsManager({
   )
 
   /** Starts one file; the promise says whether it reached the server (for the count of files uploaded). */
-  function startUpload(file: File, category: Category = chosenCategory): Promise<boolean> {
+  function startUpload(file: File, category: Category = chosenCategory, position = 0): Promise<boolean> {
     const key = newUploadKey()
     const problem = fileProblem(file, maxUploadMb)
     if (problem) {
@@ -696,6 +696,7 @@ export function MaterialsManager({
       projectId: courseId,
       category,
       file,
+      position,
       maxUploadMb,
       signal: abort.signal,
       onProgress: (percent) => patchUpload(key, { percent }),
@@ -715,9 +716,11 @@ export function MaterialsManager({
   /** Uploads the files and reports how many arrived (a number only, never a name). */
   function uploadAll(files: File[], afterEach?: (file: File, arrived: boolean) => void, category?: Category) {
     setNotice(null)
+    // The files upload side by side, so each says where in the batch it was chosen, after the files the course has.
+    const base = knownFiles().length
     void Promise.all(
-      files.map((file) =>
-        startUpload(file, category).then((arrived) => {
+      files.map((file, index) =>
+        startUpload(file, category, base + index).then((arrived) => {
           afterEach?.(file, arrived)
           return arrived
         })

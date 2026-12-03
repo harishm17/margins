@@ -35,6 +35,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import ExamTopicMap, ExamTopicMapV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.file_order import file_order_sql
 
 logger = logging.getLogger(__name__)
 
@@ -105,12 +106,12 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
     """The project's valid past-exam files that have text: id, filename, text (all chunks) and
     body (what the model reads)."""
     rows = await execute_query(
-        """
+        f"""
         SELECT m.id, m.filename, mc.chunk_text
         FROM materials m
         JOIN material_chunks mc ON mc.material_id = m.id
         WHERE m.project_id = $1 AND m.role = 'exam' AND m.validation_status = 'valid'
-        ORDER BY m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY {file_order_sql()}, mc.chunk_index
         """,
         project_id,
     )

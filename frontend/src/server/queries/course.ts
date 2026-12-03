@@ -26,6 +26,7 @@ import { jobMaterialId, materialStatusOf, type MaterialStatus } from '@/server/q
 import { backfillIfDue } from '@/lib/learning/backfill'
 import { startPrepareConceptsForCourse } from '@/lib/learning/prepare-concepts'
 import { deriveExamStyleState, examProfileTarget, materialIdFromProfileTarget } from '@/lib/exams/style-state'
+import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
 /**
  * Read models for the course pages: overview (setup guide and Today view), materials and
@@ -126,7 +127,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
   const [materials, pipelineJobs, extractJobs, typicalSeconds] = await Promise.all([
     prisma.material.findMany({
       where: { projectId: courseId, project: { userId } },
-      orderBy: { uploadedAt: 'desc' },
+      orderBy: [...FILE_ORDER_NEWEST_FIRST],
       select: {
         id: true,
         filename: true,
@@ -608,7 +609,7 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
     }),
     prisma.topicSource.findMany({
       where: { role: 'primary', topic: { projectId: courseId, project: { userId } } },
-      orderBy: [{ material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
+      orderBy: [{ material: { uploadPosition: 'asc' } }, { material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
       select: { topicId: true, materialId: true, pageStart: true, pageEnd: true, material: { select: { filename: true } } },
     }),
     getMaterialsData(userId, courseId),

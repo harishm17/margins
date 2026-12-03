@@ -15,6 +15,7 @@ import { latestWarmupResults } from '@/lib/learning/warmup-session'
 import { focusChunks } from '@/lib/learning/warmup-bracket'
 import { isPdf } from '@/lib/chat/citations'
 import { buildChecks, type CheckGrade, type ReaderClaimRef, type ReaderFocusQuestion } from './checks'
+import { compareFiles } from './file-order'
 import { stripOverlap } from './strip-overlap'
 import { toDetachedNoteView, type DetachedNoteView } from './detached-notes'
 import { VERDICT_LABELS, type CheckVerdict } from './take'
@@ -94,7 +95,7 @@ const chunkSelect = {
   pageStart: true,
   pageEnd: true,
   sectionHierarchy: true,
-  material: { select: { filename: true, uploadedAt: true } },
+  material: { select: { filename: true, uploadedAt: true, uploadPosition: true } },
 } as const
 
 type ChunkRow = {
@@ -105,7 +106,7 @@ type ChunkRow = {
   pageStart: number | null
   pageEnd: number | null
   sectionHierarchy: string | null
-  material: { filename: string; uploadedAt: Date }
+  material: { filename: string; uploadedAt: Date; uploadPosition: number }
 }
 
 const toChunk = (row: ChunkRow): Chunk => ({
@@ -120,7 +121,7 @@ const toChunk = (row: ChunkRow): Chunk => ({
 })
 
 const byDocument = (a: ChunkRow, b: ChunkRow) =>
-  a.material.uploadedAt.getTime() - b.material.uploadedAt.getTime() || a.materialId.localeCompare(b.materialId) || a.chunkIndex - b.chunkIndex
+  compareFiles({ ...a.material, id: a.materialId }, { ...b.material, id: b.materialId }) || a.chunkIndex - b.chunkIndex
 
 /** The chunks a topic is read from, in document order. */
 export async function loadTopicChunks(topic: OwnedTopic): Promise<Chunk[]> {
@@ -162,8 +163,8 @@ export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]>
     where: { topicId, role: 'primary', material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } },
     select: { materialId: true, chunkIndexStart: true, chunkIndexEnd: true },
   })
-  const select = { id: true, materialId: true, chunkIndex: true, material: { select: { uploadedAt: true } } } as const
-  let rows: { id: string; materialId: string; chunkIndex: number; material: { uploadedAt: Date } }[]
+  const select = { id: true, materialId: true, chunkIndex: true, material: { select: { uploadedAt: true, uploadPosition: true } } } as const
+  let rows: { id: string; materialId: string; chunkIndex: number; material: { uploadedAt: Date; uploadPosition: number } }[]
   if (sources.length > 0) {
     rows = await prisma.materialChunk.findMany({
       where: { OR: sources.map((s) => ({ materialId: s.materialId, chunkIndex: { gte: s.chunkIndexStart, lte: s.chunkIndexEnd } })) },
@@ -180,7 +181,7 @@ export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]>
   }
   const seen = new Set<string>()
   return rows
-    .sort((a, b) => a.material.uploadedAt.getTime() - b.material.uploadedAt.getTime() || a.materialId.localeCompare(b.materialId) || a.chunkIndex - b.chunkIndex)
+    .sort((a, b) => compareFiles({ ...a.material, id: a.materialId }, { ...b.material, id: b.materialId }) || a.chunkIndex - b.chunkIndex)
     .filter((row) => !seen.has(row.id) && !!seen.add(row.id))
     .slice(0, MAX_PASSAGES)
     .map(({ id, materialId, chunkIndex }) => ({ id, materialId, chunkIndex }))

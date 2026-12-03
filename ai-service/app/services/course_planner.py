@@ -35,6 +35,7 @@ from app.services.llm import untrusted
 from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
+from app.services.file_order import file_order_sql
 
 logger = logging.getLogger(__name__)
 
@@ -788,12 +789,12 @@ def existing_context_text(topics: Sequence[ExistingTopic], units: Sequence[Exist
 
 async def _syllabus_text(project_id: str) -> str:
     rows = await execute_query(
-        """
+        f"""
         SELECT mc.chunk_text, mc.token_count
         FROM material_chunks mc
         JOIN materials m ON m.id = mc.material_id
         WHERE m.project_id = $1 AND m.validation_status = 'valid' AND m.role = 'syllabus'
-        ORDER BY m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY {file_order_sql()}, mc.chunk_index
         """,
         project_id,
     )
@@ -839,10 +840,10 @@ async def plan_course(project_id: str) -> PlanJob:
     course_name = project[0]["name"] if project else "Course"
 
     materials = await execute_query(
-        """
+        f"""
         SELECT id, filename, role, uploaded_at FROM materials
         WHERE project_id = $1 AND validation_status = 'valid'
-        ORDER BY uploaded_at, id
+        ORDER BY {file_order_sql('')}
         """,
         project_id,
     )
@@ -850,13 +851,13 @@ async def plan_course(project_id: str) -> PlanJob:
     exam_names = [m["filename"] for m in materials if m["role"] == "exam"]
 
     chunk_rows = await execute_query(
-        """
+        f"""
         SELECT mc.id, mc.material_id, m.filename, mc.chunk_index, mc.section_hierarchy,
                mc.page_start, mc.page_end, mc.token_count, left(mc.chunk_text, 1500) AS chunk_text
         FROM material_chunks mc
         JOIN materials m ON m.id = mc.material_id
         WHERE m.project_id = $1 AND m.validation_status = 'valid' AND m.role <> ALL($2::text[])
-        ORDER BY m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY {file_order_sql()}, mc.chunk_index
         """,
         project_id,
         list(NON_CONTENT_ROLES),
@@ -881,12 +882,12 @@ async def plan_course(project_id: str) -> PlanJob:
         project_id,
     )
     source_rows = await execute_query(
-        """
+        f"""
         SELECT ts.topic_id, ts.page_start, ts.page_end, m.filename
         FROM topic_sources ts JOIN materials m ON m.id = ts.material_id
         JOIN topics t ON t.id = ts.topic_id
         WHERE t.project_id = $1 AND ts.role = 'primary'
-        ORDER BY m.uploaded_at, ts.chunk_index_start
+        ORDER BY {file_order_sql()}, ts.chunk_index_start
         """,
         project_id,
     )
