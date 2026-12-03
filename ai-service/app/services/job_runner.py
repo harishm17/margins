@@ -15,7 +15,9 @@ Every job endpoint is wrapped in `@job_handler`. The wrapper
 
 A job that uses the AI does not fail while the AI is unavailable or the user's allowance is used:
 it goes back to `pending` at the stage `waiting_for_ai`, without using an attempt, and the reaper
-sends it again once the AI is available (or the allowance has reset). See `_defer`. The work was
+sends it again once the AI is available (or the allowance has reset). See `_defer`; a rate limit or
+an overloaded model gets the dispatcher's quick retries first and waits only on its last attempt
+(`_waits_now`). The work was
 asked for (a topic opened, answers submitted, a file uploaded) and nothing else would start it
 again: a topic opened during an outage used to stay unprepared after the AI came back. New work
 is refused at its route while the AI is known to be down, so this is the work an outage catches
@@ -146,6 +148,20 @@ def waits_for_ai(exc: Exception) -> bool:
     return isinstance(exc, LLMError) and (
         exc.code in ai_status.PROVIDER_DOWN_CODES or exc.code in ai_status.TRANSIENT_CODES
     )
+
+
+def _waits_now(exc: Exception, job: "JobContext", refused_before_running: bool) -> bool:
+    """Whether a job that waits for the AI should wait now rather than fail this attempt.
+
+    A known outage, a provider that is down (no credit, no key) or a spent allowance waits at once: trying again
+    cannot help. A rate limit or an overloaded model that this attempt ran into is usually gone in seconds, so the
+    dispatcher's retry after Retry-After comes first; only the last attempt waits instead of failing the job. That
+    last step is what keeps an outage from using up a job's attempts (WF11.retry-works).
+    """
+    if not waits_for_ai(exc):
+        return False
+    transient = isinstance(exc, LLMError) and exc.code in ai_status.TRANSIENT_CODES
+    return refused_before_running or not transient or job.attempt >= job.max_attempts
 
 
 def _seconds_until_reset() -> float:
@@ -646,13 +662,20 @@ def job_handler(
             heartbeat = asyncio.create_task(_heartbeat(job, on_lost=lambda: _cancel_if_running(job.id, LEASE_LOST)))
             try:
                 async with _job_scope(job) as usages:
+                    refused_before_running = False
                     try:
                         await assert_job_owns_payload(job.user_id, payload.data, job.job_type)
                         if uses_llm() if callable(uses_llm) else uses_llm:
+                            refused_before_running = True
                             await _enforce_ai_ready(job)
+                            refused_before_running = False
                         outcome = await _run_handler(handler(payload, job), job)
                     except Exception as exc:
-                        if (waits() if callable(waits) else waits) and waits_for_ai(exc) and await _defer(job, exc, usages):
+                        if (
+                            (waits() if callable(waits) else waits)
+                            and _waits_now(exc, job, refused_before_running)
+                            and await _defer(job, exc, usages)
+                        ):
                             logger.warning("%s job %s is waiting for the AI: %s", label, job.id, describe_exception(exc))
                             # 200: nothing for the dispatcher to retry; the reaper sends it later.
                             return {"status": "deferred", "jobId": job.id, "reason": getattr(exc, "code", None)}
