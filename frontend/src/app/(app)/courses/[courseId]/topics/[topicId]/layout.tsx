@@ -57,7 +57,7 @@ export default async function TopicLayout({
     <TopicProvider
       topicId={topicId}
       courseId={courseId}
-      contentVersion={data.contentVersion}
+      contentVersions={data.contentVersions}
       initialFailures={initialFailures}
       notesPresent={data.present.notes}
       next={data.next}

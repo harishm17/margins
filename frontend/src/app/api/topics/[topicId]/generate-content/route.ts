@@ -37,8 +37,8 @@ const generateContentSchema = z.object({
     focus: z.string().trim().min(3).max(280).optional(),
     question_types: z.array(z.enum(['multiple_choice', 'short_answer', 'numerical', 'true_false'])).max(4).optional(),
     append: z.boolean().optional(),
-    // When this job finishes, the AI service queues the topic's other missing content one job at
-    // a time (see ai-service/app/services/generation_chain.py). Set when a topic is opened.
+    // The AI service queues every other type of the topic whose inputs are stored, side by side, when this job
+    // starts and when it finishes (see ai-service/app/services/generation_chain.py). Set when a topic is opened.
     prepare_rest: z.boolean().optional(),
     // Start only if the topic has no content of this type yet. A page that is opened twice (a
     // remount, a refresh just after the job finished) must not write the notes a second time.
@@ -83,8 +83,8 @@ export async function POST(
 
     const { contentType: requestedType, preferences: requested } = validation.data
     const { only_if_missing: onlyIfMissing, ...preferences } = requested ?? {}
-    // Opening a topic asks for its concepts and the rest of its chain: a topic that has the
-    // concepts already goes on with the first type it is missing, and concepts already being
+    // Opening a topic asks for its concepts and the rest of its content: a topic that has the
+    // concepts already starts at the first type it is missing (the rest that is ready follows), and concepts already being
     // extracted (by a course-wide run, say) are followed, not started again.
     const resolved = await resolveRequestedContent({
       topicId,

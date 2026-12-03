@@ -117,8 +117,8 @@ export type TopicPageData = {
   }
   /** Which content kinds exist, for the tabs. */
   present: Record<ContentKind, boolean>
-  /** Changes whenever any content is rewritten, so a client can tell a refresh has landed. */
-  contentVersion: string
+  /** By content type, changes whenever that content is rewritten, so a client can tell its refresh has landed. */
+  contentVersions: Record<string, string>
   attempts: QuizAttemptData[]
   /** Quizzes submitted while the AI could not grade them: stored, and graded when it is back. */
   waitingQuizzes: WaitingQuiz[]
@@ -341,12 +341,10 @@ export const getTopicPage = cache(async function getTopicPage(
     Object.keys(failures).length === 0 &&
     (nextWithHref.kind === 'start' || preparingConcepts || (await preparationInFlight(topicId)))
 
-  const contentVersion = [
-    ...contentRows.map((row) => `${row.contentType}:${row.updatedAt.getTime()}`),
-    ...quizRows.map((row) => row.id),
-  ]
-    .sort()
-    .join('|')
+  // Per content type, so a client following several jobs at once can tell which one's content has landed.
+  const contentVersions: Record<string, string> = {}
+  for (const row of contentRows) contentVersions[row.contentType] = String(row.updatedAt.getTime())
+  contentVersions[CONTENT_TYPE_BY_KIND.quiz] = quizRows.map((row) => row.id).sort().join('|')
 
   return {
     course: { id: course.id, name: course.name },
@@ -368,7 +366,7 @@ export const getTopicPage = cache(async function getTopicPage(
     next: position < visible.length - 1 ? neighbour(visible[position + 1]) : null,
     content,
     present,
-    contentVersion,
+    contentVersions,
     attempts,
     waitingQuizzes,
     review,
