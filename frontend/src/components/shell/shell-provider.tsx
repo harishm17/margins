@@ -10,6 +10,8 @@ export type ShellUser = { name: string | null; email: string }
 type ShellValue = {
   user: ShellUser
   nav: NavCourse[]
+  /** The deployment has a sample course and the account has no course yet: the course menu offers to add it. */
+  sampleOffered: boolean
   mobileNavOpen: boolean
   setMobileNavOpen: (open: boolean) => void
   paletteOpen: boolean
@@ -52,10 +54,12 @@ const isTyping = (target: EventTarget | null) => {
 export function ShellProvider({
   user,
   nav,
+  sampleOffered = false,
   children,
 }: {
   user: ShellUser
   nav: NavCourse[]
+  sampleOffered?: boolean
   children: React.ReactNode
 }) {
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false)
@@ -95,8 +99,8 @@ export function ShellProvider({
   }, [])
 
   const value = React.useMemo(
-    () => ({ user, nav, mobileNavOpen, setMobileNavOpen, paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, attemptActive, setAttemptCount }),
-    [user, nav, mobileNavOpen, paletteOpen, shortcutsOpen, attemptActive]
+    () => ({ user, nav, sampleOffered, mobileNavOpen, setMobileNavOpen, paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, attemptActive, setAttemptCount }),
+    [user, nav, sampleOffered, mobileNavOpen, paletteOpen, shortcutsOpen, attemptActive]
   )
 
   return (

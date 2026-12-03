@@ -23,8 +23,8 @@ import {
   type SampleCredit,
 } from './bundle'
 
-/** Content every topic of a finished course has (the four a topic page shows, the concept list, the warm-up). */
-const CORE_CONTENT = ['section_notes', 'solved_examples', 'interactive_examples', 'topic_quiz', 'concepts'] as const
+/** The four kinds of content a topic page shows; the warm-up bank and the concepts are checked on their own. */
+const CORE_CONTENT = ['section_notes', 'solved_examples', 'interactive_examples', 'topic_quiz'] as const
 
 export type ExportReport = {
   manifest: BundleManifest

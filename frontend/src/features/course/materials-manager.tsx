@@ -613,6 +613,8 @@ type MaterialsManagerProps = {
   variant?: 'page' | 'inline'
   /** Shown between the title and the uploader (topic finding banners). */
   banner?: React.ReactNode
+  /** Under the title: who made the material, on a sample course. */
+  credit?: React.ReactNode
   /** How long a file usually takes to be read (seconds), from finished jobs; null when unknown. */
   typicalReadSeconds?: number | null
 }
@@ -627,6 +629,7 @@ export function MaterialsManager({
   materials,
   variant = 'page',
   banner,
+  credit,
   typicalReadSeconds = null,
 }: MaterialsManagerProps) {
   const router = useRouter()
@@ -881,6 +884,7 @@ export function MaterialsManager({
           description="Lecture notes, a syllabus, past exams and book chapters for this course."
         />
       )}
+      {credit}
       <div
         onDragEnter={(event) => {
           event.preventDefault()

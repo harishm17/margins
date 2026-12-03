@@ -29,7 +29,8 @@ export async function POST() {
   } catch (error) {
     const refused = quotaErrorResponse(error)
     if (refused) return refused
-    logServerError(error instanceof BundleError ? 'Sample course bundle is unusable' : 'Error adding the sample course', error)
+    if (error instanceof BundleError) logServerError('Sample course bundle is unusable', error)
+    else logServerError('Error adding the sample course', error)
     return NextResponse.json({ error: 'Could not add the sample course' }, { status: 500 })
   }
 }

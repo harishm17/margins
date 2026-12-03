@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { Page } from '@/components/shell/page'
 import { ExtractionBanner } from '@/features/course/extraction'
 import { MaterialsManager } from '@/features/course/materials-manager'
+import { SampleCreditNote } from '@/features/course/sample-credit'
 import { getCourseShell } from '@/server/queries/courses'
 import { getMaterialsData } from '@/server/queries/course'
 import { requireUser } from '@/server/session'
@@ -23,6 +24,7 @@ export default async function MaterialsPage({ params }: { params: Promise<{ cour
         maxUploadMb={data.maxUploadMb}
         materials={data.materials}
         typicalReadSeconds={data.typicalReadSeconds}
+        credit={course.credit ? <SampleCreditNote credit={course.credit} /> : null}
         banner={
           <ExtractionBanner
             courseId={courseId}
