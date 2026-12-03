@@ -6,9 +6,11 @@ child both need to agree on lives here.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
+
+from app.services.document_processor.figures import without_figures
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".doc"}
 
@@ -76,14 +78,38 @@ class ParseLimits:
     # A single XML part this many times larger than its compressed size is refused.
     max_xml_ratio: int = 200
     doc_timeout_seconds: int = 120
+    # Pictures and diagrams kept as figures: how many per file, the size of one, and all of them together.
+    max_figures: int = 200
+    max_figure_bytes: int = 6 * 1024 * 1024
+    max_figures_total_mb: int = 48
+
+
+@dataclass
+class ExtractedFigure:
+    """A picture or diagram that sits in a page's text as a figure line (see `figures.py`)."""
+
+    key: str  # names the figure inside its file: `p4-2`, or `d-1` for a format without pages
+    page: Optional[int]
+    width: int  # pixels of the stored image
+    height: int
+    mime: str  # image/png or image/jpeg
+    caption: str = ""
+    # The image bytes: filled in by the parent from the file the child wrote (`sandbox.parse_document`).
+    data: bytes = b""
+    # In the child: where the image file was written. Not part of the result the parent builds.
+    file: Optional[str] = None
 
 
 @dataclass
 class ExtractedPage:
+    """One page or slide: markdown text (maths as `$...$` and `$$...$$`, tables as markdown tables, code fenced,
+    each figure as a figure line at its place) and the figures that sit in it."""
+
     number: Optional[int]  # 1-indexed page or slide; None when the format has no pages
     text: str
     # A PDF page read from its own text layer because the markdown read of it came back much shorter (finding 104).
     from_text_layer: bool = False
+    figures: List[ExtractedFigure] = field(default_factory=list)
 
 
 def _alnum_count(text: str) -> int:
@@ -95,6 +121,7 @@ class ExtractedDocument:
     pages: List[ExtractedPage]
     extension: str
     page_count: int
+    figures_left_out: int = 0  # figures that met a cap and were not kept
 
     @property
     def text(self) -> str:
@@ -106,8 +133,12 @@ class ExtractedDocument:
         return [
             page.number
             for page in self.pages
-            if page.number is not None and _alnum_count(page.text) < EMPTY_PAGE_ALNUM_CHARS
+            if page.number is not None and _alnum_count(without_figures(page.text)) < EMPTY_PAGE_ALNUM_CHARS
         ]
+
+    @property
+    def figures(self) -> List[ExtractedFigure]:
+        return [figure for page in self.pages for figure in page.figures]
 
 
 def infer_extension(filename: str) -> str:

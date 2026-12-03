@@ -257,6 +257,9 @@ class Settings(BaseSettings):
     PARSE_MAX_ZIP_MEMBERS: int = 2000  # parts in a DOCX or PPTX
     PARSE_MAX_XML_MB: int = 300  # total uncompressed XML in a DOCX or PPTX
     PARSE_MAX_XML_RATIO: int = 200  # one XML part may not expand more than this many times
+    PARSE_MAX_FIGURES: int = 200  # figures kept per file; further ones are left out, the file is still read
+    PARSE_MAX_FIGURE_BYTES: int = 6 * 1024 * 1024  # one stored figure image
+    PARSE_MAX_FIGURES_TOTAL_MB: int = 48  # all figure images of one file
 
     # Service Configuration
     AI_SERVICE_URL: str = "http://localhost:8000"

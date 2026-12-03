@@ -22,10 +22,12 @@ from pathlib import Path
 from typing import Optional
 
 from app.config import settings
+from app.services.document_processor.figures import FIGURE_LINE
 from app.services.document_processor.parse_types import (
     MAX_FILE_BYTES,
     SUPPORTED_EXTENSIONS,
     ExtractedDocument,
+    ExtractedFigure,
     ExtractedPage,
     ParseLimits,
     ParseRefused,
@@ -55,6 +57,9 @@ def parse_limits() -> ParseLimits:
         max_xml_mb=settings.PARSE_MAX_XML_MB,
         max_xml_ratio=settings.PARSE_MAX_XML_RATIO,
         doc_timeout_seconds=max(1, min(120, settings.PARSE_WALL_SECONDS - 10)),
+        max_figures=settings.PARSE_MAX_FIGURES,
+        max_figure_bytes=settings.PARSE_MAX_FIGURE_BYTES,
+        max_figures_total_mb=settings.PARSE_MAX_FIGURES_TOTAL_MB,
     )
 
 
@@ -104,6 +109,66 @@ def _refusal_from_exit(returncode: int) -> ParseRefused:
     return ParseRefused("unsafe")
 
 
+def _read_figures(raw_figures: list, figure_dir: str, limits: ParseLimits) -> list[ExtractedFigure]:
+    """Read back the image files the child wrote. A file that is missing, outside the figure folder, not a PNG or
+    JPEG, or over a limit is left out (the caller removes its line from the text)."""
+    root = os.path.realpath(figure_dir)
+    total, kept = 0, []
+    for raw in raw_figures:
+        try:
+            path = os.path.realpath(str(raw.get("file")))
+            if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
+                continue
+            size = os.path.getsize(path)
+            if size > limits.max_figure_bytes or total + size > limits.max_figures_total_mb * 1024 * 1024:
+                continue
+            with open(path, "rb") as handle:
+                data = handle.read()
+            mime = "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg" if data[:2] == b"\xff\xd8" else None
+            if mime is None:
+                continue
+            total += size
+            kept.append(
+                ExtractedFigure(
+                    key=str(raw["key"]),
+                    page=raw.get("page"),
+                    width=int(raw["width"]),
+                    height=int(raw["height"]),
+                    mime=mime,
+                    caption=str(raw.get("caption") or ""),
+                    data=data,
+                )
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return kept
+
+
+def _document_from_result(result: dict, figure_dir: str, limits: ParseLimits) -> ExtractedDocument:
+    pages = []
+    for raw in result["pages"]:
+        figures = _read_figures(raw.get("figures") or [], figure_dir, limits)
+        text = raw["text"]
+        known = {figure.key for figure in figures}
+        if "](figure:" in text:
+            # A figure whose file could not be read leaves no line behind that points at nothing.
+            text = FIGURE_LINE.sub(lambda match: match.group(0) if match.group("key") in known else "", text)
+        pages.append(
+            ExtractedPage(
+                number=raw["number"],
+                text=text,
+                from_text_layer=bool(raw.get("from_text_layer", False)),
+                figures=figures,
+            )
+        )
+    return ExtractedDocument(
+        pages=pages,
+        extension=result["extension"],
+        page_count=result["page_count"],
+        figures_left_out=int(result.get("figures_left_out", 0)),
+    )
+
+
 async def parse_document(local_path: str, filename: str, *, markdown: bool) -> ExtractedDocument:
     """Read a stored file into pages in a limited child process.
 
@@ -131,6 +196,7 @@ async def _run_child(
     local_path: str, filename: str, markdown: bool, limits: ParseLimits, work_dir: str
 ) -> ExtractedDocument:
     out_path = os.path.join(work_dir, "result.json")
+    figure_dir = os.path.join(work_dir, "figures")
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
@@ -140,6 +206,7 @@ async def _run_child(
         out_path,
         "1" if markdown else "0",
         json.dumps(dataclasses.asdict(limits)),
+        figure_dir,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -174,11 +241,7 @@ async def _run_child(
 
     status = result.get("status")
     if status == "ok":
-        return ExtractedDocument(
-            pages=[ExtractedPage(number=p["number"], text=p["text"], from_text_layer=bool(p.get("from_text_layer", False))) for p in result["pages"]],
-            extension=result["extension"],
-            page_count=result["page_count"],
-        )
+        return await asyncio.to_thread(_document_from_result, result, figure_dir, limits)
     if status == "refused":
         raise ParseRefused(str(result.get("reason")), max_pages=limits.max_pdf_pages)
     if status == "unreadable":

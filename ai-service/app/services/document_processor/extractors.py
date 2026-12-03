@@ -10,6 +10,7 @@ files through `sandbox.parse_document`. It is blocking and single-threaded.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import shutil
@@ -28,17 +29,31 @@ sys.modules["pymupdf.layout"] = None  # type: ignore[assignment]
 import pymupdf
 import pymupdf4llm
 from docx import Document
+from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 from docx.table import Table
+from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.shapes.group import GroupShape
 
+from app.services.document_processor.figure_sink import FigureSink
+from app.services.document_processor.figures import (
+    CAPTION_START,
+    MAX_CAPTION_CHARS,
+    clean_caption,
+    figure_line,
+    without_figures,
+)
+from app.services.document_processor.omml import M_NS, omml_to_latex
+from app.services.document_processor.pdf_figures import PdfFigureReader
 from app.services.document_processor.parse_types import (
     EMPTY_PAGE_ALNUM_CHARS,
     SUPPORTED_EXTENSIONS,
     ExtractedDocument,
+    ExtractedFigure,
     ExtractedPage,
     ParseLimits,
     ParseRefused,
@@ -102,21 +117,33 @@ def _markdown_table(rows: List[List[str]]) -> str:
 TEXT_LAYER_SHARE = 0.5
 
 
-def _read_pdf_page(doc, index: int, headers, markdown: bool) -> tuple[str, bool]:
-    """(normalised text of one PDF page, whether it came from the text layer in place of the markdown read)."""
+def _read_pdf_page(
+    doc, index: int, headers, markdown: bool, figures: Optional[PdfFigureReader] = None
+) -> tuple[str, bool, List[ExtractedFigure]]:
+    """(normalised text of one PDF page, whether it came from the text layer in place of the markdown read, figures).
+
+    A page that keeps a figure is read with its figure lines in place; every other page is read as it always was.
+    """
     layer = _normalize_text(doc[index].get_text())
     if not markdown:
-        return layer, False
-    text = pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True)
+        return layer, False, []
+    found = figures.read_page(index, headers) if figures is not None else None
+    if found is not None:
+        raw, page_figures = found
+    else:
+        raw = pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True)
+        page_figures = []
     # "mc <sup>2</sup>" -> "mc<sup>2</sup>"
-    text = _normalize_text(re.sub(r"[ \t]+(<su[bp]>)", r"\1", text))
+    text = _normalize_text(re.sub(r"[ \t]+(<su[bp]>)", r"\1", raw))
     layer_chars = _alnum_count(layer)
-    if layer_chars >= EMPTY_PAGE_ALNUM_CHARS and _alnum_count(text) < TEXT_LAYER_SHARE * layer_chars:
-        return layer, True
-    return text, False
+    if layer_chars >= EMPTY_PAGE_ALNUM_CHARS and _alnum_count(without_figures(text)) < TEXT_LAYER_SHARE * layer_chars:
+        # The text layer in place of the markdown, with the figures after it.
+        lines = [figure_line(figure.key, figure.caption) for figure in page_figures]
+        return "\n\n".join([layer] + lines), True, page_figures
+    return text, False, page_figures
 
 
-def _extract_pdf(file_path: str, markdown: bool, limits: ParseLimits) -> ExtractedDocument:
+def _extract_pdf(file_path: str, markdown: bool, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
     doc = pymupdf.open(file_path)
     try:
         if doc.needs_pass:
@@ -128,10 +155,13 @@ def _extract_pdf(file_path: str, markdown: bool, limits: ParseLimits) -> Extract
         pages: List[ExtractedPage] = []
         # Heading levels come from font sizes over the whole document, computed once.
         headers = pymupdf4llm.IdentifyHeaders(doc, body_limit=10) if markdown else None
+        figures = PdfFigureReader(doc, sink, sink.directory) if markdown and sink.enabled else None
         for index in range(doc.page_count):
-            text, from_layer = _read_pdf_page(doc, index, headers, markdown)
+            text, from_layer, page_figures = _read_pdf_page(doc, index, headers, markdown, figures)
             budget.add(text)
-            pages.append(ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer))
+            pages.append(
+                ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer, figures=page_figures)
+            )
         return ExtractedDocument(pages=pages, extension=".pdf", page_count=doc.page_count)
     finally:
         doc.close()
@@ -173,6 +203,20 @@ def _check_zip_package(file_path: str, limits: ParseLimits) -> None:
 
 _HEADING_STYLE = re.compile(r"^heading (\d)$", re.IGNORECASE)
 
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+_V = "urn:schemas-microsoft-com:vml"
+_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_EMU_PER_INCH = 914400
+# A picture shown smaller than this on both sides is a bullet or an icon, not a figure.
+_MIN_SHOWN_INCH = 0.25
+
+
+def _w(name: str) -> str:
+    return f"{{{_W}}}{name}"
+
 
 def _iter_docx_blocks(parent) -> Iterator[object]:
     """Paragraphs and tables of a body element in document order, through content controls."""
@@ -198,65 +242,307 @@ def _docx_run_text(run: Run) -> str:
     return text
 
 
-def _docx_paragraph_text(paragraph: Paragraph) -> str:
-    parts = []
-    for item in paragraph.iter_inner_content():
-        parts.append(_docx_run_text(item) if isinstance(item, Run) else item.text)
-    return "".join(parts).strip()
+def _docx_pictures(element) -> List[tuple[str, Optional[tuple[int, int]]]]:
+    """(relationship id, shown size in EMU) of each picture under a paragraph or run element, in order.
+    The fallback copy of a picture (`mc:Fallback`) and anything inside a text box are left out: the first is a
+    second copy of the same picture and the second is read as text."""
+    found: List[tuple[str, Optional[tuple[int, int]]]] = []
+    skipped = (f"{{{_MC}}}Fallback", _w("txbxContent"))
 
-
-def _docx_paragraph_markdown(paragraph: Paragraph) -> str:
-    text = _docx_paragraph_text(paragraph)
-    if not text:
-        return ""
-    style_name = (paragraph.style.name if paragraph.style is not None else "") or ""
-    if style_name.lower() == "title":
-        return f"# {text}"
-    match = _HEADING_STYLE.match(style_name)
-    if match:
-        return f"{'#' * min(int(match.group(1)), 6)} {text}"
-    properties = paragraph._p.pPr
-    numbering = properties.numPr if properties is not None else None
-    if numbering is not None or style_name.lower().startswith("list"):
-        level = 0
-        if numbering is not None and numbering.ilvl is not None:
-            level = numbering.ilvl.val or 0
-        return f"{'  ' * level}- {text}"
-    return text
-
-
-def _docx_table_markdown(table: Table) -> str:
-    rows = []
-    for row in table.rows:
-        cells, previous = [], None
-        for cell in row.cells:
-            if cell._tc is previous:  # horizontally merged cells repeat the same cell
+    def walk(node, extent) -> None:
+        for child in node.iterchildren():
+            tag = child.tag
+            if not isinstance(tag, str) or tag in skipped:
                 continue
-            previous = cell._tc
-            cells.append(_clean_table_cell(cell.text))
-        rows.append(cells)
-    return _markdown_table(rows)
+            if tag in (f"{{{_WP}}}inline", f"{{{_WP}}}anchor"):
+                size = child.find(f"{{{_WP}}}extent")
+                extent_here = (int(size.get("cx", 0)), int(size.get("cy", 0))) if size is not None else None
+                walk(child, extent_here)
+            elif tag == f"{{{_A}}}blip":
+                relationship = child.get(f"{{{_R}}}embed")
+                if relationship:
+                    found.append((relationship, extent))
+            elif tag == f"{{{_V}}}imagedata":
+                relationship = child.get(f"{{{_R}}}id")
+                if relationship:
+                    found.append((relationship, extent))
+            else:
+                walk(child, extent)
+
+    walk(element, None)
+    return found
 
 
-def _extract_docx(file_path: str, limits: ParseLimits) -> ExtractedDocument:
+def _docx_text_boxes(element) -> List[object]:
+    """The `w:txbxContent` elements of a paragraph's text boxes. A text box is stored twice, in the DrawingML
+    form and in the VML fallback; only the first is read."""
+    boxes: List[object] = []
+
+    def walk(node) -> None:
+        for child in node.iterchildren():
+            tag = child.tag
+            if not isinstance(tag, str) or tag == f"{{{_MC}}}Fallback":
+                continue
+            if tag == _w("txbxContent"):
+                boxes.append(child)
+            else:
+                walk(child)
+
+    walk(element)
+    return boxes
+
+
+class _DocxBlock:
+    """One block of a Word body before it is joined into the page text."""
+
+    __slots__ = ("kind", "text", "caption_style", "figure")
+
+    def __init__(self, kind: str, text: str = "", caption_style: bool = False, figure=None):
+        self.kind = kind  # "text" | "figure" | "table"
+        self.text = text
+        self.caption_style = caption_style
+        self.figure = figure
+
+
+def _join_pieces(parts: list) -> str:
+    return "".join(part if isinstance(part, str) else f"${part[1]}$" for part in parts).strip()
+
+
+class _DocxReader:
+    """Reads the body of a Word file into markdown blocks: text, equations, tables, pictures, text boxes, notes."""
+
+    def __init__(self, document, sink: FigureSink):
+        self.document = document
+        self.sink = sink
+        self.notes: dict[str, dict[str, str]] = {"footnote": {}, "endnote": {}}
+        self.cited: dict[str, List[str]] = {"footnote": [], "endnote": []}
+        self.blocks: List[_DocxBlock] = []
+        self._load_notes()
+
+    # Footnotes and endnotes live in their own parts. A reference in the text becomes a superscript number and the
+    # notes follow the body, so they are read and never lost.
+
+    def _load_notes(self) -> None:
+        for kind in ("footnote", "endnote"):
+            part = next(
+                (p for p in self.document.part.package.iter_parts() if str(p.partname) == f"/word/{kind}s.xml"),
+                None,
+            )
+            if part is None:
+                continue
+            try:
+                root = parse_xml(part.blob)
+            except Exception:
+                continue
+            for note in root.iter(_w(kind)):
+                if note.get(_w("type")) in ("separator", "continuationSeparator", "continuationNotice"):
+                    continue
+                texts = [
+                    _join_pieces(self.read_paragraph(Paragraph(p, self.document), notes=False)[0])
+                    for p in note.iter(_w("p"))
+                ]
+                text = " ".join(text for text in texts if text)
+                if text:
+                    self.notes[kind][note.get(_w("id"))] = text
+
+    def note_reference(self, run_element) -> str:
+        out = ""
+        for kind in ("footnote", "endnote"):
+            for reference in run_element.iter(_w(f"{kind}Reference")):
+                note_id = reference.get(_w("id"))
+                if note_id in self.notes[kind] and note_id not in self.cited[kind]:
+                    self.cited[kind].append(note_id)
+                    out += f"<sup>{len(self.cited[kind])}</sup>"
+        return out
+
+    def note_blocks(self) -> List[str]:
+        blocks = []
+        for kind, title in (("footnote", "Footnotes"), ("endnote", "Endnotes")):
+            lines = [f"<sup>{n}</sup> {self.notes[kind][note_id]}" for n, note_id in enumerate(self.cited[kind], 1)]
+            if lines:
+                blocks.append(f"{title}:\n" + "\n".join(lines))
+        return blocks
+
+    # Paragraphs
+
+    def _inline(self, paragraph: Paragraph, container, notes: bool, in_cell: bool, parts: list, pictures: list) -> None:
+        """Append the pieces of a paragraph (or of a tracked insertion, smart tag, ...) to `parts`: a string for
+        text and inline equations, `("display", latex)` for an equation on its own line."""
+        for child in container.iterchildren():
+            tag = child.tag
+            if tag == _w("r"):
+                parts.append(_docx_run_text(Run(child, paragraph)))
+                if notes:
+                    parts.append(self.note_reference(child))
+                pictures.extend(_docx_pictures(child))
+            elif tag == _w("hyperlink"):
+                parts.append(Hyperlink(child, paragraph).text)
+                pictures.extend(_docx_pictures(child))
+            elif tag in (_w("ins"), _w("smartTag"), _w("fldSimple")):
+                self._inline(paragraph, child, notes, in_cell, parts, pictures)
+            elif tag == _w("sdt"):
+                content = child.find(_w("sdtContent"))
+                if content is not None:
+                    self._inline(paragraph, content, notes, in_cell, parts, pictures)
+            elif tag == f"{{{M_NS}}}oMath":
+                parts.append(f"${omml_to_latex(child, in_cell)}$")
+            elif tag == f"{{{M_NS}}}oMathPara":
+                for math in child.iterchildren(f"{{{M_NS}}}oMath"):
+                    latex = omml_to_latex(math, in_cell)
+                    parts.append(f"${latex}$" if in_cell else ("display", latex))
+
+    def read_paragraph(self, paragraph: Paragraph, notes: bool = True, in_cell: bool = False):
+        """(pieces, pictures) of a paragraph."""
+        parts: list = []
+        pictures: list = []
+        self._inline(paragraph, paragraph._p, notes, in_cell, parts, pictures)
+        return parts, pictures
+
+    def _prefix(self, paragraph: Paragraph, text: str) -> str:
+        style_name = (paragraph.style.name if paragraph.style is not None else "") or ""
+        if style_name.lower() == "title":
+            return f"# {text}"
+        match = _HEADING_STYLE.match(style_name)
+        if match:
+            return f"{'#' * min(int(match.group(1)), 6)} {text}"
+        properties = paragraph._p.pPr
+        numbering = properties.numPr if properties is not None else None
+        if numbering is not None or style_name.lower().startswith("list"):
+            level = 0
+            if numbering is not None and numbering.ilvl is not None:
+                level = numbering.ilvl.val or 0
+            return f"{'  ' * level}- {text}"
+        return text
+
+    def add_figures(self, pictures) -> None:
+        for relationship, extent in pictures:
+            if extent is not None and max(extent) < _MIN_SHOWN_INCH * _EMU_PER_INCH:
+                continue
+            try:
+                data = self.document.part.related_parts[relationship].blob
+            except (KeyError, AttributeError):
+                continue
+            figure = self.sink.add(data, None)
+            if figure is not None:
+                self.blocks.append(_DocxBlock("figure", figure=figure))
+
+    def add_paragraph(self, element) -> None:
+        paragraph = Paragraph(element, self.document)
+        parts, pictures = self.read_paragraph(paragraph)
+        style_name = ((paragraph.style.name if paragraph.style is not None else "") or "").lower()
+
+        run: List[str] = []
+
+        def flush_text() -> None:
+            text = "".join(run).strip()
+            run.clear()
+            if text:
+                self.blocks.append(_DocxBlock("text", self._prefix(paragraph, text), style_name == "caption"))
+
+        for part in parts:
+            if isinstance(part, str):
+                run.append(part)
+            else:
+                flush_text()
+                self.blocks.append(_DocxBlock("text", f"$$\n{part[1]}\n$$"))
+        flush_text()
+        self.add_figures(pictures)
+        for box in _docx_text_boxes(element):
+            for inner in box.iterchildren(_w("p")):
+                self.add_paragraph(inner)
+
+    # Tables
+
+    def cell_text(self, cell) -> str:
+        texts = []
+        for paragraph in cell.paragraphs:
+            if any(True for _ in paragraph._p.iter(f"{{{M_NS}}}oMath")):
+                texts.append(_join_pieces(self.read_paragraph(paragraph, notes=False, in_cell=True)[0]))
+            else:
+                texts.append(paragraph.text)
+        return _clean_table_cell("\n".join(texts))
+
+    def add_table(self, element) -> None:
+        table = Table(element, self.document)
+        rows, pictures = [], []
+        for row in table.rows:
+            cells, previous = [], None
+            for cell in row.cells:
+                if cell._tc is previous:  # horizontally merged cells repeat the same cell
+                    continue
+                previous = cell._tc
+                cells.append(self.cell_text(cell))
+                for paragraph in cell.paragraphs:
+                    pictures.extend(_docx_pictures(paragraph._p))
+            rows.append(cells)
+        markdown = _markdown_table(rows)
+        if markdown:
+            self.blocks.append(_DocxBlock("table", markdown))
+        self.add_figures(pictures)  # a table row cannot hold a figure line: pictures follow the table
+
+    # Captions
+
+    def attach_captions(self) -> None:
+        """A caption paragraph right after a figure ("Figure 3.2: ...", or Word's Caption style), or right before
+        it when it starts "Figure N", becomes the figure's caption and leaves the text."""
+        blocks = self.blocks
+        index = 0
+        while index < len(blocks):
+            block = blocks[index]
+            if block.kind != "figure":
+                index += 1
+                continue
+            after = blocks[index + 1] if index + 1 < len(blocks) else None
+            before = blocks[index - 1] if index > 0 else None
+            if after is not None and after.kind == "text" and _is_caption(after.text, after.caption_style):
+                block.figure.caption = clean_caption(after.text)
+                del blocks[index + 1]
+            elif before is not None and before.kind == "text" and _is_caption(before.text, False):
+                block.figure.caption = clean_caption(before.text)
+                del blocks[index - 1]
+                index -= 1
+            index += 1
+
+    def markdown(self) -> str:
+        parts = []
+        for block in self.blocks:
+            if block.kind == "figure":
+                parts.append(figure_line(block.figure.key, block.figure.caption))
+            else:
+                parts.append(block.text)
+        return "\n\n".join(parts + self.note_blocks())
+
+
+def _is_caption(text: str, caption_style: bool) -> bool:
+    """A short paragraph that reads as a figure caption: it starts "Figure N", or it has Word's Caption style
+    and does not caption a table."""
+    if "\n" in text or len(text) > MAX_CAPTION_CHARS or text.startswith(("#", "- ", "$$")):
+        return False
+    plain = re.sub(r"[*_]", "", text)
+    if CAPTION_START.match(plain):
+        return True
+    return caption_style and not re.match(r"^table\b", plain, re.IGNORECASE)
+
+
+def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
     _check_zip_package(file_path, limits)
     document = Document(file_path)
     budget = _TextBudget(limits.max_chars)
-    blocks: List[str] = []
+    reader = _DocxReader(document, sink)
     for element in _iter_docx_blocks(document.element.body):
+        before = len(reader.blocks)
         if element.tag == qn("w:p"):
-            block = _docx_paragraph_markdown(Paragraph(element, document))
+            reader.add_paragraph(element)
         else:
-            block = _docx_table_markdown(Table(element, document))
-        if block:
-            budget.add(block)
-            blocks.append(block)
+            reader.add_table(element)
+        for block in reader.blocks[before:]:
+            budget.add(block.text)
+    reader.attach_captions()
 
-    text = _normalize_text("\n\n".join(blocks))
-    page_count = max(1, len(text) // DOCX_CHARS_PER_PAGE)
-    return ExtractedDocument(
-        pages=[ExtractedPage(number=None, text=text)], extension=".docx", page_count=page_count
-    )
+    page = ExtractedPage(number=None, text=_normalize_text(reader.markdown()))
+    page.figures = [block.figure for block in reader.blocks if block.kind == "figure"]
+    page_count = max(1, len(without_figures(page.text)) // DOCX_CHARS_PER_PAGE)
+    return ExtractedDocument(pages=[page], extension=".docx", page_count=page_count)
 
 
 # PPTX
@@ -270,23 +556,209 @@ def _iter_pptx_shapes(shapes) -> Iterator[object]:
             yield shape
 
 
+_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+
+
+def _pptx_paragraph_pieces(paragraph) -> list:
+    """The text of a slide paragraph as pieces: strings, and `("display", latex)` for an equation on its own.
+    Equations are stored as OMML inside `a14:m`, in the `mc:Choice` of an `mc:AlternateContent` whose
+    `mc:Fallback` is only a picture of the equation; python-pptx reads neither."""
+    parts: list = []
+    for child in paragraph._p.iterchildren():
+        tag = child.tag
+        if tag in (f"{{{_A}}}r", f"{{{_A}}}fld"):
+            text = child.find(f"{{{_A}}}t")
+            parts.append((text.text or "") if text is not None else "")
+        elif tag == f"{{{_A}}}br":
+            parts.append(" ")
+        elif tag in (f"{{{_MC}}}AlternateContent", f"{{{_A14}}}m"):
+            fallback = f"{{{_MC}}}Fallback"
+            for node in child.iter(f"{{{M_NS}}}oMathPara", f"{{{M_NS}}}oMath"):
+                if any(ancestor.tag == fallback for ancestor in node.iterancestors()):
+                    continue
+                if node.tag == f"{{{M_NS}}}oMathPara":
+                    parts.extend(("display", omml_to_latex(m)) for m in node.iterchildren(f"{{{M_NS}}}oMath"))
+                elif node.getparent().tag != f"{{{M_NS}}}oMathPara":
+                    parts.append(f"${omml_to_latex(node)}$")
+    return parts
+
+
 def _pptx_text_frame_markdown(text_frame) -> str:
-    paragraphs = []
+    paragraphs: List[tuple] = []  # (level, text) or ("display", latex)
     for paragraph in text_frame.paragraphs:
-        text = " ".join(paragraph.text.replace("\x0b", " ").split())
-        if text:
-            paragraphs.append((paragraph.level or 0, text))
-    if len(paragraphs) == 1 and paragraphs[0][0] == 0:
-        return paragraphs[0][1]
-    return "\n".join(f"{'  ' * level}- {text}" for level, text in paragraphs)
+        if not any(True for _ in paragraph._p.iter(f"{{{M_NS}}}oMath")):
+            text = " ".join(paragraph.text.replace("\x0b", " ").split())
+            if text:
+                paragraphs.append((paragraph.level or 0, text))
+            continue
+        level = paragraph.level or 0
+        run: List[str] = []
+
+        def flush() -> None:
+            text = " ".join("".join(run).replace("\x0b", " ").split())
+            run.clear()
+            if text:
+                paragraphs.append((level, text))
+
+        for part in _pptx_paragraph_pieces(paragraph):
+            if isinstance(part, str):
+                run.append(part)
+            else:
+                flush()
+                paragraphs.append(("display", part[1]))
+        flush()
+
+    blocks: List[str] = []
+    group: List[tuple] = []
+
+    def flush_group() -> None:
+        if not group:
+            return
+        if len(group) == 1 and group[0][0] == 0:
+            blocks.append(group[0][1])
+        else:
+            blocks.append("\n".join(f"{'  ' * level}- {text}" for level, text in group))
+        group.clear()
+
+    for item in paragraphs:
+        if item[0] == "display":
+            flush_group()
+            blocks.append(f"$$\n{item[1]}\n$$")
+        else:
+            group.append(item)
+    flush_group()
+    return "\n\n".join(blocks)
 
 
-def _pptx_slide_markdown(slide, number: int) -> str:
+def _number_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        if value != value:  # NaN
+            return ""
+        return str(int(value)) if value.is_integer() else repr(value)
+    return str(value)
+
+
+CHART_MAX_ROWS = 100
+CHART_MAX_SERIES = 24
+
+
+def _pptx_chart_markdown(chart) -> str:
+    """A chart as its title and a markdown table of its categories and series values, read from the chart part."""
+    title = ""
+    try:
+        if chart.has_title and chart.chart_title.has_text_frame:
+            title = " ".join(chart.chart_title.text_frame.text.split())
+    except Exception:
+        title = ""
+    lines = [f"Chart: {title}" if title else "Chart"]
+    for plot in chart.plots:
+        series = list(plot.series)[:CHART_MAX_SERIES]
+        if not series:
+            continue
+        columns = [list(s.values) for s in series]
+        if plot._element.tag.endswith(("}scatterChart", "}bubbleChart")):
+            labels = [pt.text or "" for pt in series[0]._element.xpath("./c:xVal//c:pt/c:v")]
+            header = ["x", *[_clean_table_cell(s.name or "y") for s in series]]
+        else:
+            labels = [_clean_table_cell(str(label)) for label in plot.categories]
+            header = ["Category", *[_clean_table_cell(s.name or f"Series {n}") for n, s in enumerate(series, 1)]]
+        total = max([len(labels), *(len(column) for column in columns)])
+        rows = [header]
+        for i in range(min(total, CHART_MAX_ROWS)):
+            label = labels[i] if i < len(labels) else str(i + 1)
+            rows.append([label, *[_number_text(column[i]) if i < len(column) else "" for column in columns]])
+        table = _markdown_table(rows)
+        if table:
+            lines.append(table)
+        if total > CHART_MAX_ROWS:
+            lines.append(f"(first {CHART_MAX_ROWS} of {total} rows)")
+    return "\n\n".join(lines)
+
+
+def _pptx_picture_blob(shape) -> Optional[bytes]:
+    """The image of a picture shape or a filled picture placeholder; None for anything else."""
+    try:
+        if shape.shape_type not in (MSO_SHAPE_TYPE.PICTURE, MSO_SHAPE_TYPE.PLACEHOLDER):
+            return None
+        return shape.image.blob
+    except (AttributeError, KeyError, ValueError, NotImplementedError):
+        return None
+
+
+# A picture on at least this many slides, and on this share of them, is a logo or a background.
+REPEAT_MIN_PAGES = 3
+REPEAT_MIN_SHARE = 0.2
+
+
+def _repeated_pictures(slides) -> frozenset:
+    """Digests of the pictures that repeat across many slides."""
+    pages_with: dict[str, int] = {}
+    for slide in slides:
+        seen = set()
+        for shape in _iter_pptx_shapes(slide.shapes):
+            blob = _pptx_picture_blob(shape)
+            if blob:
+                seen.add(hashlib.sha1(blob).hexdigest())
+        for digest in seen:
+            pages_with[digest] = pages_with.get(digest, 0) + 1
+    total = max(1, len(slides))
+    return frozenset(d for d, n in pages_with.items() if n >= REPEAT_MIN_PAGES and n >= REPEAT_MIN_SHARE * total)
+
+
+class _SlideBlock:
+    __slots__ = ("text", "figure", "left", "right", "top", "bottom", "plain")
+
+    def __init__(self, text: str = "", figure=None, shape=None, plain: bool = False):
+        self.text = text
+        self.figure = figure
+        self.plain = plain  # a single unbulleted paragraph: can be a caption
+        self.left = shape.left or 0
+        self.top = shape.top or 0
+        self.right = self.left + (shape.width or 0)
+        self.bottom = self.top + (shape.height or 0)
+
+
+def _caption_index(blocks: List[_SlideBlock], picture_index: int) -> Optional[int]:
+    """The text box that captions the picture at `picture_index`: the nearest short single-paragraph box right
+    under it (reading order can put other shapes between the two), else the next box when it reads "Figure N: ..."."""
+    picture = blocks[picture_index]
+    best, best_gap = None, None
+    for index, candidate in enumerate(blocks):
+        if candidate.figure is not None or not candidate.plain or candidate.text.startswith(("#", "$$")):
+            continue
+        if len(candidate.text) > MAX_CAPTION_CHARS:
+            continue
+        gap = candidate.top - picture.bottom
+        overlap = min(picture.right, candidate.right) - max(picture.left, candidate.left)
+        if 0 <= gap <= 0.6 * _EMU_PER_INCH and overlap > 0 and len(candidate.text) <= 200:
+            if best_gap is None or gap < best_gap:
+                best, best_gap = index, gap
+    if best is not None:
+        return best
+    following = picture_index + 1
+    if following < len(blocks):
+        candidate = blocks[following]
+        if (
+            candidate.figure is None
+            and candidate.plain
+            and len(candidate.text) <= MAX_CAPTION_CHARS
+            and CAPTION_START.match(re.sub(r"[*_]", "", candidate.text))
+        ):
+            return following
+    return None
+
+
+def _pptx_slide_markdown(
+    slide, number: int, sink: Optional[FigureSink] = None, repeated: frozenset = frozenset()
+) -> tuple[str, List[ExtractedFigure]]:
+    """(markdown of one slide, the figures in it)."""
     title_shape = slide.shapes.title
     title = ""
     if title_shape is not None and title_shape.has_text_frame:
         title = " ".join(title_shape.text_frame.text.split())
-    blocks = [f"# {title or f'Slide {number}'}"]
+    blocks: List[_SlideBlock] = []
 
     for shape in _iter_pptx_shapes(slide.shapes):
         if title_shape is not None and shape.shape_id == title_shape.shape_id:
@@ -295,30 +767,63 @@ def _pptx_slide_markdown(slide, number: int) -> str:
             rows = [
                 [_clean_table_cell(cell.text) for cell in row.cells] for row in shape.table.rows
             ]
-            block = _markdown_table(rows)
+            block = _SlideBlock(_markdown_table(rows), shape=shape)
+        elif getattr(shape, "has_chart", False) and shape.has_chart:
+            block = _SlideBlock(_pptx_chart_markdown(shape.chart), shape=shape)
         elif getattr(shape, "has_text_frame", False) and shape.has_text_frame:
-            block = _pptx_text_frame_markdown(shape.text_frame)
+            text = _pptx_text_frame_markdown(shape.text_frame)
+            block = _SlideBlock(text, shape=shape, plain=bool(text) and "\n" not in text and not text.startswith("- "))
         else:
-            continue
-        if block:
+            blob = _pptx_picture_blob(shape)
+            if not blob or sink is None or hashlib.sha1(blob).hexdigest() in repeated:
+                continue
+            figure = sink.add(blob, number)
+            if figure is None:
+                continue
+            block = _SlideBlock(figure=figure, shape=shape)
+        if block.text or block.figure is not None:
             blocks.append(block)
+
+    # A caption text box leaves the text and becomes the caption of the picture above it.
+    index = 0
+    while index < len(blocks):
+        if blocks[index].figure is not None:
+            caption = _caption_index(blocks, index)
+            if caption is not None:
+                blocks[index].figure.caption = clean_caption(blocks[caption].text)
+                del blocks[caption]
+                if caption < index:
+                    index -= 1
+        index += 1
+
+    parts = [f"# {title or f'Slide {number}'}"]
+    figures: List[ExtractedFigure] = []
+    for block in blocks:
+        if block.figure is not None:
+            figures.append(block.figure)
+            parts.append(figure_line(block.figure.key, block.figure.caption))
+        else:
+            parts.append(block.text)
 
     if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
         notes = slide.notes_slide.notes_text_frame.text.strip()
         if notes:
-            blocks.append(f"Speaker notes:\n{notes}")
-    return "\n\n".join(blocks)
+            parts.append(f"Speaker notes:\n{notes}")
+    return "\n\n".join(parts), figures
 
 
-def _extract_pptx(file_path: str, limits: ParseLimits) -> ExtractedDocument:
+def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink) -> ExtractedDocument:
     _check_zip_package(file_path, limits)
     presentation = Presentation(file_path)
     budget = _TextBudget(limits.max_chars)
+    slides = list(presentation.slides)
+    repeated = _repeated_pictures(slides) if sink.enabled else frozenset()
     pages = []
-    for number, slide in enumerate(presentation.slides, start=1):
-        text = _normalize_text(_pptx_slide_markdown(slide, number))
+    for number, slide in enumerate(slides, start=1):
+        markdown, figures = _pptx_slide_markdown(slide, number, sink if sink.enabled else None, repeated)
+        text = _normalize_text(markdown)
         budget.add(text)
-        pages.append(ExtractedPage(number=number, text=text))
+        pages.append(ExtractedPage(number=number, text=text, figures=figures))
     return ExtractedDocument(pages=pages, extension=".pptx", page_count=len(pages))
 
 
@@ -372,6 +877,7 @@ def extract_document(
     filename: str,
     markdown: bool = True,
     limits: Optional[ParseLimits] = None,
+    figure_dir: Optional[str] = None,
 ) -> ExtractedDocument:
     """Read a supported file into pages. Runs only in the limited child process.
 
@@ -386,14 +892,18 @@ def extract_document(
             "Unsupported file type. Supported formats: .pdf, .docx, .pptx, .doc"
         )
 
+    sink = FigureSink(figure_dir if markdown else None, limits)
     try:
         if extension == ".pdf":
-            return _extract_pdf(file_path, markdown, limits)
-        if extension == ".docx":
-            return _extract_docx(file_path, limits)
-        if extension == ".pptx":
-            return _extract_pptx(file_path, limits)
-        return _extract_doc(file_path, limits)
+            result = _extract_pdf(file_path, markdown, limits, sink)
+        elif extension == ".docx":
+            result = _extract_docx(file_path, limits, sink)
+        elif extension == ".pptx":
+            result = _extract_pptx(file_path, limits, sink)
+        else:
+            result = _extract_doc(file_path, limits)
+        result.figures_left_out = sink.left_out
+        return result
     except (UnreadableDocumentError, ParseRefused, MemoryError):
         raise
     except Exception as exc:
