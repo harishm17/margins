@@ -7,7 +7,7 @@
  *
  * credit.json: { "title", "authors": [], "licence", "licenceUrl"?, "sourceUrl", "changes" } - what the material is, who made
  * it, the licence, where it came from and what was changed. Files are read from the storage the course was made in
- * (LOCAL_UPLOADS_DIR, or the bucket when S3_BUCKET is set). The output folder is replaced.
+ * (LOCAL_UPLOADS_DIR, or the bucket when S3_BUCKET is set). The bundle files in the output folder are replaced; its README stays.
  * Prints what was written and anything that makes the course less than finished (a topic with no notes, no warm-up, no concepts).
  */
 import { readFileSync } from 'node:fs'
