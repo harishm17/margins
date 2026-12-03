@@ -37,7 +37,7 @@ from app.services.page_reader.cache import load_reads, save_read
 from app.services.page_reader.reader import read_pages
 from app.services.material_figures import discard_figures, figures_in_chunks, replace_figures, store_figures
 from app.services.embeddings.generator import embedding_text, generate_embeddings
-from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, write_plan
+from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, plan_inputs_key, write_plan
 from app.services.concepts.extractor import extract_concepts
 from app.services.concepts.linker import link_unit
 from app.services.concepts.requote import concepts_without_claims, requote_concepts
@@ -217,6 +217,20 @@ async def _start_topic_extraction(project_id: str, user_id: str) -> None:
         project_id,
     )
     if not (state["all_validated"] and state["none_in_flight"] and state["has_chunks"]):
+        return
+    # Plan again only when what a plan is made from changed. A past exam adds nothing to plan from, and planning the
+    # whole course again for it (before Confirm every plan is a full one) replaced the list the student was checking
+    # with a different one (production walk, 2026-12-03). "Find topics again" still plans on request.
+    last = await execute_one(
+        """
+        SELECT result_data->>'inputs' AS inputs FROM processing_jobs
+        WHERE project_id = $1 AND job_type = 'extract_topics' AND status = 'completed'
+        ORDER BY completed_at DESC LIMIT 1
+        """,
+        project_id,
+    )
+    if last and last["inputs"] and last["inputs"] == await plan_inputs_key(project_id):
+        logger.info("Project %s: nothing new to plan from, topics left as they are", project_id)
         return
 
     topic_job_id, created = await create_job(
@@ -454,8 +468,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         raise
     logger.info("Stored %d chunks and %d figures in database", chunks_created, len(stored_figures))
 
-    # Topic extraction stays off unless AUTO_EXTRACT_TOPICS_ON_CHUNK is set, to avoid
-    # surprise topic churn while a student is still uploading files.
+    # Once every file is read the course is planned (AUTO_EXTRACT_TOPICS_ON_CHUNK, on by default); a file that adds
+    # nothing to plan from does not plan it again (`_start_topic_extraction`).
     project_id = material["project_id"]
 
     async def after():
@@ -603,7 +617,7 @@ async def extract_topics_job(payload: JobPayload, job: JobContext) -> JobOutcome
         plan_job.mode, written["topics"], written["units"], written["sources"], written["kept_confirmed"],
     )
     return JobOutcome(
-        result={"topics_extracted": topics_total, "new_topics": written["topics"], "mode": plan_job.mode},
+        result={"topics_extracted": topics_total, "new_topics": written["topics"], "mode": plan_job.mode, "inputs": plan_job.inputs},
         response={"topicsCount": topics_total},
     )
 
