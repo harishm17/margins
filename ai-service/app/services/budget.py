@@ -259,7 +259,6 @@ async def _decide(user_id: str, fetchrow: FetchRow = execute_one, *, hold: bool 
     call, see `reserve_call`), a call is also turned away while the room left is held by calls in flight (the ledger
     plus the unexpired reservations reaches a cap): `held` is then true, and the room comes back as those calls settle,
     which is usually well under a reservation's estimate."""
-    # Vision's half allowance (PR 8) is decided here too: it will lower `limit` for that purpose.
     resets_at = ai_status.next_reset_utc()
     spend_key, age_seconds = await _account_facts(user_id, fetchrow)
     reserved = await _reserved(user_id, spend_key, fetchrow)

@@ -446,3 +446,13 @@ The check found three faults, each fixed where it starts:
 - **The scorer misread the app's form.** It counted an equation's printed number (`\qquad\text{(1.1)}`) as part of the formula, joined `\rightarrow\text{Na}` into one command, and skipped a stored figure's caption. With those fixed, maths pages that had scored 86% score 100% from the same reads. `--resume` now scores stored reads again with the current code, so a scorer or Markdown change costs no new reads.
 
 **Scans stay on Opus.** Haiku through the same path dropped 11% of a printed scan's words and got 31% of handwritten formulas exact, against Opus's 0% and 56%; A1 found the same. Haiku costs about a fortieth as much, so the cost of a scan is settled by the per-account cap decided before `VISION_READ` is turned on, not by a weaker reader. Cost if wrong: scans cost more than they need to, which the cap bounds.
+
+## Reading a scan and the allowance (2026-12-03)
+
+Reading a page from its image is a model call made for the student, so it is billed to their allowance like every other call: one rule for money, and no exempt path a later call site could slip into. What changes is how much one file can take. A scan page is an Opus read of about $0.05 (measured: A1's batch usage, 1,000 to 1,500 tokens out, at live prices); a typed page read by Haiku is about $0.002. So `VISION_MAX_SCAN_PAGES` is 60: a file with more pages that have no text of their own is refused with a note to split it, and the largest scan one upload can bring is about $3, half of a first day. `VISION_MAX_PAGES` (120) still bounds the page images drawn per file, and a typed page over it keeps its text read.
+
+The first-day figure stays at $6: four topics opened (about $4.16) and a 30-page scanned handout (about $1.50) fit in it. A student who uploads two long scans on their first day has the second read after the reset, page reads already paid for kept (`page_reader/cache.py`).
+
+Alternatives. Not billing file reading to the student (as ingestion the app pays for): rejected, because it needs a second ledger rule and its own cap, and a student could then upload scans without limit inside the global cap. A daily share of the allowance kept for reading: rejected for now; the per-file cap gives the same bound with no new rule, and real uploads will show whether students bring more. Cost if wrong: a student with a long scanned reader splits it, and the later parts wait a day.
+
+Page images are no longer all held in memory (review finding 8). `sandbox.open_document` keeps the parse's work folder for the length of the chunk job's read, and the reader loads each page image when its call starts, so only the pages in flight (`VISION_CONCURRENCY`) are in memory.

@@ -143,7 +143,7 @@ class TestValidation:
 
     async def test_a_scan_over_the_page_cap_is_refused_even_when_pages_are_read_from_images(self, local_uploads, monkeypatch):
         monkeypatch.setattr(settings, "VISION_READ", True)
-        monkeypatch.setattr(settings, "VISION_MAX_PAGES", 2)
+        monkeypatch.setattr(settings, "VISION_MAX_SCAN_PAGES", 2)
         pdf = PdfBuilder().image_page()
         for _ in range(2):
             pdf.new_page().image_page()

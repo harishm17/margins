@@ -90,14 +90,14 @@ def _empty_page_check(extracted: ExtractedDocument, extension: str) -> tuple[Opt
 
 def _scan_check(extracted: ExtractedDocument, extension: str) -> tuple[Optional[str], str]:
     """(reason to reject or None, note to add) with VISION_READ on: pages without text of their own are read from their
-    images (`page_reader`), so a scan is accepted up to `VISION_MAX_PAGES` such pages. Pages that are blank are skipped."""
+    images (`page_reader`), so a scan is accepted up to `VISION_MAX_SCAN_PAGES` such pages. Pages that are blank are skipped."""
     scans = extracted.scan_pages
     total = len(extracted.pages)
     unit = "pages" if extension == ".pdf" else "slides"
-    if len(scans) > settings.VISION_MAX_PAGES:
+    if len(scans) > settings.VISION_MAX_SCAN_PAGES:
         return (
             f"{len(scans)} of {total} {unit} are pictures with no text, and Margins reads at most "
-            f"{settings.VISION_MAX_PAGES} {unit} from images in one file. Split the file into smaller parts and "
+            f"{settings.VISION_MAX_SCAN_PAGES} {unit} from images in one file. Split the file into smaller parts and "
             "upload them one by one.",
             "",
         )

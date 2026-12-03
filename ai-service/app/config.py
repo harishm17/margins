@@ -111,9 +111,13 @@ class Settings(BaseSettings):
     # no text layer (nothing to check it against, and handwriting needs the larger model).
     VISION_PAGE_MODEL: str = "claude-haiku-5-5:low"
     VISION_SCAN_MODEL: str = "claude-opus-5-5:low"
-    # Pages read from an image per file; a scan with more pages than this is refused. A typed page over the cap keeps
-    # its text read.
+    # Page images drawn per file for the image reader; a typed page over the cap keeps its text read.
     VISION_MAX_PAGES: int = 120
+    # Pages with no text of their own (scans, handwriting, picture slides) one file may have; a file with more is refused
+    # and the student is asked to split it. A scan page is an Opus read billed to the student, about $0.05 measured
+    # (A1, 2026-11-09), so 60 pages is about $3: half a first day's allowance, leaving the rest for studying
+    # (DECISIONS.md, "Reading a scan and the allowance").
+    VISION_MAX_SCAN_PAGES: int = 60
     # Resolution the page is drawn at, and the longest side the models read without shrinking it (vision docs).
     VISION_DPI: int = 200
     VISION_MAX_EDGE_PX: int = 2576

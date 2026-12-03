@@ -117,10 +117,19 @@ class PageImage:
     mime: str  # image/png or image/jpeg
     width: int
     height: int
-    # The image bytes: filled in by the parent from the file the child wrote (`sandbox.parse_document`).
+    # Bytes held in memory: only when the image was made in this process (tests). An image the child drew stays a file.
     data: bytes = b""
-    # In the child: where the image file was written. Not part of the result the parent builds.
+    # Where the child wrote the image. The parent reads it when the page's call starts (`load`), inside the
+    # `sandbox.open_document` block that keeps the folder, so a file's page images are never all in memory at once.
     file: Optional[str] = None
+
+    def load(self) -> bytes:
+        if self.data:
+            return self.data
+        if not self.file:
+            raise FileNotFoundError("the page image has no file")
+        with open(self.file, "rb") as handle:
+            return handle.read()
 
 
 @dataclass

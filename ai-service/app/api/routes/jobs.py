@@ -31,7 +31,7 @@ from app.services.document_processor.parse_types import (
     UnreadableDocumentError,
     refusal_note,
 )
-from app.services.document_processor.sandbox import parse_document
+from app.services.document_processor.sandbox import open_document
 from app.services.document_processor.storage import local_copy
 from app.services.page_reader.cache import load_reads, save_read
 from app.services.page_reader.reader import read_pages
@@ -360,11 +360,12 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         # The source file is a local copy for the length of the job; downloaded copies are
         # deleted when the block exits.
         async with local_copy(material["gcs_path"]) as local_path:
-            # The file is read in a limited child process (see sandbox.py).
-            extracted = await parse_document(local_path, material["filename"], markdown=True)
-        pages_not_read: list[int] = []
-        if settings.VISION_READ:
-            pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
+            # The file is read in a limited child process (see sandbox.py). Its page images stay in the parse's work
+            # folder until the block exits, and the image reader reads each one when its call starts.
+            async with open_document(local_path, material["filename"], markdown=True) as extracted:
+                pages_not_read: list[int] = []
+                if settings.VISION_READ:
+                    pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
         chunks = await asyncio.to_thread(chunk_pages, extracted.pages)
         if len(chunks) > settings.PARSE_MAX_CHUNKS:
             raise ParseRefused("too_many_chunks")
