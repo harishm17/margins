@@ -88,6 +88,29 @@ def _empty_page_check(extracted: ExtractedDocument, extension: str) -> tuple[Opt
     )
 
 
+def _scan_check(extracted: ExtractedDocument, extension: str) -> tuple[Optional[str], str]:
+    """(reason to reject or None, note to add) with VISION_READ on: pages without text of their own are read from their
+    images (`page_reader`), so a scan is accepted up to `VISION_MAX_PAGES` such pages. Pages that are blank are skipped."""
+    scans = extracted.scan_pages
+    total = len(extracted.pages)
+    unit = "pages" if extension == ".pdf" else "slides"
+    if len(scans) > settings.VISION_MAX_PAGES:
+        return (
+            f"{len(scans)} of {total} {unit} are pictures with no text, and Margins reads at most "
+            f"{settings.VISION_MAX_PAGES} {unit} from images in one file. Split the file into smaller parts and "
+            "upload them one by one.",
+            "",
+        )
+    scanned = {page.number for page in scans}
+    blank = [number for number in extracted.empty_pages if number not in scanned]
+    note = ""
+    if scans:
+        note += f" {len(scans)} of {total} {unit} are pictures and will be read from their images."
+    if blank:
+        note += f" {len(blank)} of {total} {unit} are blank and will be skipped: {_page_list(blank)}."
+    return None, note
+
+
 async def validate_material(
     material_id: str,
     storage_path: str,
@@ -99,7 +122,7 @@ async def validate_material(
 
     Steps:
     1. Check if file type is supported
-    2. Read the file and check it has text (scans are rejected)
+    2. Read the file and check it has text (scans are rejected; with VISION_READ on they are accepted)
     3. Use LLM to validate content relevance
 
     Raises `StorageError` (and other non-content errors) without deciding anything about
@@ -144,7 +167,10 @@ async def validate_material(
             status="invalid", notes="Document has no readable pages/slides", page_count=0
         )
 
-    reject_reason, page_note = _empty_page_check(extracted, extension)
+    if settings.VISION_READ:
+        reject_reason, page_note = _scan_check(extracted, extension)
+    else:
+        reject_reason, page_note = _empty_page_check(extracted, extension)
     if reject_reason:
         return ValidationResult(
             status="invalid", notes=reject_reason, page_count=page_count, has_text=False
@@ -152,6 +178,16 @@ async def validate_material(
 
     sample_text = extracted.text[:6000]
     has_text = len(sample_text.strip()) > 100
+    if not has_text and settings.VISION_READ and extracted.scan_pages:
+        # A scan has no text to judge yet: its pages are read from their images when the file is chunked, and a file
+        # that turns out to hold nothing readable is marked unreadable there.
+        return ValidationResult(
+            status="valid",
+            notes="This file is scanned, so Margins will read its pages from their images." + page_note,
+            page_count=page_count,
+            has_text=False,
+            kind="content",
+        )
     if not has_text:
         return ValidationResult(
             status="invalid",

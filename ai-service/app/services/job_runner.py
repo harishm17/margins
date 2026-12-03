@@ -598,7 +598,7 @@ def job_handler(
     stage: Optional[str] = None,
     uses_llm: Union[bool, Callable[[], bool]] = False,
     lease_seconds: Optional[float] = None,
-    wait_for_ai: bool = False,
+    wait_for_ai: Union[bool, Callable[[], bool]] = False,
     after_failure: Optional[Callable[[JobPayload, JobContext, Exception], Awaitable[None]]] = None,
 ):
     """Wrap a job handler with claim, lease, usage tracking and failure handling.
@@ -607,7 +607,8 @@ def job_handler(
     ("Content generation failed: ...").
     `uses_llm` makes the handler subject to the AI status and the per-user daily budget. A callable is asked on each
     run, for a job that calls the model only when a flag is on.
-    `wait_for_ai` makes it wait (see `_defer`) instead of failing when the AI cannot run.
+    `wait_for_ai` makes it wait (see `_defer`) instead of failing when the AI cannot run. A callable is asked on each run,
+    for a job that waits only when a flag is on.
     `after_failure` runs once the job is marked failed (its errors are logged), the failure
     counterpart of `JobOutcome.after`.
     """
@@ -643,7 +644,7 @@ def job_handler(
                             await _enforce_ai_ready(job)
                         outcome = await _run_handler(handler(payload, job), job)
                     except Exception as exc:
-                        if wait_for_ai and waits_for_ai(exc) and await _defer(job, exc, usages):
+                        if (wait_for_ai() if callable(wait_for_ai) else wait_for_ai) and waits_for_ai(exc) and await _defer(job, exc, usages):
                             logger.warning("%s job %s is waiting for the AI: %s", label, job.id, describe_exception(exc))
                             # 200: nothing for the dispatcher to retry; the reaper sends it later.
                             return {"status": "deferred", "jobId": job.id, "reason": getattr(exc, "code", None)}

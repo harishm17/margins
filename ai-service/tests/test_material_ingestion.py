@@ -129,6 +129,31 @@ class TestValidation:
         assert "scanned" in result.notes
         assert "OCR is not supported yet" in result.notes
 
+    async def test_scanned_pdf_is_accepted_when_pages_are_read_from_images(self, local_uploads, monkeypatch):
+        monkeypatch.setattr(settings, "VISION_READ", True)
+        pdf = PdfBuilder().image_page()
+        for _ in range(3):
+            pdf.new_page().image_page()
+        gcs_path = put_upload(local_uploads, "scan.pdf", pdf)
+
+        result = await validate_material("m1", gcs_path, "scan.pdf", "lecture_notes")
+
+        assert result.status == "valid" and result.page_count == 4
+        assert "read from their images" in result.notes
+
+    async def test_a_scan_over_the_page_cap_is_refused_even_when_pages_are_read_from_images(self, local_uploads, monkeypatch):
+        monkeypatch.setattr(settings, "VISION_READ", True)
+        monkeypatch.setattr(settings, "VISION_MAX_PAGES", 2)
+        pdf = PdfBuilder().image_page()
+        for _ in range(2):
+            pdf.new_page().image_page()
+        gcs_path = put_upload(local_uploads, "scan.pdf", pdf)
+
+        result = await validate_material("m1", gcs_path, "scan.pdf", "lecture_notes")
+
+        assert result.status == "invalid"
+        assert "reads at most 2 pages from images" in result.notes
+
 @pytest.fixture
 def dispatched(monkeypatch):
     """Job dispatches the handlers ask for (nothing is sent anywhere)."""

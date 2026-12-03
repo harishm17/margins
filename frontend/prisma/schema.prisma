@@ -147,6 +147,7 @@ model Material {
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   materialChunks MaterialChunk[]
   figures        MaterialFigure[]
+  pageReads      MaterialPageRead[]
   topicSources   TopicSource[]
   conceptClaims  ConceptClaim[]
   marginNotes    MarginNote[]
@@ -182,6 +183,22 @@ model MaterialFigure {
 
   @@unique([materialId, key])
   @@map("material_figures")
+}
+
+// What the image reader returned for one page, kept while the chunk job runs so a retry or a wait does not pay twice.
+model MaterialPageRead {
+  id         String   @id @default(uuid())
+  materialId String   @map("material_id")
+  pageIndex  Int      @map("page_index") // the page's place in the file, from 0
+  imageSha   String   @map("image_sha") // sha256 of the page image that was read
+  model      String
+  reading    Json // PageRead of ai-service app/services/page_reader/schema.py
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, pageIndex, imageSha])
+  @@map("material_page_reads")
 }
 
 // ============================================

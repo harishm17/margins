@@ -7,6 +7,7 @@ do the work and return a `JobOutcome`.
 import asyncio
 import logging
 import json
+import time
 from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
@@ -32,6 +33,8 @@ from app.services.document_processor.parse_types import (
 )
 from app.services.document_processor.sandbox import parse_document
 from app.services.document_processor.storage import local_copy
+from app.services.page_reader.cache import load_reads, save_read
+from app.services.page_reader.reader import read_pages
 from app.services.material_figures import discard_figures, figures_in_chunks, replace_figures, store_figures
 from app.services.embeddings.generator import embedding_text, generate_embeddings
 from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, write_plan
@@ -267,12 +270,68 @@ async def _mark_material_invalid(material_id: str, note: str) -> None:
     )
 
 
+# The stage the status line shows while pages are read from images: `reading_images:<done>/<total>`.
+READING_IMAGES_STAGE = "reading_images"
+# The stage is written at most this often while pages come back (each write is a round trip).
+STAGE_WRITE_SECONDS = 2.0
+
+
+async def _read_pages_from_images(extracted, material_id: str, job: JobContext) -> list[int]:
+    """Read the pages that the text read cannot read from their images (see app/services/page_reader), putting the reads
+    into `extracted`. The numbers of the pages that could not be read come back. Reports its progress as the job's stage."""
+    total = len(extracted.image_pages)
+    if total == 0 and not any(page.image_reason for page in extracted.pages):
+        return []
+    last_written = 0.0
+
+    async def progress(done: int, of: int) -> None:
+        nonlocal last_written
+        now = time.monotonic()
+        if done < of and now - last_written < STAGE_WRITE_SECONDS:
+            return
+        last_written = now
+        await job.set_stage(f"{READING_IMAGES_STAGE}:{done}/{of}", 10 + int(28 * done / max(of, 1)))
+
+    if total:
+        await job.set_stage(f"{READING_IMAGES_STAGE}:0/{total}", 10)
+
+    async def keep(index: int, sha: str, model: str, read) -> None:
+        await save_read(material_id, index, sha, model, read)
+
+    summary = await read_pages(
+        extracted, cached=await load_reads(material_id), on_read=keep, on_progress=progress
+    )
+    logger.info(
+        "Image reads of material %s: %d read, %d kept their text read, %d not read",
+        material_id, summary.read, summary.kept_text, len(summary.not_read),
+    )
+    return summary.not_read
+
+
+async def _store_image_read_outcome(conn, material_id: str, pages_not_read: list[int]) -> None:
+    """In the transaction that stores the chunks: tell the student which pages could not be read from images (or clear an
+    earlier note), and drop the kept answers, which have done their job."""
+    await conn.execute("DELETE FROM material_page_reads WHERE material_id = $1", material_id)
+    if pages_not_read:
+        await conn.execute(
+            "UPDATE materials SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('pagesNotRead', $2::jsonb) "
+            "WHERE id = $1",
+            material_id,
+            json.dumps(pages_not_read),
+        )
+    else:
+        await conn.execute("UPDATE materials SET metadata = metadata - 'pagesNotRead' WHERE id = $1", material_id)
+
+
 @router.post("/jobs/chunk-material")
 @job_handler(
     job_type="chunk_material",
     label="Chunking",
     default_error_code="CHUNKING_FAILED",
     stage="chunking",
+    # With VISION_READ on, pages are read from images and a scan page waits for the allowance like other AI jobs. The job
+    # has no `uses_llm`: a file with a text layer must still be read when the allowance is used up.
+    wait_for_ai=lambda: settings.VISION_READ,
 )
 async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Split a validated file into chunks and embed them."""
@@ -303,6 +362,9 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         async with local_copy(material["gcs_path"]) as local_path:
             # The file is read in a limited child process (see sandbox.py).
             extracted = await parse_document(local_path, material["filename"], markdown=True)
+        pages_not_read: list[int] = []
+        if settings.VISION_READ:
+            pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
         chunks = await asyncio.to_thread(chunk_pages, extracted.pages)
         if len(chunks) > settings.PARSE_MAX_CHUNKS:
             raise ParseRefused("too_many_chunks")
@@ -364,6 +426,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             input_data.materialId,
         )
         await replace_figures(conn, input_data.materialId, stored_figures)
+        if settings.VISION_READ:
+            await _store_image_read_outcome(conn, input_data.materialId, pages_not_read)
         for start in range(0, len(records), INSERT_BATCH_SIZE):
             await conn.executemany(
                 f"""
