@@ -13,9 +13,10 @@ def test_every_area_is_off_by_default(monkeypatch):
 
 
 def test_listed_areas_are_on(monkeypatch):
-    monkeypatch.setattr(settings, "PROMPTS_V2", "generation, Tutor")
-    assert prompts_v2("generation") and prompts_v2("tutor")
-    assert not prompts_v2("ask")
+    monkeypatch.setattr(settings, "PROMPTS_V2", "ingest, Voice")
+    assert prompts_v2("ingest") and prompts_v2("voice")
+    monkeypatch.setattr(settings, "PROMPTS_V2", "voice")
+    assert not prompts_v2("ingest")
 
 
 def test_all_turns_every_area_on(monkeypatch):

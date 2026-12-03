@@ -1,6 +1,6 @@
-"""The audited (v2) requests of the generation and support areas, behind PROMPTS_V2.
+"""The audited (v2) requests of the generation and support areas.
 
-What is checked here is behaviour: which request a flag picks, what the app stores, and what the model is shown of a
+What is checked here is behaviour: which request is sent, what the app stores, and what the model is shown of a
 schema. The wording of the prompts is judged by the evals (evals/generation), not pinned here, and what untrusted text
 can do to a v2 prompt is checked in tests/test_untrusted_prompts.py."""
 from types import SimpleNamespace
@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.config import settings
-from app.services.content_generator import support_check
 from app.services.content_generator.context import (
     CONTENT_SYSTEM_PROMPT,
     OBJECTIVES_HEADING,
@@ -47,16 +46,6 @@ CHUNKS = [
 ]
 
 
-@pytest.fixture
-def v2(monkeypatch):
-    monkeypatch.setattr(settings, "PROMPTS_V2", "generation")
-
-
-@pytest.fixture
-def v1(monkeypatch):
-    monkeypatch.setattr(settings, "PROMPTS_V2", "")
-
-
 def _mcq(answer="B", difficulty="whatever"):
     return GeneratedQuestion(
         question_type="multiple_choice",
@@ -88,24 +77,17 @@ async def _quiz(difficulty="easy", questions=None):
     return result, llm
 
 
-# ---------------------------------------------------------------- which request a flag picks, and what is stored
+# ---------------------------------------------------------------- which request is sent, and what is stored
 
 
-async def test_a_v1_quiz_keeps_the_models_difficulty_and_the_v1_request(v1):
-    result, llm = await _quiz("easy")
-    messages, schema = _sent(llm)
-    assert schema is QuestionSet and messages[0].content == CONTENT_SYSTEM_PROMPT
-    assert result["questions"][0]["difficulty"] == "whatever"  # the model's value, as today
-
-
-async def test_a_v2_quiz_stores_the_difficulty_that_was_asked_for(v2):
+async def test_a_quiz_stores_the_difficulty_that_was_asked_for():
     result, llm = await _quiz("easy")
     messages, schema = _sent(llm)
     assert schema is schemas.QuestionSetV2 and messages[0].content != CONTENT_SYSTEM_PROMPT
     assert result["questions"][0]["difficulty"] == "easy"  # the model is not asked: the code knows it
 
 
-async def test_a_v2_exam_stores_the_difficulty_that_was_asked_for(v2):
+async def test_an_exam_stores_the_difficulty_that_was_asked_for():
     llm = _llm(QuestionSet(questions=[_mcq()]))
     with stub_topic_context(CHUNKS), patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
         questions, _, _ = await ExamGenerator()._generate_topic_questions(
@@ -113,22 +95,6 @@ async def test_a_v2_exam_stores_the_difficulty_that_was_asked_for(v2):
         )
     assert _sent(llm)[1] is schemas.QuestionSetV2
     assert questions[0]["difficulty"] == "hard"
-
-
-async def test_flags_are_per_area(monkeypatch):
-    monkeypatch.setattr(settings, "PROMPTS_V2", "support")
-    _, llm = await _quiz("easy")
-    messages, schema = _sent(llm)
-    assert schema is QuestionSet and messages[0].content == CONTENT_SYSTEM_PROMPT
-
-    def support_system():
-        item = {"question_type": "true_false", "question_text": "q", "correct_answer": True, "explanation": "e",
-                "source_excerpts": [1]}
-        return support_check._messages([item], [[1]], CHUNKS, [1])[0].content
-
-    assert support_system() != support_check.SUPPORT_SYSTEM_PROMPT
-    monkeypatch.setattr(settings, "PROMPTS_V2", "generation")
-    assert support_system() == support_check.SUPPORT_SYSTEM_PROMPT
 
 
 async def _examples(kind):
@@ -140,11 +106,7 @@ async def _examples(kind):
 
 
 @pytest.mark.parametrize("kind", [ExampleType.SOLVED, ExampleType.INTERACTIVE])
-async def test_examples_store_the_models_difficulty_on_v1_and_the_requested_one_on_v2(monkeypatch, kind):
-    monkeypatch.setattr(settings, "PROMPTS_V2", "")
-    out, _ = await _examples(kind)
-    assert out["examples"][0]["difficulty"] is None  # the mock example names none
-    monkeypatch.setattr(settings, "PROMPTS_V2", "generation")
+async def test_examples_store_the_requested_difficulty(kind):
     out, llm = await _examples(kind)
     assert _sent(llm)[1].__name__.endswith("V2")
     assert out["examples"][0]["difficulty"] == "hard"
@@ -197,7 +159,7 @@ def test_a_v2_item_names_its_excerpts_before_its_answer():
 # ---------------------------------------------------------------- the course map
 
 
-def test_the_v2_course_map_holds_data_only_and_its_rules_follow_the_tag(v2):
+def test_the_course_map_holds_data_only_and_its_rules_follow_the_tag():
     """Prompt review of PR #90: the map's objectives and prerequisites lines carry rules ("teach these and nothing
     beyond them", "do not teach them again"), and v2 put the whole map inside <course_map>, a tag the system prompt
     calls data. The rules are now said after the tag; a map without those lines adds none."""

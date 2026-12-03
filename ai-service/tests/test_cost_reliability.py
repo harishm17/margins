@@ -58,7 +58,7 @@ class TestPromptCaching:
             block for message in params["messages"] for block in message["content"]
             if "cache_control" in block
         ]
-        assert len(marked) == 1 and marked[0]["text"].startswith("Topic: Bayes")
+        assert len(marked) == 1 and "Topic: Bayes" in marked[0]["text"]
         assert "cache_control" not in json.dumps(params["system"])
         # The task instructions come after the breakpoint, so they can change between calls.
         last = params["messages"][-1]["content"][-1]

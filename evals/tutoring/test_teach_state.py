@@ -141,7 +141,7 @@ def test_the_prompt_fixture_follows_the_voice_flag(monkeypatch):
     v1 = load_prompts()
     monkeypatch.setattr(settings, "PROMPTS_V2", "voice")
     v2 = load_prompts()
-    monkeypatch.setattr(settings, "PROMPTS_V2", "generation")  # another area: voice stays on v1
+    monkeypatch.setattr(settings, "PROMPTS_V2", "ingest")  # another area: voice stays on v1
     assert load_prompts() == v1
     assert v1 == load_prompts(v2=False) and v2 == load_prompts(v2=True)
     assert v1 != v2

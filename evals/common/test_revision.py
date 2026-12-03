@@ -18,15 +18,15 @@ from common.revision import prompt_revision, request_summary  # noqa: E402
 @pytest.mark.parametrize(
     "setting, expected, revision",
     [
-        ("", {"generation": "v1", "support": "v1"}, "v1"),
-        ("generation", {"generation": "v2", "support": "v1"}, "mixed"),
-        ("generation, support", {"generation": "v2", "support": "v2"}, "v2"),
-        ("all", {"generation": "v2", "support": "v2"}, "v2"),
+        ("", {"ingest": "v1", "voice": "v1"}, "v1"),
+        ("ingest", {"ingest": "v2", "voice": "v1"}, "mixed"),
+        ("ingest, voice", {"ingest": "v2", "voice": "v2"}, "v2"),
+        ("all", {"ingest": "v2", "voice": "v2"}, "v2"),
     ],
 )
 def test_prompt_revision_follows_the_setting(monkeypatch, setting, expected, revision):
     monkeypatch.setattr(settings, "PROMPTS_V2", setting)
-    result = prompt_revision("generation", "support")
+    result = prompt_revision("ingest", "voice")
     assert result == {"PROMPTS_V2": setting.strip(), "areas": expected, "revision": revision}
 
 

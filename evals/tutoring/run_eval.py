@@ -322,7 +322,8 @@ def estimate(scenarios: List[Dict[str, Any]], tracker, judge_spec, judge_limit: 
     from app.model_spec import ModelChoice  # noqa: F401  (import check: the app is importable)
     from app.services.llm.models import resolve_model
     from app.services.llm.schemas import PracticeTutorRequest
-    from app.services.tutor.practice import TUTOR_MAX_TOKENS, build_messages, reply_schema
+    from app.services.llm.caps import output_cap
+    from app.services.tutor.practice import build_messages, reply_schema
 
     from app_state import Conversation
     from common.revision import prompt_revision, request_summary
@@ -370,7 +371,7 @@ def estimate(scenarios: List[Dict[str, Any]], tracker, judge_spec, judge_limit: 
         "judged": judged,
         "prompts": prompt_revision("tutor"),
         "request": first_request,
-        "max_tokens": TUTOR_MAX_TOKENS,
+        "max_tokens": output_cap("practice_tutor"),
     }
 
 

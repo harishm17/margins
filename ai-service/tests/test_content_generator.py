@@ -5,7 +5,7 @@ import pytest
 
 from tests.context_stub import stub_topic_context
 from app.services.content_generator.context import (
-    CONTENT_SYSTEM_PROMPT,
+    CONTENT_SYSTEM_PROMPT_V2,
     NoSourceMaterialError,
     content_messages,
 )
@@ -15,6 +15,7 @@ from app.services.llm.base import LLMOutputError, LLMResponse, LLMUsage
 from app.services.llm.schemas import (
     SolvedExample,
     SolvedExampleSet,
+    SolvedExampleSetV2,
     SolutionStep,
 )
 
@@ -71,7 +72,7 @@ class TestSharedContext:
         """Every generator shares system prompt + excerpts, so a regeneration can read the cache."""
         a = content_messages("T", "D", CHUNKS, "write notes", cache_excerpts=True)
         b = content_messages("T", "D", CHUNKS, "write a quiz", cache_excerpts=True)
-        assert a[0].content == b[0].content == CONTENT_SYSTEM_PROMPT
+        assert a[0].content == b[0].content == CONTENT_SYSTEM_PROMPT_V2
         assert a[1].content == b[1].content and a[1].cache is True
         assert a[2].content != b[2].content and a[2].cache is False
 
@@ -140,7 +141,7 @@ class TestExamplesGeneration:
                 "t1", "P", "d", ExampleType.SOLVED, count=3
             )
         assert [e["title"] for e in result["examples"]] == ["Good"]
-        assert llm.generate_structured.call_args.args[1] is SolvedExampleSet
+        assert llm.generate_structured.call_args.args[1] is SolvedExampleSetV2
 
     @pytest.mark.asyncio
     async def test_all_unusable_is_an_output_error(self):

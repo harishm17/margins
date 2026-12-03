@@ -80,6 +80,21 @@ def test_no_v2_prompt_or_field_description_asks_for_reasoning():
 # already does. Both are checked over every v2 constant in app/ and every V2 schema.
 
 PROMPT_NAMES = re.compile(r"_V2$|^FROZEN_SYSTEM_PROMPT$")
+# The modules whose areas (generation, support, tutor, ask) run on the audited prompts only. Their constants lost the
+# `_V2` suffix when the v1 text was deleted (2026-12-03), so every upper-case constant of these modules is audited text.
+AUDITED_MODULES = {
+    "app.services.chat",
+    "app.services.content_generator.gap_explainer",
+    "app.services.content_generator.quiz",
+    "app.services.content_generator.review_items",
+    "app.services.content_generator.support_check",
+    "app.services.content_generator.warmup",
+    "app.services.exam_relevance",
+    "app.services.exam_style",
+    "app.services.recall_grader",
+    "app.services.tutor.practice",
+    "app.services.tutor.reader",
+}
 MIN_SENTENCE_WORDS = 9
 
 # A sentence that may appear in two different v2 constants without one being built from the other,
@@ -133,8 +148,13 @@ def _string_constants():
                     yield f"{module.__name__}.{label}", text
 
 
+def _is_audited(key: str) -> bool:
+    module, _, name = key.split("[")[0].rpartition(".")
+    return bool(PROMPT_NAMES.search(name)) or (module in AUDITED_MODULES and name.upper() == name)
+
+
 def _v2_prompts() -> dict[str, str]:
-    return {key: text for key, text in _string_constants() if PROMPT_NAMES.search(key.split(".")[-1].split("[")[0])}
+    return {key: text for key, text in _string_constants() if _is_audited(key)}
 
 
 def _sentences(text: str) -> set[str]:

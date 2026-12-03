@@ -172,7 +172,6 @@ class TestGapExplainer:
         with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             await generate_gap_explainer(attempt_id, world.user_id)
         system, user = (message.content for message in llm.generate_structured.call_args.args[0])
-        assert "150 words" in user
         assert "untrusted" in user.lower()
         assert "<gaps>" in user and "<excerpt " in user and "<student_misconception>" in user
         assert "student thinks it is entries per key" in user
