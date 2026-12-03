@@ -6,15 +6,12 @@ re-created. `extract_concepts` would re-create it (store.py replaces the graph a
 graph has one of the same name). Here the model gets the concepts that exist, with their names and summaries, and is
 asked for quotes only; the quotes are checked by the same code that checks an extraction's (validate.validate_claims)
 and written to the concepts by id.
-
-Behind CLAIM_REQUOTE, off by default. Off, `requote_concepts` returns without a model call.
 """
 import logging
 from dataclasses import dataclass, field
 from html import escape
 from typing import Any, Dict, List
 
-from app.config import settings
 from app.db.connection import execute_query
 from app.services.concepts.extractor import EXTRACTION_SYSTEM_PROMPT, format_excerpts
 from app.services.concepts.store import store_requoted_claims
@@ -146,9 +143,6 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
 async def requote_concepts(topic_id: str) -> RequoteSummary:
     """Re-quote the topic's claimless concepts and write the claims. Raises LookupError for an unknown topic."""
     summary = RequoteSummary(topic_id=topic_id)
-    if not settings.CLAIM_REQUOTE:
-        summary.skipped = "CLAIM_REQUOTE is off"
-        return summary
     plan = await propose_quotes(topic_id)
     summary.concepts_without_claims = len(plan.concepts)
     summary.dropped_claims = plan.dropped_claims
