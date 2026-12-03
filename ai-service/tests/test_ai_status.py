@@ -7,13 +7,10 @@ import asyncio
 
 import httpx
 import pytest
-from fastapi import HTTPException
 
 from app.config import settings
 from app.main import app
-from app.models.jobs import JobPayload
 from app.services import ai_status, ops
-from app.services.job_runner import JobOutcome, job_handler
 from app.services.llm.base import (
     LLMAuthError,
     LLMCreditError,
@@ -25,7 +22,12 @@ from app.services.llm.base import (
 )
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.observed import ObservedProvider
-from tests.db_helpers import seed_voice_session, get_job, seed_job, seed_project, seed_usage, seed_user
+from tests.db_helpers import (
+    seed_project,
+    seed_usage,
+    seed_user,
+    seed_voice_session,
+)
 
 
 @pytest.fixture
@@ -182,41 +184,7 @@ async def mark_down(reason="LLM_CREDIT_EXHAUSTED"):
 
 
 class TestRefusedWhileDown:
-    async def test_a_job_that_uses_the_model_is_refused_with_the_reason(self, db, alerts):
-        user_id = await seed_user(db)
-        job_id = await seed_job(db, user_id)
-        await mark_down()
-        calls = []
-
-        @job_handler(job_type="generate_content", label="Test job", default_error_code="TEST_FAILED", uses_llm=True)
-        async def handler(payload, job):
-            calls.append(job.id)
-            return JobOutcome()
-
-        with pytest.raises(HTTPException) as raised:
-            await handler(JobPayload(jobId=job_id, jobType="generate_content", data={}))
-
-        assert raised.value.status_code == 400
-        assert calls == []
-        job = await get_job(db, job_id)
-        assert (job["status"], job["error_code"], job["retryable"]) == ("failed", "LLM_CREDIT_EXHAUSTED", False)
-
-    async def test_a_transient_outage_sends_the_job_back_for_a_retry(self, db, alerts):
-        user_id = await seed_user(db)
-        job_id = await seed_job(db, user_id)
-        await mark_down("LLM_UNAVAILABLE")
-
-        @job_handler(job_type="generate_content", label="Test job", default_error_code="TEST_FAILED", uses_llm=True)
-        async def handler(payload, job):
-            return JobOutcome()
-
-        with pytest.raises(HTTPException) as raised:
-            await handler(JobPayload(jobId=job_id, jobType="generate_content", data={}))
-
-        assert raised.value.status_code == 503
-        job = await get_job(db, job_id)
-        assert (job["status"], job["error_code"]) == ("pending", "LLM_UNAVAILABLE")
-
+    # A job that uses the model waits instead (tests/test_grading_waits.py).
 
     @pytest.mark.parametrize("path,body", [
         ("/chat/answer", {"question": "What is hashing?", "history": []}),

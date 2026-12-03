@@ -107,7 +107,7 @@ These are read by `ai` and have working defaults. None is declared in `.railway/
 | `OPS_DEADMAN_URL` | empty | A dead-man check (a healthchecks.io ping URL, say) the watchdog calls on every run. The box's uptime check of `/api/health/ready` already fails when the watchdog stops. |
 | `AI_STATUS_TTL_S` | `300` | Seconds before a recorded outage counts as unknown, so the next real call tests the provider again. |
 | `AI_STATUS_TRANSIENT_THRESHOLD` | `3` | Rate limits or overloads in a row (after the SDK's own retries) that mark the AI unavailable. Credit, key and configuration errors mark it at once. |
-| `JOB_AI_WAIT_MAX_SECONDS` | `604800` (7 days) | How long exam grading waits for the AI before it fails with the reason it was waiting. |
+| `JOB_AI_WAIT_MAX_SECONDS` | `604800` (7 days) | How long a job that uses the AI (grading, a topic's preparation, topic finding) waits for it before it fails with the reason it was waiting. |
 
 ## Alerts
 

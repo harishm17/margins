@@ -13,10 +13,13 @@ Every job endpoint is wrapped in `@job_handler`. The wrapper
 5. marks the job completed, or classifies the failure and answers 400 (permanent, do not
    retry) or 5xx (transient, retry).
 
-A job made with `wait_for_ai` (exam grading: the answers are the student's work) does not fail
-while the AI is unavailable or the user's allowance is used: it goes back to `pending` at the
-stage `waiting_for_ai`, without using an attempt, and the reaper sends it again once the AI is
-available (or the allowance has reset). See `_defer`.
+A job that uses the AI does not fail while the AI is unavailable or the user's allowance is used:
+it goes back to `pending` at the stage `waiting_for_ai`, without using an attempt, and the reaper
+sends it again once the AI is available (or the allowance has reset). See `_defer`. The work was
+asked for (a topic opened, answers submitted, a file uploaded) and nothing else would start it
+again: a topic opened during an outage used to stay unprepared after the AI came back. New work
+is refused at its route while the AI is known to be down, so this is the work an outage catches
+in flight.
 
 A transient failure with attempts left puts the job back to `pending`, keeping the error as its
 last one, so the dispatcher's retry (or the reaper) runs it again and the one-active-job-per-target
@@ -601,7 +604,7 @@ def job_handler(
     stage: Optional[str] = None,
     uses_llm: Union[bool, Callable[[], bool]] = False,
     lease_seconds: Optional[float] = None,
-    wait_for_ai: Union[bool, Callable[[], bool]] = False,
+    wait_for_ai: Union[bool, Callable[[], bool], None] = None,
     after_failure: Optional[Callable[[JobPayload, JobContext, Exception], Awaitable[None]]] = None,
 ):
     """Wrap a job handler with claim, lease, usage tracking and failure handling.
@@ -610,11 +613,13 @@ def job_handler(
     ("Content generation failed: ...").
     `uses_llm` makes the handler subject to the AI status and the per-user daily budget. A callable is asked on each
     run, for a job that calls the model only when a flag is on.
-    `wait_for_ai` makes it wait (see `_defer`) instead of failing when the AI cannot run. A callable is asked on each run,
-    for a job that waits only when a flag is on.
+    `wait_for_ai` makes it wait (see `_defer`) instead of failing when the AI cannot run. It defaults to `uses_llm`. A
+    callable is asked on each run, for a job that waits only when a flag is on.
     `after_failure` runs once the job is marked failed (its errors are logged), the failure
     counterpart of `JobOutcome.after`.
     """
+
+    waits = uses_llm if wait_for_ai is None else wait_for_ai
 
     def decorator(handler: Handler):
         @functools.wraps(handler)
@@ -647,7 +652,7 @@ def job_handler(
                             await _enforce_ai_ready(job)
                         outcome = await _run_handler(handler(payload, job), job)
                     except Exception as exc:
-                        if (wait_for_ai() if callable(wait_for_ai) else wait_for_ai) and waits_for_ai(exc) and await _defer(job, exc, usages):
+                        if (waits() if callable(waits) else waits) and waits_for_ai(exc) and await _defer(job, exc, usages):
                             logger.warning("%s job %s is waiting for the AI: %s", label, job.id, describe_exception(exc))
                             # 200: nothing for the dispatcher to retry; the reaper sends it later.
                             return {"status": "deferred", "jobId": job.id, "reason": getattr(exc, "code", None)}

@@ -18,7 +18,7 @@ export type NormalizedJobState = 'queued' | 'processing' | 'completed' | 'failed
 
 /**
  * The stage the AI service gives a queued job that waits for the AI (or the daily allowance)
- * instead of failing: exam grading, whose answers are the student's work.
+ * instead of failing: any job that uses the AI and was caught by an outage (ai-service job_runner).
  */
 export const WAITING_FOR_AI_STAGE = 'waiting_for_ai'
 

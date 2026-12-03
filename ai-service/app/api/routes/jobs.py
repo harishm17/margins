@@ -1016,8 +1016,6 @@ async def extract_concepts_job(payload: JobPayload, job: JobContext) -> JobOutco
     default_error_code="CONCEPT_REQUOTE_FAILED",
     stage="generating",
     uses_llm=True,
-    # Its only trigger is a file delete, so a job that cannot run now waits for the AI instead of failing for good.
-    wait_for_ai=True,
 )
 async def requote_concepts_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Give the concepts of one topic that lost all their claims (a file was deleted) new claims from the topic's
@@ -1203,8 +1201,6 @@ async def generate_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     default_error_code="EXAM_GRADING_FAILED",
     stage="grading",
     uses_llm=True,
-    # The answers are the student's work: grading waits for the AI instead of failing.
-    wait_for_ai=True,
 )
 async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Grade an exam submission. The task carries only the submission id."""
@@ -1334,8 +1330,6 @@ async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     default_error_code="QUIZ_GRADING_FAILED",
     stage="grading",
     uses_llm=True,
-    # The answers are the student's work: grading waits for the AI instead of failing.
-    wait_for_ai=True,
 )
 async def grade_quiz_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Grade a topic quiz that was submitted while the AI could not run.

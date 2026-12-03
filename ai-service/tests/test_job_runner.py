@@ -387,21 +387,7 @@ class TestDailyBudget:
 
         return job_id, calls, make_handler(body, uses_llm=True)
 
-    async def test_job_is_refused_permanently_when_the_user_is_over_budget(self, db, user_id):
-        await seed_usage(db, user_id, 1.25)
-        job_id, calls, handler = await self.run_llm_job(db, user_id)
-
-        with pytest.raises(HTTPException) as raised:
-            await handler(payload(job_id))
-
-        assert raised.value.status_code == 400
-        assert raised.value.detail == "LLM_DAILY_BUDGET"
-        assert calls == []
-        job = await get_job(db, job_id)
-        assert (job["status"], job["error_code"], job["retryable"]) == (
-            "failed", "LLM_DAILY_BUDGET", False,
-        )
-        assert job["error_message"] == "You've used today's AI allowance."
+    # Over the allowance a job waits for the reset (tests/test_grading_waits.py).
 
     async def test_other_users_and_earlier_days_do_not_count(self, db, user_id):
         other = await seed_user(db)

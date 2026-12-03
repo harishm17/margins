@@ -1,5 +1,5 @@
-"""Student work is never scored 0 because the AI was down: the grader stops instead of guessing,
-the grading job waits for the AI without using its attempts, and the reaper sends it again once the
+"""Work is never lost or scored 0 because the AI was down: the grader stops instead of guessing, a
+job that uses the AI waits for it without using its attempts, and the reaper sends it again once the
 AI is available (or the allowance has reset)."""
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -55,9 +55,9 @@ async def test_quiz_grading_is_refused_with_the_reason_when_the_model_is_unreach
     assert response.json()["error_code"] == "LLM_CREDIT_EXHAUSTED"
 
 
-def waiting_handler(body):
-    @job_handler(job_type="grade_exam", label="Grading", default_error_code="EXAM_GRADING_FAILED",
-                 uses_llm=True, wait_for_ai=True)
+def waiting_handler(body, job_type="grade_exam"):
+    # Declared as every AI job is: waiting is the default for a job that uses the AI.
+    @job_handler(job_type=job_type, label="Grading", default_error_code="EXAM_GRADING_FAILED", uses_llm=True)
     async def handler(payload, job):
         return await body(payload, job)
 
@@ -89,6 +89,21 @@ class TestWaiting:
         result = await waiting_handler(body)(payload(job_id))
 
         assert result["status"] == "deferred" and ran == []
+        job = await get_job(db, job_id)
+        assert (job["status"], job["stage"], job["attempt_count"]) == ("pending", "waiting_for_ai", 0)
+
+    async def test_a_topic_job_caught_by_an_outage_waits_for_the_ai(self, db, anthropic):
+        # A topic opened during an outage: its concepts job failed three times, the chain stopped, and the topic stayed
+        # unprepared after the AI came back (WF11.retry-works). Every job that uses the AI waits instead.
+        user_id = await seed_user(db)
+        job_id = await seed_job(db, user_id, "generate_content")
+
+        async def body(payload, job):
+            raise LLMUnavailableError("overloaded")
+
+        result = await waiting_handler(body, "generate_content")(payload(job_id))
+
+        assert result["status"] == "deferred"
         job = await get_job(db, job_id)
         assert (job["status"], job["stage"], job["attempt_count"]) == ("pending", "waiting_for_ai", 0)
 

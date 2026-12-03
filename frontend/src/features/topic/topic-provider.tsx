@@ -337,14 +337,16 @@ export function TopicProvider({
     return () => controller.abort()
   }, [syncActive])
 
-  // A type's fresh content has arrived: stop showing its finished job. The other types' jobs, finished or still
-  // running, stay up until their own content arrives.
+  // A type's fresh content has arrived: stop showing its job, finished or given up on by the poller (a job that waited
+  // for the AI past the poll's limit finishes unwatched). The other types' jobs stay up until their own content arrives.
   const seenVersions = React.useRef(contentVersions)
   React.useEffect(() => {
     const before = seenVersions.current
     seenVersions.current = contentVersions
     setJobs((current) => {
-      const kept = Object.entries(current).filter(([type, entry]) => !(entry.done && contentVersions[type] !== before[type]))
+      const kept = Object.entries(current).filter(
+        ([type, entry]) => !((entry.done || entry.timedOut) && contentVersions[type] !== before[type])
+      )
       return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept)
     })
   }, [contentVersions])
