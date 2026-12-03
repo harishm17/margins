@@ -18,7 +18,8 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF2.recall-check-kept': { fixedBy: 'deferred 15', finding: '96' }, // the first prompt comes back empty with "Check my answer"
   'WF2.recall.no-percent-yet': { fixedBy: 'deferred 15', finding: '49' }, // "Learning 16%" after one written recall and one "I don't remember"
   'WF2.quiz.same-next-step': { fixedBy: 'deferred 15', finding: '10' }, // after the quiz: list "Next: Read that part again", path "Recall (next up) 2/5"
-  'WF2.maths-renders': { fixedBy: 'deferred 14', finding: '93' }, // Examples: a block at the start of the line ends the numbered list, items 3 and 4 run together
+  // WF2.maths-renders (SW2, finding 93) passes on the recording of 2026-12-03: no maths block starts a list item's line in the
+  // model's examples. The fault (such a block ends the numbered list) is not fixed (deferred 14); a recording that shows it fails here.
   'WF2.concept-sentences': { fixedBy: 'deferred 16', finding: '2' }, // "Re-read <idea>" under a worked example, "missed <idea>" on Examples
   'WF2.choice-check-reason': { fixedBy: 'deferred 14', finding: '95' }, // "Type an answer first." beside radio buttons
   'WF2.no-blank-busy-button': { fixedBy: 'deferred 14', finding: '6' }, // sign-in, create course, confirm topics, start, warm-up next, show the source, save note
