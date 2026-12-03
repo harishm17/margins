@@ -389,12 +389,15 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         note = refusal_note(exc)
         await _mark_material_invalid(input_data.materialId, note)
         raise PermanentJobError(note, "MATERIAL_UNREADABLE") from exc
-    except NoContentError:
+    except NoContentError as exc:
         # A file with no text to chunk is a content problem: retrying cannot help, and the
         # material must not stay "valid" with zero chunks.
         await _mark_material_invalid(
             input_data.materialId, "No readable text could be extracted from this file."
         )
+        if settings.VISION_READ:
+            # The pages were read from their images as well, so "upload a copy with selectable text" would be the wrong advice.
+            raise PermanentJobError("No readable text was found in this file.", "NO_CONTENT_IMAGES") from exc
         raise
 
     # Replace the material's chunks in one transaction, so a re-run (a retry after a crash)

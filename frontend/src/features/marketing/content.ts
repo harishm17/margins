@@ -95,7 +95,17 @@ export const EVAL_FACTS = {
 
 export type Faq = { id: string; question: string; answer: string[] }
 
-export const FAQ: Faq[] = [
+/**
+ * The first line of the files answer. Which one is true depends on whether pages without text are read from their images
+ * (the VISION_READ setting, see lib/vision-read.ts).
+ */
+function filesAnswer(readsScans: boolean): string {
+  return readsScans
+    ? 'PDF, Word (DOCX or DOC) and PowerPoint (PPTX) files, up to 25 MB each. Pages that are scans, handwriting or slides saved as pictures are read from an image of the page, up to 120 pages in a file; pages with maths or tables can be read from their image too.'
+    : 'PDF, Word (DOCX or DOC) and PowerPoint (PPTX) files, up to 25 MB each. A PDF needs selectable text: scanned pages are not read yet.'
+}
+
+export const faqItems = (readsScans: boolean): Faq[] => [
   {
     id: 'free',
     question: 'Is it free?',
@@ -109,9 +119,10 @@ export const FAQ: Faq[] = [
   {
     id: 'files',
     question: 'Which files can I upload?',
-    // Upload copy: "PDF, DOCX, PPTX or DOC, up to 25 MB each"; the validator rejects scanned PDFs (no OCR).
+    // Upload copy: "PDF, DOCX, PPTX or DOC, up to 25 MB each"; the validator rejects scanned PDFs unless VISION_READ is on
+    // (then up to VISION_MAX_PAGES picture pages, ai-service/app/config.py).
     answer: [
-      'PDF, Word (DOCX or DOC) and PowerPoint (PPTX) files, up to 25 MB each. A PDF needs selectable text: scanned pages are not read yet.',
+      filesAnswer(readsScans),
       'When you upload past exams, choose Past exams. That is what lets mock exams match their style.',
     ],
   },

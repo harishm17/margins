@@ -822,7 +822,7 @@ model ProcessingJob {
   projectId       String?   @map("project_id")
   jobType         String    @map("job_type")
   status          String    @default("pending") // pending|processing|completed|failed
-  stage           String?   @map("stage") // validating|chunking|extracting|generating|grading
+  stage           String?   @map("stage") // validating|chunking|reading_images:done/total|extracting|generating|grading
   errorCode       String?   @map("error_code")
   retryable       Boolean   @default(true)
   attemptCount    Int       @default(0) @map("attempt_count")

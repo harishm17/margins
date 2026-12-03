@@ -65,3 +65,39 @@ export function reviewTiming(dueAt: string | null, now: number, timeZone = 'UTC'
   if (isReviewDue(dueAt, dueBoundary(new Date(now), timeZone))) return { due: true, text: formatDueLabel(dueAt, now) }
   return { due: false, text: `Next review ${formatRelative(dueAt, now)}` }
 }
+
+/**
+ * The chunk job's stage while pages are read from their images: `reading_images:3/40` (3 of 40 done). Null for any other
+ * stage. The stage is plain text in the job row (the AI service writes it), so this is the one place that reads it.
+ */
+export function imageReadProgress(stage: string | null | undefined): { done: number; total: number } | null {
+  const match = /^reading_images:(\d+)\/(\d+)$/.exec(stage ?? '')
+  if (!match) return null
+  const total = Number(match[2])
+  return total > 0 ? { done: Math.min(Number(match[1]), total), total } : null
+}
+
+/** "Reading pages from images, 3 of 40". */
+export function imageReadLabel(progress: { done: number; total: number }): string {
+  return `Reading pages from images, ${progress.done} of ${progress.total}`
+}
+
+const MAX_UNREAD_LISTED = 8
+
+/**
+ * What a ready file says when some of its pages could not be read from their images (no allowance left, or the read
+ * failed), so the student knows those pages are missing or came from the plain text read. Null when none are left out.
+ */
+export function pagesNotReadNote(pages: number[]): string | null {
+  if (pages.length === 0) return null
+  const listed = pages.slice(0, MAX_UNREAD_LISTED).join(', ') + (pages.length > MAX_UNREAD_LISTED ? ', ...' : '')
+  const noun = pages.length === 1 ? 'Page' : 'Pages'
+  return `${noun} ${listed} couldn't be read from ${pages.length === 1 ? 'its image' : 'their images'}. Replace the file to try again.`
+}
+
+/** The upload hint's sentence about scans, which depends on whether pages are read from images. */
+export function scanHint(readsScans: boolean): string {
+  return readsScans
+    ? 'Scans and slides saved as pictures are read from their images.'
+    : "PDFs need selectable text. Scans can't be read."
+}

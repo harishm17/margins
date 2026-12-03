@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { courseSummary, fileProblem, needsWorkOrder, problemMessage, reviewTiming } from './summary'
+import {
+  courseSummary,
+  fileProblem,
+  imageReadProgress,
+  needsWorkOrder,
+  pagesNotReadNote,
+  problemMessage,
+  reviewTiming,
+} from './summary'
 
 const counts = (strong: number) => ({ none: 0, learning: 0, getting: 0, strong })
 
@@ -37,3 +45,17 @@ test('"Needs work" puts due topics first, then the lowest mastery, not started i
   )
 })
 
+
+test('the image-reading stage carries its count; other stages do not', () => {
+  assert.deepEqual(imageReadProgress('reading_images:3/40'), { done: 3, total: 40 })
+  assert.deepEqual(imageReadProgress('reading_images:9/4'), { done: 4, total: 4 })
+  assert.equal(imageReadProgress('chunking'), null)
+  assert.equal(imageReadProgress('reading_images:0/0'), null)
+  assert.equal(imageReadProgress(null), null)
+})
+
+test('pages that could not be read from images are listed, a few at most', () => {
+  assert.equal(pagesNotReadNote([]), null)
+  assert.match(pagesNotReadNote([2]) ?? '', /^Page 2 couldn't be read from its image/)
+  assert.match(pagesNotReadNote([1, 2, 3, 4, 5, 6, 7, 8, 9]) ?? '', /^Pages 1, 2, 3, 4, 5, 6, 7, 8, \.\.\. couldn't/)
+})
