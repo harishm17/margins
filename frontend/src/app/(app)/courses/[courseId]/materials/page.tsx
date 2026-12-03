@@ -23,7 +23,7 @@ export default async function MaterialsPage({ params }: { params: Promise<{ cour
         courseId={courseId}
         maxUploadMb={data.maxUploadMb}
         materials={data.materials}
-        typicalReadSeconds={data.typicalReadSeconds}
+        readTimeModel={data.readTimeModel}
         credit={course.credit ? <SampleCreditNote credit={course.credit} /> : null}
         banner={
           <ExtractionBanner

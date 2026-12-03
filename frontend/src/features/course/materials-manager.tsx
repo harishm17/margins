@@ -49,7 +49,7 @@ import { stageLabel, useElapsed } from '@/components/ui/job-status'
 import { useJob } from '@/features/jobs/use-job'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { track as trackEvent } from '@/lib/analytics/track'
-import { estimateWords } from '@/lib/jobs/estimate'
+import { estimateWords, readSecondsFor, secondsLeft, type ReadTimeModel } from '@/lib/jobs/estimate'
 import { formatBytes, formatElapsed, pluralize } from '@/lib/format'
 import { isMaterialRole, MATERIAL_ROLES, ROLE_LABELS, roleBadgeLabel, roleForCategory, type MaterialRole } from '@/lib/materials/role'
 import { UploadAbortedError, uploadMaterial } from '@/lib/uploads/upload-file'
@@ -179,23 +179,33 @@ function pipelineIndex(stage: string | null | undefined, jobType?: string): numb
 
 /**
  * A file being read: the current phase with its position ("step 2 of 3"), three segments for the
- * phases, the time so far and the usual time. The block keeps the height of a finished row's
+ * phases, the time so far and the usual time for a file with this many pages to read from images (or, while those are read,
+ * the time left at its own pace; before the check has counted them, no figure). The block keeps the height of a finished row's
  * status, so nothing below it moves when the file is ready.
  */
 function PipelineStatus({
   index,
   since,
-  typicalSeconds,
+  imagePages,
+  model,
+  imageRead,
   label,
 }: {
   index: number
   since: string | number
-  typicalSeconds: number | null
+  /** Pages the check found will be read from images; null before the check. */
+  imagePages: number | null
+  /** What finished files took, as a fixed time plus a time per page read from images; null while too few have finished. */
+  model: ReadTimeModel | null
+  /** Pages read from images so far, when that is the step in progress. */
+  imageRead?: { done: number; total: number } | null
   /** Replaces the phase word (waiting for the worker to pick the file up, or reading pages from images with a count). */
   label?: string
 }) {
   const elapsed = useElapsed(since, true)
   const current = PIPELINE[index]
+  const typicalSeconds = model && imagePages !== null ? readSecondsFor(model, imagePages) : null
+  const left = imageRead && elapsed !== null ? secondsLeft(imageRead.done, imageRead.total, elapsed) : null
   return (
     <div aria-live="polite" className="min-h-[38px]">
       <StatusText icon={<Spinner className="text-accent" />}>
@@ -222,7 +232,9 @@ function PipelineStatus({
         <span className="min-w-0">
           {elapsed !== null ? <span className="tabular">{formatElapsed(elapsed)}</span> : null}
           {/* Past the usual time, "usually about 10 s" would only be wrong; the file is just taking longer. */}
-          {typicalSeconds && (elapsed === null || elapsed <= typicalSeconds)
+          {left !== null
+            ? `${elapsed !== null ? ', ' : ''}${estimateWords(left)} left`
+            : typicalSeconds && (elapsed === null || elapsed <= typicalSeconds)
             ? `${elapsed !== null ? ', ' : ''}usually ${estimateWords(typicalSeconds)}`
             : typicalSeconds
               ? ', taking longer than usual'
@@ -360,7 +372,7 @@ function ServerRow({
   onDeleted,
   onNotice,
   onReplace,
-  typicalSeconds,
+  readTimeModel,
 }: {
   courseId: string
   row: MaterialRow
@@ -370,7 +382,7 @@ function ServerRow({
   onNotice: (notice: Notice | null) => void
   /** Opens the file picker to swap this file for a new one instead of deleting it. */
   onReplace: () => void
-  typicalSeconds: number | null
+  readTimeModel: ReadTimeModel | null
 }) {
   const router = useRouter()
   const refreshSoon = useRefreshSoon()
@@ -393,7 +405,9 @@ function ServerRow({
       <PipelineStatus
         index={pipelineIndex(stage, row.job?.jobType)}
         since={row.uploadedAt}
-        typicalSeconds={typicalSeconds}
+        imagePages={row.imagePages}
+        model={readTimeModel}
+        imageRead={imageRead}
         label={statusLabel}
       />
     )
@@ -565,7 +579,7 @@ function ServerRow({
   )
 }
 
-function LocalRow({ upload, onDismiss, typicalSeconds }: { upload: LocalUpload; onDismiss: () => void; typicalSeconds: number | null }) {
+function LocalRow({ upload, onDismiss }: { upload: LocalUpload; onDismiss: () => void }) {
   let status: React.ReactNode
   if (upload.phase === 'uploading') {
     status = (
@@ -577,7 +591,7 @@ function LocalRow({ upload, onDismiss, typicalSeconds }: { upload: LocalUpload; 
       </div>
     )
   } else if (upload.phase === 'sent') {
-    status = <PipelineStatus index={0} since={upload.startedAt} typicalSeconds={typicalSeconds} />
+    status = <PipelineStatus index={0} since={upload.startedAt} imagePages={null} model={null} />
   } else {
     status = (
       <StatusText icon={FAILED_ICON} tone="danger" announce>
@@ -624,8 +638,8 @@ type MaterialsManagerProps = {
   banner?: React.ReactNode
   /** Under the title: who made the material, on a sample course. */
   credit?: React.ReactNode
-  /** How long a file usually takes to be read (seconds), from finished jobs; null when unknown. */
-  typicalReadSeconds?: number | null
+  /** How long a file takes to be read (a fixed time plus a time per megabyte), from finished jobs; null when unknown. */
+  readTimeModel?: ReadTimeModel | null
 }
 
 /**
@@ -639,17 +653,17 @@ export function MaterialsManager({
   variant = 'page',
   banner,
   credit,
-  typicalReadSeconds = null,
+  readTimeModel: knownModel = null,
 }: MaterialsManagerProps) {
   const router = useRouter()
   const inputRef = React.useRef<HTMLInputElement>(null)
-  // The "usually about" figure stays what it was when the page first knew it. The server works it out
+  // The "usually about" model stays what it was when the page first knew it. The server works it out
   // again on every refresh (each upload and each finished file refreshes the page) from the latest
   // finished jobs, and those soon include this batch's own files, whose times include waiting behind
   // the other files of the batch. So the figure moved while the student watched ("about 35 seconds",
   // then 40, then 30). A reload starts again from the server's figure.
-  const [typicalSeconds, setTypicalSeconds] = React.useState(typicalReadSeconds)
-  if (typicalSeconds === null && typicalReadSeconds !== null) setTypicalSeconds(typicalReadSeconds)
+  const [readTimeModel, setReadTimeModel] = React.useState(knownModel)
+  if (readTimeModel === null && knownModel !== null) setReadTimeModel(knownModel)
   const [chosenCategory, setCategory] = React.useState<Category>('lecture_notes')
   const [dragging, setDragging] = React.useState(false)
   const [uploads, setUploads] = React.useState<LocalUpload[]>([])
@@ -1000,13 +1014,13 @@ export function MaterialsManager({
             <tbody className="max-md:block [&>tr+tr]:border-t [&>tr+tr]:border-border">
               {orderedRows.map((item) =>
                 item.kind === 'local' ? (
-                  <LocalRow key={item.upload.key} upload={item.upload} typicalSeconds={typicalSeconds} onDismiss={() => removeUpload(item.upload.key)} />
+                  <LocalRow key={item.upload.key} upload={item.upload} onDismiss={() => removeUpload(item.upload.key)} />
                 ) : (
                   <ServerRow
                     key={item.row.id}
                     courseId={courseId}
                     row={item.row}
-                    typicalSeconds={typicalSeconds}
+                    readTimeModel={readTimeModel}
                     onNotice={setNotice}
                     onReplace={() => pickFiles(item.row)}
                     onDeleted={(topicCount) => {

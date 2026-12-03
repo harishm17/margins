@@ -13,6 +13,7 @@ describe('upload statuses', () => {
     assert.equal(estimateSeconds('Reading pages, step 2 of 3, usually about a minute'), 60)
     assert.equal(estimateSeconds('Reading pages, step 2 of 3, usually about 3 minutes'), 180)
     assert.equal(estimateSeconds('Reading pages, step 2 of 3, 50s, taking longer than usual'), null)
+    assert.equal(estimateSeconds('Reading pages from images, 3 of 15, step 2 of 3, 20s, about 40 seconds left'), 40)
     assert.equal(estimateSeconds('Ready'), null)
   })
 
@@ -43,6 +44,14 @@ describe('estimate problems', () => {
   })
 
   const long = [...Array(15).fill('Reading pages, step 2 of 3'), 'Ready']
+  it('times a time left from the moment it was shown (WF1 recording 2026-12-03: quiz-1.pdf read from images)', () => {
+    const left = [...Array(12).fill('Checking the file, step 1 of 3'), 'Reading pages from images, 1 of 9, step 2 of 3, about 5 seconds left']
+    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments([...left, ...Array(8).fill(left[12]), 'Ready']) }), [])
+    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments([...left, ...Array(12).fill(left[12]), 'Ready']) }), [
+      'quiz-1.pdf: said about 5 s left, took 13 s and never said it was late',
+    ])
+  })
+
   it('asks for an estimate on a long wait once earlier files have finished', () => {
     assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments(long) }), [
       'quiz-1.pdf: no estimate during a 15 s wait',

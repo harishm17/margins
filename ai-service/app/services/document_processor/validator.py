@@ -42,6 +42,9 @@ class ValidationResult(BaseModel):
     status: str  # 'valid' or 'invalid'
     notes: str
     page_count: Optional[int] = None
+    # Pages the chunk job will read from their images (a scan page, or a typed page with maths, tables or figures),
+    # within `VISION_MAX_PAGES`. Reading them is most of the time a file takes, so the upload estimate is built on it.
+    image_pages: Optional[int] = None
     has_text: bool = False
     # What the file is, from the validator's reading of it: content|syllabus|exam|other.
     kind: str = "content"
@@ -134,8 +137,8 @@ async def validate_material(
         except (UnreadableDocumentError, ParseRefused) as exc:
             logger.info("Material %s is unreadable: %s", material_id, type(exc).__name__)
             return ValidationResult(status="invalid", notes=refusal_note(exc))
-
     page_count = extracted.page_count
+    image_pages = min(sum(1 for page in extracted.pages if page.image_reason), settings.VISION_MAX_PAGES)
     if page_count <= 0:
         return ValidationResult(
             status="invalid", notes="Document has no readable pages/slides", page_count=0
@@ -156,6 +159,7 @@ async def validate_material(
             status="valid",
             notes="This file is scanned, so Margins will read its pages from their images." + page_note,
             page_count=page_count,
+            image_pages=image_pages,
             has_text=False,
             kind="content",
         )
@@ -164,6 +168,7 @@ async def validate_material(
             status="invalid",
             notes="Document appears empty or text could not be extracted",
             page_count=page_count,
+            image_pages=image_pages,
             has_text=False,
         )
 
@@ -234,6 +239,7 @@ Set kind to what the file is: content (lecture notes, slides, a textbook chapter
         status="valid" if is_valid else "invalid",
         notes=notes + page_note,
         page_count=page_count,
+        image_pages=image_pages,
         has_text=has_text,
         kind=kind,
     )

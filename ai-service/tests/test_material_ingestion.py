@@ -114,7 +114,7 @@ class TestValidation:
         result = await validate_material("m1", gcs_path, "ok.pdf", "lecture_notes")
 
         assert result.status == "valid"
-        assert result.page_count == 3
+        assert result.page_count == 3 and result.image_pages == 0
         assert "Looks like lecture notes." in result.notes
 
     async def test_scanned_pdf_is_accepted(self, local_uploads):
@@ -125,7 +125,7 @@ class TestValidation:
 
         result = await validate_material("m1", gcs_path, "scan.pdf", "lecture_notes")
 
-        assert result.status == "valid" and result.page_count == 4
+        assert result.status == "valid" and result.page_count == 4 and result.image_pages == 4
         assert "read from their images" in result.notes
 
     async def test_a_scan_over_the_page_cap_is_refused(self, local_uploads, monkeypatch):

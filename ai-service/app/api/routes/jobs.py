@@ -143,13 +143,17 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
         SET validation_status = $1,
             validation_notes = $2,
             role = $3,
-            validated_at = {UTC_NOW}
+            validated_at = {UTC_NOW},
+            metadata = COALESCE(metadata, '{{}}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('pageCount', $5::int, 'imagePages', $6::int))
         WHERE id = $4
         """,
         validation_result.status,
         validation_result.notes,
         material_role(material["category"], validation_result.kind),
         input_data.materialId,
+        # How long the file takes to read depends mostly on these (the web app's upload estimate).
+        validation_result.page_count,
+        validation_result.image_pages,
     )
 
     # The chunking job is created before this one is marked completed, so a client that sees
