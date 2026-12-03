@@ -1,10 +1,11 @@
 /** What the Recall step's server code (recall-server.ts) and its screen (features/topic/recall-view.tsx) share. No server imports. */
 
 import type { HelpAfterMiss } from './instruction-server'
+import type { PlaceUnit } from '@/lib/topics/sources'
 
 export const MAX_RECALL_ANSWER_CHARS = 5000
 
-export type RevealedClaim = { claimId: string; conceptName: string; text: string; quote: string; page: number | null }
+export type RevealedClaim = { claimId: string; conceptName: string; text: string; quote: string; page: number | null; unit: PlaceUnit }
 
 /** What the student reads after a graded answer: their own words first, the source's words only for what is wrong. */
 export type RecallFeedback = {
@@ -16,7 +17,7 @@ export type RecallFeedback = {
   /** A second try the same day after seeing feedback (`seen`) or after the missed claims were shown (`revealed`): assisted too. */
   repeat: 'seen' | 'revealed' | null
   got: { conceptName: string; quote: string; partial: boolean }[]
-  wrong: { conceptName: string; studentQuote: string; misconception: string; sourceQuote: string; page: number | null }[]
+  wrong: { conceptName: string; studentQuote: string; misconception: string; sourceQuote: string; page: number | null; unit: PlaceUnit }[]
   missed: { claimId: string; conceptName: string; pointer: string }[]
   /** The missed claims, once the student asked to see them. */
   revealed: RevealedClaim[] | null

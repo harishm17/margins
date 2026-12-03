@@ -634,7 +634,7 @@ test.describe('the first entry of a topic', () => {
     await writeFile(gate, '')
     try {
       await page.goto(base)
-      await expect(page).toHaveURL(/\?view=read&entry=1$/)
+      await expect(page).toHaveURL(/\?view=warmup&entry=1$/)
       await expect(page.getByRole('heading', { name: 'Writing your warm-up questions, about a minute' })).toBeVisible()
       // The reader is not shown, and the path keeps its five steps: Warm-up and Recall say they are being prepared, none is tagged Next.
       await expect(page.locator('[data-passage]')).toHaveCount(0)
@@ -654,7 +654,7 @@ test.describe('the first entry of a topic', () => {
       await expect(page).toHaveURL(/\?view=read$/)
       await expect(page.getByRole('heading', { name: 'Writing your warm-up questions, about a minute' })).toHaveCount(0)
       await page.goto(base)
-      await expect(page).toHaveURL(/\?view=read&entry=1$/)
+      await expect(page).toHaveURL(/\?view=warmup&entry=1$/)
     } finally {
       await rm(gate, { force: true })
     }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fadeNote, nextReviewLabel, } from './consequence'
+import { fadeNote, masteryChange, nextReviewLabel } from './consequence'
+import { masteryPercent } from '@/lib/mastery'
 
 // Wednesday 21 October 2026, 15:00 UTC: 8:00 in Los Angeles.
 const NOW = new Date('2026-10-21T15:00:00Z')
@@ -31,4 +32,12 @@ test('why a ring dropped: mastery fades while a review is late', () => {
   assert.equal(fadeNote({ earned: 0.62, shown: 0.62, daysLate: 5 }), null)
   assert.equal(fadeNote({ earned: 0.62, shown: 0.4, daysLate: 0 }), null)
   assert.equal(fadeNote({ earned: null, shown: 0.4, daysLate: 2 }), null)
+})
+
+test('the quiz result names topic progress with the same whole percent the topic header shows (production walk 2026-12-03)', () => {
+  // 55.6 rounds up to 56 but the header reads 55: the result must say 55.
+  assert.equal(masteryPercent(0.556), 55)
+  assert.equal(masteryChange(0.16, 0.556), 'Topic progress went from 16% to 55%.')
+  // Two values the header would show alike are not a change.
+  assert.equal(masteryChange(0.551, 0.559), null)
 })

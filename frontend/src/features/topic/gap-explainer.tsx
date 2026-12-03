@@ -1,5 +1,7 @@
 'use client'
 
+import { isPdf } from '@/lib/chat/citations'
+import { placeUnit } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -11,7 +13,6 @@ import { CheckGradeContext, ExplainerDraftContext } from '@/components/ui/check-
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyCheckYourself, LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { isPdf } from '@/lib/chat/citations'
 import type { GapExplainerState, GapSource } from '@/lib/learning/explainer-server'
 import { Spinner } from '@/components/ui/spinner'
 import { usePolling } from '@/lib/hooks/use-polling'
@@ -26,7 +27,7 @@ const MAX_POLLS = 45
 const sourceRef = (source: GapSource) => ({
   materialId: source.materialId,
   filename: source.filename,
-  pageStart: isPdf(source.filename) ? source.page : null,
+  pageStart: isPdf(source.filename) || placeUnit(source.filename) === 'slide' ? source.page : null,
   pageEnd: null,
 })
 

@@ -1957,6 +1957,8 @@ class RecallClaim(BaseModel):
     text: str = Field(max_length=1000)
     quote: str = Field(default="", max_length=MAX_TUTOR_TEXT_CHARS)
     page: Optional[int] = None
+    # "slide" when the place is a slide of a deck, so the pointer says "slide 4" and not "p. 4".
+    page_unit: Optional[Literal["slide"]] = None
 
 
 MAX_RECALL_ASKED = 40

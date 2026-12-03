@@ -373,3 +373,10 @@ async def test_a_partial_claim_is_asked_only_for_its_missing_part():
     assert out["cl-1"].pointer == "Look again at p. 4: Which two keys end up sharing a bucket?"
     assert out["cl-1"].missing_part == "which buckets are involved"
     assert out["cl-3"].pointer == "Look again at p. 7: Load factor"
+
+async def test_a_pointer_into_a_slide_deck_names_the_slide_not_the_page():
+    # Production walk 2026-12-03: decks are read one slide per page and are cited as slides.
+    claims = [RecallClaim(id="s-1", concept_id="co-3", concept_name="Hashing", text="A hash function maps a key to a bucket.", quote="maps a key to a bucket", page=6, page_unit="slide")]
+    with use(Scripted([result([verdict("s-1", "missing", pointer="Where does a key go?")])])):
+        out = await grade_recall(request(claims=claims))
+    assert by_id(out)["s-1"].pointer == "Look again at slide 6: Where does a key go?"

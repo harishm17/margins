@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { ArrowCounterClockwise, ChatCircleText, CheckCircle, MinusCircle, NotePencil, Trash } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
+import { MathText } from '@/components/ui/math-text'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
@@ -173,12 +174,12 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
                   <div>
                     <p className="text-caption text-fg-3">Tutor</p>
                     {note.verdict ? <Verdict verdict={note.verdict} /> : null}
-                    <p className="whitespace-pre-wrap break-words">{note.reply?.reply}</p>
+                    <p className="whitespace-pre-wrap break-words"><MathText>{note.reply?.reply ?? ""}</MathText></p>
                   </div>
                   {note.reply!.checkQuestion ? (
                     <div>
                       <p className="text-caption text-fg-3">Check yourself</p>
-                      <p className="break-words text-body-strong">{note.reply!.checkQuestion}</p>
+                      <p className="break-words text-body-strong"><MathText>{note.reply!.checkQuestion}</MathText></p>
                     </div>
                   ) : null}
                 </div>
@@ -192,12 +193,12 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
                     <>
                       <div>
                         <p className="text-caption text-fg-3">Tutor</p>
-                        <p className="whitespace-pre-wrap break-words">{note.reply.reply}</p>
+                        <p className="whitespace-pre-wrap break-words"><MathText>{note.reply.reply}</MathText></p>
                       </div>
                       {note.reply.checkQuestion ? (
                         <div>
                           <p className="text-caption text-fg-3">Check yourself</p>
-                          <p className="break-words text-body-strong">{note.reply.checkQuestion}</p>
+                          <p className="break-words text-body-strong"><MathText>{note.reply.checkQuestion}</MathText></p>
                         </div>
                       ) : null}
                     </>
@@ -232,7 +233,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
           }}
         >
           <label htmlFor={`answer-${openQuestion.id}`} className="text-small text-fg">
-            {openQuestion.reply!.checkQuestion}
+            <MathText>{openQuestion.reply!.checkQuestion ?? ""}</MathText>
           </label>
           <Textarea id={`answer-${openQuestion.id}`} rows={2} maxRows={6} value={answer} onChange={(event) => setAnswer(event.target.value)} aria-label="Your answer" placeholder="Your answer" maxLength={2000} />
           <AiBlockedNote />

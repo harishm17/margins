@@ -1,5 +1,6 @@
 import { daysBetween, localDay } from './plan'
 import { MONTHS, WEEKDAYS } from './plan-copy'
+import { masteryPercent } from '@/lib/mastery'
 
 /**
  * Words for what a study action changed (research idea 4: put the consequence next to the control):
@@ -7,7 +8,8 @@ import { MONTHS, WEEKDAYS } from './plan-copy'
  * results and the confidence prompt say it the same way.
  */
 
-const percent = (value: number) => `${Math.round(value * 100)}%`
+// The same whole percent every screen shows for topic progress (lib/mastery.ts rounds down), so a figure here never differs from the topic header's.
+const percent = (value: number) => `${masteryPercent(value)}%`
 
 /** "Next review today", "tomorrow", "Fri" within the week, "Oct 28" after that. Null for no usable date. */
 export function nextReviewLabel(dueAt: string | Date | null | undefined, now: Date, timeZone: string): string | null {
@@ -25,14 +27,14 @@ export function nextReviewLabel(dueAt: string | Date | null | undefined, now: Da
 }
 
 /**
- * "Mastery went from 62% to 71%." Null when mastery did not move or has nothing before it: where mastery
+ * "Topic progress went from 62% to 71%." Null when it did not move or has nothing before it: where it
  * stands is the topic header's one figure, and saying it again on the same screen only repeats it.
  */
 export function masteryChange(before: number | null | undefined, after: number | null | undefined): string | null {
   if (after === null || after === undefined || Number.isNaN(after)) return null
   if (before === null || before === undefined || Number.isNaN(before)) return null
   if (percent(before) === percent(after)) return null
-  return `Mastery went from ${percent(before)} to ${percent(after)}.`
+  return `Topic progress went from ${percent(before)} to ${percent(after)}.`
 }
 
 /** What a quiz (or a confidence rating) changed, as one line: the next review, then the mastery. */

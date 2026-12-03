@@ -14,6 +14,12 @@ import type { SourceRef } from '@/lib/topics/sources'
 import { cn } from '@/lib/utils'
 import { SourceLine } from './source-link'
 
+/** Model text shown after a colon as a sentence of its own: it keeps its capital and gets a full stop if it has no end mark. */
+const endSentence = (text: string) => {
+  const trimmed = text.trim()
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
 export type ReviewStatus = 'correct' | 'partial' | 'incorrect' | 'review'
 
 /** The status of a graded question: full marks, some marks, none, or not graded automatically. */
@@ -258,7 +264,7 @@ export function ReviewItem({
           {showKey && pickedMisconception ? (
             <Detail label="About your pick">
               <span className="whitespace-pre-wrap break-words">
-                You picked the answer you&apos;d get if you think <MathText>{pickedMisconception.replace(/[.\s]+$/, '')}</MathText>.
+                That answer fits a common mix-up: <MathText>{endSentence(pickedMisconception)}</MathText>
               </span>
             </Detail>
           ) : null}

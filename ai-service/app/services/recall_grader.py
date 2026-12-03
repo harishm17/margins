@@ -277,7 +277,8 @@ def _restates(pointer: str, claim: RecallClaim, prompt: str, spoken: bool = Fals
 
 def _pointer(question: Optional[str], claim: RecallClaim, prompt: str) -> str:
     """"Look again at p. 14: ...", from the model's question when it does not state the claim, else from the concept's name."""
-    where = f"p. {claim.page}" if claim.page is not None else None
+    word = "slide" if claim.page_unit == "slide" else "p."
+    where = f"{word} {claim.page}" if claim.page is not None else None
     text = limit_reply((question or "").strip(), MAX_POINTER_WORDS)
     if not text or _restates(text, claim, prompt):
         text = claim.concept_name.strip() or "this idea"

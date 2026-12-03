@@ -1,5 +1,6 @@
 'use client'
 
+import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import { ArrowRight, Check, CaretDown, CaretLeft, CaretRight, Eye, Lightbulb, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
@@ -98,7 +99,7 @@ function HelpAfterMissNote({ help }: { help: HelpAfterMiss }) {
           <li key={pointer.conceptId}>
             <a href={pointer.href} className={linkClass}>
               Re-read {pointer.conceptName}
-              {pointer.page !== null ? `, p. ${pointer.page}` : ''}
+              {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
             </a>
           </li>
         ))}

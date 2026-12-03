@@ -25,6 +25,7 @@ import { prisma } from '@/lib/db/prisma'
 import { viewerUrl } from '@/lib/chat/citations'
 import { pageLinksOf, type PageLink } from './page-links'
 import { pageLabel } from './page-refs'
+import { placeUnit } from '@/lib/topics/sources'
 import type { RecallGradeAnswer, RecallGradeRequest } from '@/lib/ai-service/recall'
 import { requestRecallGrade } from '@/lib/ai-service/recall'
 import { TutorUnavailableError } from '@/lib/ai-service/tutor'
@@ -276,6 +277,7 @@ function assessed(
       claimId: claim.id,
       text: claim.text,
       page: claim.page,
+      unit: claim.unit,
       verdict: (verdict?.verdict ?? 'missing') as Verdict,
       studentQuote: verdict?.student_quote ?? null,
       misconception: verdict?.misconception ?? null,
@@ -761,8 +763,9 @@ export function assessmentResult(
   const lookAgain = Object.keys(next.state.gaps)
     .filter((claimId) => next.state.gaps[claimId].explained)
     .flatMap((claimId) => {
-      const page = claims.find((claim) => claim.claimId === claimId)?.page
-      return page ? [`p. ${page}`] : []
+      const claim = claims.find((c) => c.claimId === claimId)
+      const page = claim?.page
+      return page ? [pageLabel(page, null, claim?.unit)] : []
     })
   return {
     plan: next.plan,
@@ -1026,7 +1029,7 @@ export async function loadReadingClaims(topic: OwnedTopic): Promise<ReadingClaim
       quote: claim.quote,
       page: claim.pageStart,
       source: {
-        label: claim.pageStart ? pageLabel(claim.pageStart, claim.pageEnd) : claim.material.filename,
+        label: claim.pageStart ? pageLabel(claim.pageStart, claim.pageEnd, placeUnit(claim.material.filename)) : claim.material.filename,
         href: viewerUrl({ materialId: claim.materialId, filename: claim.material.filename, pageStart: claim.pageStart }),
       },
     }))

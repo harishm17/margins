@@ -80,6 +80,7 @@ describe('labels and links', () => {
       sourceLabel(source({ filename: 'slides.pptx', pageStart: null, pageEnd: null, section: 'Week 2 > Hashing' })),
       'slides.pptx, Week 2 > Hashing'
     )
+    assert.equal(sourceLabel(source({ filename: 'slides.pptx', pageStart: 3, pageEnd: 4 })), 'slides.pptx, slides 3-4')
     assert.equal(sourceLabel(source({ pageStart: null, pageEnd: null })), 'notes.pdf')
   })
 

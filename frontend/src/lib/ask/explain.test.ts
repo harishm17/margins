@@ -10,7 +10,7 @@ const sources = [
 test('the message carries the question, the answer and where it comes from', () => {
   const message = explainMistakeMessage({ questionText: 'What is $O(n)$?', studentAnswer: 'Constant time', sources })
   assert.match(message, /^Explain this mistake\./)
-  assert.match(message, /Question: What is \$O\(n\)\$\?/)
+  assert.match(message, /Question: What is O\(n\)\?/)
   assert.match(message, /My answer: Constant time/)
   assert.match(message, /Where it comes from: lecture3\.pdf, pp\. 4-6/)
 })
@@ -27,4 +27,14 @@ test('the link names the course and topic and carries the message as q', () => {
   assert.equal(url.searchParams.get('topic'), 't1')
   assert.match(url.searchParams.get('q') ?? '', /Question: Q/)
   assert.equal(new URL(explainMistakeHref('c1', null, { questionText: 'Q', studentAnswer: 'A' }), 'https://example.com').searchParams.has('topic'), false)
+})
+
+test('maths is written as plain characters, not LaTeX, in the box (production walk 2026-12-03)', () => {
+  const message = explainMistakeMessage({
+    questionText: 'Simplify $f(n) = 7n^3 + 400\\,n^2 \\log n + 10^6$.',
+    studentAnswer: 'C. $\\Theta(n^2 \\log n)$ and $\\frac{n}{2}$ with $\\sqrt{n}$ and $x_{i+1}$',
+  })
+  assert.match(message, /Question: Simplify f\(n\) = 7n\^3 \+ 400 n\^2 log n \+ 10\^6\./)
+  assert.match(message, /My answer: C\. Θ\(n\^2 log n\) and n\/2 with √\(n\) and x_\(i\+1\)/)
+  assert.doesNotMatch(message, /[\\$]/)
 })

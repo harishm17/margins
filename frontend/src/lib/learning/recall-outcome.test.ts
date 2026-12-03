@@ -24,7 +24,7 @@ describe('recallOutcome', () => {
   })
 
   it('treats a wrong claim as a gap in its idea', () => {
-    const wrong = { conceptName: 'A', studentQuote: 's', misconception: 'm', sourceQuote: 'q', page: null }
+    const wrong = { conceptName: 'A', studentQuote: 's', misconception: 'm', sourceQuote: 'q', page: null, unit: 'page' as const }
     assert.deepEqual(recallOutcome({ got: [got('A')], wrong: [wrong], missed: [] }), { total: 1, full: 0, partly: 1 })
   })
 

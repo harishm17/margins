@@ -206,7 +206,7 @@ export function viewInPath(path: string | null): string | null {
 export function bareTopicRedirect(base: string, requestedView: unknown, next: { kind: ActivityKind; href: string }, preparingEntry = false): string | null {
   if (parseView(requestedView)) return null
   // A topic nobody has started is still being prepared: it opens on the preparation screen, not on the reader. `entry=1`
-  // marks that address; the screen moves on by itself (to the warm-up) once the topic is ready.
-  if (preparingEntry) return `${base}?view=read&entry=1`
+  // marks that address; it is the warm-up address so the path highlights Warm-up, the step being written, and the screen moves on by itself once the topic is ready.
+  if (preparingEntry) return `${base}?view=warmup&entry=1`
   return next.kind !== 'done_for_now' && next.href.startsWith(`${base}?`) ? next.href : `${base}?view=${defaultViewFor(next.kind)}`
 }

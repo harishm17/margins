@@ -1,5 +1,6 @@
 'use client'
 
+import { formatPages } from '@/lib/topics/sources'
 import { NEEDS_REREADING_TEXT } from '@/lib/learning/needs-rereading'
 import * as React from 'react'
 import Link from 'next/link'
@@ -83,7 +84,7 @@ export function NodePanel({
   const base = `/courses/${courseId}/topics/${panel.topicId}`
   // Read first when the idea is waiting for instruction: the link opens the reader at its first passage and records that it was shown.
   const readFirst = panel.needsInstruction ? (panel.pointer?.href ?? `${base}?view=read&focus=${encodeURIComponent(panel.id)}`) : null
-  const stateLine = panel.needsInstruction ? (panel.pointer?.page != null ? `Missed last time: p. ${panel.pointer.page}` : 'Missed last time') : words.stateLine
+  const stateLine = panel.needsInstruction ? (panel.pointer?.page != null ? `Missed last time: ${formatPages(panel.pointer.page, null, panel.pointer.unit)}` : 'Missed last time') : words.stateLine
   const suggested = panel.links.filter((link) => link.status === 'proposed')
   const confirmed = panel.links.filter((link) => link.status === 'confirmed')
   const card = React.useMemo(
@@ -133,7 +134,7 @@ export function NodePanel({
       <p className="mt-1 text-small text-fg-2">{words.reason}</p>
       {panel.misconception ? (
         <InlineAlert className="mt-3" tone="warning" icon={<WarningCircle />}>
-          A wrong idea is on record: {panel.misconception}
+          A wrong idea is on record: <MathText>{panel.misconception}</MathText>
         </InlineAlert>
       ) : null}
 

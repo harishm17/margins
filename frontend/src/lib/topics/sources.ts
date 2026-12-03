@@ -42,16 +42,35 @@ export function parseSources(value: unknown): SourceRef[] {
  * browser.
  */
 
-/** "p. 4", "pp. 4-9", or "" for a file without pages. */
-export function formatPages(pageStart: number | null, pageEnd: number | null): string {
+/**
+ * What a place in a file is counted in. A slide deck is read one slide per page, so its places are slides ("slide 3");
+ * every other type counts pages. One rule for every sentence that words a place, so a deck is never cited by pages.
+ */
+export type PlaceUnit = 'page' | 'slide'
+
+export function placeUnit(filename: string): PlaceUnit {
+  return /\.pptx?$/i.test(filename.trim()) ? 'slide' : 'page'
+}
+
+/** "p. 4", "pp. 4-9" ("slide 4", "slides 4-9" for a deck), or "" for a file without places. */
+export function formatPages(pageStart: number | null, pageEnd: number | null, unit: PlaceUnit = 'page'): string {
   if (pageStart === null) return ''
-  if (pageEnd === null || pageEnd === pageStart) return `p. ${pageStart}`
-  return `pp. ${pageStart}-${pageEnd}`
+  const single = pageEnd === null || pageEnd === pageStart
+  if (unit === 'slide') return single ? `slide ${pageStart}` : `slides ${pageStart}-${pageEnd}`
+  return single ? `p. ${pageStart}` : `pp. ${pageStart}-${pageEnd}`
+}
+
+/** The same wording for a range stored as text ("4", "4-5"): "p. 4", "pp. 4-5", "slides 4-5". */
+export function formatPageText(pages: string, filename: string): string {
+  const text = pages.trim()
+  const range = text.match(/^(\d+)\s*[-–]\s*(\d+)$/)
+  if (range) return formatPages(Number(range[1]), Number(range[2]), placeUnit(filename))
+  return /^\d+$/.test(text) ? formatPages(Number(text), null, placeUnit(filename)) : text
 }
 
 /** "lecture3.pdf, pp. 4-9" (just the file name when it has no pages). */
 export function sourceText(source: Pick<SourceRef, 'filename' | 'pageStart' | 'pageEnd'>): string {
-  const pages = formatPages(source.pageStart, source.pageEnd)
+  const pages = formatPages(source.pageStart, source.pageEnd, placeUnit(source.filename))
   return pages ? `${source.filename}, ${pages}` : source.filename
 }
 
@@ -94,4 +113,23 @@ export function mergeSources(sources: readonly SourceRef[]): SourceRef[] {
     merged.push(...(ranges.length > 0 ? ranges : [{ ...group[0], pageStart: null, pageEnd: null }]))
   }
   return merged
+}
+
+/** The words of one "Where to look" link: "p. 12" or "slide 4", with the idea's name when several are listed; the name alone when it has no place. */
+export function pointerText(pointer: { page: number | null; unit: PlaceUnit; conceptName: string }, several: boolean): string {
+  if (!pointer.page) return pointer.conceptName
+  const place = formatPages(pointer.page, null, pointer.unit)
+  return several ? `${place} (${pointer.conceptName})` : place
+}
+
+/**
+ * The "Where to look" pointers that say something the card does not already: the card of a missed question ends with
+ * "From lecture1.pdf, p. 2", so a pointer to p. 2 would give the same place twice. A pointer with no page names its idea
+ * instead of a place, so it stays.
+ */
+export function pointersNotShown<P extends { page: number | null }>(pointers: readonly P[], shown: readonly SourceRef[] | undefined): P[] {
+  const ranges = (shown ?? []).filter((source) => source.pageStart !== null)
+  return pointers.filter(
+    (pointer) => pointer.page === null || !ranges.some((source) => pointer.page! >= source.pageStart! && pointer.page! <= (source.pageEnd ?? source.pageStart!))
+  )
 }

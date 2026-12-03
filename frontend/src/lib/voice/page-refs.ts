@@ -4,19 +4,21 @@
  * pages (pageStart, pageEnd); parsing is for the labels that arrive as text.
  */
 
+import { formatPages, type PlaceUnit } from '@/lib/topics/sources'
+
 export type PageRef = { start: number; end: number }
 type Link = { label: string; href: string }
 
-/** "p. 5" for one page, "pp. 5-7" for a range. */
-export function pageLabel(start: number, end?: number | null): string {
-  return end && end > start ? `pp. ${start}-${end}` : `p. ${start}`
+/** "p. 5" for one page, "pp. 5-7" for a range; "slide 5", "slides 5-7" for a deck. */
+export function pageLabel(start: number, end?: number | null, unit: PlaceUnit = 'page'): string {
+  return formatPages(start, end && end > start ? end : null, unit)
 }
 
-const KEYWORD = /\b(?:pp|p|pages?)\b\.?\s*/gi
+const KEYWORD = /\b(?:pp|p|pages?|slides?)\b\.?\s*/gi
 const ITEM = /(\d{1,5})(?:\s*(?:-|–|—|to)\s*(\d{1,5}))?/y
 const SEPARATOR = /\s*(?:,|;|&|\band\b)\s*/y
 
-/** The pages a text names: "p. 5", "pp. 4-6", "page 5", "pages 4 and 6", "p. 4, 6-7". A range that runs backwards is the page it starts on. */
+/** The pages a text names: "p. 5", "pp. 4-6", "slide 5", "page 5", "pages 4 and 6", "p. 4, 6-7". A range that runs backwards is the page it starts on. */
 export function parsePageRefs(text: string): PageRef[] {
   const refs: PageRef[] = []
   for (const keyword of text.matchAll(KEYWORD)) {

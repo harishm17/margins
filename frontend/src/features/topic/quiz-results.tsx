@@ -1,5 +1,6 @@
 'use client'
 
+import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -51,7 +52,7 @@ export function pointerLine(pointers: HelpAfterMiss['pointers']): { conceptId: s
   return pointers.map((pointer) => ({
     conceptId: pointer.conceptId,
     href: pointer.href,
-    text: pointer.page ? (several ? `p. ${pointer.page} (${pointer.conceptName})` : `p. ${pointer.page}`) : pointer.conceptName,
+    text: pointerText(pointer, several),
   }))
 }
 
@@ -184,13 +185,13 @@ export function QuizResults({
   const allRightAndSure =
     entries.length > 0 && entries.every((entry) => entry.review.isCorrect && (result.confidence?.[String(entry.index)] ?? 0) >= SURE_CONFIDENCE)
   const help = result.helpAfterMiss
-  const pointersFor = (index: number) => {
+  const pointersFor = (index: number, shown: Parameters<typeof pointersNotShown>[1]) => {
     const ids = result.missedConcepts?.[String(index)]
-    return ids && help ? pointerLine(help.pointers.filter((pointer) => ids.includes(pointer.conceptId))) : []
+    return ids && help ? pointerLine(pointersNotShown(help.pointers.filter((pointer) => ids.includes(pointer.conceptId)), shown)) : []
   }
   /** One missed question with where to look, as the review shows it in the list and one at a time. */
   const renderMissed = (entry: (typeof entries)[number]) => {
-    const lines = pointersFor(entry.index)
+    const lines = pointersFor(entry.index, entry.review.sources)
     return (
       <div>
         <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} />

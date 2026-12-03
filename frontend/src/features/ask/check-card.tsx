@@ -3,6 +3,8 @@
 import * as React from 'react'
 import { GradeSaved, gradeLabel, SelfGradeRow } from '@/components/learning/self-grade'
 import { Button } from '@/components/ui/button'
+import { MathText } from '@/components/ui/math-text'
+import { TypedText } from '@/components/ui/typed-text'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { Textarea } from '@/components/ui/textarea'
@@ -105,7 +107,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
       <h2 id={headingId} className="text-caption text-fg-3">
         Check yourself
       </h2>
-      <p className="mt-0.5 text-body-strong text-fg">{check.question}</p>
+      <p className="mt-0.5 text-body-strong text-fg"><MathText>{check.question}</MathText></p>
 
       {settled ? (
         <GradeSaved ref={focus.register('saved')}>
@@ -115,9 +117,9 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
         <>
           <div ref={focus.register('answer')} tabIndex={-1} className="mt-2 border-l-2 border-border pl-3 outline-none">
             <p className="text-caption text-fg-3">Your answer</p>
-            <p className="whitespace-pre-wrap break-words text-small text-fg">{dontKnow && !answer.trim() ? "I don't know" : answer}</p>
+            <p className="whitespace-pre-wrap break-words text-small text-fg">{dontKnow && !answer.trim() ? "I don't know" : <TypedText>{answer}</TypedText>}</p>
             <p className="mt-2 text-caption text-fg-3">The answer</p>
-            <p className="break-words text-body text-fg">{revealed.answer}</p>
+            <p className="break-words text-body text-fg"><MathText>{revealed.answer}</MathText></p>
             {revealed.explanation ? (
               <LazyMarkdown variant="reading" className="mt-1 !text-[14px] !leading-[22px]">
                 {revealed.explanation}

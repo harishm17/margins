@@ -1,4 +1,5 @@
 import { sourceText, mergeSources, type SourceRef } from '@/lib/topics/sources'
+import { mathToPlain } from '@/lib/utils/math-plain'
 
 /** What the Ask box accepts. Plain module so server and client code can both import it. */
 export const MAX_QUESTION_CHARS = 2000
@@ -7,7 +8,8 @@ export const MAX_QUESTION_CHARS = 2000
 const LIMITS = { question: 900, answer: 400, sources: 240 }
 
 const clip = (text: string, limit: number): string => {
-  const flat = text.replace(/\s+\n/g, '\n').trim()
+  // The box is plain text the student reads and edits: maths is written the way they would type it, not as LaTeX.
+  const flat = mathToPlain(text).replace(/\s+\n/g, '\n').trim()
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}...`
 }
 
