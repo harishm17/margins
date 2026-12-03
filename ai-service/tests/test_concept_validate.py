@@ -57,6 +57,24 @@ def test_quote_matches_after_whitespace_and_quote_normalisation():
     assert normalize("a’s   b\n– c“d”") == "a's b - c\"d\""
 
 
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "The mean is the sum divided by the count, as the figure shows.",  # runs across the figure line
+        "The mean is the sum divided by the count, as the figure shows. [Figure on page 4: A sorted array.]",  # marker copied
+        "$$ \\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i $$",  # a display equation, verbatim
+        "where $x_i$ is the i-th value",  # inline LaTeX
+    ],
+)
+def test_a_figure_line_or_latex_in_a_chunk_does_not_break_quote_matching(quote):
+    chunk = (
+        "The mean is the sum divided by the count,\n\n![Figure 4.1: A sorted array.](figure:p4-1)\n\n"
+        "as the figure shows.\n\n$$ \\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i $$\n\nwhere $x_i$ is the i-th value."
+    )
+    graph = validate_extraction(_raw([_concept("a")], [_claim("a", quote=quote, chunk="ch1")]), {"ch1": chunk}, {}, {})
+    assert graph.dropped["claims"] == 0
+
+
 def test_a_quote_copied_without_the_chunks_markdown_is_still_a_quote_and_is_stored_as_the_model_wrote_it():
     # Bug: a PDF chunk carries markdown (`**`, `_x_`) and maths italics; the model quotes the plain words and the
     # claim was dropped as "not in the chunk".

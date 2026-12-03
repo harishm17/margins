@@ -1,0 +1,208 @@
+{
+ "retrieval": {
+  "by_k": {
+   "8": {
+    "all": {
+     "n": 76,
+     "hits": 74,
+     "hit_rate": 0.9736842105263158,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 1.945945945945946
+    },
+    "first": {
+     "n": 38,
+     "hits": 38,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 1.6842105263157894
+    },
+    "followup": {
+     "n": 38,
+     "hits": 36,
+     "hit_rate": 0.9473684210526315,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.2222222222222223
+    },
+    "followup:bare": {
+     "n": 8,
+     "hits": 7,
+     "hit_rate": 0.875,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 3.2857142857142856
+    },
+    "followup:leaning": {
+     "n": 22,
+     "hits": 21,
+     "hit_rate": 0.9545454545454546,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 1.7619047619047619
+    },
+    "followup:standalone": {
+     "n": 7,
+     "hits": 7,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.142857142857143
+    },
+    "followup:contrast": {
+     "n": 1,
+     "hits": 1,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 5.0
+    }
+   },
+   "12": {
+    "all": {
+     "n": 76,
+     "hits": 76,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.223684210526316
+    },
+    "first": {
+     "n": 38,
+     "hits": 38,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 1.6842105263157894
+    },
+    "followup": {
+     "n": 38,
+     "hits": 38,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.763157894736842
+    },
+    "followup:bare": {
+     "n": 8,
+     "hits": 8,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 4.25
+    },
+    "followup:leaning": {
+     "n": 22,
+     "hits": 22,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.3181818181818183
+    },
+    "followup:standalone": {
+     "n": 7,
+     "hits": 7,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.142857142857143
+    },
+    "followup:contrast": {
+     "n": 1,
+     "hits": 1,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 5.0
+    }
+   },
+   "20": {
+    "all": {
+     "n": 76,
+     "hits": 76,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.3421052631578947
+    },
+    "first": {
+     "n": 38,
+     "hits": 38,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 1.6842105263157894
+    },
+    "followup": {
+     "n": 38,
+     "hits": 38,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 3.0
+    },
+    "followup:bare": {
+     "n": 8,
+     "hits": 8,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 5.125
+    },
+    "followup:leaning": {
+     "n": 22,
+     "hits": 22,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.409090909090909
+    },
+    "followup:standalone": {
+     "n": 7,
+     "hits": 7,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 2.142857142857143
+    },
+    "followup:contrast": {
+     "n": 1,
+     "hits": 1,
+     "hit_rate": 1.0,
+     "empty": 0,
+     "empty_rate": 0.0,
+     "mean_first_rank": 5.0
+    }
+   }
+  }
+ },
+ "pick": {
+  "k": 12,
+  "reason": "76 of 76 turns hit at 12, against 76 at today's 12"
+ },
+ "run": {
+  "label": "a4",
+  "date": "2026-12-03",
+  "today": 12,
+  "pairs": 38,
+  "commit": "9b8f85a7",
+  "dirty": true,
+  "ks": [
+   8,
+   12,
+   20
+  ],
+  "answer_ks": [],
+  "answer_model": null,
+  "mock": false,
+  "prompts": {
+   "PROMPTS_V2": "",
+   "areas": {
+    "ask": "v2"
+   },
+   "revision": "v2"
+  },
+  "cost_usd": 0
+ }
+}

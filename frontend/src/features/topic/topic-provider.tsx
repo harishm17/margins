@@ -13,7 +13,7 @@ import { useAiStatus } from '@/features/ai/ai-status'
 import { useJobPolling } from '@/features/jobs/use-job-polling'
 import { autoStartDecision, autoStartRequest, prefetchRequest } from './auto-start'
 import { KIND_COPY } from './copy'
-import { CONTENT_KINDS, CONTENT_TYPE_BY_KIND, KIND_BY_CONTENT_TYPE, PREPARATION_TYPES, type ContentKind } from './types'
+import { CONTENT_KINDS, CONTENT_TYPE_BY_KIND, KIND_BY_CONTENT_TYPE, PREPARATION_TYPES, runningByKind, type ContentKind } from './types'
 import type { GenerateMode } from './generate-preferences'
 import { noticeForCode, type GenerationNotice } from './notice'
 import { useTopicView } from './use-topic-view'
@@ -23,6 +23,8 @@ export type { GenerationNotice } from './notice'
 
 export type RunningJob = {
   jobId: string
+  /** The content type the job writes (section_notes, concepts, ...). */
+  contentType: string
   job: NormalizedJob | null
   /** Epoch ms the work started, for the elapsed time. */
   since: number
@@ -35,6 +37,10 @@ export type RunningJob = {
 type TopicContextValue = {
   topicId: string
   courseId: string
+  /**
+   * The job of each kind that is running, or has finished and waits for its content to arrive. A topic's jobs run side by
+   * side, so each kind has its own entry (see `runningByKind`); the concepts and warm-up jobs show as the notes being prepared.
+   */
   running: Partial<Record<ContentKind, RunningJob>>
   /** A failure to start a job (AI unavailable, daily budget) by kind. */
   startError: Partial<Record<ContentKind, GenerationNotice>>
@@ -160,8 +166,8 @@ const JOB_TIMEOUT_MS = 180_000
 type ProviderProps = {
   topicId: string
   courseId: string
-  /** Changes when any content is rewritten (the refresh has landed). */
-  contentVersion: string
+  /** By content type, changes when that content is rewritten (its refresh has landed). */
+  contentVersions: Record<string, string>
   /** Failures the server found for kinds that still have no content. */
   initialFailures: Partial<Record<ContentKind, GenerationNotice>>
   /** Whether the topic has notes when the page is rendered. */
@@ -175,19 +181,21 @@ type ProviderProps = {
  * Everything on the topic page that outlives a view: background generation (started here or
  * found running after a refresh), its failures, and the keyboard lock for the quiz.
  *
- * Content is written on demand. Opening a topic with no notes starts them (one job, once: a
+ * Content is written on demand. Opening a topic with no notes starts its preparation (one job, once: a
  * refresh finds the job that is already running, and the server allows one job per topic and
- * type); the AI service then queues the other types one after another, and this provider follows
- * each of those jobs as it appears.
+ * type); the AI service then queues every type whose inputs are ready (ai-service/app/services/generation_chain.py),
+ * so a topic's jobs run side by side, and this provider follows each of them as it appears. It keeps one entry per
+ * content type, so jobs running together never replace one another.
  *
  * A running job is followed with the shared poller. When it completes the page is refreshed
- * (the content is read on the server) and a quiet toast says it is ready; the "generating"
- * state stays up until the new content has arrived, so the view never flashes empty.
+ * (the content is read on the server) and a quiet toast says it is ready; the job's "generating"
+ * state stays up until its own content has arrived (that type's version changed, whatever its siblings are
+ * doing), so the view never flashes empty.
  */
 export function TopicProvider({
   topicId,
   courseId,
-  contentVersion,
+  contentVersions,
   initialFailures,
   notesPresent,
   next,
@@ -202,7 +210,9 @@ export function TopicProvider({
   React.useEffect(() => {
     viewRef.current = view
   })
-  const [running, setRunning] = React.useState<TopicContextValue['running']>({})
+  // Every job of the topic that is running or has just finished, by the content type it writes.
+  const [jobs, setJobs] = React.useState<Record<string, RunningJob>>({})
+  const running = React.useMemo(() => runningByKind(jobs), [jobs])
   const [startError, setStartError] = React.useState<TopicContextValue['startError']>({})
   const [localFailure, setLocalFailure] = React.useState<TopicContextValue['failure']>({})
   const [starting, setStarting] = React.useState<TopicContextValue['starting']>({})
@@ -230,7 +240,7 @@ export function TopicProvider({
   useShellAttempt(attempt !== null)
   const tracked = React.useRef(new Set<string>())
   // Opening a topic with no notes (and no failed attempt to retry by hand) starts its preparation once:
-  // concepts, then the rest of the chain, notes among it.
+  // concepts, then every other type as its inputs become ready.
   const [preparingNotes, setPreparingNotes] = React.useState(!notesPresent && !initialFailures.notes)
   const [activeChecked, setActiveChecked] = React.useState(false)
   const autoStarted = React.useRef(false)
@@ -246,44 +256,42 @@ export function TopicProvider({
     return merged
   }, [localFailure, initialFailures, dismissed])
 
+  // Follows one job, keeping its own entry in `jobs` under the content type it writes.
   const track = React.useCallback(
-    (jobId: string, kind: ContentKind, since: number, quiet = false, preparation = false) => {
+    (jobId: string, contentType: string, since: number, quiet = false) => {
       if (tracked.current.has(jobId)) return
       tracked.current.add(jobId)
-      setRunning((current) => ({ ...current, [kind]: { jobId, job: null, since, timedOut: false, done: false } }))
+      const preparation = PREPARATION_TYPES.includes(contentType)
+      const kind = preparation ? 'notes' : KIND_BY_CONTENT_TYPE[contentType]
+      if (!kind) return
+      const update = (change: (entry: RunningJob) => RunningJob) =>
+        setJobs((current) => (current[contentType]?.jobId === jobId ? { ...current, [contentType]: change(current[contentType]) } : current))
+      setJobs((current) => ({ ...current, [contentType]: { jobId, contentType, job: null, since, timedOut: false, done: false } }))
 
-      void pollJob(jobId, (job) => {
-        setRunning((current) =>
-          current[kind]?.jobId === jobId ? { ...current, [kind]: { ...current[kind]!, job } } : current
-        )
-      }).then((result) => {
+      void pollJob(jobId, (job) => update((entry) => ({ ...entry, job }))).then((result) => {
         if (result.state === 'cancelled') return
         if (result.state === 'completed') {
-          setRunning((current) =>
-            current[kind]?.jobId === jobId ? { ...current, [kind]: { ...current[kind]!, done: true } } : current
-          )
-          if (kind === 'notes') trackEvent('notes_generated')
+          update((entry) => ({ ...entry, done: true }))
+          if (kind === 'notes' && !preparation) trackEvent('notes_generated')
           if (!quiet && !preparation) toast.success(KIND_COPY[kind].ready)
-          // The AI service has already created the job for the next type, if it queues one.
+          // The AI service has already created the jobs that this one's content made ready, if any.
           void syncActiveRef.current(true)
           React.startTransition(() => router.refresh())
           return
         }
         if (result.state === 'timeout') {
-          setRunning((current) =>
-            current[kind]?.jobId === jobId ? { ...current, [kind]: { ...current[kind]!, timedOut: true } } : current
-          )
+          update((entry) => ({ ...entry, timedOut: true }))
           return
         }
         // Failed.
-        setRunning((current) => {
-          if (current[kind]?.jobId !== jobId) return current
+        setJobs((current) => {
+          if (current[contentType]?.jobId !== jobId) return current
           const next = { ...current }
-          delete next[kind]
+          delete next[contentType]
           return next
         })
         if (preparation) {
-          // Concepts and the warm-up are extras: the AI service goes on to write the notes.
+          // Concepts and the warm-up are extras: the AI service goes on to the types that follow them.
           void syncActiveRef.current(true)
           return
         }
@@ -299,20 +307,17 @@ export function TopicProvider({
     [pollJob, router, report]
   )
 
-  // Follow this topic's jobs that are running on the server: ones started before this page
-  // loaded, and (quietly) the next type in the chain after a job finishes.
+  // Follow every one of this topic's jobs that is running on the server: ones started before this page
+  // loaded, and (quietly) the ones queued when a job finishes (several at once, when its content made them ready).
   const syncActive = React.useCallback(
     async (quiet: boolean, signal?: AbortSignal) => {
-      const jobs = await fetchActiveJobs({ projectId: courseId, jobTypes: ['generate_content'] }, signal)
-      for (const job of jobs) {
+      const active = await fetchActiveJobs({ projectId: courseId, jobTypes: ['generate_content'] }, signal)
+      for (const job of active) {
         const targetKey = typeof job.raw.targetKey === 'string' ? job.raw.targetKey : null
         const target = parseContentTarget(targetKey)
         if (!target || target.topicId !== topicId) continue
-        const preparation = PREPARATION_TYPES.includes(target.contentType)
-        const kind = preparation ? 'notes' : KIND_BY_CONTENT_TYPE[target.contentType]
-        if (!kind) continue
         const startedAt = Date.parse(String(job.raw.startedAt ?? job.raw.createdAt ?? ''))
-        track(job.id, kind, Number.isFinite(startedAt) ? startedAt : Date.now(), quiet, preparation)
+        track(job.id, target.contentType, Number.isFinite(startedAt) ? startedAt : Date.now(), quiet)
       }
     },
     [courseId, topicId, track]
@@ -332,23 +337,34 @@ export function TopicProvider({
     return () => controller.abort()
   }, [syncActive])
 
-  // Fresh content has arrived: stop showing the finished jobs.
+  // A type's fresh content has arrived: stop showing its job, finished or given up on by the poller (a job that waited
+  // for the AI past the poll's limit finishes unwatched). The other types' jobs stay up until their own content arrives.
+  const seenVersions = React.useRef(contentVersions)
   React.useEffect(() => {
-    setRunning((current) => {
-      const entries = Object.entries(current).filter(([, value]) => !value?.done)
-      return entries.length === Object.keys(current).length ? current : (Object.fromEntries(entries) as typeof current)
+    const before = seenVersions.current
+    seenVersions.current = contentVersions
+    setJobs((current) => {
+      const kept = Object.entries(current).filter(
+        ([type, entry]) => !((entry.done || entry.timedOut) && contentVersions[type] !== before[type])
+      )
+      return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept)
     })
-  }, [contentVersion])
+  }, [contentVersions])
 
   // If the refresh never lands (offline, say), do not stay on "Done" forever.
+  // The timer restarts only when the set of finished jobs changes, not on every progress update of the running ones.
+  const finishedJobs = Object.values(jobs)
+    .filter((entry) => entry.done)
+    .map((entry) => entry.jobId)
+    .sort()
+    .join(',')
   React.useEffect(() => {
-    const finished = Object.values(running).some((value) => value?.done)
-    if (!finished) return
+    if (!finishedJobs) return
     const timer = setTimeout(() => {
-      setRunning((current) => Object.fromEntries(Object.entries(current).filter(([, value]) => !value?.done)))
+      setJobs((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.done)))
     }, 6000)
     return () => clearTimeout(timer)
-  }, [running])
+  }, [finishedJobs])
 
   const generate = React.useCallback<TopicContextValue['generate']>(
     async (kind, mode, preferences, contentType = CONTENT_TYPE_BY_KIND[kind]) => {
@@ -364,7 +380,7 @@ export function TopicProvider({
         })
         // The server may start a later type than the one asked for (a topic that has its concepts already).
         const started = response.contentType ?? contentType
-        if (response.jobId) track(response.jobId, kind, Date.now(), false, PREPARATION_TYPES.includes(started))
+        if (response.jobId) track(response.jobId, started, Date.now(), false)
         // Nothing was started because the content is already there: show it.
         else React.startTransition(() => router.refresh())
         return true
@@ -383,7 +399,7 @@ export function TopicProvider({
   // set that was written before the page loaded still shows up.
   const namedJob = useSearchParams().get('job')
   React.useEffect(() => {
-    if (namedJob) track(namedJob, 'quiz', Date.now(), true)
+    if (namedJob) track(namedJob, CONTENT_TYPE_BY_KIND.quiz, Date.now(), true)
   }, [namedJob, track])
 
   const generateReview = React.useCallback<TopicContextValue['generateReview']>(async () => {
@@ -394,7 +410,7 @@ export function TopicProvider({
     setDismissed((current) => [...current.filter((item) => item !== kind), kind])
     try {
       const response = await apiFetch<{ jobId: string | null }>(`/api/topics/${topicId}/fresh-review`, { method: 'POST' })
-      if (response.jobId) track(response.jobId, kind, Date.now())
+      if (response.jobId) track(response.jobId, CONTENT_TYPE_BY_KIND[kind], Date.now())
       else React.startTransition(() => router.refresh())
       return true
     } catch (error) {
@@ -407,7 +423,8 @@ export function TopicProvider({
   }, [topicId, track, router, report])
 
   // Start the preparation of a topic that has no notes, once the jobs already running have been found.
-  const notesRunning = !!running.notes
+  // A preparation job that has just finished counts too, until the jobs it made ready are found.
+  const notesRunning = !!(jobs[CONTENT_TYPE_BY_KIND.notes] ?? PREPARATION_TYPES.map((type) => jobs[type]).find(Boolean))
   React.useEffect(() => {
     const decision = autoStartDecision({
       preparing: preparingNotes,

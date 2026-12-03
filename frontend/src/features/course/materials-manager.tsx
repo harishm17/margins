@@ -62,7 +62,11 @@ import {
   ACCEPT_ATTRIBUTE,
   CATEGORY_LABELS,
   fileProblem,
+  imageReadLabel,
+  imageReadProgress,
+  pagesNotReadNote,
   problemMessage,
+  scanHint,
 } from './summary'
 import { useAiStatus } from '@/features/ai/ai-status'
 import { fillResetTime } from '@/lib/budget/copy'
@@ -167,6 +171,8 @@ const PIPELINE = [
 ] as const
 
 function pipelineIndex(stage: string | null | undefined, jobType?: string): number {
+  // Reading pages from images is part of the chunking step: it reports its count in the stage ("reading_images:3/40").
+  if (imageReadProgress(stage)) return 1
   const found = PIPELINE.findIndex((item) => item.stage === stage)
   if (found >= 0) return found
   return jobType === 'chunk_material' ? 1 : 0
@@ -181,20 +187,20 @@ function PipelineStatus({
   index,
   since,
   typicalSeconds,
-  pendingLabel,
+  label,
 }: {
   index: number
   since: string | number
   typicalSeconds: number | null
-  /** Replaces the phase word (waiting for the worker to pick the file up). */
-  pendingLabel?: string
+  /** Replaces the phase word (waiting for the worker to pick the file up, or reading pages from images with a count). */
+  label?: string
 }) {
   const elapsed = useElapsed(since, true)
   const current = PIPELINE[index]
   return (
     <div aria-live="polite" className="min-h-[38px]">
       <StatusText icon={<Spinner className="text-accent" />}>
-        {pendingLabel ?? current.label}
+        {label ?? current.label}
         <span className="text-fg-3">{`, step ${index + 1} of ${PIPELINE.length}`}</span>
       </StatusText>
       <div className="mt-0.5 flex h-4 items-center gap-2 text-caption font-normal text-fg-3">
@@ -378,6 +384,9 @@ function ServerRow({
 
   const stage = live?.stage ?? row.job?.stage ?? null
   const queued = live?.status === 'queued'
+  const unreadNote = pagesNotReadNote(row.pagesNotRead)
+  const imageRead = imageReadProgress(stage)
+  const statusLabel = queued ? stageLabel(stage, 'queued') : imageRead ? imageReadLabel(imageRead) : undefined
 
   let status: React.ReactNode
   if (row.status === 'processing') {
@@ -386,7 +395,7 @@ function ServerRow({
         index={pipelineIndex(stage, row.job?.jobType)}
         since={row.uploadedAt}
         typicalSeconds={typicalSeconds}
-        pendingLabel={queued ? stageLabel(stage, 'queued') : undefined}
+        label={statusLabel}
       />
     )
   } else if (row.status === 'ready' && row.examAnalysisFailure && role === 'exam') {
@@ -394,8 +403,9 @@ function ServerRow({
   } else if (row.status === 'ready') {
     status = (
       // The height of a file being read (two lines), with the word centred in it, so it sits on the row's middle line.
-      <div className="flex min-h-[38px] items-center">
+      <div className="flex min-h-[38px] flex-col justify-center">
         <StatusText icon={READY_ICON} tone="accent">Ready</StatusText>
+        {unreadNote ? <p className="text-caption font-normal text-fg-3">{unreadNote}</p> : null}
       </div>
     )
   } else if (row.status === 'unusable') {
@@ -609,10 +619,14 @@ type MaterialsManagerProps = {
   courseId: string
   maxUploadMb: number
   materials: MaterialRow[]
+  /** Pages without text are read from their images (the hint stops saying scans fail). */
+  readsScans?: boolean
   /** "page" draws the title and the empty state; "inline" is the setup guide's step. */
   variant?: 'page' | 'inline'
   /** Shown between the title and the uploader (topic finding banners). */
   banner?: React.ReactNode
+  /** Under the title: who made the material, on a sample course. */
+  credit?: React.ReactNode
   /** How long a file usually takes to be read (seconds), from finished jobs; null when unknown. */
   typicalReadSeconds?: number | null
 }
@@ -625,8 +639,10 @@ export function MaterialsManager({
   courseId,
   maxUploadMb,
   materials,
+  readsScans = false,
   variant = 'page',
   banner,
+  credit,
   typicalReadSeconds = null,
 }: MaterialsManagerProps) {
   const router = useRouter()
@@ -677,7 +693,7 @@ export function MaterialsManager({
   )
 
   /** Starts one file; the promise says whether it reached the server (for the count of files uploaded). */
-  function startUpload(file: File, category: Category = chosenCategory): Promise<boolean> {
+  function startUpload(file: File, category: Category = chosenCategory, position = 0): Promise<boolean> {
     const key = newUploadKey()
     const problem = fileProblem(file, maxUploadMb)
     if (problem) {
@@ -696,6 +712,7 @@ export function MaterialsManager({
       projectId: courseId,
       category,
       file,
+      position,
       maxUploadMb,
       signal: abort.signal,
       onProgress: (percent) => patchUpload(key, { percent }),
@@ -715,9 +732,11 @@ export function MaterialsManager({
   /** Uploads the files and reports how many arrived (a number only, never a name). */
   function uploadAll(files: File[], afterEach?: (file: File, arrived: boolean) => void, category?: Category) {
     setNotice(null)
+    // The files upload side by side, so each says where in the batch it was chosen, after the files the course has.
+    const base = knownFiles().length
     void Promise.all(
-      files.map((file) =>
-        startUpload(file, category).then((arrived) => {
+      files.map((file, index) =>
+        startUpload(file, category, base + index).then((arrived) => {
           afterEach?.(file, arrived)
           return arrived
         })
@@ -878,6 +897,7 @@ export function MaterialsManager({
           description="Lecture notes, a syllabus, past exams and book chapters for this course."
         />
       )}
+      {credit}
       <div
         onDragEnter={(event) => {
           event.preventDefault()
@@ -934,7 +954,7 @@ export function MaterialsManager({
           Choose files
         </Button>
         <p className="text-small text-fg-2">
-          PDF, DOCX, PPTX or DOC, up to {maxUploadMb} MB each. PDFs need selectable text. Scans can&apos;t be read.
+          PDF, DOCX, PPTX or DOC, up to {maxUploadMb} MB each. {scanHint(readsScans)}
         </p>
         <input
           ref={inputRef}

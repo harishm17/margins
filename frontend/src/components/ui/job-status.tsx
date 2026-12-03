@@ -33,6 +33,8 @@ export function stageLabel(stage: string | null | undefined, status?: string, at
     if (stage === 'waiting_for_ai') return STAGE_LABELS.waiting_for_ai
     return attemptCount && attemptCount > 0 ? STAGE_LABELS.retrying : STAGE_LABELS.pending
   }
+  // Pages read from their images report a count after the colon ("reading_images:3/40"); the file's row shows it.
+  if (stage?.startsWith('reading_images:')) return 'Reading pages from images'
   return (stage && STAGE_LABELS[stage]) || 'Working on it'
 }
 

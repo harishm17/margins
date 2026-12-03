@@ -3,12 +3,15 @@
  * ai-service/app/prompt_revision.py.
  *
  * `PROMPTS_V2` is a comma-separated list of areas, or "all". Empty (the default) keeps every area on its
- * v1 prompts. It is a server-only variable (no NEXT_PUBLIC_ prefix), so it is never in the browser bundle.
+ * v1 prompts. Only the areas that have not finished their switch are left: voice here, ingest in the AI service. It is a server-only variable (no NEXT_PUBLIC_ prefix), so it is never in the browser bundle.
  * A name that is not an area stops the server at start (instrumentation.ts), so a misspelt area is not silently left on v1.
  * Once an area has run on v2 in production, its v1 text and this check are deleted.
  */
 
-export const PROMPT_AREAS = ['generation', 'support', 'tutor', 'grading', 'ask', 'ingest', 'voice'] as const
+export const PROMPT_AREAS = ['ingest', 'voice'] as const
+// Retired 2026-12-03 (generation, support, tutor and ask run on v2 only, grading on v1 only): still accepted, and ignored,
+// so production's PROMPTS_V2 can name them. Remove once that variable no longer lists them.
+const RETIRED_PROMPT_AREAS = ['generation', 'support', 'tutor', 'grading', 'ask'] as const
 export type PromptArea = (typeof PROMPT_AREAS)[number]
 
 /** `raw` is the variable's value; it defaults to the server's environment. */
@@ -25,7 +28,7 @@ export function promptsV2(area: PromptArea, raw: string | undefined = process.en
 
 /** Throws when the variable lists a name that is neither an area nor "all" (a misspelt area used to be ignored). */
 export function checkPromptAreas(raw: string | undefined = process.env.PROMPTS_V2): void {
-  const known = new Set<string>(['all', ...PROMPT_AREAS])
+  const known = new Set<string>(['all', ...PROMPT_AREAS, ...RETIRED_PROMPT_AREAS])
   const unknown = (raw ?? '')
     .split(',')
     .map((part) => part.trim().toLowerCase())

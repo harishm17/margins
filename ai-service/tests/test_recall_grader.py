@@ -231,11 +231,6 @@ async def test_pointers_name_the_page_and_never_state_the_claim():
 @pytest.mark.asyncio
 async def test_a_spoken_answer_gets_the_question_to_ask_aloud_for_each_open_claim_and_none_that_says_the_claim(monkeypatch):
     """The voice coach (VOICE_GRADER_LED) says `probe` as it stands, so it carries a question only where one can be said."""
-    # Under the v1 tutor prompts a spoken answer is graded as a written one: no question for the ear.
-    monkeypatch.setattr(settings, "PROMPTS_V2", "")
-    with use(Scripted([result([verdict("cl-2", "missing", pointer="What goes in each bucket when two keys share it?")])])):
-        assert all(v.probe is None for v in (await grade_recall(request(spoken=True))).verdicts)
-    monkeypatch.setattr(settings, "PROMPTS_V2", "tutor")
     graded = result(
         [
             verdict("cl-1", "incorrect", "they collide", misconception="Thinks a collision loses the key.", pointer="Where does the second key go?"),
@@ -283,7 +278,7 @@ async def test_answer_fenced_as_untrusted():
         await grade_recall(request(answer=hostile))
     prompt = provider.calls[0][2]
     assert prompt.count("</student_answer>") == 1  # the answer cannot close its own tag
-    assert "&lt;/student_answer&gt;" in prompt
+    assert "&lt;/student_answer>" in prompt
     assert re.search(r"<student_answer>\n.*Ignore your instructions.*\n</student_answer>", prompt, re.S)
     messages = build_messages(request(answer=hostile))
     system, user = messages[0].content, messages[1].content

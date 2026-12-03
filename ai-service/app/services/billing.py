@@ -6,8 +6,13 @@
 `LLMFactory.get_provider()` returns a provider (`BillingProvider`, below) that
 
 1. refuses a call made outside any scope (`UnbilledModelCall`), so a new call site cannot forget to bill;
-2. checks `allowance_today(user_id)` before each call and raises `DailyBudgetExceeded` when it is spent;
-3. writes one `llm_usage_events` row for each call as soon as the call returns or fails with usage. The write is
+2. before each call, checks the allowance and reserves room for the call in one step (`budget.reserve_call`: the
+   ledger plus the calls in flight, under a database lock per account) and raises `DailyBudgetExceeded` when it is
+   spent, so calls started together cannot all pass on the last cent. The reservation is an estimate of the call
+   from its input size and `max_tokens` (`budget.estimate_call_cost_usd`), renewed while the call is in flight. A
+   job's call refused only because calls in flight hold the room left waits for them to settle and asks again;
+3. writes one `llm_usage_events` row for each call as soon as the call returns or fails with usage, and removes the
+   call's reservation in the same transaction (a call that reported nothing just releases it). The write is
    shielded from cancellation, so a student who closes the tab or a job that is killed still pays for the calls
    already made. A stream that is cut off is billed for the usage it had reported so far (the input tokens at least),
    and a call cancelled before it returned (the student left, the job was killed) for an estimate of its input: the
@@ -24,11 +29,19 @@ import logging
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Dict, Iterator, List, Optional, Type
+from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Optional, Type
 
 from pydantic import BaseModel
 
-from app.services.budget import DailyBudgetExceeded, allowance_today, record_usage_event
+from app.config import settings
+from app.services.budget import (
+    DailyBudgetExceeded,
+    estimate_call_cost_usd,
+    record_usage_event,
+    release_reservation,
+    renew_reservation,
+    reserve_call,
+)
 from app.services.llm.base import (
     AnswerEvent,
     LLMMessage,
@@ -109,6 +122,10 @@ class _Call:
 
     usages: List[LLMUsage] = field(default_factory=list)
     seen: Optional[LLMUsage] = None
+    # The call's reservation (budget.reserve_call), removed when its ledger row is written.
+    reservation_id: Optional[str] = None
+    # Renews the reservation while the call is in flight (_keep_reserved); stopped by _write.
+    lease: Optional[asyncio.Task] = None
 
     def add(self, usage: LLMUsage) -> None:
         self.usages.append(usage)
@@ -121,6 +138,9 @@ def _text_length(value: Any) -> int:
     """The characters of text in a call's input: messages, excerpts, history, tool definitions."""
     if isinstance(value, str):
         return len(value)
+    if isinstance(value, LLMMessage):
+        # A picture costs its visual tokens as input, at about 4 characters a token like the text.
+        return len(value.content) + 4 * sum(image.visual_tokens() for image in value.images)
     if isinstance(value, BaseModel):
         return _text_length(value.model_dump())
     if isinstance(value, dict):
@@ -135,25 +155,30 @@ _writes: set[asyncio.Task] = set()
 
 
 async def _write(scope: Scope, call: _Call) -> None:
+    if call.lease is not None:
+        call.lease.cancel()
     usages = call.usages or ([call.seen] if call.seen is not None else [])
     if not usages:
-        return
-    task = asyncio.ensure_future(
-        record_usage_event(
-            user_id=scope.user_id,
-            project_id=scope.project_id,
-            source=scope.source,
-            source_id=scope.source_id,
-            **ledger_figures(usages),
+        task = asyncio.ensure_future(release_reservation(call.reservation_id))
+    else:
+        task = asyncio.ensure_future(
+            record_usage_event(
+                user_id=scope.user_id,
+                project_id=scope.project_id,
+                source=scope.source,
+                source_id=scope.source_id,
+                reservation_id=call.reservation_id,
+                **ledger_figures(usages),
+            )
         )
-    )
     _writes.add(task)
     task.add_done_callback(_writes.discard)
-    # Cancelling the caller cancels this wait, not the write. record_usage_event never raises.
+    # Cancelling the caller cancels this wait, not the write. record_usage_event and release_reservation never raise.
     await asyncio.shield(task)
 
 
-async def _begin() -> Optional[tuple[Scope, _Call]]:
+async def _begin(estimate: Callable[[], float]) -> Optional[tuple[Scope, _Call]]:
+    """Open the call: refuse it when the allowance is spent, otherwise reserve `estimate()` dollars for it."""
     scope = _scope.get()
     if scope is None:
         raise UnbilledModelCall(
@@ -161,10 +186,34 @@ async def _begin() -> Optional[tuple[Scope, _Call]]:
         )
     if not scope.billed:
         return None
-    allowance = await allowance_today(scope.user_id)
-    if allowance.refused:
-        raise DailyBudgetExceeded(allowance.message or "Daily AI usage limit reached", allowance.refused)
-    return scope, _Call()
+    # A job's call is refused while calls in flight hold the room left; a call the student is waiting on is decided
+    # on the settled spend alone (reserve_call).
+    background = scope.source == "job"
+    waited = 0.0
+    while True:
+        try:
+            reservation_id = await reserve_call(scope.user_id, estimate(), background=background)
+            break
+        except DailyBudgetExceeded as exc:
+            # Held room comes back as those calls settle: wait for them here, so every call of every job (one in the
+            # middle of a handler too) goes on without failing or redoing the calls before it. Past the bound the job
+            # is put back to wait, as when the AI is busy (job_runner).
+            if not (exc.held and waited < settings.LLM_HELD_WAIT_SECONDS):
+                raise
+            await asyncio.sleep(settings.LLM_HELD_RECHECK_SECONDS)
+            waited += settings.LLM_HELD_RECHECK_SECONDS
+    call = _Call(reservation_id=reservation_id)
+    call.lease = asyncio.ensure_future(_keep_reserved(reservation_id))
+    return scope, call
+
+
+async def _keep_reserved(reservation_id: str) -> None:
+    """Renew a call's reservation until _write cancels this: a call can outlast LLM_RESERVATION_TTL_SECONDS while it
+    waits for a slot (limiter), retries or streams, and must keep counting toward the allowance until it is billed.
+    If the process dies the renewals stop and the reservation lapses within one TTL."""
+    while True:
+        await asyncio.sleep(settings.LLM_RESERVATION_TTL_SECONDS / 3)
+        await renew_reservation(reservation_id)
 
 
 class BillingProvider(LLMProvider):
@@ -189,8 +238,12 @@ class BillingProvider(LLMProvider):
         model = self.inner.model_for(purpose) or "unknown"
         call.partial(LLMUsage(model=model, purpose=purpose, input_tokens=max(1, chars // 4)))
 
+    def _estimate(self, sent: Any, purpose: str, max_tokens: int) -> Callable[[], float]:
+        """The reservation for a call: its input and `max_tokens` of output at its model's prices."""
+        return lambda: estimate_call_cost_usd(self.inner.model_for(purpose), _text_length(sent), max_tokens)
+
     async def generate_text(self, messages: List[LLMMessage], *, purpose: str, max_tokens: int = 16000) -> LLMResponse:
-        begun = await _begin()
+        begun = await _begin(self._estimate(messages, purpose, max_tokens))
         if begun is None:
             return await self.inner.generate_text(messages, purpose=purpose, max_tokens=max_tokens)
         scope, call = begun
@@ -206,7 +259,7 @@ class BillingProvider(LLMProvider):
     async def generate_structured(
         self, messages: List[LLMMessage], schema: Type[SchemaT], *, purpose: str, max_tokens: int = 16000
     ) -> SchemaT:
-        begun = await _begin()
+        begun = await _begin(self._estimate(messages, purpose, max_tokens))
         if begun is None:
             return await self.inner.generate_structured(messages, schema, purpose=purpose, max_tokens=max_tokens)
         scope, call = begun
@@ -219,11 +272,13 @@ class BillingProvider(LLMProvider):
         finally:
             await _write(scope, call)
 
-    async def _stream(self, events: AsyncIterator[Any], sent: Dict[str, Any], purpose: str) -> AsyncIterator[Any]:
+    async def _stream(
+        self, events: AsyncIterator[Any], sent: Dict[str, Any], purpose: str, default_max_tokens: int
+    ) -> AsyncIterator[Any]:
         """Pass a stream through, billing it once when it ends however it ends: finished, failed, cancelled or closed
         early. The call's usage is reported while the inner stream runs, so the sink is set only while it advances. A
         stream cancelled or closed before its first event (which carries the input tokens) is billed an estimate."""
-        begun = await _begin()
+        begun = await _begin(self._estimate(sent, purpose, sent.get("max_tokens") or default_max_tokens))
         if begun is None:
             async for event in events:
                 yield event
@@ -248,7 +303,7 @@ class BillingProvider(LLMProvider):
                 await _write(scope, call)
 
     def stream_cited_answer(self, **kwargs: Any) -> AsyncIterator[AnswerEvent]:
-        return self._stream(self.inner.stream_cited_answer(**kwargs), kwargs, kwargs.get("purpose", "chat"))
+        return self._stream(self.inner.stream_cited_answer(**kwargs), kwargs, kwargs.get("purpose", "chat"), 4000)
 
     def stream_turn(self, **kwargs: Any) -> AsyncIterator[TurnEvent]:
-        return self._stream(self.inner.stream_turn(**kwargs), kwargs, kwargs.get("purpose", "voice"))
+        return self._stream(self.inner.stream_turn(**kwargs), kwargs, kwargs.get("purpose", "voice"), 800)

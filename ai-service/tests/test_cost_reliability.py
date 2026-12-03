@@ -58,7 +58,7 @@ class TestPromptCaching:
             block for message in params["messages"] for block in message["content"]
             if "cache_control" in block
         ]
-        assert len(marked) == 1 and marked[0]["text"].startswith("Topic: Bayes")
+        assert len(marked) == 1 and "Topic: Bayes" in marked[0]["text"]
         assert "cache_control" not in json.dumps(params["system"])
         # The task instructions come after the breakpoint, so they can change between calls.
         last = params["messages"][-1]["content"][-1]
@@ -154,9 +154,10 @@ async def course(db):
     return SimpleNamespace(user_id=user_id, project_id=project_id, topics=topic_ids)
 
 
-async def run_job(db, course, topic_id, content_type, **preferences):
+async def run_job(db, course, topic_id, content_type, max_attempts=3, **preferences):
     data = {"topicId": topic_id, "contentType": content_type, "preferences": preferences}
-    job_id = await seed_job(db, course.user_id, project_id=course.project_id, input_data=data)
+    job_id = await seed_job(db, course.user_id, project_id=course.project_id, input_data=data,
+                            max_attempts=max_attempts)
     payload = JobPayload(jobId=job_id, jobType="generate_content", data=data)
     return job_id, await jobs.generate_content_job(payload)
 
@@ -350,20 +351,19 @@ class TestConcurrencyLimit:
 
 
 class TestTopicSerialisation:
-    async def test_generation_jobs_for_one_topic_run_one_at_a_time_and_wait_for_an_extraction(self, db, course, generators):
+    async def test_generation_jobs_for_one_topic_overlap_and_the_extraction_excludes_them(self, db, course, generators):
         from app.services.locks import topic_lock
 
         generators.delay = 0.05
         topic = course.topics[0]
-        # Generation takes the topic's lock exclusive until PR 7's PARALLEL_TOPIC_JOBS: the quiz never starts before the
-        # notes it builds on, so three jobs for one topic run one at a time.
+        # Content jobs take the topic's lock shared, so jobs of one topic run side by side.
         await asyncio.gather(
             run_job(db, course, topic, "solved_examples"),
             run_job(db, course, topic, "interactive_examples"),
             run_job(db, course, topic, "topic_quiz"),
         )
         assert len(generators.calls) == 3
-        assert generators.max_active == 1
+        assert generators.max_active == 3
 
         # Concept extraction takes it exclusive: a generation job waits until it is done.
         generators.calls.clear()
@@ -374,14 +374,23 @@ class TestTopicSerialisation:
         await asyncio.wait_for(job, 5)
         assert len(generators.calls) == 1
 
+        # ...and an extraction waits for the content jobs that are running.
+        generators.calls.clear()
+        async with topic_lock(f"topic:{topic}", exclusive=False):
+            extraction = asyncio.create_task(run_job(db, course, topic, "concepts"))
+            await asyncio.sleep(0.6)
+            assert generators.calls == []
+        await asyncio.wait_for(extraction, 5)
+        assert [call[0] for call in generators.calls] == ["concepts"]
+
     async def test_a_failed_job_releases_the_topic(self, db, course, generators):
         topic = course.topics[0]
         generators.fail_with = RuntimeError("boom")
         with pytest.raises(HTTPException):
             await run_job(db, course, topic, "solved_examples")
         generators.fail_with = None
-        await run_job(db, course, topic, "topic_quiz")
-        assert generators.max_active == 1
+        async with asyncio.timeout(5):
+            await run_job(db, course, topic, "topic_quiz")  # an exclusive lock still held would time this out
 
 
 # ---- the generation chain ---------------------------------------------------------------------
@@ -407,21 +416,112 @@ async def finish_chain(db, course, dispatched, topic_id, content_type, **prefere
     return ran
 
 
+async def put_concept(db, course, topic_id):
+    await db.execute(
+        "INSERT INTO concepts (id, project_id, topic_id, name, summary, kind, order_index) "
+        "VALUES ($1, $2, $3, 'Mean', 'The average.', 'concept', 0)", new_id(), course.project_id, topic_id)
+
+
+def queued(dispatched):
+    return [(job["data"]["topicId"], job["data"]["contentType"]) for job in dispatched]
+
+
+def types_of(dispatched):
+    return [job["data"]["contentType"] for job in dispatched]
+
+
 class TestGenerationChain:
 
-    async def test_the_whole_chain_runs_in_order_and_stops(self, db, course, generators, dispatched):
+    async def test_concepts_queue_the_four_writers_and_the_quiz_waits_for_three_of_them(
+        self, db, course, generators, dispatched
+    ):
+        topic = course.topics[0]
+        await run_job(db, course, topic, "concepts", prepare_rest=True)
+        assert types_of(dispatched) == ["warmup", "section_notes", "solved_examples", "interactive_examples"]
+        # Every job of the run carries the run's id: the job that started it.
+        runs = {job["data"]["preferences"]["run_id"] for job in dispatched}
+        assert len(runs) == 1 and await db.fetchval("SELECT COUNT(*) FROM processing_jobs WHERE id = $1", runs.pop()) == 1
+
+        later = dispatched[:]
+        dispatched.clear()
+        for job in later[:3]:  # warm-up, notes, solved examples: the practice is still unwritten
+            await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        assert dispatched == []
+        job = later[3]
+        await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        assert types_of(dispatched) == ["topic_quiz"]
+        assert await stored_types(db, topic) == {"section_notes", "solved_examples", "interactive_examples"}
+
+    async def test_the_whole_graph_runs_and_stops(self, db, course, generators, dispatched):
         topic = course.topics[0]
         ran = await finish_chain(db, course, dispatched, topic, "concepts", prepare_rest=True)
 
-        assert [content_type for _, content_type in ran] == [
-            "concepts", "warmup", "section_notes", "solved_examples", "interactive_examples", "topic_quiz",
-        ]
+        assert sorted(content_type for _, content_type in ran) == sorted(
+            ["concepts", "warmup", "section_notes", "solved_examples", "interactive_examples", "topic_quiz"])
+        assert ran[-1][1] == "topic_quiz"
         assert {t for t, _ in ran} == {topic}  # prepare_rest stays on this topic
         assert await stored_types(db, topic) == {
             "section_notes", "solved_examples", "interactive_examples", "topic_quiz",
         }
-        assert generators.max_active == 1
 
+    async def test_a_run_that_starts_with_a_later_type_fans_out_at_once(self, db, course, generators, dispatched):
+        topic = course.topics[0]
+        await put_concept(db, course, topic)
+        await run_job(db, course, topic, "section_notes", prepare_rest=True)
+        assert types_of(dispatched) == ["warmup", "solved_examples", "interactive_examples"]
+
+    async def test_siblings_finishing_together_queue_the_quiz_once(self, db, course, generators, dispatched):
+        topic = course.topics[0]
+        await put_concept(db, course, topic)
+        generators.delay = 0.05  # all three writers are running when any one finishes
+        await asyncio.gather(
+            run_job(db, course, topic, "section_notes", prepare_rest=True),
+            run_job(db, course, topic, "solved_examples", prepare_rest=True),
+            run_job(db, course, topic, "interactive_examples", prepare_rest=True),
+        )
+        assert types_of(dispatched).count("topic_quiz") == 1
+        quiz = [job for job in dispatched if job["data"]["contentType"] == "topic_quiz"]
+        row = await db.fetchrow("SELECT status FROM processing_jobs WHERE id = $1", quiz[0]["job_id"])
+        assert row["status"] == "pending"
+
+    async def test_a_failed_required_type_is_not_queued_again_and_its_dependents_wait(
+        self, db, course, generators, dispatched
+    ):
+        topic = course.topics[0]
+        await put_concept(db, course, topic)
+        generators.fail_with = RuntimeError("model down")
+        with pytest.raises(HTTPException):
+            await run_job(db, course, topic, "section_notes", max_attempts=1, prepare_rest=True)
+        start = await db.fetchval(
+            "SELECT id FROM processing_jobs WHERE input_data->>'contentType' = 'section_notes' AND status = 'failed'")
+        generators.fail_with = None
+        # The failure was the run's own job: the other writers were queued when it started, nothing new now.
+        assert types_of(dispatched) == ["warmup", "solved_examples", "interactive_examples"]
+        later = dispatched[:]
+        dispatched.clear()
+        for job in later:
+            await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        # Notes failed in this run: a sibling finishing later does not queue them again or start the quiz.
+        assert dispatched == []
+        assert await stored_types(db, topic) == {"solved_examples", "interactive_examples"}
+        row = await db.fetchrow("SELECT status FROM processing_jobs WHERE id = $1", start)
+        assert row["status"] == "failed"
+
+    async def test_a_supporting_type_that_failed_does_not_hold_back_what_needs_it(
+        self, db, course, generators, dispatched
+    ):
+        topic = course.topics[0]
+        generators.fail_with = RuntimeError("model down")
+        with pytest.raises(HTTPException):
+            await run_job(db, course, topic, "concepts", max_attempts=1, prepare_rest=True)
+        generators.fail_with = None
+        assert types_of(dispatched) == ["warmup", "section_notes", "solved_examples", "interactive_examples"]
+
+    async def test_a_failure_that_will_be_retried_decides_nothing(self, db, course, generators, dispatched):
+        generators.fail_with = RuntimeError("model down")
+        with pytest.raises(HTTPException):
+            await run_job(db, course, course.topics[0], "concepts", prepare_rest=True)  # attempts left
+        assert dispatched == []
 
     async def test_types_with_a_job_in_flight_are_not_queued_twice(self, db, course, generators, dispatched):
         topic = course.topics[0]
@@ -429,8 +529,7 @@ class TestGenerationChain:
                        input_data={"topicId": topic, "contentType": "warmup"},
                        target_key=f"content:{topic}:warmup")
         await run_job(db, course, topic, "concepts", prepare_rest=True)
-        assert [job["data"]["contentType"] for job in dispatched] == ["section_notes"]
-
+        assert types_of(dispatched) == ["section_notes", "solved_examples", "interactive_examples"]
 
     async def test_the_chain_stops_when_the_daily_allowance_is_used_up(
         self, db, course, generators, dispatched, monkeypatch
@@ -438,12 +537,12 @@ class TestGenerationChain:
         monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
         topic = course.topics[0]
         queue = dict(user_id=course.user_id, project_id=course.project_id, topic_id=topic,
-                     preferences={"prepare_rest": True})
-        assert await generation_chain.continue_chain(**queue) is not None  # under budget: queued
+                     preferences={"prepare_rest": True}, job_id=new_id())
+        assert len(await generation_chain.continue_chain(**queue)) == 1  # under budget: queued
         assert len(dispatched) == 1
         await seed_usage(db, course.user_id, 2.0)
         dispatched.clear()
-        assert await generation_chain.continue_chain(**queue) is None
+        assert await generation_chain.continue_chain(**queue) == []
         assert dispatched == []
 
     async def test_prepare_all_goes_through_the_course_one_topic_at_a_time(
@@ -452,22 +551,56 @@ class TestGenerationChain:
         first = course.topics[0]
         ran = await finish_chain(db, course, dispatched, first, "concepts", prepare_all=True)
 
-        order = [(course.topics.index(t), c) for t, c in ran]
-        expected = [(i, c) for i in range(3) for c in
-                    ("concepts", "warmup", "section_notes", "solved_examples", "interactive_examples", "topic_quiz")]
-        assert order == expected
-        assert generators.max_active == 1  # one topic in flight, one job at a time
+        # Topic by topic: every job of a topic finishes before the next topic's concepts start.
+        topics = [course.topics.index(t) for t, _ in ran]
+        assert topics == sorted(topics) and set(topics) == {0, 1, 2}
+        for index in range(3):
+            assert [c for t, c in ran if t == course.topics[index]][0] == "concepts"
+            assert [c for t, c in ran if t == course.topics[index]][-1] == "topic_quiz"
 
+    async def test_prepare_all_waits_for_the_topic_to_settle_before_the_next(self, db, course, generators, dispatched):
+        first, second, _ = course.topics
+        await put_concept(db, course, first)
+        await run_job(db, course, first, "section_notes", prepare_all=True)
+        assert {t for t, _ in queued(dispatched)} == {first}
+        # The first topic's other writers are still in flight: finishing one does not start topic two.
+        job = dispatched.pop(0)
+        await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        assert {t for t, _ in queued(dispatched)} == {first}
+        while dispatched and all(t == first for t, _ in queued(dispatched)):
+            job = dispatched.pop(0)
+            await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        assert (second, "concepts") in queued(dispatched)
 
     async def test_prepare_all_skips_a_topic_that_cannot_be_generated(self, db, course, generators, dispatched):
+        first, second, _ = course.topics
+        await put_concept(db, course, first)
         generators.fail_with = NoSourceMaterialError("No source material")
         with pytest.raises(HTTPException) as raised:
-            await run_job(db, course, course.topics[0], "section_notes", prepare_all=True)
+            await run_job(db, course, first, "section_notes", prepare_all=True)
         assert raised.value.status_code == 400
+        # The other writers were queued when the run started; the topic is left alone once they have settled.
+        assert types_of(dispatched) == ["warmup", "solved_examples", "interactive_examples"]
+        for job in dispatched[:]:
+            dispatched.remove(job)
+            with pytest.raises(HTTPException):
+                await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
         # The run moves on to the second topic, starting with its concepts.
-        assert [(job["data"]["topicId"], job["data"]["contentType"]) for job in dispatched] == [
-            (course.topics[1], "concepts")
-        ]
+        assert queued(dispatched) == [(second, "concepts")]
+
+    async def test_prepare_all_stops_when_a_required_type_fails_for_another_reason(
+        self, db, course, generators, dispatched
+    ):
+        first = course.topics[0]
+        await put_concept(db, course, first)
+        generators.fail_with = RuntimeError("model down")
+        with pytest.raises(HTTPException):
+            await run_job(db, course, first, "section_notes", max_attempts=1, prepare_all=True)
+        generators.fail_with = None
+        for job in dispatched[:]:
+            dispatched.remove(job)
+            await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
+        assert dispatched == []  # no quiz, and no second topic
 
     async def test_a_failed_dispatch_marks_the_new_job_undelivered(self, db, course, generators, monkeypatch):
         async def broken(job_id, job_type, data):

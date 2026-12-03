@@ -389,3 +389,26 @@
   margin-inline: auto;
   text-align: center;
 }
+
+/* A figure of the student's own file (a picture, chart or diagram), shown at the place it sits in the text. */
+.md-figure {
+  display: block;
+  margin: 1.25em 0;
+}
+.md-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.md-figure-caption {
+  display: block;
+  margin-top: 0.5em;
+  font-size: 0.85em;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--fg-3);
+}

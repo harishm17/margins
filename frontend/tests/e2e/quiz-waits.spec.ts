@@ -2,12 +2,13 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { withPrisma } from './helpers/db'
+import { endStagedOutage, stageOutage } from './helpers/outage'
 import { applyScreenSize, shot, trueFalse, world } from './helpers/v31-sessions'
 import { addContent, addMaterial, createCourse, createEmptyCourse, signIn, ZONE } from './helpers/loop'
 
 // A topic quiz submitted while the AI is unavailable is stored, its short answers wait for the AI like
 // an exam's do, and it is graded and applied (mastery, review date, plan) once the AI is back.
-// The mock LLM fails like the real API when out of credit if an answer carries MOCK_LLM_FAIL.
+// The outage is staged (helpers/outage.ts): every model call fails as out of credit until the test ends it.
 
 // Each test signs in as its own account: the learning-loop specs share one, and a course made here would change what Home continues.
 test.use({ timezoneId: ZONE })
@@ -19,6 +20,7 @@ test.beforeEach(async ({ page }) => applyScreenSize(page))
 test.afterEach(async () => {
   // A test that held the grading job must not leave the gate shut for the next one.
   await rm(join(process.env.E2E_RUN_DIR || join(process.cwd(), '..', '.e2e'), 'hold', 'grade_quiz.hold'), { force: true })
+  endStagedOutage()
   await markAvailable()
 })
 
@@ -48,9 +50,9 @@ test('quiz: submitted during an outage, the answers are saved and graded once AI
   await expect(page.getByText('Question 1 of 2').locator('visible=true')).toBeVisible()
   await page.keyboard.press('t')
   await page.getByRole('button', { name: 'Next', exact: true }).click()
-  // The first grading call fails as out of credit; the next works (the outage is over).
-  const trigger = `MOCK_LLM_FAIL:LLM_CREDIT_EXHAUSTEDx1@quiz${Date.now()}`
-  await page.getByLabel('Your answer').locator('visible=true').fill(`Queue gives level order. ${trigger}`)
+  await page.getByLabel('Your answer').locator('visible=true').fill('Queue gives level order.')
+  // The provider runs out of credit: every grading call fails, as the real API's would, until the outage ends.
+  stageOutage('LLM_CREDIT_EXHAUSTED')
   await page.getByRole('button', { name: 'Submit quiz' }).click()
 
   // The honest waiting state, the one an exam shows.
@@ -83,8 +85,9 @@ test('quiz: submitted during an outage, the answers are saved and graded once AI
   await page.goto(`/courses/${courseId}/topics/${topic}?view=quiz`)
   await expect(page.getByRole('heading', { name: 'Your answers are saved' })).toBeVisible()
 
-  // The outage ends the natural way, as it does for a student: only the shared status clears, and the job's own recheck
+  // The outage ends the natural way, as it does for a student: the provider answers and the shared status clears, and the job's own recheck
   // lease and the reaper (5 s each in the e2e stack, JOB_AI_WAIT_RECHECK_SECONDS) bring the results back by themselves.
+  endStagedOutage()
   await markAvailable()
   await expect(page.getByRole('heading', { name: /of 3 points/ })).toBeVisible({ timeout: 150_000 })
 
@@ -211,8 +214,8 @@ test('AI down shows multiple choice results at once', async ({ page }) => {
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('radio', { name: 'True' }).click()
   await page.getByRole('button', { name: 'Next', exact: true }).click()
-  const trigger = `MOCK_LLM_FAIL:LLM_CREDIT_EXHAUSTEDx1@partial${Date.now()}`
-  await page.getByLabel('Your answer').locator('visible=true').fill(`Queue gives level order. ${trigger}`)
+  await page.getByLabel('Your answer').locator('visible=true').fill('Queue gives level order.')
+  stageOutage('LLM_CREDIT_EXHAUSTED')
   await page.getByRole('button', { name: 'Submit quiz' }).click()
 
   // The multiple choice results are shown at once, with what waits, and no overall score.
@@ -241,6 +244,7 @@ test('AI down shows multiple choice results at once', async ({ page }) => {
 
   // The outage ends: the short answer is graded and the full score appears; the rule items keep their one event each.
   const job = await withPrisma((prisma) => prisma.processingJob.findFirstOrThrow({ where: { jobType: 'grade_quiz', targetKey: `grade-quiz:${stored.submission.id}` } }))
+  endStagedOutage()
   await markAvailable()
   await rm(gate, { force: true })
   await writeFile(join(holdDir, `${job.id}.release`), '')

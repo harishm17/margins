@@ -1,5 +1,5 @@
-"""Student work is never scored 0 because the AI was down: the grader stops instead of guessing,
-the grading job waits for the AI without using its attempts, and the reaper sends it again once the
+"""Work is never lost or scored 0 because the AI was down: the grader stops instead of guessing, a
+job that uses the AI waits for it without using its attempts, and the reaper sends it again once the
 AI is available (or the allowance has reset)."""
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -12,6 +12,7 @@ from app.config import settings
 from app.main import app
 from app.models.jobs import JobPayload
 from app.services import ai_status, job_reaper
+from app.services import budget as budget_module
 from app.services.exam_grader import ExamGrader
 from app.services.job_runner import JobOutcome, job_handler
 from app.services.llm.base import LLMBusyError, LLMCreditError, LLMUnavailableError
@@ -54,9 +55,9 @@ async def test_quiz_grading_is_refused_with_the_reason_when_the_model_is_unreach
     assert response.json()["error_code"] == "LLM_CREDIT_EXHAUSTED"
 
 
-def waiting_handler(body):
-    @job_handler(job_type="grade_exam", label="Grading", default_error_code="EXAM_GRADING_FAILED",
-                 uses_llm=True, wait_for_ai=True)
+def waiting_handler(body, job_type="grade_exam"):
+    # Declared as every AI job is: waiting is the default for a job that uses the AI.
+    @job_handler(job_type=job_type, label="Grading", default_error_code="EXAM_GRADING_FAILED", uses_llm=True)
     async def handler(payload, job):
         return await body(payload, job)
 
@@ -91,6 +92,23 @@ class TestWaiting:
         job = await get_job(db, job_id)
         assert (job["status"], job["stage"], job["attempt_count"]) == ("pending", "waiting_for_ai", 0)
 
+    @pytest.mark.parametrize("error", [LLMUnavailableError("overloaded"), LLMBusyError("slots full")], ids=["overloaded", "busy"])
+    async def test_a_topic_job_caught_by_an_outage_waits_for_the_ai(self, db, anthropic, error):
+        # A topic opened during an outage: its concepts job failed three times, the chain stopped, and the topic stayed
+        # unprepared after the AI came back (WF11.retry-works). Every job that uses the AI waits instead of failing; an
+        # overloaded model gets the dispatcher's quick retries first (test_cost_reliability), so the last attempt waits.
+        user_id = await seed_user(db)
+        job_id = await seed_job(db, user_id, "generate_content", attempt_count=2, max_attempts=3)
+
+        async def body(payload, job):
+            raise error
+
+        result = await waiting_handler(body, "generate_content")(payload(job_id))
+
+        assert result["status"] == "deferred"
+        job = await get_job(db, job_id)
+        assert (job["status"], job["stage"], job["attempt_count"]) == ("pending", "waiting_for_ai", 2)
+
 
     async def test_over_the_allowance_it_waits_until_the_reset(self, db, anthropic, monkeypatch):
         monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
@@ -107,6 +125,25 @@ class TestWaiting:
         now = datetime.now(UTC).replace(tzinfo=None)
         midnight = datetime(now.year, now.month, now.day) + timedelta(days=1)
         assert job["lease_until"] >= midnight
+
+    async def test_room_held_by_calls_in_flight_waits_for_them_not_for_the_reset(self, db, anthropic, monkeypatch):
+        # Jobs of one topic run side by side, each reserving its worst case: a sibling turned away by those reservations
+        # used to wait until midnight although the settled spend was under the cap.
+        monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
+        user_id = await seed_user(db)
+        await seed_usage(db, user_id, 0.5)
+        await budget_module.reserve_call(user_id, 0.6, background=True)  # a sibling's call in flight
+        job_id = await seed_job(db, user_id, "grade_exam")
+
+        async def body(payload, job):
+            await budget_module.reserve_call(job.user_id, 0.1, background=True)
+            return JobOutcome()
+
+        assert (await waiting_handler(body)(payload(job_id)))["status"] == "deferred"
+        job = await get_job(db, job_id)
+        assert job["error_code"] == "LLM_RATE_LIMITED"  # shown as busy, not as the allowance spent
+        now = datetime.now(UTC).replace(tzinfo=None)
+        assert job["lease_until"] <= now + timedelta(seconds=settings.JOB_AI_WAIT_RECHECK_SECONDS + 5)
 
     async def test_a_job_that_has_waited_too_long_fails_with_its_reason(self, db, anthropic):
         user_id = await seed_user(db)

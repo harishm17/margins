@@ -26,6 +26,15 @@ from app.services.document_processor.parse_types import (
     refusal_note,
 )
 from app.services.document_processor.sandbox import parse_document
+from tests.figure_fixtures import (
+    EMC2,
+    QUADRATIC,
+    QUADRATIC_LATEX,
+    build_docx_with_figures,
+    build_pdf_with_figures,
+    build_pptx_with_figures,
+    omml,
+)
 from tests.document_fixtures import (
     PdfBuilder,
     build_docx,
@@ -443,7 +452,7 @@ def test_only_the_child_module_uses_the_parsers():
     from pathlib import Path
 
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    allowed = {"extractors.py", "sandbox_child.py"}
+    allowed = {"extractors.py", "sandbox_child.py", "figure_sink.py", "pdf_figures.py", "page_images.py"}
     pattern = re.compile(
         r"^\s*(import|from)\s+(pymupdf|pymupdf4llm|docx|pptx|fitz)\b"
         r"|document_processor(\.extractors|\s+import\s+extractors)"
@@ -487,3 +496,91 @@ async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_
     assert [p.from_text_layer for p in chunked.pages] == [False, True]
     assert "spread is measured" in chunked.pages[1].text and "Page footer" not in chunked.pages[1].text
     assert chunked.empty_pages == validated.empty_pages == []
+
+
+# Equations, charts and pictures stay in the text (A2a)
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+async def test_word_keeps_equations_tables_and_a_captioned_picture(tmp_path):
+    doc = await extract_document(build_docx_with_figures(tmp_path / "energy.docx"), "energy.docx")
+    text = doc.pages[0].text
+    figure_line = "![Figure 3.2: The energy levels of hydrogen](figure:d-1)"
+    assert "$E=mc^{2}$" in text  # inline
+    assert f"$$\n{QUADRATIC_LATEX}\n$$" in text  # display
+    assert "| Mass m | E=mc2 |" in text
+    assert figure_line in text
+    assert "Figure 3.2" not in text.replace(figure_line, "")  # the caption paragraph became the caption
+    [figure] = doc.pages[0].figures
+    assert (figure.mime, figure.width, figure.height) == ("image/png", 240, 160)
+    assert figure.data[:8] == PNG_SIGNATURE
+
+
+async def test_slides_keep_equations_charts_as_tables_and_pictures(tmp_path):
+    doc = await extract_document(build_pptx_with_figures(tmp_path / "energy.pptx"), "energy.pptx")
+    slide = doc.pages[0]
+    assert slide.text.startswith("# Energy and growth")
+    assert "$$\nE=mc^{2}\n$$" in slide.text
+    assert "| Category | Revenue | Cost |" in slide.text and "| Q2 | 20.5 | 8 |" in slide.text
+    assert "![Hydrogen energy levels](figure:p1-1)" in slide.text
+    assert [f.key for f in slide.figures] == ["p1-1"]
+
+
+async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_path):
+    path = build_pdf_with_figures(tmp_path / "search.pdf")
+    with_figures = await extract_document(path, "search.pdf")
+    plain_read = await extract_document(path, "search.pdf", markdown=False)
+    two = with_figures.pages[1]
+    assert [f.key for f in two.figures] == ["p2-1", "p2-2"]
+    assert [f.caption for f in two.figures] == ["Figure 1: A sorted array.", "Figure 2: Halving the range."]
+    assert "![Figure 1: A sorted array.](figure:p2-1)" in two.text
+    assert all(f.data[:8] == PNG_SIGNATURE for f in two.figures)
+    # Pages without a figure are read as they were before figures were kept.
+    for number in (0, 2, 3):
+        assert not with_figures.pages[number].figures and "figure:" not in with_figures.pages[number].text
+    assert [p.figures for p in plain_read.pages] == [[]] * 4
+
+
+@pytest.mark.parametrize(
+    ("xml", "latex"),
+    [
+        (EMC2, "E=mc^{2}"),
+        (QUADRATIC, QUADRATIC_LATEX),
+        (
+            '<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub>'
+            "<m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary>",
+            r"\sum_{i=1}^{n} i",
+        ),
+        ("<m:r><m:t>5% of $3 &amp; a_b</m:t></m:r>", r"5\% of \$3 \& a\_b"),
+    ],
+)
+def test_omml_becomes_latex(xml, latex):
+    from app.services.document_processor.omml import omml_to_latex
+
+    assert omml_to_latex(omml(xml)) == latex
+
+
+@pytest.mark.parametrize("lead", range(10, 34, 3))
+def test_the_chunker_never_cuts_a_display_equation_or_a_table(lead):
+    """Wherever the size limit falls, a `$$` block and a table that fit in one chunk stay whole."""
+    equation = "$$\n" + " + ".join(f"x_{{{i}}}" for i in range(30)) + "\n$$"
+    table = "\n".join(["| a | b |", "|---|---|"] + [f"| {i} | {sentences(1)[0]} |" for i in range(8)])
+    figure = "![Figure 1: A long caption that is still one line](figure:p1-1)"
+    parts = [
+        " ".join(sentences(lead, prefix="First")),
+        equation,
+        " ".join(sentences(lead, prefix="Second")),
+        figure,
+        " ".join(sentences(lead, prefix="Third")),
+        table,
+        " ".join(sentences(lead, prefix="Fourth")),
+    ]
+    chunks = [c.chunk_text for c in chunk_pages([page("\n\n".join(parts))])]
+    assert any(equation in text for text in chunks)
+    assert any(figure in text for text in chunks)
+    assert any(table in text for text in chunks)
+    for text in chunks:  # a chunk that holds any of a block holds all of it, overlap included
+        assert equation in text or not ("x_{0}" in text or "x_{29}" in text)
+        assert table in text or not ("| 0 |" in text or "| 7 |" in text)
+        assert text.count("$$") % 2 == 0

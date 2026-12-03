@@ -3,7 +3,8 @@ import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/active-jobs'
 
 /**
  * What a topic is prepared with, in the order a student meets it (the AI service keeps the same
- * list: ai-service/app/services/generation_chain.py CONTENT_ORDER).
+ * list: ai-service/app/services/generation_chain.py CONTENT_ORDER). The order is for display and for picking the type a
+ * request starts at; when each type may run is the AI service's CONTENT_GRAPH (a type waits only for the types it reads).
  */
 export const PREPARATION_ORDER = [
   'concepts',
@@ -64,13 +65,13 @@ export async function findActiveConceptsJob(topicId: string): Promise<{ id: stri
   })
 }
 
-/** How long after a preparation job finishes the next one of the chain is still expected (the AI service queues it a moment later). */
+/** How long after a content job finishes the jobs its content made ready are still expected (the AI service queues them a moment later). */
 const CHAIN_GAP_MS = 20_000
 
 /**
- * Whether the topic's preparation (concepts, warm-up, notes) is under way: a job of it is pending or running, or one finished
- * a moment ago and the next of the chain has not been queued yet. Any generate_content job for the topic counts, whichever
- * chain started it, so the gap between two jobs does not read as "finished".
+ * Whether the topic's preparation is under way: a generate_content job for it is pending or running (they run side by side), or
+ * one finished a moment ago and the jobs it made ready have not been queued yet. Any generate_content job for the topic counts,
+ * whichever run started it, so the gap between a job and its dependents does not read as "finished".
  */
 export async function preparationInFlight(topicId: string, now: Date = new Date()): Promise<boolean> {
   const job = await prisma.processingJob.findFirst({
@@ -92,7 +93,8 @@ export type RequestedContent =
 /**
  * What a generate-content request does. A concepts job already running for the topic is followed
  * instead of started again. With `onlyIfMissing`, a type the topic has is not started; opening a
- * topic (`prepareRest`) goes on with the first type it is missing.
+ * topic (`prepareRest`) starts at the first type it is missing, and the AI service queues every other type that is ready
+ * (so a topic that has its concepts gets its writers started together).
  */
 export async function resolveRequestedContent(input: {
   topicId: string

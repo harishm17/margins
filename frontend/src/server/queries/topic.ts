@@ -117,8 +117,8 @@ export type TopicPageData = {
   }
   /** Which content kinds exist, for the tabs. */
   present: Record<ContentKind, boolean>
-  /** Changes whenever any content is rewritten, so a client can tell a refresh has landed. */
-  contentVersion: string
+  /** By content type, changes whenever that content is rewritten, so a client can tell its refresh has landed. */
+  contentVersions: Record<string, string>
   attempts: QuizAttemptData[]
   /** Quizzes submitted while the AI could not grade them: stored, and graded when it is back. */
   waitingQuizzes: WaitingQuiz[]
@@ -188,7 +188,7 @@ export const getTopicPage = cache(async function getTopicPage(
   // Concepts that finished after the overview was last opened: convert this topic now, so the path and the explainer gate are right from the first view.
   if (!hidden) await convertTopicIfDue(userId, courseId, topicId, { timeZone: await getTimeZone() }).catch((error) => logServerError('Topic conversion failed', error))
 
-  const [contentRows, quizRows, attemptRows, jobRows, structureRow, sourceRows, practiceRows, learningState, waitingQuizzes, effortIntro] = await Promise.all([
+  const [contentRows, quizRows, attemptRows, jobRows, structureRow, sourceRows, practiceRows, learningState, waitingQuizzes, effortIntro, warmupRows] = await Promise.all([
     prisma.topicContent.findMany({
       where: { topicId },
       select: { id: true, contentType: true, contentData: true, metadata: true, updatedAt: true },
@@ -216,13 +216,14 @@ export const getTopicPage = cache(async function getTopicPage(
     }),
     prisma.topicSource.findMany({
       where: { topicId, role: 'primary' },
-      orderBy: [{ material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
+      orderBy: [{ material: { uploadPosition: 'asc' } }, { material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
       select: { materialId: true, pageStart: true, pageEnd: true, material: { select: { filename: true } } },
     }),
     prisma.practiceProgress.findMany({ where: { userId, topicId }, orderBy: { problemIndex: 'asc' } }),
     loadTopicLearningState({ userId, topicId }),
     getWaitingQuizzes(userId, topicId),
     prisma.user.findUnique({ where: { id: userId }, select: { seenEffortIntroAt: true } }),
+    prisma.topicQuiz.findMany({ where: { topicId, kind: 'warmup' }, select: { id: true } }),
   ])
 
   const unit = shellTopic.unitId ? (course.units.find((item) => item.id === shellTopic.unitId) ?? null) : null
@@ -341,12 +342,15 @@ export const getTopicPage = cache(async function getTopicPage(
     Object.keys(failures).length === 0 &&
     (nextWithHref.kind === 'start' || preparingConcepts || (await preparationInFlight(topicId)))
 
-  const contentVersion = [
-    ...contentRows.map((row) => `${row.contentType}:${row.updatedAt.getTime()}`),
-    ...quizRows.map((row) => row.id),
-  ]
-    .sort()
-    .join('|')
+  // Per job content type (the last part of a job's target key), so a client following several jobs at once can tell
+  // which one's content has landed. The preparation jobs count too: the warm-up writes a bank of its own, the concepts
+  // job the topic's concepts.
+  const contentVersions: Record<string, string> = {}
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort().join('|')
+  for (const row of contentRows) contentVersions[row.contentType] = String(row.updatedAt.getTime())
+  contentVersions[CONTENT_TYPE_BY_KIND.quiz] = ids(quizRows)
+  contentVersions.warmup = ids(warmupRows)
+  contentVersions.concepts = ids(learningState.concepts)
 
   return {
     course: { id: course.id, name: course.name },
@@ -368,7 +372,7 @@ export const getTopicPage = cache(async function getTopicPage(
     next: position < visible.length - 1 ? neighbour(visible[position + 1]) : null,
     content,
     present,
-    contentVersion,
+    contentVersions,
     attempts,
     waitingQuizzes,
     review,

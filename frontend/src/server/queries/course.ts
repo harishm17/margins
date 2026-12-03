@@ -14,6 +14,7 @@ import {
   type GenerationJobRow,
 } from '@/lib/jobs/failure-message'
 import { maxUploadMb } from '@/lib/storage/upload-limits'
+import { visionReadEnabled } from '@/lib/vision-read'
 import { courseMastery, masteryLevel, countMasteryLevels, type MasteryCounts } from '@/lib/mastery'
 import { readRole, type MaterialRole } from '@/lib/materials/role'
 import { practiceDoneTopics } from '@/lib/learning/practice-done'
@@ -26,6 +27,7 @@ import { jobMaterialId, materialStatusOf, type MaterialStatus } from '@/server/q
 import { backfillIfDue } from '@/lib/learning/backfill'
 import { startPrepareConceptsForCourse } from '@/lib/learning/prepare-concepts'
 import { deriveExamStyleState, examProfileTarget, materialIdFromProfileTarget } from '@/lib/exams/style-state'
+import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
 /**
  * Read models for the course pages: overview (setup guide and Today view), materials and
@@ -84,10 +86,14 @@ export type MaterialRow = {
   examAnalysisFailure: { errorCode: string | null } | null
   /** The topics taught from this file, so deleting it can say which ones lose their source. */
   topics: { id: string; name: string }[]
+  /** Pages (as the student numbers them) that could not be read from their images and were left out or kept as plain text. */
+  pagesNotRead: number[]
 }
 
 export type MaterialsData = {
   maxUploadMb: number
+  /** Whether pages without text (scans) are read from their images, so the page does not tell students scans fail. */
+  readsScans: boolean
   materials: MaterialRow[]
   readyCount: number
   processingCount: number
@@ -120,13 +126,19 @@ async function typicalReadSeconds(): Promise<number | null> {
   return typicalPipelineSeconds([durations('validate_material'), durations('chunk_material')])
 }
 
+/** The page numbers the chunk job left in `metadata.pagesNotRead` (image reads that were refused or failed). */
+function pagesNotReadOf(metadata: unknown): number[] {
+  const value = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).pagesNotRead : null
+  return Array.isArray(value) ? value.filter((page): page is number => Number.isInteger(page) && page > 0) : []
+}
+
 export async function getMaterialsData(userId: string, courseId: string): Promise<MaterialsData> {
   // The materials page checks the course first, but runs this at the same time: an unusable id is a 404 either way.
   if (!areRecordIds(courseId)) notFound()
   const [materials, pipelineJobs, extractJobs, typicalSeconds] = await Promise.all([
     prisma.material.findMany({
       where: { projectId: courseId, project: { userId } },
-      orderBy: { uploadedAt: 'desc' },
+      orderBy: [...FILE_ORDER_NEWEST_FIRST],
       select: {
         id: true,
         filename: true,
@@ -137,6 +149,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         validationNotes: true,
         uploadedAt: true,
         styleProfile: true,
+        metadata: true,
       },
     }),
     prisma.processingJob.findMany({
@@ -235,6 +248,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         ? { errorCode: examFailureCode.get(material.id) ?? null }
         : null,
       topics: topicsByMaterial.get(material.id) ?? [],
+      pagesNotRead: pagesNotReadOf(material.metadata),
     }
   })
 
@@ -242,6 +256,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
   const latestExtract = extractJobs[0]
   return {
     maxUploadMb: maxUploadMb(),
+    readsScans: visionReadEnabled(),
     materials: rows,
     readyCount: rows.filter((row) => row.status === 'ready').length,
     processingCount: rows.filter((row) => row.status === 'processing').length,
@@ -608,7 +623,7 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
     }),
     prisma.topicSource.findMany({
       where: { role: 'primary', topic: { projectId: courseId, project: { userId } } },
-      orderBy: [{ material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
+      orderBy: [{ material: { uploadPosition: 'asc' } }, { material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
       select: { topicId: true, materialId: true, pageStart: true, pageEnd: true, material: { select: { filename: true } } },
     }),
     getMaterialsData(userId, courseId),

@@ -49,7 +49,7 @@ export function PrepareAllDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Prepare all topics now?"
-      description={`This writes notes, worked examples, practice and a quiz for about ${pluralize(topicCount, 'topic')}, one at a time. It uses a large part of today's AI allowance.`}
+      description={`This writes notes, worked examples, practice and a quiz for about ${pluralize(topicCount, 'topic')}, one topic at a time. It uses a large part of today's AI allowance.`}
       confirmLabel="Prepare all topics"
       onConfirm={start}
     />

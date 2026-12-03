@@ -73,10 +73,14 @@ const seeders: Record<QuotaKind, (w: World, n: number) => Promise<void>> = {
     }
   },
   storage: async (w, n) => {
-    // Each file is 1 MB less one byte, so `n` of them stay clear of the cap by the same margin.
+    // Each file holds 1 MB less one byte, half in the upload and half in its figure images, so `n` of them stay clear of
+    // the cap by the same margin, and only a total that counts the figures sees that.
     for (let i = 0; i < n; i++) {
-      await prisma.material.create({
-        data: { projectId: w.project.id, category: 'lecture_notes', filename: `s${i}.pdf`, gcsPath: `local://${tag}/s${i}-${Math.random()}.pdf`, sizeBytes: 1024 * 1024 - 1 },
+      const material = await prisma.material.create({
+        data: { projectId: w.project.id, category: 'lecture_notes', filename: `s${i}.pdf`, gcsPath: `local://${tag}/s${i}-${Math.random()}.pdf`, sizeBytes: 512 * 1024 },
+      })
+      await prisma.materialFigure.create({
+        data: { materialId: material.id, key: 'p1-1', mime: 'image/png', width: 1, height: 1, sizeBytes: 512 * 1024 - 1, storagePath: `local://${tag}/s${i}-p1-1.png` },
       })
     }
   },
@@ -150,10 +154,11 @@ for (const kind of KINDS) {
     const ask = (scope: QuotaScope = scopeFor(kind, w)) => prisma.$transaction((tx) => quota(tx, w.user, kind, scope))
 
     if (kind === 'storage') {
-      // The cap is on the total after the new file: 2 MB less 2 bytes held, so one more byte fits, 2 MB more does not.
+      // The cap is on the total after the new file: 2 MB less 1 byte held (the world's 1-byte file, and figure images
+      // too), so 1 MB and 1 byte more fits and 1 MB and 2 bytes more does not.
       await seed(w, CAP - 1)
-      assert.equal(await ask({ bytes: 1 }), null)
-      const refused = await ask({ bytes: 2 * 1024 * 1024 })
+      assert.equal(await ask({ bytes: 1024 * 1024 + 1 }), null)
+      const refused = await ask({ bytes: 1024 * 1024 + 2 })
       assert.ok(refused)
       assert.equal(refused.kind, 'storage')
       assert.match(refused.message, /^Your files can take up to 3 MB/)

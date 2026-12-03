@@ -53,6 +53,9 @@ ARMS: Dict[str, Optional[str]] = {
     "sonnet": "claude-sonnet-5-5",
     "opus": "claude-opus-5-5",
 }
+# The app's own reader (`app_reader.py`): chosen by name, never in the default set, and sent live (not batched).
+APP_ARM = "app"
+DEFAULT_ARMS = list(ARMS)
 BATCH_PRICE = 0.5
 EST_OUTPUT_TOKENS = 5000  # a dense page's blocks, bounding boxes included
 CHARS_PER_TOKEN = 3.5
@@ -203,7 +206,9 @@ def _table(head: List[str], rows: List[List[str]]) -> str:
 def render_report(summary: Dict[str, Any]) -> str:
     run = summary.get("run", {})
     arms = summary["arms"]
-    names = [f"{arm} ({ARMS.get(arm) or 'pymupdf4llm'})" if arm != "text" else "text (today)" for arm in arms]
+    names = [
+        "text (today)" if arm == "text" else "app (the app's reader)" if arm == APP_ARM else f"{arm} ({ARMS[arm]})" for arm in arms
+    ]
     out = [
         f"# A1 extraction eval: {run.get('label', '')} ({run.get('date', '')})",
         "",
@@ -249,7 +254,7 @@ def render_report(summary: Dict[str, Any]) -> str:
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--label", default="a1")
-    parser.add_argument("--arms", default=",".join(ARMS), help="comma-separated, from: " + ", ".join(ARMS))
+    parser.add_argument("--arms", default=",".join(DEFAULT_ARMS), help="comma-separated, from: " + ", ".join([*ARMS, APP_ARM]) + f" ({APP_ARM} is the app's own reader, see app_reader.py)")
     parser.add_argument("--only", nargs="*", help="page ids")
     parser.add_argument("--dry-run", action="store_true", help="the text arm and the estimate only; nothing is sent")
     parser.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD)
@@ -257,7 +262,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--batch-poll", type=float, default=15.0)
     args = parser.parse_args(argv)
     args.arms = [a.strip() for a in args.arms.split(",") if a.strip()]
-    unknown = [a for a in args.arms if a not in ARMS]
+    unknown = [a for a in args.arms if a not in ARMS and a != APP_ARM]
     if unknown:
         parser.error(f"unknown arms: {', '.join(unknown)}")
     return args
@@ -312,6 +317,27 @@ async def _vision(client, run_dir: Path, entry: Dict[str, Any], arm: str, png: b
     return record
 
 
+async def _app_arm(run_dir: Path, entry: Dict[str, Any], png: bytes, text: Optional[str], key, gate: asyncio.Semaphore) -> Dict[str, Any]:
+    """One page through the app's reader (`app_reader.py`). Cost is the estimate at the app's live prices, since the
+    provider call reports no usage here."""
+    import app_reader
+
+    typed = text is not None
+    model = app_reader.model_for(typed)
+    started = time.monotonic()
+    width, height = _png_size(png)
+    async with gate:
+        blocks, outcome, markdown = await app_reader.read(png, text, f"Page {entry.get('page', 1)}")
+    record: Dict[str, Any] = {"id": entry["id"], "class": entry["class"], "kind": entry["kind"], "arm": APP_ARM, "model": model,
+                              "outcome": outcome, "seconds": round(time.monotonic() - started, 1)}
+    record["usd"] = round(estimate_usd(model, width=width, height=height, prompt_chars=len(reader.instructions(typed)),
+                                       text_chars=len(text or "")) / BATCH_PRICE, 6)
+    record["scores"] = scores_for(key, markdown, outcome)
+    _store(run_dir, record, markdown, blocks)
+    log(f"  {entry['id']:<14} {APP_ARM:<6} {outcome:<10} ~${record['usd']:.4f}")
+    return record
+
+
 async def run(args: argparse.Namespace) -> int:
     corpus = pages.load_corpus()
     entries = [e for e in corpus["pages"] if not args.only or e["id"] in args.only]
@@ -340,7 +366,7 @@ async def run(args: argparse.Namespace) -> int:
             records.append(record)
         log(f"Text arm: {len(entries)} pages read")
 
-    vision_arms = [a for a in args.arms if ARMS[a]]
+    vision_arms = [a for a in args.arms if ARMS.get(a)]
     todo = []
     estimate = 0.0
     prompt_chars = {typed: len(reader.instructions(typed)) for typed in (True, False)}
@@ -355,12 +381,31 @@ async def run(args: argparse.Namespace) -> int:
             todo.append((entry, arm, png, text))
             estimate += estimate_usd(ARMS[arm], width=width, height=height, prompt_chars=prompt_chars[text is not None],
                                      text_chars=len(text or ""))
+    app_todo = []
+    if APP_ARM in args.arms:
+        _app()
+        for entry in entries:
+            if (entry["id"], APP_ARM) in stored:
+                records.append(stored[(entry["id"], APP_ARM)])
+                continue
+            png = reader.page_png(pages.page_path(entry))
+            text = reader.text_layer(pages.page_path(entry)) if pages.is_typed(entry) else None
+            width, height = _png_size(png)
+            app_todo.append((entry, png, text))
+            # The app's models by default (Opus for a scan, Haiku for a typed page), at live prices.
+            estimate += estimate_usd(ARMS["opus"] if text is None else ARMS["haiku"], width=width, height=height,
+                                     prompt_chars=prompt_chars[text is not None], text_chars=len(text or "")) / BATCH_PRICE
     spent = sum(r.get("usd") or 0.0 for r in stored.values())
     log(f"Vision reads to send: {len(todo)} ({', '.join(vision_arms) or 'none'}); estimate ${estimate:.2f} on the "
         f"Batch API; spent in this run directory so far ${spent:.2f}; cap ${args.max_usd:.2f}")
 
-    if todo and not args.dry_run:
+    if (todo or app_todo) and not args.dry_run:
         check_cap(estimate=estimate, spent=spent, max_usd=args.max_usd)
+    if app_todo and not args.dry_run:
+        gate = asyncio.Semaphore(4)
+        records += await asyncio.gather(*[_app_arm(run_dir, entry, png, text, keys[entry["id"]], gate) for entry, png, text in app_todo])
+
+    if todo and not args.dry_run:
         _app()
         import anthropic
         from common.batching import BatchedCalls
@@ -384,7 +429,7 @@ async def run(args: argparse.Namespace) -> int:
         "date": date.today().isoformat(),
         "commit": git("rev-parse", "--short", "HEAD"),
         "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-        "arms": {arm: ARMS[arm] for arm in args.arms},
+        "arms": {arm: ARMS.get(arm, "the app's reader") for arm in args.arms},
         "reader": {"dpi": reader.DPI, "max_side_px": reader.MAX_SIDE_PX, "effort": reader.EFFORT, "max_tokens": reader.MAX_TOKENS},
         "pages": [e["id"] for e in entries],
         "dry_run": args.dry_run,

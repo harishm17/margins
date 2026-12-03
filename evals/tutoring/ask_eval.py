@@ -156,7 +156,7 @@ def install_course(scenarios: Dict[str, Dict[str, Any]]):
     async def allowance(user_id):
         return Allowance(limit_usd=None, used_usd=0.0, resets_at=datetime.datetime.now(datetime.timezone.utc))
 
-    async def retrieve(project_id, question, topic_id):
+    async def retrieve(project_id, question, topic_id, history=()):
         return chunks_of(scenario_of(project_id))
 
     async def concept_names(project_id, topic_id, chunk_ids=()):
@@ -362,11 +362,7 @@ def estimate(scenarios: List[Dict[str, Any]], tracker) -> Dict[str, Any]:
             if decision.declined or decision.blocked:
                 continue
             expected = turn["route"]
-            route = chat_service.RouteResult(
-                **{key: expected.get(key, False) for key in ("intent", "has_attempt", "wants_answer", "broad", "degraded")},
-                concepts=scenario["concepts"] if expected.get("broad") else [],
-            )
-            system = chat_service.system_prompt_for(route, chat_service.TutorParams(**decision.tutor).for_route(route))
+            system = chat_service.FROZEN_SYSTEM_PROMPT
             history = [turn_["content"] for turn_ in decision.history or []]
             tokens = estimate_prompt_tokens([system, *history, decision.question, *passages], None)
             chat_usd += tracker.estimate_call(chat_model, "chat", tokens)

@@ -29,6 +29,7 @@ import {
 import { enqueueValidationJob, TaskEnqueueError } from '@/lib/tasks/dispatch'
 import { z } from 'zod'
 import { roleForCategory } from '@/lib/materials/role'
+import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
 const uploadSchema = z.object({
   category: z.enum(['lecture_notes', 'sample_exams', 'book_chapters', 'syllabus']),
@@ -53,6 +54,13 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/octet-stream', // Common fallback from browsers/OS integrations
   '',
 ])
+
+const MAX_POSITION = 100_000
+
+/** The `position` query value as a whole number from 0 to MAX_POSITION; anything else (absent, negative, text) is 0. */
+function parsedPosition(value: string | null): number {
+  return value !== null && /^\d{1,6}$/.test(value) ? Math.min(Number(value), MAX_POSITION) : 0
+}
 
 export async function POST(
   request: NextRequest,
@@ -84,6 +92,8 @@ export async function POST(
     const query = request.nextUrl.searchParams
     const filename = (query.get('filename') || '').trim()
     const validation = uploadSchema.safeParse({ category: query.get('category') })
+    // The file's place in the batch the student chose it in (the files of a batch upload side by side, so arrival order says little).
+    const position = parsedPosition(query.get('position'))
     if (!validation.success) {
       return NextResponse.json(
         { error: 'Invalid category', details: validation.error },
@@ -179,6 +189,7 @@ export async function POST(
             // Past exams and syllabi are known now; the validator sets the role of everything else.
             role: roleForCategory(validation.data.category),
             filename,
+            uploadPosition: position,
             sizeBytes: BigInt(fileSize),
             validationStatus: 'pending',
             gcsPath: storedPath,
@@ -299,7 +310,7 @@ export async function GET(
     // Fetch materials
     const materials = await prisma.material.findMany({
       where: { projectId },
-      orderBy: { uploadedAt: 'desc' },
+      orderBy: [...FILE_ORDER_NEWEST_FIRST],
       select: {
         id: true,
         filename: true,

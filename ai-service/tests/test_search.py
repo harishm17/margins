@@ -198,6 +198,11 @@ class TestTiesInCourseOrder:
         earlier = placed("f-earlier", 1, "m2", 5)
         assert [c["id"] for c in fuse([later], [earlier])] == ["f-earlier", "0-later"]
 
+    def test_a_files_place_in_its_upload_batch_comes_before_its_upload_time(self):
+        chosen_first = {**placed("b", 2, "m1", 0), "material_upload_position": 0}
+        chosen_second = {**placed("a", 1, "m2", 0), "material_upload_position": 1}  # arrived first, was chosen second
+        assert [c["id"] for c in fuse([chosen_second], [chosen_first])] == ["b", "a"]
+
     async def test_full_text_ties_come_in_course_order(self, db, project, query_vector):
         first_file = await seed_material(db, project, filename="a.pdf", status="valid", uploaded_at=EARLIER_UPLOAD)
         second_file = await seed_material(db, project, filename="b.pdf", status="valid")

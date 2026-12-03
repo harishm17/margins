@@ -102,8 +102,20 @@ export function jobsSettled({ asked, started, running, waitedMs }: { asked: numb
 }
 
 /**
- * Waits until the topics opened at `since` have each started their content jobs and none still waits or runs: each has
- * written what it could, or been refused. A page asks for its preparation a moment after it loads.
+ * A job that will still run before the allowance resets: running, or queued and not waiting for the AI. A job the
+ * allowance turned away waits for the reset (pending at the stage waiting_for_ai, ai-service job_runner) instead of failing.
+ */
+export const RUNS_BEFORE_RESET = {
+  OR: [
+    { status: 'processing' },
+    // Spelled out with the null: Prisma's `not` leaves out rows whose stage is null.
+    { status: 'pending', OR: [{ stage: null }, { stage: { not: 'waiting_for_ai' } }] },
+  ],
+}
+
+/**
+ * Waits until the topics opened at `since` have each started their content jobs and none still runs or will run before
+ * the reset: each has written what it could, or been turned away. A page asks for its preparation a moment after it loads.
  */
 export async function topicJobsSettled(topicIds: readonly string[], since: Date, timeout = 5 * 60_000): Promise<void> {
   const began = Date.now()
@@ -111,7 +123,7 @@ export async function topicJobsSettled(topicIds: readonly string[], since: Date,
   for (;;) {
     const [running, jobs] = await withPrisma((prisma) =>
       Promise.all([
-        prisma.processingJob.count({ where: { ...forTopics, status: { in: ['pending', 'processing'] } } }),
+        prisma.processingJob.count({ where: { AND: [forTopics, RUNS_BEFORE_RESET] } }),
         prisma.processingJob.findMany({ where: { ...forTopics, createdAt: { gte: since } }, select: { inputData: true } }),
       ])
     )

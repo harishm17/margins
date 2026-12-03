@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './harness/fixtures'
 import { withPrisma } from '../e2e/helpers/db'
-import { DAILY_LIMIT_USD, allowanceStateGaps, inPlainTerms, minutesToReset, overshoot, spendSince, spendUpTo, topicJobsSettled } from './harness/allowance'
+import { DAILY_LIMIT_USD, RUNS_BEFORE_RESET, allowanceStateGaps, inPlainTerms, minutesToReset, overshoot, spendSince, spendUpTo, topicJobsSettled } from './harness/allowance'
 import { FILES, chooseFiles, openOnWarmup, readyCourse, startStudying, takeWarmup } from './harness/course'
 import { preparationFinished } from './harness/files'
 import { expectNone } from './harness/page-checks'
@@ -20,17 +20,20 @@ async function textOf(page: Page, selector = 'main'): Promise<string> {
 }
 
 /**
- * Waits until the topic finding started by an upload after `since` has ended (done, or refused), or a minute has gone by
- * with none started.
+ * Waits until the topic finding started by an upload after `since` has ended (done, or turned away to wait for the
+ * reset), or a minute has gone by with none started.
  */
 async function topicFindingSettled(courseId: string, since: Date): Promise<void> {
   const began = Date.now()
   for (;;) {
-    const jobs = await withPrisma((prisma) =>
-      prisma.processingJob.findMany({ where: { projectId: courseId, jobType: 'extract_topics', createdAt: { gte: since } }, select: { status: true } })
+    const forUpload = { projectId: courseId, jobType: 'extract_topics', createdAt: { gte: since } }
+    const [started, running] = await withPrisma((prisma) =>
+      Promise.all([
+        prisma.processingJob.count({ where: forUpload }),
+        prisma.processingJob.count({ where: { AND: [forUpload, RUNS_BEFORE_RESET] } }),
+      ])
     )
-    const running = jobs.some((job) => job.status === 'pending' || job.status === 'processing')
-    if (!running && (jobs.length > 0 || Date.now() - began > 60_000)) return
+    if (running === 0 && (started > 0 || Date.now() - began > 60_000)) return
     if (Date.now() - began > 5 * 60_000) throw new Error('Topic finding was still running after 5 min')
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
@@ -84,14 +87,14 @@ test('WF9 allowance: work up to the limit, then every surface past it', async ({
       .map((topic) => topic.id)
       .filter((id) => id !== topicId)
   )
-  let refusedTopic = ''
+  let waitingTopic = ''
   await test.step('with a cent of the day left, three new topics opened at once', async () => {
     const since = await spendUpTo(email, DAILY_LIMIT_USD - LAST_CENT)
     const tabs = await Promise.all(otherTopics.map(() => page.context().newPage()))
     await Promise.all(tabs.map((tab, index) => tab.goto(`${courseUrl}/topics/${otherTopics[index]}`)))
     await topicJobsSettled(otherTopics, since)
     await Promise.all(tabs.map((tab) => tab.close()))
-    refusedTopic = `${courseUrl}/topics/${otherTopics[0]}`
+    waitingTopic = `${courseUrl}/topics/${otherTopics[0]}`
 
     const costs = (await spendSince(email, since)).map((row) => row.cost)
     // Reported, not checked: how many jobs get past the allowance check together depends on how long a model call
@@ -107,9 +110,9 @@ test('WF9 allowance: work up to the limit, then every surface past it', async ({
 
   const surfaces: [string, string][] = []
   await test.step('past the limit: every surface that calls the AI', async () => {
-    await page.goto(refusedTopic)
+    await page.goto(waitingTopic)
     await page.waitForLoadState('networkidle')
-    surfaces.push(['a new topic whose preparation was refused', await textOf(page)])
+    surfaces.push(['a new topic whose preparation waits for the reset', await textOf(page)])
 
     await page.goto(`${courseUrl}/ask`)
     await page.waitForLoadState('networkidle')

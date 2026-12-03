@@ -110,6 +110,8 @@ const MESSAGES: Record<string, AiMessage> = {
   // The file itself is the problem (refused, unreadable, or no text): running the same file again cannot help.
   MATERIAL_UNREADABLE: failed('We could not read this file. Try another copy of it, for example one exported again from the original.', false),
   NO_CONTENT: failed('No readable text was found in this file. If it is a scan, upload a copy with selectable text.', false),
+  // With pages read from their images: the scan or picture pages held nothing readable either.
+  NO_CONTENT_IMAGES: failed('No readable text was found in this file, not even on its page images. Check that the pages are in focus and upright, or try another copy.', false),
   SUBMISSION_NOT_FOUND: failed('That exam attempt could not be found, so it could not be graded.', false),
   QUIZ_SUBMISSION_NOT_FOUND: failed('That quiz attempt could not be found, so it could not be graded.', false),
   INVALID_INPUT: failed('The request was not complete. Try again.'),

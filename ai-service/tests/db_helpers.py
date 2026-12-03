@@ -47,16 +47,16 @@ async def seed_project(pool, user_id: str) -> str:
 
 async def seed_material(pool, project_id: str, gcs_path: str = "local://u/p/doc.pdf",
                         filename: str = "doc.pdf", status: str = "pending", role: str = "content",
-                        uploaded_at: str = "") -> str:
-    material_id = new_id()
-    # uploaded_at: "SQL:<expression>" to place a file in the upload order.
+                        uploaded_at: str = "", position: int = 0, material_id: str = "") -> str:
+    material_id = material_id or new_id()
+    # uploaded_at: "SQL:<expression>" to place a file in the upload order; position: its place in its upload batch.
     await pool.execute(
         f"""
-        INSERT INTO materials (id, project_id, category, filename, gcs_path, size_bytes, validation_status, role
-                               {', uploaded_at' if uploaded_at else ''})
-        VALUES ($1, $2, 'lecture_notes', $3, $4, 100, $5, $6{', ' + uploaded_at[4:] if uploaded_at else ''})
+        INSERT INTO materials (id, project_id, category, filename, gcs_path, size_bytes, validation_status, role,
+                               upload_position{', uploaded_at' if uploaded_at else ''})
+        VALUES ($1, $2, 'lecture_notes', $3, $4, 100, $5, $6, $7{', ' + uploaded_at[4:] if uploaded_at else ''})
         """,
-        material_id, project_id, filename, gcs_path, status, role,
+        material_id, project_id, filename, gcs_path, status, role, position,
     )
     return material_id
 

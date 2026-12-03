@@ -19,6 +19,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.db.connection import execute_in_transaction, execute_query
 from app.services.embeddings.generator import generate_query_embedding
+from app.services.file_order import FILE_ORDER, row_file_place
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,8 @@ _CHUNK_COLUMNS = """
     m.id AS material_id,
     m.filename,
     m.category,
-    m.uploaded_at AS material_uploaded_at
+    m.uploaded_at AS material_uploaded_at,
+    m.upload_position AS material_upload_position
 """
 
 
@@ -133,13 +135,12 @@ def _vector_literal(values: Sequence[float]) -> str:
 
 
 def course_place(chunk: Dict) -> Tuple:
-    """A chunk's place in the course: its file's upload order (the file's id after that), then its position in the file.
-    The order the service reads chunks in elsewhere (ORDER BY m.uploaded_at, m.id, mc.chunk_index). Equal scores are
-    broken by it, so the same materials and question give the same excerpts in the same order every time; a chunk's
-    own id, random, comes last."""
-    uploaded = chunk.get("material_uploaded_at")
+    """A chunk's place in the course: its file's place in the file order (`file_order`: position in the upload batch, upload
+    time, id), then its position in the file. The order the service reads chunks in elsewhere. Equal scores are broken by
+    it, so the same materials and question give the same excerpts in the same order every time; a chunk's own id,
+    random, comes last."""
     index = chunk.get("chunk_index")
-    return (uploaded is None, uploaded, str(chunk.get("material_id") or ""), index is None, index, str(chunk["id"]))
+    return (*row_file_place(chunk), index is None, index, str(chunk["id"]))
 
 
 def _rank_key(chunk: Dict) -> Tuple:
@@ -285,7 +286,7 @@ async def _fulltext_leg(
           AND m.validation_status = 'valid'
           AND mc.search_vector @@ q.query
           {filter_sql}
-        ORDER BY text_rank DESC, m.uploaded_at, m.id, mc.chunk_index
+        ORDER BY text_rank DESC, {FILE_ORDER}, mc.chunk_index
         LIMIT {int(pool_size)}
     """
     rows = await execute_query(sql, *params)

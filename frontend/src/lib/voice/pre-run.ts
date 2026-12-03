@@ -11,10 +11,11 @@
  * Nothing about the steps changes: the "student has spoken" gate, the probes before an explanation, the claim withheld
  * until the explain step, the grading allowance and the evidence are all in the step code, so a pre-run cannot skip one.
  * Where the rules cannot be sure the step is the right one, no step runs and the model decides as before:
- *   - not English (the rules read English phrases);
+ *   - not English (the rules read English phrases), except the Next question button's own words;
  *   - a quiz question that asks for the student's confidence first (the confidence is the model's argument);
  *   - a quiz question that already has an answer (a reply to the feedback, such as the "Why?" follow-up);
- *   - a hint, an ask for the answer, a repeat request, a question back, an acknowledgement or a control word;
+ *   - a hint, an ask for the answer, a repeat request, a question back, an acknowledgement or a control word other than
+ *     "next" (`planMoveOn` below);
  *   - a very short teach-back reply (under three words) that is not an "I don't know";
  *   - a retry of a turn whose pre-run result is already in the stored conversation.
  */
@@ -22,14 +23,17 @@ import type { CoachStyle } from '@/lib/voice/coach-prompt'
 import type { VoiceBlock, VoiceMessage } from '@/lib/voice/history'
 import { heardSince, type CoachState } from '@/lib/voice/teach-tools'
 import { HELP_ASKS_BEFORE_TELLING } from '@/lib/voice/teach-back'
-import { asksForHelp, classifyUtterance, hasSubstance, type UtteranceKind } from '@/lib/voice/utterance'
+import { asksForHelp, asksToMoveOn, classifyUtterance, hasSubstance, type UtteranceKind } from '@/lib/voice/utterance'
 import type { VoiceStreamExtra } from '@/lib/voice/turn-contract'
 
 export type PreRunStep = Extract<VoiceStreamExtra, { type: 'working' }>['step']
 
 export type PreRunPlan = {
-  /** The name sent to the browser (`working` event); `start` for the first step of a session, which grades nothing and is not announced. */
-  step: PreRunStep | 'start'
+  /**
+   * The name sent to the browser (`working` event). Two steps grade nothing and are not announced: `start`, the first step of
+   * a session, and `next`, the next question or claim the student asked for.
+   */
+  step: PreRunStep | 'start' | 'next'
   /** The tool whose code runs, and its arguments. */
   tool: 'record_answer' | 'assess_explanation' | 'next_claim' | 'record_check' | 'get_next_question' | 'get_concept_to_explain'
   input: Record<string, unknown>
@@ -71,8 +75,11 @@ const isEnglish = (language: string) => /^en(\b|-|_|$)/i.test(language.trim()) |
 /** The step to run before the model speaks, or null when the model should decide (see the file comment). */
 export function planPreRun(facts: PreRunFacts): PreRunPlan | null {
   const { style, state, utterance } = facts
-  if (!isEnglish(facts.language) || !utterance.trim()) return null
+  if (!utterance.trim()) return null
   const kind: UtteranceKind = classifyUtterance(utterance)
+  // Before the language check: the Next question button sends its English words in a session of any language.
+  if (kind === 'control' && asksToMoveOn(utterance)) return planMoveOn(facts)
+  if (!isEnglish(facts.language)) return null
   // v2: the second time a student asks to be told on an idea, the assessment runs and answers with the explanation
   // (teach-tools.ts `told`); the first time the coach puts them off once, with no step.
   if (facts.v2 && style === 'teach_back' && asksForHelp(utterance)) {
@@ -113,6 +120,24 @@ export function planPreRun(facts: PreRunFacts): PreRunPlan | null {
     if (guided.stage === 'taught' && guided.checkQuestion) {
       return { step: 'record_check', tool: 'record_check', input: { claim_index: guided.index, ...(kind === 'idk' ? { idk: true } : {}) } }
     }
+  }
+  return null
+}
+
+/**
+ * "Next" (said, or the Next question button): the app fetches the next question or claim, so moving on is one model call
+ * and does not wait on the model choosing the tool. Oral quiz: only once the question on the board has its answer recorded,
+ * because get_next_question serves the first question with no answer (before that, "next" is the model's to handle as a
+ * skip). Guided reading: in any stage once a claim was asked, as the coach rules say to skip a claim with next_claim and
+ * no arguments. Teach-back has no step for moving on that does not grade, so the model handles it.
+ */
+function planMoveOn(facts: PreRunFacts): PreRunPlan | null {
+  const { style, state } = facts
+  if (style === 'oral_quiz') {
+    return state.quiz.current >= 0 && facts.currentAnswered ? { step: 'next', tool: 'get_next_question', input: {} } : null
+  }
+  if (style === 'guided_reading') {
+    return state.guided.askedTurn >= 0 ? { step: 'next', tool: 'next_claim', input: {} } : null
   }
   return null
 }

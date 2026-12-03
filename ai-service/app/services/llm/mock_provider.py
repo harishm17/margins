@@ -31,6 +31,7 @@ from app.services.llm.base import (
 from app.config import settings
 from app.services.llm.limiter import llm_slot
 from app.services.llm.models import PURPOSES
+from app.services.llm.staged_fault import staged_fault
 from app.services.llm.usage import record_usage
 
 logger = logging.getLogger(__name__)
@@ -299,12 +300,11 @@ def _mock_turn(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> t
     return "Hi, I am your mock coach. What would you like to talk about?", None
 
 
-# End-to-end tests make the mock fail like the real API by putting "MOCK_LLM_FAIL:<code>" in a
-# prompt (a question, a topic name, an answer). "MOCK_LLM_FAIL:<code>x<n>@<id>" fails only the
-# first n calls that carry it, then the "outage" is over: a test can watch the app catch up.
-# Only the mock reads it; the real provider never sees it.
-_FAILURE_MARKER = re.compile(r"MOCK_LLM_FAIL:([A-Z_]+?)(?:x(\d+)@([A-Za-z0-9_-]+))?(?![A-Z_])")
-_failures_left: Dict[str, int] = {}
+# End-to-end tests make the mock fail like the real API in two ways. A provider outage is staged in LLM_FAULT_FILE
+# (staged_fault.py): every call fails until the test ends it, whatever it asks. One request is failed by putting
+# "MOCK_LLM_FAIL:<code>" in its prompt (a question, a topic name, an answer): every call that carries it fails.
+# Only the mock reads either.
+_FAILURE_MARKER = re.compile(r"MOCK_LLM_FAIL:([A-Z_]+)")
 _SIMULATED_FAILURES: Dict[str, type] = {
     LLMCreditError.code: LLMCreditError,
     LLMAuthError.code: LLMAuthError,
@@ -324,8 +324,8 @@ _V2_MODE_MARKERS = {
 
 
 def _turn_situation(system: str, question: str) -> Optional[str]:
-    """The text that holds the turn's situation: the system prompt (v1), or the end of the user message after
-    <student_message> (PROMPTS_V2=ask, where the system is the same for every turn). None for a plain lookup."""
+    """The text that holds the turn's situation: the end of the user message after <student_message> (the system is the
+    same for every turn), or a system prompt that holds a situation block itself. None for a plain lookup."""
     tail = question.rsplit("</student_message>", 1)[-1] if "</student_message>" in question else ""
     if "<situation>" in tail:
         intent = re.search(r"Intent: (\w+)\.", tail)
@@ -340,8 +340,8 @@ def _turn_situation(system: str, question: str) -> Optional[str]:
 def _tutoring_parts(
     system: str, excerpts: List[Excerpt], question: str = ""
 ) -> Optional[List[tuple[str, Optional[Excerpt]]]]:
-    """The mock's reply to a tutoring turn, read from the situation block (of the system prompt, or of the user
-    message under PROMPTS_V2=ask): a question back before an explanation, an explanation that ends with a check
+    """The mock's reply to a tutoring turn, read from the situation block (of the user message, or of a system prompt
+    that holds one): a question back before an explanation, an explanation that ends with a check
     question card, a request for the student's attempt. None for a plain lookup."""
     system = _turn_situation(system, question)
     if system is None:
@@ -384,18 +384,14 @@ def _tutoring_parts(
 
 
 def _raise_if_asked(*texts: str) -> None:
+    fault = staged_fault(settings.LLM_FAULT_FILE)
+    if fault is not None:
+        raise fault
     for text in texts:
         match = _FAILURE_MARKER.search(text or "")
-        if not match:
-            continue
-        code, times, key = match.groups()
-        if times is not None:
-            left = _failures_left.setdefault(key, int(times))
-            if left <= 0:
-                continue
-            _failures_left[key] = left - 1
-        error_type = _SIMULATED_FAILURES.get(code, LLMError)
-        raise error_type(f"Simulated by the mock provider ({code})")
+        if match:
+            code = match.group(1)
+            raise _SIMULATED_FAILURES.get(code, LLMError)(f"Simulated by the mock provider ({code})")
 
 
 class MockProvider(LLMProvider):
@@ -466,7 +462,10 @@ class MockProvider(LLMProvider):
             await self._simulate_call()
         parts = _tutoring_parts(system, excerpts, question)
         if parts is None:
-            parts = [(f"Mock answer to \"{question[:80]}\" (LLM_PROVIDER is mock, no model was called). ", None)]
+            # The student's own words: Ask sends them inside <student_message>, with the situation after it.
+            asked = re.search(r"<student_message>\n(.*?)\n</student_message>", question, re.DOTALL)
+            asked_text = asked.group(1) if asked else question
+            parts = [(f"Mock answer to \"{asked_text[:80]}\" (LLM_PROVIDER is mock, no model was called). ", None)]
             for index, excerpt in enumerate(excerpts[:2]):
                 lead = "The materials say: " if index == 0 else " It also covers: "
                 parts.append((f"{lead}{_first_sentence(excerpt.text)}", excerpt))

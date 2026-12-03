@@ -10,8 +10,9 @@ export type UploadResult = {
   jobId: string
 }
 
-export function buildUploadUrl(projectId: string, category: string, filename: string): string {
+export function buildUploadUrl(projectId: string, category: string, filename: string, position?: number): string {
   const query = new URLSearchParams({ category, filename })
+  if (position !== undefined && position > 0) query.set('position', String(position))
   return `/api/projects/${encodeURIComponent(projectId)}/materials?${query.toString()}`
 }
 
@@ -37,6 +38,8 @@ type UploadOptions = {
   projectId: string
   category: string
   file: File
+  /** The file's place in the batch the student chose it in, counted after the files the course already has. */
+  position?: number
   maxUploadMb: number
   /** Called with 0 to 100 as bytes are sent. */
   onProgress: (percent: number) => void
@@ -44,13 +47,13 @@ type UploadOptions = {
 }
 
 export function uploadMaterial(options: UploadOptions): Promise<UploadResult> {
-  const { projectId, category, file, maxUploadMb, onProgress, signal } = options
+  const { projectId, category, file, position, maxUploadMb, onProgress, signal } = options
 
   return new Promise<UploadResult>((resolve, reject) => {
     if (signal?.aborted) return reject(new UploadAbortedError())
 
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', buildUploadUrl(projectId, category, file.name))
+    xhr.open('POST', buildUploadUrl(projectId, category, file.name, position))
     xhr.responseType = 'json'
 
     xhr.upload.onprogress = (event) => {

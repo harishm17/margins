@@ -64,6 +64,30 @@ export const REFERENCES: readonly Reference[] = [
     note: 'The file’s text. On Replace, chunks whose text is unchanged keep their ids (F2), the rest are new.',
   },
   {
+    id: 'figures',
+    columns: ['MaterialFigure.materialId'],
+    shape: 'foreign key',
+    holds: 'material',
+    onDelete: 'remove',
+    onReplace: 'remove',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'fk-cascade',
+    note: 'Pictures read from the file; the new file’s reader makes its own. The images are stored objects: deleteMaterial queues them with the file, and course and account deletion queue the folder they sit in.',
+  },
+  {
+    id: 'page-reads',
+    columns: ['MaterialPageRead.materialId'],
+    shape: 'foreign key',
+    holds: 'material',
+    onDelete: 'remove',
+    onReplace: 'remove',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'fk-cascade',
+    note: 'The image reader’s answers, kept only while the chunk job runs so a wait does not pay twice; dropped when the chunks are stored. Keyed by a hash of the page image, so a new file never reuses one.',
+  },
+  {
     id: 'topic-sources',
     columns: ['TopicSource.materialId'],
     shape: 'foreign key, with a range of chunk indexes',
@@ -227,6 +251,8 @@ export const REFERENCES: readonly Reference[] = [
  * or in `REFERENCES`.
  */
 export const NOT_REFERENCES: Readonly<Record<string, string>> = {
+  'Project.sampleCredit': 'licence and source of the sample course; ids of nothing',
+  'MaterialPageRead.reading': 'the blocks the image reader returned for one page; ids of nothing',
   'Material.metadata': 'what the validator saw in the file (kind, page count); ids of nothing',
   'Material.styleProfile': 'how a past exam is written; paraphrased stems',
   'Material.examTopicMap': 'topic ids, no file or chunk ids; goes with the file itself',
@@ -284,11 +310,11 @@ export async function removeMaterialReferences(tx: Db, material: { id: string; p
   }
 }
 
-type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'project' | 'pendingFileDeletion'>
+type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion'>
 
 /**
  * Deletes one file: the explicit steps, the row (the database applies the foreign-key rules: chunks, mappings, sources and
- * claims go, notes lose their link), and the stored file queued for deletion in the same transaction. Returns the queued
+ * claims and figure rows go, notes lose their link), and the stored file and its figure images queued for deletion in the same transaction. Returns the queued
  * storage paths, to try right after the commit.
  */
 export async function deleteMaterial(
@@ -296,9 +322,15 @@ export async function deleteMaterial(
   material: { id: string; projectId: string; gcsPath: string }
 ): Promise<string[]> {
   await removeMaterialReferences(tx, material)
+  // The figure rows go with the material row; their images are objects of their own, so read their paths first. Lock
+  // the row before reading them: a chunk job writing new figure rows holds a key-share lock on it until it commits, so
+  // this waits for that job and then sees its rows, and a chunk job that starts later fails on the deleted row and
+  // removes the images it wrote (material_figures.py). Without the lock its rows went with the cascade unqueued.
+  await tx.$executeRaw`SELECT id FROM materials WHERE id = ${material.id} FOR UPDATE`
+  const figures = await tx.materialFigure.findMany({ where: { materialId: material.id }, select: { storagePath: true } })
   await tx.material.delete({ where: { id: material.id } })
   const { queueFileDeletions } = await import('@/lib/storage/pending-deletions')
-  return queueFileDeletions(tx, [material.gcsPath], 'material_deleted')
+  return queueFileDeletions(tx, [material.gcsPath, ...figures.map((figure) => figure.storagePath)], 'material_deleted')
 }
 
 /**

@@ -85,6 +85,12 @@ model Project {
   // A backfill run's short lease: set when a run starts and honoured until it expires, so two runs do not
   // overlap and a run that died is picked up later. Never a "done" signal.
   evidenceBackfillClaimedAt DateTime? @map("evidence_backfill_claimed_at")
+  // Set on a course copied from the sample bundle (src/lib/sample-course): the bundle's id, and its credit block as it was when
+  // copied ({ title, authors, licence, licenceUrl, sourceUrl, changes }). Null on every course a student made. A partial unique
+  // index on (user_id, sample_key) where sample_key is not null (migrations/20261216000000_sample_course; Prisma cannot express it)
+  // keeps one copy of each sample per student.
+  sampleKey    String? @map("sample_key")
+  sampleCredit Json?   @map("sample_credit")
 
   // Relations
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -126,6 +132,8 @@ model Material {
   validationNotes  String?   @map("validation_notes")
   metadata         Json?
   uploadedAt       DateTime  @default(now()) @map("uploaded_at")
+  // The file's place in the batch it was uploaded with. Files sort by it, then uploadedAt, then id (ai-service file_order.py).
+  uploadPosition   Int       @default(0) @map("upload_position")
   validatedAt      DateTime? @map("validated_at")
   // What the file is for: content|syllabus|exam|other. Set at validation (the student's category
   // wins for syllabus and sample_exams, otherwise the validator's "kind") and editable by the
@@ -144,6 +152,8 @@ model Material {
   // Relations
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   materialChunks MaterialChunk[]
+  figures        MaterialFigure[]
+  pageReads      MaterialPageRead[]
   topicSources   TopicSource[]
   conceptClaims  ConceptClaim[]
   marginNotes    MarginNote[]
@@ -153,6 +163,48 @@ model Material {
   @@index([validationStatus])
   @@index([projectId, validationStatus])
   @@map("materials")
+}
+
+// ============================================
+// Material Figures
+// ============================================
+
+// A picture, chart image or diagram of an uploaded file. Chunk text holds `![caption](figure:<key>)` where it sits;
+// the image is the object at storagePath (a `figures/` folder beside the uploaded file). The AI service replaces a
+// material's figures whenever it chunks the file again.
+model MaterialFigure {
+  id          String   @id @default(uuid())
+  materialId  String   @map("material_id")
+  key         String // p4-2 (page or slide 4, second figure) | d-1 (formats without pages)
+  page        Int?
+  caption     String   @default("")
+  mime        String // image/png | image/jpeg
+  width       Int
+  height      Int
+  sizeBytes   Int      @map("size_bytes")
+  storagePath String   @map("storage_path")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, key])
+  @@map("material_figures")
+}
+
+// What the image reader returned for one page, kept while the chunk job runs so a retry or a wait does not pay twice.
+model MaterialPageRead {
+  id         String   @id @default(uuid())
+  materialId String   @map("material_id")
+  pageIndex  Int      @map("page_index") // the page's place in the file, from 0
+  imageSha   String   @map("image_sha") // sha256 of the page image that was read
+  model      String
+  reading    Json // PageRead of ai-service app/services/page_reader/schema.py
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, pageIndex, imageSha])
+  @@map("material_page_reads")
 }
 
 // ============================================
@@ -776,7 +828,7 @@ model ProcessingJob {
   projectId       String?   @map("project_id")
   jobType         String    @map("job_type")
   status          String    @default("pending") // pending|processing|completed|failed
-  stage           String?   @map("stage") // validating|chunking|extracting|generating|grading
+  stage           String?   @map("stage") // validating|chunking|reading_images:done/total|extracting|generating|grading
   errorCode       String?   @map("error_code")
   retryable       Boolean   @default(true)
   attemptCount    Int       @default(0) @map("attempt_count")
@@ -909,6 +961,24 @@ model LlmUsageEvent {
   @@index([spendKey, createdAt])
   @@index([createdAt])
   @@map("llm_usage_events")
+}
+
+// A model call in flight, counted against the daily allowance (the AI service's budget.reserve_call). Written in the
+// same step that checks the allowance, removed when the call's llm_usage_events row is written, and ignored once
+// expiresAt has passed. No relation to User: a call that outlives its account keeps its reservation until it ends.
+// userId is set only for an account with no spendKey yet.
+model LlmReservation {
+  id        String   @id
+  userId    String?  @map("user_id")
+  spendKey  String?  @map("spend_key")
+  amountUsd Decimal  @map("amount_usd") @db.Decimal(12, 6)
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+
+  @@index([spendKey, expiresAt])
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("llm_reservations")
 }
 
 // Whether the AI provider can be used right now, for every user at once. One row, id "global",

@@ -125,6 +125,21 @@ test('the reader strips overlap, keeps document order and dividers', skip, async
   assert.deepEqual(file.passages.map((p) => p.divider), [3, null, 6, 7])
 })
 
+test('files uploaded in one moment read in the order they were chosen in, on every run', skip, async (t) => {
+  if (!available) return t.skip('no database')
+  const w = await world('rd-batch')
+  const moment = new Date('2026-12-01T10:00:00Z')
+  // The first file's id sorts after the second's, and both arrived in the same moment: only the batch position puts it first.
+  await prisma.material.update({ where: { id: w.material.id }, data: { id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', uploadedAt: moment, uploadPosition: 0 } })
+  const second = await prisma.material.create({
+    data: { id: '00000000-0000-4000-8000-000000000001', projectId: w.project.id, category: 'lecture_notes', filename: 'second.pdf', gcsPath: 'e2e/rd-batch-2.pdf', sizeBytes: BigInt(10), validationStatus: 'valid', uploadedAt: moment, uploadPosition: 1 },
+  })
+  await prisma.materialChunk.create({ data: { materialId: second.id, chunkText: 'Second file text.', chunkIndex: 0, pageStart: 1, pageEnd: 1 } })
+  await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: second.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
+  const runs = [await reader.loadReader(w.user.id, w.topic.id), await reader.loadReader(w.user.id, w.topic.id)]
+  for (const data of runs) assert.deepEqual(data?.files.map((file) => file.filename), ['hashing.pdf', 'second.pdf'])
+})
+
 test('missed warm-up concepts mark their passages Focus here and hide nothing', skip, async (t) => {
   if (!available) return t.skip('no database')
   const w = await world('rd-focus')
@@ -337,8 +352,13 @@ test('deleting a file keeps the notes with their quote, removes its claims, and 
   // The dialog's counts, before the delete.
   assert.deepEqual(await fileDeleteImpact(prisma, w.material), { notes: 2, ideas: 2 })
 
+  await prisma.materialFigure.create({
+    data: { materialId: w.material.id, key: 'p1-1', page: 1, caption: 'A probe sequence', mime: 'image/png', width: 80, height: 60, sizeBytes: 100, storagePath: 'e2e/figures/p1-1-abc.png' },
+  })
   const queued = await prisma.$transaction((tx) => deleteMaterial(tx, w.material))
-  assert.deepEqual(queued, [w.material.gcsPath])
+  // The file and its figure images are queued for deletion; the figure rows went with the material.
+  assert.deepEqual(queued, [w.material.gcsPath, 'e2e/figures/p1-1-abc.png'])
+  assert.equal(await prisma.materialFigure.count({ where: { materialId: w.material.id } }), 0)
 
   // The notes stay, with their text and quote, no longer tied to the file or a passage that exists.
   const notes = await prisma.marginNote.findMany({ where: { userId: w.user.id }, orderBy: { createdAt: 'asc' } })

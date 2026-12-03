@@ -92,6 +92,32 @@ class TestPrimarySources:
         assert (await fetch_topic_context(topic)).chunks == []
 
 
+class TestOneOrderOfFiles:
+    """A batch of files uploads side by side, so they arrive within the same moment and in no fixed order. They read in the
+    position the student chose them in, then by upload time, then by id: the same on every run."""
+
+    async def test_files_of_one_batch_come_in_batch_order_on_every_run(self, db, world):
+        arrived = "SQL:TIMESTAMP '2026-12-01 10:00:00'"  # the whole batch in one moment
+        # Ids that sort against the batch order, so an order by id would put the files the wrong way round.
+        files = {}
+        for position, (filename, material_id) in enumerate(
+            [("first.pdf", "ffffffffffff4fffbfffffffffffffff"), ("second.pdf", "88888888888848888888888888888888"), ("third.pdf", "00000000000040008000000000000001")]
+        ):
+            files[filename] = await seed_material(
+                db, world["project_id"], filename=filename, status="valid", uploaded_at=arrived, position=position, material_id=material_id
+            )
+        topic = await seed_topic(db, world["project_id"], "T")
+        chunks = {}
+        # Inserted in reverse, so the order the database stores them in is not the batch order either.
+        for filename in reversed(files):
+            chunks[filename] = await add_chunk(db, files[filename], 0, f"{filename} text", unit(1.0), heading=filename, page=1, tokens=300)
+            await add_source(db, topic, files[filename], 0, 0)
+
+        runs = [[c["id"] for c in (await fetch_topic_context(topic)).chunks] for _ in range(2)]
+
+        assert runs[0] == runs[1] == [chunks["first.pdf"], chunks["second.pdf"], chunks["third.pdf"]]
+
+
 class TestSupportingChunks:
     async def test_up_to_four_chunks_from_other_content_files_follow_the_primary_ones(self, db, world):
         main, main_ids = await lecture(db, world["project_id"], "main.pdf", 3, vector=unit(1.0, 0.2))

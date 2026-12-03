@@ -28,8 +28,7 @@ from app.services.content_generator.refill import refill_figures, refill_once
 from app.services.content_generator.support_check import check_support
 from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
-from app.services.llm.schemas import QuestionSet, QuestionSetV2
-from app.prompt_revision import prompts_v2
+from app.services.llm.schemas import QuestionSetV2
 from app.services.llm.caps import output_cap
 
 
@@ -52,31 +51,6 @@ class QuestionType(str, Enum):
 
 
 DIFFICULTY_GUIDANCE = {
-    'easy': 'Test basic recall and simple understanding of the fundamental concepts.',
-    'medium': 'Test both understanding and application, with some analysis and problem-solving.',
-    'hard': 'Require deep understanding, critical thinking and multi-step reasoning.',
-}
-
-QUESTION_FORMAT_RULES = """Question rules:
-- multiple_choice: exactly 4 options with ids A, B, C, D, one correct answer, plausible distractors. Vary which letter is correct. Keep options short and put any code in the question text, not the options. Make the four options about the same length and level of detail: the correct one must not be the longest, the most specific or the only one with a qualification, which would give it away. When a wrong option states a rule, give it the same kind of conditions the right one has.
-- short_answer: answerable in 1-3 sentences; give a sample_answer and 2-4 key_points a grader can check.
-- numerical: correct_answer is a plain number; give an absolute tolerance. Give `unit` only when the quantity has one (m/s, mol/L, dollars). For a probability, a count or a ratio leave `unit` empty: never put the name of the quantity there.
-- true_false: correct_answer is a boolean; the explanation says why.
-- Every question has an explanation of the correct answer and points from 1 to 5 by complexity.
-- In explanations, refer to options by their content, never by letter. The options are shuffled after you write them.
-- Each wrong option is the answer a student would give if they held one specific wrong idea; write that idea in `misconception`. When the wrong idea is a mix-up with another concept of the <concepts> or <confusable_concepts> list, also set `confusable_concept_id` to that concept's id. The correct option has neither.
-- Set `mode` on every question: recall (bring the idea to mind from a cue, in a new situation), discrimination (choose between near-twin ideas; a wrong option names the twin in `confusable_concept_id`) or composition (run the idea inside a chain with other ideas). Use recall unless the concepts support another mode.
-- List in source_excerpts the index of every excerpt a question is based on."""
-
-APPLICATION_RULES = """Question design:
-- At least half of the questions must apply a concept to a new situation (a fresh scenario, new numbers, a case the course materials do not show) rather than recall a definition or repeat an example.
-- Use numbers, names and scenarios that differ from the worked examples in the excerpts and in the lesson. A student who memorised the examples must not be able to answer by recall.
-- Each question tests a different concept from the excerpts."""
-
-# ---- Audited prompts (PROMPTS_V2=generation). The v1 text above stays as it is until the area has
-# run on v2 in production.
-
-DIFFICULTY_GUIDANCE_V2 = {
     'easy': 'Test the core ideas one at a time, in simple new situations, with plain wording and small numbers.',
     'medium': 'Test understanding and application: the student decides which idea applies and uses it, with some analysis.',
     'hard': 'Require deep understanding and multi-step reasoning: ideas combined, edge cases, or a common mix-up resisted.',
@@ -89,7 +63,7 @@ CHOICE_RULES = f"""- multiple_choice: exactly 4 options with ids A, B, C, D and 
 - Each wrong option is the answer a student would give if they held one specific wrong idea; write that idea in `misconception`. When the wrong idea is a mix-up with a concept of the <concepts> or <confusable_concepts> list, also set `confusable_concept_id` to that concept's id. The correct option has neither.
 - In explanations, refer to options by their content, never by letter, because the options are shuffled after you write them."""
 
-# Lines the quiz, review and warm-up v2 rules all send.
+# Lines the quiz, review and warm-up rules all send.
 EXPLANATION_AND_POINTS_RULE = "- Every question has an explanation of the correct answer and points from 1 to 5 by complexity."
 SOURCE_EXCERPTS_RULE = "- List in source_excerpts the index of every excerpt a question is based on."
 
@@ -99,7 +73,7 @@ KEY_POINTS_RULE = (
     "checks an answer against each key point and a right answer may get there another way."
 )
 
-QUESTION_FORMAT_RULES_V2 = f"""Question rules:
+QUESTION_FORMAT_RULES = f"""Question rules:
 {CHOICE_RULES}
 - short_answer: answerable in 1-3 sentences; give a sample_answer and 2-4 key_points a grader can check. {KEY_POINTS_RULE}
 - numerical: correct_answer is a plain number; give an absolute tolerance. Give `unit` only when the quantity has one (m/s, mol/L, dollars). For a probability, a count or a ratio leave `unit` empty: never put the name of the quantity there.
@@ -116,22 +90,11 @@ RULE_IN_EXCERPTS = (
     "traceable to a passage in the student's files."
 )
 
-APPLICATION_RULES_V2 = f"""Question design:
+APPLICATION_RULES = f"""Question design:
 - At least half of the questions must apply a concept to a new situation (a fresh scenario, new numbers, a case the course materials do not show) rather than recall a definition or repeat an example.
 - Use numbers, names and scenarios that differ from the worked examples in the excerpts and in the lesson. A student who memorised the examples must not be able to answer by recall.
 - Spread the questions over the topic's ideas, and come back to an idea only from a different angle.
 - Every answer key must follow from the excerpts. {RULE_IN_EXCERPTS}"""
-
-
-def question_rules():
-    """(difficulty guidance, question design rules, question format rules) for quiz and exam."""
-    if prompts_v2("generation"):
-        return DIFFICULTY_GUIDANCE_V2, APPLICATION_RULES_V2, QUESTION_FORMAT_RULES_V2
-    return DIFFICULTY_GUIDANCE, APPLICATION_RULES, QUESTION_FORMAT_RULES
-
-
-def question_set_schema():
-    return QuestionSetV2 if prompts_v2("generation") else QuestionSet
 
 
 
@@ -284,15 +247,9 @@ class QuizGenerator:
     ) -> tuple[List[Dict], int, int]:
         """Generate and validate quiz questions; return them, how many the support check dropped and how many a
         refill (SUPPORT_REFILL) added."""
-        v2 = prompts_v2("generation")
-        difficulties, application_rules, format_rules = question_rules()
-        guidance = difficulties.get(difficulty_level, difficulties['medium'])
+        guidance = DIFFICULTY_GUIDANCE.get(difficulty_level, DIFFICULTY_GUIDANCE['medium'])
         types_str = ", ".join(qt.value for qt in question_types)
-        closing = (
-            "Name the ideas each question tests in `concepts_tested`."
-            if v2
-            else f'Set difficulty to "{difficulty_level}" and list the concepts each question tests.'
-        )
+        closing = "Name the ideas each question tests in `concepts_tested`."
 
         allowed = {qt.value for qt in question_types}
 
@@ -302,21 +259,20 @@ class QuizGenerator:
 Difficulty: {difficulty_level}. {guidance}
 Use only these question types, spread across them: {types_str}.
 
-{application_rules}
+{APPLICATION_RULES}
 {already_seen}{concepts}{review}{avoid}
-{format_rules}
+{QUESTION_FORMAT_RULES}
 {closing}"""
 
             result = await self.llm.generate_structured(
                 content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map),
-                question_set_schema(),
-                max_tokens=output_cap("quiz", 16000),
+                QuestionSetV2,
+                max_tokens=output_cap("quiz"),
                 purpose="topic_quiz",
             )
             usable = [q for q in result.usable() if q["question_type"] in allowed][:asked]
-            if v2:
-                for question in usable:
-                    question["difficulty"] = difficulty_level  # the code knows it; the model is not asked
+            for question in usable:
+                question["difficulty"] = difficulty_level  # the code knows it; the model is not asked
             return await check_support(usable, chunks)
 
         questions, dropped = await ask(question_count + SUPPORT_SPARE_QUESTIONS, review_instructions)

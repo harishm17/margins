@@ -65,6 +65,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Copy Prisma schema/migrations
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
 
+# The sample course bundle (sample-course/README.md); the folder is always in the repository, so this never fails
+COPY --from=builder --chown=nextjs:nodejs /app/sample-course ./sample-course
+
 USER nextjs
 
 EXPOSE 3000

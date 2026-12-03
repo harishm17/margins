@@ -1,8 +1,10 @@
-"""Which areas use the audited (v2) prompts of the 2026-11-09 prompt audit.
+"""Which areas still switch between v1 and the audited (v2) prompts of the 2026-11-09 prompt audit: `ingest` and `voice`.
 
-`PROMPTS_V2` is a comma-separated list of areas, or "all". Empty (the default) keeps every area
-on its v1 prompts, so a deploy changes nothing until an area's eval has passed and it is listed.
+`PROMPTS_V2` is a comma-separated list of those areas, or "all". Empty (the default) keeps both on their v1 prompts,
+so a deploy changes nothing until an area's eval has passed and it is listed.
 A name that is not an area stops the service at start (config.py), so a misspelt area is not silently left on v1.
+The other areas are settled and have one prompt each: generation, support, tutor and ask run the v2 text, grading the v1
+text. Their names are still accepted in the variable, and ignored (config.py RETIRED_PROMPT_AREAS).
 Once an area has run on v2 in production, its v1 text and this check are deleted.
 
 Rule from the audit (PR 1.7): any change of model, or of a model's effort (llm/models.py), re-runs the prompt audit

@@ -5,6 +5,7 @@ fails `test_every_route_is_billed_or_says_why_not`, so it cannot ship unbilled b
 """
 import ast
 import asyncio
+import contextlib
 import pathlib
 
 import httpx
@@ -225,11 +226,11 @@ async def test_a_model_call_made_for_a_route_carries_the_students_account(path, 
     await seed_student(db)
     spy = Spy()
     monkeypatch.setattr(LLMFactory, "_instance", BillingProvider(spy))
-    # The spy sits behind the real billing provider, which reads the allowance: let that read pass.
+    # The spy sits behind the real billing provider, which reserves room in the real allowance: the student has spent
+    # nothing, so it passes. The voice route reads the allowance first: let that read pass.
     async def open_allowance(user_id):
         return budget_module.Allowance(None, 0.0, budget_module.ai_status.next_reset_utc())
 
-    monkeypatch.setattr("app.services.billing.allowance_today", open_allowance)
     monkeypatch.setattr("app.api.routes.voice.allowance_today", open_allowance)
     await post(path, body)
     assert spy.scopes, f"{path} never reached the model"
@@ -259,3 +260,95 @@ async def test_nothing_under_app_opens_an_unbilled_scope():
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "unbilled":
                 pytest.fail(f"{path.name}:{node.lineno} opens unbilled(): only evals, scripts and tests may")
+
+
+class InFlight(LLMProvider):
+    """Holds each call open for a moment, reports the usage it was given, and counts the reservations it saw while open."""
+
+    def __init__(self, db, usage=None, error=None):
+        self.db, self.usage, self.error = db, usage, error
+        self.started = 0
+        self.open = self.most_open = 0
+        self.reserved_while_open = []
+
+    async def generate_text(self, messages, *, purpose, max_tokens=16000):
+        self.started += 1
+        self.open += 1
+        self.most_open = max(self.most_open, self.open)
+        await asyncio.sleep(0.15)
+        self.open -= 1
+        self.reserved_while_open.append(await self.db.fetchval(
+            "SELECT COALESCE(SUM(amount_usd), 0)::float8 FROM llm_reservations WHERE expires_at > (NOW() AT TIME ZONE 'UTC')"))
+        if self.usage is not None:
+            record_usage(self.usage.model_copy(update={"purpose": purpose}))
+        if self.error is not None:
+            raise self.error
+        return None
+
+    async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
+        raise NotImplementedError
+
+    def stream_cited_answer(self, **kwargs):
+        raise NotImplementedError
+
+    def stream_turn(self, **kwargs):
+        raise NotImplementedError
+
+
+@pytest.mark.parametrize("first_call", ["spends the rest", "costs little"])
+async def test_jobs_started_together_on_the_last_cent(db, monkeypatch, first_call):
+    # Before a call's cost is in the ledger it is a reservation: four calls starting at once cannot each pass on
+    # the same remaining room (three jobs once ran past the cap together). The others wait for the call in flight
+    # to settle, then start if the settled spend leaves room: a topic's sibling jobs near the cap used to fail with
+    # the allowance spent while it was not.
+    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
+    monkeypatch.setattr(settings, "LLM_HELD_RECHECK_SECONDS", 0.02)
+    # Shorter than a call: the reservation of a call still running is kept alive, not left to lapse.
+    monkeypatch.setattr(settings, "LLM_RESERVATION_TTL_SECONDS", 0.1)
+    user_id = await seed_user(db)
+    room = budget_module.estimate_call_cost_usd(None, 2, 16000) / 2  # less than one call's reservation
+    await seed_usage(db, user_id, 1.0 - room)
+    big = first_call == "spends the rest"
+    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10))  # costs more than the room left
+    provider = BillingProvider(inner)
+
+    async def call():
+        async with billed(user_id, None, "job", "j"):
+            await provider.generate_text([LLMMessage(role="user", content="hi")], purpose="x")
+
+    results = await asyncio.gather(*(call() for _ in range(4)), return_exceptions=True)
+
+    refused = [result for result in results if isinstance(result, Exception)]
+    assert inner.most_open == 1  # never two calls on room for one
+    assert all(amount > 0 for amount in inner.reserved_while_open)  # each call in flight was counted while it ran
+    if big:
+        assert (inner.started, [type(r) for r in refused]) == (1, [DailyBudgetExceeded] * 3)
+        assert not any(r.held for r in refused)  # refused as spent, once the first call settled
+    else:
+        assert (inner.started, refused) == (4, [])
+        assert await db.fetchval("SELECT SUM(cost_usd)::float8 FROM llm_usage_events WHERE user_id = $1", user_id) < 1.0
+
+
+@pytest.mark.parametrize("outcome", ["succeeds", "fails with usage", "fails with none", "is cancelled"])
+async def test_a_reservation_is_removed_when_its_call_is_written(db, outcome):
+    user_id = await seed_user(db)
+    usage = None if outcome in ("fails with none", "is cancelled") else LLMUsage(model="claude-haiku-5-5", input_tokens=10)
+    error = RuntimeError("boom") if outcome.startswith("fails") else None
+    inner = InFlight(db, usage, error)
+    provider = BillingProvider(inner)
+
+    async def call():
+        async with billed(user_id, None, "job", "j"):
+            await provider.generate_text([LLMMessage(role="user", content="hi")], purpose="x")
+
+    task = asyncio.ensure_future(call())
+    if outcome == "is cancelled":
+        await asyncio.sleep(0.05)
+        task.cancel()
+    with pytest.raises((RuntimeError, asyncio.CancelledError)) if outcome != "succeeds" else contextlib.nullcontext():
+        await task
+
+    assert await db.fetchval("SELECT count(*) FROM llm_reservations") == 0
+    ledger = await db.fetchval("SELECT count(*) FROM llm_usage_events")
+    assert ledger == (1 if outcome in ("succeeds", "fails with usage", "is cancelled") else 0)
+

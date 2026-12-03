@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client'
+import { endStagedOutage } from './outage'
 
 /** The database the stack under test uses. DATABASE_URL must be set: no default, so a spec can never
  * write into somebody else's database by accident. */
@@ -19,13 +20,14 @@ export async function withPrisma<T>(run: (prisma: PrismaClient) => Promise<T>): 
 }
 
 /**
- * The simulated outage is over: the shared AI status clears and the waiting grading job is made due now, so the
+ * The staged outage is over: the provider answers again (`stageOutage`), the shared AI status clears and the waiting grading job is made due now, so the
  * AI service's reaper (every 5 s in the e2e stack) sends it again on its next tick instead of after its 30 s
  * recheck. It repeats until the job has left the waiting state, so a stray write to the shared status by other
  * work, or a dispatch that was lost (which would cost the job's 120 s lease), costs a few seconds and not the test.
  * It logs a warning whenever it had to clear or nudge a second time, so a recurrence is visible in the run output.
  */
 export async function endOutage(targetKey: string, timeoutMs = 90_000): Promise<void> {
+  endStagedOutage()
   const deadline = Date.now() + timeoutMs
   for (let round = 1; ; round++) {
     const waiting = await withPrisma(async (prisma) => {

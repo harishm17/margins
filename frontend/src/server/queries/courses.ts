@@ -9,6 +9,8 @@ import { applyPendingQuizResults } from '@/lib/learning/quiz-submissions'
 import { topicStandings } from '@/lib/learning/topic-standing'
 import { dueBoundary, isReviewDue } from '@/lib/learning/next-step'
 import { masteryLevel, type MasteryLevel } from '@/lib/mastery'
+import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
+import { readCredit, type SampleCredit } from '@/lib/sample-course/bundle'
 
 /** Everything here is filtered by the user id; an id that is not theirs is simply not found. */
 
@@ -180,6 +182,8 @@ export type CourseShell = {
   dailyMinutes: number
   /** The student closed the "When is your exam?" card. */
   examPromptDismissed: boolean
+  /** Who made the material, when the course was copied from the sample bundle; null on a course the student made. */
+  credit: SampleCredit | null
   /** In course order; empty for a flat course. A unit with no topics is included (the editor shows it). */
   units: ShellUnit[]
   topics: ShellTopic[]
@@ -204,6 +208,7 @@ export const getCourseShell = cache(async (userId: string, courseId: string): Pr
       examDate: true,
       dailyMinutes: true,
       examPromptDismissed: true,
+      sampleCredit: true,
       _count: { select: { materials: true } },
       units: {
         orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
@@ -271,6 +276,7 @@ export const getCourseShell = cache(async (userId: string, courseId: string): Pr
     examDate: toExamDate(project.examDate),
     dailyMinutes: project.dailyMinutes,
     examPromptDismissed: project.examPromptDismissed,
+    credit: readCredit(project.sampleCredit),
     setup: setupOf(project, extraction),
     units: project.units,
     topics,
@@ -325,7 +331,7 @@ export const getNavIndex = cache(async (userId: string, timeZone = 'UTC'): Promi
         select: { id: true, title: true, weekLabel: true, orderIndex: true },
       },
       materials: {
-        orderBy: { uploadedAt: 'desc' },
+        orderBy: [...FILE_ORDER_NEWEST_FIRST],
         select: { id: true, filename: true },
       },
       topics: {

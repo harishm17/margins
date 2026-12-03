@@ -1,28 +1,11 @@
-import { writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import { aiMessage } from '../../../src/lib/ai/messages'
 import { markAiAvailable } from '../../e2e/helpers/db'
+import { type FaultCode } from '../../e2e/helpers/outage'
 
-/** The provider errors a workflow can stage: the replay provider fails every model call with one (LLM_REPLAY_FAULT_FILE). */
-export type FaultCode = 'LLM_UNAVAILABLE' | 'LLM_RATE_LIMITED' | 'LLM_CREDIT_EXHAUSTED' | 'LLM_AUTH_FAILED'
-
-/** The file scripts/e2e-stack.sh points the AI service at; a code in it is an outage, an empty file is none. */
-function faultFile(): string {
-  const dir = process.env.E2E_RUN_DIR
-  if (!dir) throw new Error("Set E2E_RUN_DIR to the stack's run folder (scripts/e2e-stack.sh)")
-  return path.join(dir, 'llm-fault')
-}
-
-/** Every model call fails with `code` from now on, as the provider's would after its own retries. */
-export function stageOutage(code: FaultCode): void {
-  writeFileSync(faultFile(), code)
-}
-
-/** The provider answers again. The shared status may still say "unavailable": see `statusRecovered`. */
-export function endOutage(): void {
-  writeFileSync(faultFile(), '')
-}
+// A staged outage is the e2e specs' own (tests/e2e/helpers/outage.ts). The provider answering again leaves the shared
+// status as it was: see `statusRecovered`.
+export { stageOutage, endStagedOutage as endOutage, type FaultCode } from '../../e2e/helpers/outage'
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 

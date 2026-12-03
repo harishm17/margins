@@ -96,8 +96,12 @@ async function used(tx: Db, kind: QuotaKind, userId: string, scope: QuotaScope):
     case 'files':
       return tx.material.count({ where: { projectId: scope.projectId } })
     case 'storage': {
-      const total = await tx.material.aggregate({ where: { project: { userId } }, _sum: { sizeBytes: true } })
-      return Number(total._sum.sizeBytes ?? 0)
+      // Everything stored for the account's files: the uploads and the figure images read out of them.
+      const [files, figures] = await Promise.all([
+        tx.material.aggregate({ where: { project: { userId } }, _sum: { sizeBytes: true } }),
+        tx.materialFigure.aggregate({ where: { material: { project: { userId } } }, _sum: { sizeBytes: true } }),
+      ])
+      return Number(files._sum.sizeBytes ?? 0) + Number(figures._sum.sizeBytes ?? 0)
     }
     case 'units':
       return tx.unit.count({ where: { projectId: scope.projectId } })

@@ -5,11 +5,15 @@ import { ArrowUpRight } from '@phosphor-icons/react/dist/ssr'
 import { BRAND_NAME } from '@/config/brand'
 import { AUTHOR, CONTACT_EMAIL, DEFAULT_DESCRIPTION, GITHUB_URL, SITE_HOST, SITE_URL } from '@/config/site'
 import { FinalCta, HeroActions } from '@/features/marketing/auth-actions'
-import { EVAL_FACTS, FAQ, LINKS, LOOP_STEPS } from '@/features/marketing/content'
+import { EVAL_FACTS, faqItems, LINKS, LOOP_STEPS } from '@/features/marketing/content'
+import { visionReadEnabled } from '@/lib/vision-read'
 import { Loop } from '@/features/marketing/loop'
 import { SectionArrival, SectionLink } from '@/features/marketing/section-link'
 import { Shot } from '@/features/marketing/shot'
 import { SLOT_SIZES } from '@/features/marketing/shot-sources'
+
+// Read when the page is rendered (at build time for a static page), so VISION_READ must be set when the site is built.
+const FAQ = faqItems(visionReadEnabled())
 
 export const metadata: Metadata = {
   // "Margins" alone is a common word, so the home title also says what the product makes.

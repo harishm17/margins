@@ -3,7 +3,13 @@ import pytest
 
 from app.config import settings
 from app.services import budget as budget_module
-from app.services.budget import global_spent_today_usd, over_budget_message, record_usage_event, spent_today_usd
+from app.services.budget import (
+    DailyBudgetExceeded,
+    global_spent_today_usd,
+    over_budget_message,
+    record_usage_event,
+    spent_today_usd,
+)
 from tests.db_helpers import seed_chat_message, seed_chat_thread, seed_project, seed_usage, seed_user
 
 pytestmark = pytest.mark.asyncio
@@ -162,7 +168,7 @@ async def test_a_ledger_failure_is_logged_not_raised(db, monkeypatch, caplog):
     async def broken(*args, **kwargs):
         raise RuntimeError("database is down")
 
-    monkeypatch.setattr(budget_module, "execute_update", broken)
+    monkeypatch.setattr(budget_module, "execute_in_transaction", broken)
     user_id, _ = await user_with_project(db)
     with caplog.at_level("ERROR", logger="app.services.budget"):
         await record_usage_event(
@@ -189,6 +195,7 @@ async def test_a_ledger_failure_is_logged_not_raised(db, monkeypatch, caplog):
 )
 async def test_first_day_allowance_and_the_reserve_for_older_accounts(db, monkeypatch, age_days, own, others, refused):
     monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 8.0)
+    monkeypatch.setattr(settings, "FIRST_DAY_LLM_BUDGET_USD", 4.0)
     monkeypatch.setattr(settings, "GLOBAL_DAILY_LLM_BUDGET_USD", 20.0)
     user_id = await seed_user(db, age_days=age_days)
     if own:
@@ -212,3 +219,82 @@ async def test_deleting_the_account_and_signing_in_again_does_not_give_the_allow
     assert allowance.refused == "user" and allowance.used_usd == pytest.approx(8.0)
     # It is a new account, but not a new person: no first-day allowance either.
     assert allowance.limit_usd == 8.0
+
+
+async def reserve_directly(db, *, user_id=None, spend_key=None, amount, expires="interval '10 minutes'"):
+    await db.execute(
+        f"INSERT INTO llm_reservations (id, user_id, spend_key, amount_usd, expires_at) "
+        f"VALUES (md5(random()::text), $1, $2, $3, (NOW() AT TIME ZONE 'UTC') + {expires})",
+        user_id, spend_key, amount,
+    )
+
+
+async def test_calls_in_flight_hold_room_from_jobs_but_not_from_the_student(db):
+    # A job's call is decided on the ledger plus the calls in flight; a call the student is waiting on on the ledger
+    # alone, so the student's own running jobs never turn their question away. Both count what is in flight as used.
+    user_id, _ = await user_with_project(db)
+    await seed_usage(db, user_id, 0.30)
+    await reserve_directly(db, user_id=user_id, amount=0.50)
+    await reserve_directly(db, user_id=user_id, amount=0.90, expires="interval '-1 minute'")  # its process died
+
+    allowance = await budget_module.allowance_today(user_id)
+    assert allowance.used_usd == pytest.approx(0.80) and allowance.reserved_usd == pytest.approx(0.50)
+    assert allowance.refused is None
+    await reserve_directly(db, user_id=user_id, amount=0.20)  # 0.30 settled + 0.70 in flight: the cap is held
+    with pytest.raises(DailyBudgetExceeded) as held:
+        await budget_module.reserve_call(user_id, 0.01, background=True)
+    assert (held.value.reason, held.value.held) == ("user", True)
+    assert (await budget_module.allowance_today(user_id)).refused is None
+    await budget_module.reserve_call(user_id, 0.01)  # Ask, a tutor reply, a voice turn
+    await seed_usage(db, user_id, 0.70)  # now settled: the room is gone until the reset, for every call
+    with pytest.raises(DailyBudgetExceeded) as spent:
+        await budget_module.reserve_call(user_id, 0.01)
+    assert (spent.value.reason, spent.value.held) == ("user", False)
+
+
+async def test_reservations_hold_the_global_cap_and_the_reserve_for_older_accounts_from_jobs(db, monkeypatch):
+    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 8.0)
+    monkeypatch.setattr(settings, "GLOBAL_DAILY_LLM_BUDGET_USD", 20.0)
+    young = await seed_user(db, age_days=2)
+    old = await seed_user(db)
+    other_key = await seed_user(db, spend_key="someone-else")
+    await seed_usage(db, other_key, 10.0)
+
+    async def job_refusal(user_id):
+        try:
+            await budget_module.reserve_call(user_id, 0.0, background=True)
+        except DailyBudgetExceeded as exc:
+            return exc.reason, exc.held
+        return None
+
+    await reserve_directly(db, spend_key="someone-else", amount=4.9)
+    assert await job_refusal(young) is None  # 14.9 of 20: the reserve starts at 15
+    await reserve_directly(db, spend_key="someone-else", amount=0.1)
+    assert await job_refusal(young) == ("reserve", True)
+    assert (await budget_module.allowance_today(young)).refused is None  # settled spend is 10
+    assert await job_refusal(old) is None
+    await reserve_directly(db, spend_key="someone-else", amount=5.0)
+    assert await job_refusal(old) == ("global", True)
+    assert await budget_module.global_committed_today_usd() == pytest.approx(20.0)
+    assert await global_spent_today_usd() == pytest.approx(10.0)  # the alerts and the ledger report settled spend
+    await seed_usage(db, other_key, 10.0)
+    assert (await budget_module.allowance_today(old)).refused == "global"
+
+
+async def test_a_call_in_flight_keeps_counting_after_its_account_is_deleted(db, monkeypatch):
+    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 8.0)
+    keyed = await seed_user(db, spend_key="key-of-one-google-account")
+    unkeyed = await seed_user(db)
+    await budget_module.reserve_call(keyed, 1.0)
+    await budget_module.reserve_call(unkeyed, 1.0)
+    rows = await db.fetch("SELECT user_id, spend_key FROM llm_reservations ORDER BY spend_key NULLS LAST")
+    # Only an account with no spend_key yet is stored by user_id.
+    assert [(row["user_id"], row["spend_key"]) for row in rows] == [(None, "key-of-one-google-account"), (unkeyed, None)]
+
+    assert await db.fetchval("SELECT delete_user_account($1)", keyed) is True
+    assert await db.fetchval("SELECT delete_user_account($1)", unkeyed) is True
+
+    assert await db.fetchval("SELECT count(*) FROM llm_reservations") == 2  # no foreign key: the calls are still running
+    assert await db.fetchval("SELECT count(*) FROM llm_reservations WHERE user_id IS NOT NULL") == 0
+    again = await seed_user(db, spend_key="key-of-one-google-account")
+    assert (await budget_module.allowance_today(again)).reserved_usd == pytest.approx(1.0)

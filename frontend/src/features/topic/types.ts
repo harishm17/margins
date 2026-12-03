@@ -56,13 +56,31 @@ export const KIND_BY_CONTENT_TYPE: Record<string, ContentKind> = {
 }
 
 /**
- * Jobs that prepare a topic before its notes: the concepts and the warm-up. They run ahead of the
- * notes in the same chain, so the page follows them as the notes being prepared; a failure of one
- * is not a failure of the notes (the AI service goes on to write them).
+ * Jobs that prepare a topic around its notes: the concepts and the warm-up. They are not content of any
+ * kind of their own, so the page follows them as the notes being prepared (while there is no notes job); a
+ * failure of one is not a failure of the notes (the AI service goes on to write them).
  */
 export const PREPARATION_TYPES: string[] = ['concepts', 'warmup']
 
-export const isViewId = (value: unknown): value is ViewId =>
+/**
+ * The per-kind view of a topic's jobs, which run side by side and are keyed by the content type each writes. A kind shows
+ * its own job. The notes kind, while no notes job exists, shows the preparation job that is still running (concepts, then
+ * the warm-up) as the notes being prepared; a finished preparation job shows nothing, because no notes arrive for it.
+ */
+export function runningByKind<Job extends { done: boolean }>(jobs: Record<string, Job>): Partial<Record<ContentKind, Job>> {
+  const view: Partial<Record<ContentKind, Job>> = {}
+  for (const kind of CONTENT_KINDS) {
+    const own = jobs[CONTENT_TYPE_BY_KIND[kind]]
+    if (own) view[kind] = own
+  }
+  if (!view.notes) {
+    const preparing = PREPARATION_TYPES.find((type) => jobs[type] && !jobs[type].done)
+    if (preparing) view.notes = jobs[preparing]
+  }
+  return view
+}
+
+export const isViewId =(value: unknown): value is ViewId =>
   typeof value === 'string' && (VIEW_IDS as string[]).includes(value)
 
 /**

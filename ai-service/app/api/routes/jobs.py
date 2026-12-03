@@ -7,6 +7,7 @@ do the work and return a `JobOutcome`.
 import asyncio
 import logging
 import json
+import time
 from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
@@ -32,11 +33,14 @@ from app.services.document_processor.parse_types import (
 )
 from app.services.document_processor.sandbox import parse_document
 from app.services.document_processor.storage import local_copy
+from app.services.page_reader.cache import load_reads, save_read
+from app.services.page_reader.reader import read_pages
+from app.services.material_figures import discard_figures, figures_in_chunks, replace_figures, store_figures
 from app.services.embeddings.generator import embedding_text, generate_embeddings
 from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, write_plan
 from app.services.concepts.extractor import extract_concepts
 from app.services.concepts.linker import link_unit
-from app.services.concepts.requote import RequoteSummary, concepts_without_claims, requote_concepts
+from app.services.concepts.requote import concepts_without_claims, requote_concepts
 from app.services.content_generator import NotesGenerator, ExamplesGenerator, QuizGenerator
 from app.services.content_generator.context import NoSourceMaterialError
 from app.services.content_generator.examples import ExampleType
@@ -56,15 +60,12 @@ from app.services.dispatch import (
     mark_undelivered,
 )
 from app.services.generation_chain import (
-    OPTIONAL_TYPES,
     PlannedJob,
     content_exists,
     continue_chain,
     dispatch as dispatch_job,
     plan_link_job,
-    plan_next_job,
     plan_relink_job,
-    skip_entry,
 )
 from app.services.job_reaper import reap_expired_jobs
 from app.services.llm.base import LLMRefusalError
@@ -269,12 +270,68 @@ async def _mark_material_invalid(material_id: str, note: str) -> None:
     )
 
 
+# The stage the status line shows while pages are read from images: `reading_images:<done>/<total>`.
+READING_IMAGES_STAGE = "reading_images"
+# The stage is written at most this often while pages come back (each write is a round trip).
+STAGE_WRITE_SECONDS = 2.0
+
+
+async def _read_pages_from_images(extracted, material_id: str, job: JobContext) -> list[int]:
+    """Read the pages that the text read cannot read from their images (see app/services/page_reader), putting the reads
+    into `extracted`. The numbers of the pages that could not be read come back. Reports its progress as the job's stage."""
+    total = len(extracted.image_pages)
+    if total == 0 and not any(page.image_reason for page in extracted.pages):
+        return []
+    last_written = 0.0
+
+    async def progress(done: int, of: int) -> None:
+        nonlocal last_written
+        now = time.monotonic()
+        if done < of and now - last_written < STAGE_WRITE_SECONDS:
+            return
+        last_written = now
+        await job.set_stage(f"{READING_IMAGES_STAGE}:{done}/{of}", 10 + int(28 * done / max(of, 1)))
+
+    if total:
+        await job.set_stage(f"{READING_IMAGES_STAGE}:0/{total}", 10)
+
+    async def keep(index: int, sha: str, model: str, read) -> None:
+        await save_read(material_id, index, sha, model, read)
+
+    summary = await read_pages(
+        extracted, cached=await load_reads(material_id), on_read=keep, on_progress=progress
+    )
+    logger.info(
+        "Image reads of material %s: %d read, %d kept their text read, %d not read",
+        material_id, summary.read, summary.kept_text, len(summary.not_read),
+    )
+    return summary.not_read
+
+
+async def _store_image_read_outcome(conn, material_id: str, pages_not_read: list[int]) -> None:
+    """In the transaction that stores the chunks: tell the student which pages could not be read from images (or clear an
+    earlier note), and drop the kept answers, which have done their job."""
+    await conn.execute("DELETE FROM material_page_reads WHERE material_id = $1", material_id)
+    if pages_not_read:
+        await conn.execute(
+            "UPDATE materials SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('pagesNotRead', $2::jsonb) "
+            "WHERE id = $1",
+            material_id,
+            json.dumps(pages_not_read),
+        )
+    else:
+        await conn.execute("UPDATE materials SET metadata = metadata - 'pagesNotRead' WHERE id = $1", material_id)
+
+
 @router.post("/jobs/chunk-material")
 @job_handler(
     job_type="chunk_material",
     label="Chunking",
     default_error_code="CHUNKING_FAILED",
     stage="chunking",
+    # With VISION_READ on, pages are read from images and a scan page waits for the allowance like other AI jobs. The job
+    # has no `uses_llm`: a file with a text layer must still be read when the allowance is used up.
+    wait_for_ai=lambda: settings.VISION_READ,
 )
 async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Split a validated file into chunks and embed them."""
@@ -305,6 +362,9 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         async with local_copy(material["gcs_path"]) as local_path:
             # The file is read in a limited child process (see sandbox.py).
             extracted = await parse_document(local_path, material["filename"], markdown=True)
+        pages_not_read: list[int] = []
+        if settings.VISION_READ:
+            pages_not_read = await _read_pages_from_images(extracted, input_data.materialId, job)
         chunks = await asyncio.to_thread(chunk_pages, extracted.pages)
         if len(chunks) > settings.PARSE_MAX_CHUNKS:
             raise ParseRefused("too_many_chunks")
@@ -329,12 +389,15 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         note = refusal_note(exc)
         await _mark_material_invalid(input_data.materialId, note)
         raise PermanentJobError(note, "MATERIAL_UNREADABLE") from exc
-    except NoContentError:
+    except NoContentError as exc:
         # A file with no text to chunk is a content problem: retrying cannot help, and the
         # material must not stay "valid" with zero chunks.
         await _mark_material_invalid(
             input_data.materialId, "No readable text could be extracted from this file."
         )
+        if settings.VISION_READ:
+            # The pages were read from their images as well, so "upload a copy with selectable text" would be the wrong advice.
+            raise PermanentJobError("No readable text was found in this file.", "NO_CONTENT_IMAGES") from exc
         raise
 
     # Replace the material's chunks in one transaction, so a re-run (a retry after a crash)
@@ -354,11 +417,20 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         for chunk, embedding in zip(chunks, embeddings)
     ]
 
+    # The figures a chunk shows are written to storage first; the rows that point at them commit with the chunks.
+    # A storage failure here fails the job (it is retried), like an embedding failure.
+    stored_figures = await store_figures(
+        material["gcs_path"], figures_in_chunks(extracted.figures, [chunk.chunk_text for chunk in chunks])
+    )
+
     async def replace_chunks_transaction(conn):
         await conn.execute(
             "DELETE FROM material_chunks WHERE material_id = $1",
             input_data.materialId,
         )
+        await replace_figures(conn, input_data.materialId, stored_figures)
+        if settings.VISION_READ:
+            await _store_image_read_outcome(conn, input_data.materialId, pages_not_read)
         for start in range(0, len(records), INSERT_BATCH_SIZE):
             await conn.executemany(
                 f"""
@@ -371,8 +443,12 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             )
         return len(records)
 
-    chunks_created = await execute_in_transaction(replace_chunks_transaction)
-    logger.info("Stored %d chunks in database", chunks_created)
+    try:
+        chunks_created = await execute_in_transaction(replace_chunks_transaction)
+    except BaseException:
+        await discard_figures(stored_figures)
+        raise
+    logger.info("Stored %d chunks and %d figures in database", chunks_created, len(stored_figures))
 
     # Topic extraction stays off unless AUTO_EXTRACT_TOPICS_ON_CHUNK is set, to avoid
     # surprise topic churn while a student is still uploading files.
@@ -575,13 +651,17 @@ RETURNING id,
     default_error_code="CONTENT_GENERATION_FAILED",
     stage="generating",
     uses_llm=True,
-    after_failure=lambda payload, job, exc: _link_after_failed_concepts(payload, job),
+    after_failure=lambda payload, job, exc: _after_failed_content(payload, job),
 )
 async def generate_content_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Generate content for a topic (concepts, warm-up, notes, examples, or quiz).
 
-    Takes the topic lock shared: generation jobs for a topic may overlap (each stores its own content type),
-    but none runs while concept extraction holds the lock exclusive.
+    The topic's types form a dependency graph (app/services/generation_chain.py): a job that carries the
+    chain flags queues every type that is ready when it starts, and again once it is marked completed or
+    failed. Writing a type does not touch the others, so the jobs of one topic overlap: they take the topic
+    lock shared. Concept extraction rewrites the topic's concept graph and takes it exclusive, so it waits for
+    the writers and none starts while it runs. The quiz is queued only after the notes and both example
+    sets are stored; its own store is serialised by a transaction lock (`_save_generated_content`).
     """
     input_data = parse_input(ContentGenerationInput, payload.data)
 
@@ -597,52 +677,39 @@ async def generate_content_job(payload: JobPayload, job: JobContext) -> JobOutco
     if not topic:
         raise HTTPException(status_code=404, detail="Topic not found")
 
-    # Exclusive until PR 7's PARALLEL_TOPIC_JOBS: a topic's content jobs (one per content type) run one at a time,
-    # as they did under the old per-process lock, so the quiz never starts before the notes it builds on.
-    async with topic_lock(f"topic:{topic['id']}", exclusive=True):
-        try:
-            return await _generate_and_store_content(job, input_data, topic)
-        except Exception as exc:
-            await _skip_failed_topic(job, input_data, topic, exc)
-            raise
+    # A run that begins with a later type (the topic already has its concepts) fans out here.
+    await _plan_graph(job, topic["id"], input_data.preferences)
+
+    async with topic_lock(f"topic:{topic['id']}", exclusive=input_data.contentType == "concepts"):
+        return await _generate_and_store_content(job, input_data, topic)
 
 
-async def _skip_failed_topic(job: JobContext, input_data: ContentGenerationInput, topic, exc: Exception) -> None:
-    """A "Prepare all topics now" run goes on to the next topic when this one cannot be generated
-    at all (no source material, or the model refuses it). Any other failure stops the run."""
-    if input_data.contentType in OPTIONAL_TYPES:
-        # Whatever went wrong, the topic's notes, examples and quiz are still written.
-        await _continue_past_optional(job, input_data, topic)
-        return
-    if not isinstance(exc, (NoSourceMaterialError, LLMRefusalError)):
-        return
+async def _plan_graph(job: JobContext, topic_id: str, preferences: dict) -> None:
+    """Queue and dispatch the jobs of the topic's graph (and, for a whole-course run, the next topic's) that
+    are ready now. Errors are logged: planning never fails the job it runs for."""
     try:
         await continue_chain(
             user_id=job.user_id,
             project_id=job.project_id,
-            topic_id=topic["id"],
-            preferences={**input_data.preferences, "prepare_rest": False},
-            skip_topic=True,
+            topic_id=topic_id,
+            preferences=preferences,
+            job_id=job.id,
         )
     except Exception:
-        logger.exception("Could not continue the generation run after topic %s failed", topic["id"])
+        logger.exception("Could not plan the generation run after job %s (topic %s)", job.id, topic_id)
 
 
-async def _continue_past_optional(job: JobContext, input_data: ContentGenerationInput, topic) -> None:
-    """Concepts and the warm-up are supporting material: when one fails, the topic's notes,
-    examples and quiz are still written. The type is left out of the rest of this run; the
-    failed job is shown as usual."""
-    preferences = dict(input_data.preferences)
-    preferences["chain_skip"] = [
-        *(preferences.get("chain_skip") or []), skip_entry(topic["id"], input_data.contentType)
-    ]
-    try:
-        await continue_chain(
-            user_id=job.user_id, project_id=job.project_id, topic_id=topic["id"], preferences=preferences
-        )
-    except Exception:
-        logger.exception("Could not continue the generation run after %s failed for topic %s",
-                         input_data.contentType, topic["id"])
+async def _after_failed_content(payload: JobPayload, job: JobContext) -> None:
+    """Runs once a generate-content job is marked failed (a failure that will be retried is still in flight, so
+    nothing is decided yet). The run goes on from what has settled: a failed supporting type no longer holds back
+    the types that need it, a failed required type stops its dependents, and a topic that failed to extract its
+    concepts no longer holds its unit back from linking."""
+    data = payload.data or {}
+    topic_id = data.get("topicId")
+    if not topic_id:
+        return
+    await _plan_graph(job, topic_id, data.get("preferences") or {})
+    await _link_after_failed_concepts(payload, job)
 
 
 async def _link_after_failed_concepts(payload: JobPayload, job: JobContext) -> None:
@@ -879,18 +946,10 @@ async def _generate_and_store_content(job: JobContext, input_data: ContentGenera
 
     logger.info("Completed content generation: %s for topic %s", content_type, topic["id"])
 
-    # See app/services/generation_chain.py: the topic's next missing type (and, for a whole-course
-    # run, the next topic) gets its job row now, before this one is marked completed, and is
-    # dispatched once it has been.
-    next_job = await plan_next_job(
-        user_id=job.user_id,
-        project_id=job.project_id,
-        topic_id=topic['id'],
-        preferences=input_data.preferences,
-    )
-
+    # See app/services/generation_chain.py: once this job is marked completed, every type of the topic
+    # that is now ready (and, for a whole-course run, the next topic) is queued.
     async def queue_next():
-        await dispatch_job(next_job)
+        await _plan_graph(job, topic['id'], input_data.preferences)
 
     return JobOutcome(
         result={
@@ -904,8 +963,8 @@ async def _generate_and_store_content(job: JobContext, input_data: ContentGenera
 
 
 async def _generate_support_content(job: JobContext, input_data: ContentGenerationInput, topic) -> JobOutcome:
-    """The concepts or the warm-up bank of a topic, then the chain's next job. The last topic of
-    a unit to get concepts also queues the unit's link_concepts."""
+    """The concepts or the warm-up bank of a topic, then the jobs of its graph that are now ready. The last
+    topic of a unit to get concepts also queues the unit's link_concepts."""
     content_type = input_data.contentType
     if content_type == "concepts":
         result = (await extract_concepts(topic["id"])).as_result()
@@ -915,15 +974,8 @@ async def _generate_support_content(job: JobContext, input_data: ContentGenerati
         result.update(refilled=warmup.get("refilled", 0), short_by=warmup.get("short_by", 0))
     logger.info("Completed %s for topic %s", content_type, topic["id"])
 
-    next_job = await plan_next_job(
-        user_id=job.user_id,
-        project_id=job.project_id,
-        topic_id=topic["id"],
-        preferences=input_data.preferences,
-    )
-
     async def queue_next():
-        await dispatch_job(next_job)
+        await _plan_graph(job, topic["id"], input_data.preferences)
         if content_type == "concepts":
             # Decided once this job is marked completed: of two topics finishing together, the
             # later one sees the other as settled.
@@ -963,15 +1015,11 @@ async def extract_concepts_job(payload: JobPayload, job: JobContext) -> JobOutco
     label="Concept re-quoting",
     default_error_code="CONCEPT_REQUOTE_FAILED",
     stage="generating",
-    # Off, the job makes no model call, so the AI status and the allowance do not apply to it.
-    uses_llm=lambda: settings.CLAIM_REQUOTE,
-    # Its only trigger is a file delete, so a job that cannot run now waits for the AI instead of failing for good.
-    wait_for_ai=True,
+    uses_llm=True,
 )
 async def requote_concepts_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Give the concepts of one topic that lost all their claims (a file was deleted) new claims from the topic's
-    remaining files, keeping their ids. It holds the topic lock exclusive, like the extraction. With CLAIM_REQUOTE off
-    it completes at once, without the lock or a model call.
+    remaining files, keeping their ids. It holds the topic lock exclusive, like the extraction.
 
     A file deleted while the job runs finds this job active and starts none, so once the job is completed it looks
     again: a concept that lost its claims after the job started gets a new job. Concepts the job was given and could
@@ -982,8 +1030,6 @@ async def requote_concepts_job(payload: JobPayload, job: JobContext) -> JobOutco
     topic = await execute_one("SELECT id, project_id FROM topics WHERE id = $1", input_data.topicId)
     if not topic or topic["project_id"] != input_data.projectId:
         raise PermanentJobError("Topic not found", code="NOT_FOUND")
-    if not settings.CLAIM_REQUOTE:
-        return JobOutcome(result=RequoteSummary(topic_id=topic["id"], skipped="CLAIM_REQUOTE is off").as_result())
 
     async with topic_lock(f"topic:{topic['id']}", exclusive=True):
         before = {row["id"] for row in await concepts_without_claims(topic["id"])}
@@ -1050,16 +1096,14 @@ async def link_concepts_job(payload: JobPayload, job: JobContext) -> JobOutcome:
 )
 async def generate_review_items_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """New items for the concepts of one topic that a review session lacks, appended to the topic's
-    review bank. One job per topic; it holds the topic lock shared."""
+    review bank. One job per topic; it holds the topic lock shared, so it runs beside the topic's content jobs."""
     input_data = parse_input(ReviewItemsInput, payload.data)
 
     topic = await execute_one("SELECT id FROM topics WHERE id = $1", input_data.topicId)
     if not topic:
         raise HTTPException(status_code=404, detail="Topic not found")
 
-    # Exclusive until PR 7's PARALLEL_TOPIC_JOBS: a topic's content jobs (one per content type) run one at a time,
-    # as they did under the old per-process lock, so the quiz never starts before the notes it builds on.
-    async with topic_lock(f"topic:{topic['id']}", exclusive=True):
+    async with topic_lock(f"topic:{topic['id']}", exclusive=False):
         result = await generate_review_items(
             topic["id"],
             [
@@ -1157,8 +1201,6 @@ async def generate_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     default_error_code="EXAM_GRADING_FAILED",
     stage="grading",
     uses_llm=True,
-    # The answers are the student's work: grading waits for the AI instead of failing.
-    wait_for_ai=True,
 )
 async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Grade an exam submission. The task carries only the submission id."""
@@ -1288,8 +1330,6 @@ async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     default_error_code="QUIZ_GRADING_FAILED",
     stage="grading",
     uses_llm=True,
-    # The answers are the student's work: grading waits for the AI instead of failing.
-    wait_for_ai=True,
 )
 async def grade_quiz_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Grade a topic quiz that was submitted while the AI could not run.

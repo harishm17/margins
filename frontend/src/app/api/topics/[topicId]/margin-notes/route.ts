@@ -15,6 +15,7 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { prisma } from '@/lib/db/prisma'
 import { createRateLimiter, enforceMutationLimit } from '@/lib/api/rate-limit'
 import { loadMarginNotes, toNoteView } from '@/lib/reader/load-reader'
+import { withoutFigureLines } from '@/lib/markdown/figure-text'
 import {
   apiInternal,
   apiInvalidInput,
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           topicId,
           materialId: chunk.materialId,
           chunkId: parsed.data.chunkId,
-          quote: chunk.chunkText,
+          quote: withoutFigureLines(chunk.chunkText),
           kind: 'note',
           text: parsed.data.text,
         },

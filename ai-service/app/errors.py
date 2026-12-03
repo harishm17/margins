@@ -44,6 +44,7 @@ PUBLIC_MESSAGES: dict[str, str] = {
     "NO_SOURCE_MATERIAL": "None of your uploaded material matched this topic.",
     "NO_CONTENT_MATERIALS": "Every material in this course is marked as a syllabus or a past exam.",
     "NO_CONTENT": "No readable text was found in this file.",
+    "NO_CONTENT_IMAGES": "No readable text was found in this file, including on its page images.",
     "MATERIAL_UNREADABLE": "This file could not be read.",
     "MATERIAL_NOT_FOUND": "That file was removed before it could be read.",
     "SUBMISSION_NOT_FOUND": "That exam attempt could not be found.",

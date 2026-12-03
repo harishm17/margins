@@ -8,7 +8,10 @@ ENVIRONMENTS = ("development", "test", "production")
 
 # The areas PROMPTS_V2 may list (app/prompt_revision.py reads the setting). Kept here so the setting can be checked
 # when it is read: the web app has the same list in frontend/src/lib/prompt-revision.ts.
-PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask", "ingest", "voice")
+PROMPT_AREAS = ("ingest", "voice")
+# Retired 2026-12-03 (generation, support, tutor and ask run on v2 only, grading on v1 only): still accepted, and ignored,
+# so production's PROMPTS_V2 can name them. Remove once that variable no longer lists them.
+RETIRED_PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask")
 
 
 class Settings(BaseSettings):
@@ -44,9 +47,9 @@ class Settings(BaseSettings):
     # with no recording and stores the answer; "error" fails the call instead.
     LLM_CASSETTE_DIR: str = ""
     LLM_REPLAY_MISS: str = "error"
-    # A file the workflow suite writes a provider error code into to stage an outage (WF11); empty or
-    # missing means no outage. Read only by the replay provider.
-    LLM_REPLAY_FAULT_FILE: str = ""
+    # A file a test run writes a provider error code into to stage an outage (the e2e specs, WF11); empty or
+    # missing means no outage. Read only by the mock and replay providers (llm/staged_fault.py).
+    LLM_FAULT_FILE: str = ""
     ANTHROPIC_API_KEY: str = ""
     # The two fallback models. A purpose below with no value of its own uses the main model
     # (notes, examples, practice, quizzes, exams, chat) or the fast one (grading, topics, voice,
@@ -101,22 +104,35 @@ class Settings(BaseSettings):
     MODEL_VOICE: str = ":low"
     MODEL_VALIDATION: str = ""
 
+    # Reading pages from an image (app/services/page_reader.py), for scans, picture-only slides and pages whose text
+    # read lost maths, tables or text. Off: every page is read from the file's own text and nothing here is used.
+    VISION_READ: bool = False
+    # The model for a typed page (the page's text layer goes with the image and checks the read), and for a page with
+    # no text layer (nothing to check it against, and handwriting needs the larger model).
+    VISION_PAGE_MODEL: str = "claude-haiku-5-5:low"
+    VISION_SCAN_MODEL: str = "claude-opus-5-5:low"
+    # Pages read from an image per file; a scan with more pages than this is refused. A typed page over the cap keeps
+    # its text read.
+    VISION_MAX_PAGES: int = 120
+    # Resolution the page is drawn at, and the longest side the models read without shrinking it (vision docs).
+    VISION_DPI: int = 200
+    VISION_MAX_EDGE_PX: int = 2576
+    # Page reads in flight at once for one file (the process-wide model slots still bound all calls together).
+    VISION_CONCURRENCY: int = 6
+
     VOICE_MAX_TOKENS: int = 800
     # Voice transcripts (what a student said out loud) are deleted after this many days; evidence events stay.
     # 0 keeps them. The purge runs every VOICE_RETENTION_INTERVAL_SECONDS (0 = off; POST /voice/retention still works).
     VOICE_RETENTION_DAYS: int = 180
     VOICE_RETENTION_INTERVAL_SECONDS: float = 86400.0
 
-    # PR 1.6 behaviour flags, off by default here; production has all three on (.railway/railway.ts).
+    # PR 1.6 behaviour flags, off by default here; production has both on (.railway/railway.ts).
     # 99: a hint or reply whose only match with an answer is a number word ("pick any two items" for 2) goes to a leak
     # judge instead of being dropped (app/services/tutor/leak.py). A numeral or the exact answer text stays a hard leak.
     LEAK_WORD_FORMS_TO_JUDGE: bool = False
     # 102: a generated set left under its floor is regenerated once for the missing items instead of failing the job
     # (app/services/content_generator/refill.py).
     SUPPORT_REFILL: bool = False
-    # F0: the requote_concepts job gives a concept with no claims new ones from the topic's remaining files, keeping its
-    # id (app/services/concepts/requote.py). Off: the job completes without a model call.
-    CLAIM_REQUOTE: bool = False
 
     # Course structure. A topic is taught from the chunks of its primary sources, in document
     # order, up to this many tokens (whole sections are kept, the rest dropped from the end).
@@ -132,13 +148,12 @@ class Settings(BaseSettings):
     # Syllabus or calendar text given to the planner, for ordering and unit names.
     PLANNER_SYLLABUS_TOKENS: int = 6000
 
-    # Areas that use the audited prompts (app/prompt_revision.py): "generation,tutor" or "all".
-    # Empty keeps every area on its earlier prompts.
+    # Areas that use the audited prompts (app/prompt_revision.py): "voice" or "all". Only ingest and voice are left to
+    # switch; empty keeps both on their earlier prompts.
     PROMPTS_V2: str = ""
 
-    CHAT_MAX_TOKENS: int = 4000
-    # Under PROMPTS_V2=ask. Thinking counts toward the cap, and a cut-off shows half an answer and then an error.
-    CHAT_MAX_TOKENS_V2: int = 8000
+    # Thinking counts toward the cap, and a cut-off shows half an answer and then an error.
+    CHAT_MAX_TOKENS: int = 8000
     # Excerpts offered to the model per question, and the cosine similarity below which a chunk
     # is not offered at all. A question is shorter than a topic query, so its floor is lower
     # than retrieval's MIN_SIMILARITY. When nothing clears it the answer is "not in your
@@ -195,12 +210,22 @@ class Settings(BaseSettings):
     # the API key is shared, so this is the ceiling on the day's bill. 0 turns it off (not in production).
     GLOBAL_DAILY_LLM_BUDGET_USD: float = 40.00
     # An account under 24 hours old (by its spend_key's first_seen_at) may spend this much per UTC day instead of
-    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production).
-    FIRST_DAY_LLM_BUDGET_USD: float = 4.00
+    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production). Set from what a first day
+    # costs: topic finding, four topics opened (about $1.04 each) and some Ask turns (docs/design/DECISIONS.md, 2026-12-03).
+    FIRST_DAY_LLM_BUDGET_USD: float = 6.00
     # The share of GLOBAL_DAILY_LLM_BUDGET_USD kept for accounts older than GLOBAL_RESERVE_MIN_AGE_DAYS: a younger
     # account is refused once the day's global spend reaches (1 - share) of the cap.
     GLOBAL_RESERVE_SHARE: float = 0.25
     GLOBAL_RESERVE_MIN_AGE_DAYS: float = 7.0
+    # How long the reservation of a model call in flight counts toward the allowance (app/services/budget.py) if the
+    # call's ledger row is never written (the process died). While the call runs its reservation is renewed every
+    # third of this (billing.py), so a call that waits for a slot or retries keeps counting however long it takes.
+    LLM_RESERVATION_TTL_SECONDS: float = 600.0
+    # A job's call refused only because calls in flight hold the room left asks again this often, for at most
+    # LLM_HELD_WAIT_SECONDS; after that the job is put back to wait (or retried) as when the AI is busy. Kept well under
+    # the dispatcher's 600 s request timeout (dispatch.py), so the job settles while the dispatcher still watches it.
+    LLM_HELD_RECHECK_SECONDS: float = 2.0
+    LLM_HELD_WAIT_SECONDS: float = 300.0
 
     # The shared AI status (app/services/ai_status.py). An "unavailable" status older than this
     # many seconds counts as unknown, so the next real call tests the provider again.
@@ -257,6 +282,10 @@ class Settings(BaseSettings):
     PARSE_MAX_ZIP_MEMBERS: int = 2000  # parts in a DOCX or PPTX
     PARSE_MAX_XML_MB: int = 300  # total uncompressed XML in a DOCX or PPTX
     PARSE_MAX_XML_RATIO: int = 200  # one XML part may not expand more than this many times
+    PARSE_MAX_FIGURES: int = 200  # figures kept per file; further ones are left out, the file is still read
+    PARSE_MAX_FIGURE_BYTES: int = 6 * 1024 * 1024  # one stored figure image
+    PARSE_MAX_FIGURES_TOTAL_MB: int = 48  # all figure images of one file
+    PARSE_MAX_PAGE_IMAGES_TOTAL_MB: int = 96  # all page images of one file (VISION_READ); a page over it keeps its text read
 
     # Service Configuration
     AI_SERVICE_URL: str = "http://localhost:8000"
@@ -271,7 +300,7 @@ class Settings(BaseSettings):
     @field_validator(
         "MODEL_NOTES", "MODEL_EXAMPLES", "MODEL_PRACTICE", "MODEL_QUIZ", "MODEL_EXAM",
         "MODEL_GRADING", "MODEL_TOPICS", "MODEL_CONCEPTS", "MODEL_WARMUP", "MODEL_GAP_EXPLAINER", "MODEL_ROUTER", "MODEL_TUTOR", "MODEL_RECALL_GRADING", "MODEL_CHAT",
-        "MODEL_VOICE", "MODEL_VALIDATION",
+        "MODEL_VOICE", "MODEL_VALIDATION", "VISION_PAGE_MODEL", "VISION_SCAN_MODEL",
     )
     @classmethod
     def _check_model_spec(cls, value: str) -> str:
@@ -286,7 +315,7 @@ class Settings(BaseSettings):
     def _known_prompt_areas(cls, value: str) -> str:
         # A misspelt area ("voise") used to be ignored: the area stayed on its earlier prompts and nothing said so.
         listed = [part.strip().lower() for part in (value or "").split(",") if part.strip()]
-        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS})
+        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS + RETIRED_PROMPT_AREAS})
         if unknown:
             raise ValueError(f"PROMPTS_V2 names unknown areas: {', '.join(unknown)}. Known: all, {', '.join(PROMPT_AREAS)}")
         return value

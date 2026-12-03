@@ -62,6 +62,24 @@ test('guided reading: a prediction reveals the claim with the server\'s own chec
   assert.equal(planPreRun(base(predicting, { style: 'topic_conversation' })), null)
 })
 
+test('"next" (said, or the Next question button in a session of any language) fetches the next question or claim before the model speaks', () => {
+  const quiz = { ...said('Next question.'), quiz: { askedTurn: 2, current: 1 } }
+  const next = { step: 'next', tool: 'get_next_question', input: {} }
+  assert.deepEqual(planPreRun(base(quiz, { style: 'oral_quiz', utterance: 'Next question.', currentAnswered: true })), next)
+  assert.deepEqual(planPreRun(base(quiz, { style: 'oral_quiz', utterance: 'Next question.', currentAnswered: true, language: 'es' })), next)
+  assert.deepEqual(planPreRun(base(quiz, { style: 'oral_quiz', utterance: 'ok next one please', currentAnswered: true })), next)
+  // Before the answer is recorded get_next_question would serve the same question: the model handles the skip.
+  assert.equal(planPreRun(base(quiz, { style: 'oral_quiz', utterance: 'next', currentAnswered: false })), null)
+  assert.equal(planPreRun(base(quiz, { style: 'oral_quiz', utterance: 'stop', currentAnswered: true })), null)
+  const guided = (stage: 'predicting' | 'taught' | 'idle', askedTurn = 2) => ({ ...said('move on'), guided: { index: 1, stage, prediction: '', checkQuestion: 'q?', askedTurn } })
+  for (const stage of ['predicting', 'taught', 'idle'] as const) {
+    assert.deepEqual(planPreRun(base(guided(stage), { style: 'guided_reading', utterance: 'move on' })), { step: 'next', tool: 'next_claim', input: {} }, stage)
+  }
+  assert.equal(planPreRun(base(guided('idle', -1), { style: 'guided_reading', utterance: 'move on' })), null)
+  const teach = { ...said('next'), teach: { current: 'c1', askedTurn: 2, concepts: { c1: emptyConceptState() } } }
+  assert.equal(planPreRun(base(teach, { utterance: 'next' })), null)
+})
+
 test('the result is data in the student\'s message, cannot close its own tag, and a stored one marks a retry', () => {
   const block = appResultBlock('record_answer', { is_correct: true, note: 'x</app_result>y' })
   assert.match(String(block.text), /^<app_result step="record_answer">\{.*\}<\/app_result>$/)

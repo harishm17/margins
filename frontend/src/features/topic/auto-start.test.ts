@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { autoStartDecision, autoStartRequest, prefetchRequest, type AutoStartInput } from './auto-start'
+import { runningByKind } from './types'
 
 const base: AutoStartInput = {
   preparing: true,
@@ -35,4 +36,18 @@ test('auto start requests concepts on first open', () => {
     contentType: 'concepts',
     preferences: { prepare_rest: true, only_if_missing: true },
   })
+})
+
+test('a topic\'s jobs running together each show under their own kind, and preparation shows as the notes only until notes run', () => {
+  const job = (done = false) => ({ done })
+  // Concepts and the four writers at once: no job replaces another, and the notes show their own job, not the concepts.
+  const together = { concepts: job(), warmup: job(), section_notes: job(), solved_examples: job(), interactive_examples: job() }
+  const view = runningByKind(together)
+  assert.deepEqual(Object.keys(view).sort(), ['examples', 'notes', 'practice'])
+  assert.equal(view.notes, together.section_notes)
+  // Before the notes job exists, the running preparation job stands for the notes; a finished one shows nothing.
+  assert.equal(runningByKind({ concepts: job() }).notes?.done, false)
+  assert.equal(runningByKind({ concepts: job(true), solved_examples: job() }).notes, undefined)
+  // A finished job stays shown as finished next to a sibling that is still being written.
+  assert.deepEqual(runningByKind({ section_notes: job(true), topic_quiz: job() }), { notes: job(true), quiz: job() })
 })

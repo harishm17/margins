@@ -240,7 +240,7 @@ async def check_embedding_model() -> list[Finding]:
 
 
 async def check_storage_orphans(now: datetime) -> list[Finding]:
-    """The weekly sweep of bucket files that no material points to (OPS-L3).
+    """The weekly sweep of bucket files that no material and no figure of a material points to (OPS-L3).
 
     The deletion queue is what removes files in normal operation; this catches what slipped past it (an upload that
     died after the file was stored, a bug). It is built not to do harm: files younger than an hour are never touched
@@ -255,8 +255,12 @@ async def check_storage_orphans(now: datetime) -> list[Finding]:
     last = _parse_time(await ops.get_state("orphan_scan_at"))
     if last is not None and now - last < ORPHAN_SCAN_EVERY:
         return []
-    rows = await execute_query("SELECT gcs_path FROM materials WHERE gcs_path LIKE 's3://%'")
-    known = {path.split("/", 3)[3] for path in (row["gcs_path"] for row in rows) if path.count("/") >= 3}
+    # A file in the bucket is known when a material or one of a material's figures points at it.
+    rows = await execute_query(
+        "SELECT gcs_path AS path FROM materials WHERE gcs_path LIKE 's3://%' "
+        "UNION ALL SELECT storage_path AS path FROM material_figures WHERE storage_path LIKE 's3://%'"
+    )
+    known = {path.split("/", 3)[3] for path in (row["path"] for row in rows) if path.count("/") >= 3}
     cutoff = now - ORPHAN_MIN_AGE
     objects = [
         (key, modified)

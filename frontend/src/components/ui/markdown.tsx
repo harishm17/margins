@@ -36,6 +36,7 @@ import { createSlugger } from '@/lib/markdown-outline'
 import { rehypeBindMathPunctuation } from '@/lib/markdown/bind-math'
 import { remarkInlineHtml } from '@/lib/markdown/inline-html'
 import { safeComponents } from '@/lib/markdown/safe-components'
+import { figureComponents, figureUrlTransform } from '@/lib/markdown/figure-components'
 import { parseCheckBlock } from '@/lib/markdown/check-block'
 import { Button } from './button'
 import { CheckGradeContext, ExplainerDraftContext } from './check-context'
@@ -280,9 +281,10 @@ export function CheckYourself({ question, answer, conceptId = null }: { question
 
 type CitationRenderer = (marker: number) => React.ReactNode
 
-function buildComponents(renderCitation?: CitationRenderer, inline = false): Components {
+function buildComponents(renderCitation?: CitationRenderer, inline = false, figureBase?: string): Components {
   return {
     ...safeComponents,
+    ...figureComponents(figureBase),
     a({ href, children, node: _node, ...props }) {
       const cite = href ? /^#cite-(\d+)$/.exec(href) : null
       if (cite && renderCitation) return <>{renderCitation(Number(cite[1]))}</>
@@ -327,17 +329,23 @@ type MarkdownProps = {
   learning?: boolean
   /** Renders `[n](#cite-n)` links. Chat passes this; the renderer knows nothing else about citations. */
   renderCitation?: CitationRenderer
+  /**
+   * Where the figures of the file this text comes from are served (`figureBaseFor`). Only text that comes from a
+   * stored file passes it; everywhere else a `figure:` image stays plain text.
+   */
+  figureBase?: string
   className?: string
 }
 
-export function Markdown({ children, variant = 'reading', learning, renderCitation, className }: MarkdownProps) {
+export function Markdown({ children, variant = 'reading', learning, renderCitation, figureBase, className }: MarkdownProps) {
   const source = protectMathText(learning ? formatLearningMarkdown(children) : children)
-  const components = React.useMemo(() => buildComponents(renderCitation), [renderCitation])
+  const components = React.useMemo(() => buildComponents(renderCitation, false, figureBase), [renderCitation, figureBase])
+  const urlTransform = React.useMemo(() => figureUrlTransform(figureBase), [figureBase])
   const ref = React.useRef<HTMLDivElement>(null)
   useScrollableFocus(ref, source)
   return (
     <div ref={ref} className={cn('md', variant === 'reading' ? 'md-reading' : variant === 'question' ? 'md-question' : 'md-compact', variant === 'stem' && 'md-stem', variant === 'stem-compact' && 'md-stem-compact', className)}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} urlTransform={urlTransform}>
         {source}
       </ReactMarkdown>
     </div>
