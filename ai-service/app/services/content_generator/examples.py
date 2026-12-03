@@ -22,19 +22,16 @@ from app.services.content_generator.quiz import OPTION_SIMILARITY_RULE
 from app.services.content_generator.refill import refill_figures, refill_wanted
 from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
-from app.prompt_revision import prompts_v2
 from app.services.llm.caps import output_cap
 from app.services.llm.schemas import (
-    InteractiveExampleSet,
     InteractiveExampleSetV2,
-    SolvedExampleSet,
     SolvedExampleSetV2,
     word_form_hints,
 )
 from app.services.tutor.leak import judge_leak
 
 
-# Prompt audit R5: under PROMPTS_V2=generation an interactive example's time comes from its step count, not the model.
+# Prompt audit R5: an interactive example's time comes from its step count, not the model.
 MINUTES_PER_STEP = 3
 
 
@@ -134,8 +131,6 @@ class ExamplesGenerator:
     ) -> List[Dict]:
         """Fully solved examples with step-by-step solutions."""
         guidance = SOLVED_GUIDANCE.get(difficulty_level, SOLVED_GUIDANCE['medium'])
-        v2 = prompts_v2("generation")
-        difficulty_line = "" if v2 else f'- Set difficulty to "{difficulty_level}".\n'
         instructions = f"""Write {count} distinct solved example problems on "{name_in_instructions(topic_name)}" from the excerpts above.
 {focus_line(focus)}
 Difficulty: {difficulty_level}. {guidance}
@@ -144,11 +139,11 @@ Difficulty: {difficulty_level}. {guidance}
 - Give complete step-by-step solutions. Each step has a one-line description, the work (math or reasoning), and why the step is taken.
 - Name the key principle or formula used in each step.
 - Keep final_answer short: 2-5 markdown bullets.
-{difficulty_line}- List in source_excerpts the index of every excerpt an example is based on."""
+- List in source_excerpts the index of every excerpt an example is based on."""
 
         messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
-        schema = SolvedExampleSetV2 if v2 else SolvedExampleSet
-        cap = output_cap("solved_examples", 16000)
+        schema = SolvedExampleSetV2
+        cap = output_cap("solved_examples")
         result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         if refill_wanted(len(examples), 1):
@@ -157,9 +152,8 @@ Difficulty: {difficulty_level}. {guidance}
             )
         if not examples:
             raise LLMOutputError("No usable solved examples were generated")
-        if v2:
-            for example in examples:
-                example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
+        for example in examples:
+            example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
         return examples[:count]
 
     async def _refill(self, messages, schema, max_tokens, purpose, examples, count, store) -> List[Dict]:
@@ -186,10 +180,6 @@ Difficulty: {difficulty_level}. {guidance}
     ) -> List[Dict]:
         """Problems the student solves one step at a time."""
         guidance = INTERACTIVE_GUIDANCE.get(difficulty_level, INTERACTIVE_GUIDANCE['medium'])
-        v2 = prompts_v2("generation")
-        difficulty_line = "" if v2 else f'- Set difficulty to "{difficulty_level}".\n'
-        # v2 adds the similar-length rule the other question types have.
-        option_rule = f" {OPTION_SIMILARITY_RULE}" if v2 else ""
         instructions = f"""Write {count} interactive practice problems on "{name_in_instructions(topic_name)}" from the excerpts above. The student solves each one step by step.
 {focus_line(focus)}
 Difficulty: {difficulty_level}. {guidance}
@@ -198,13 +188,13 @@ Difficulty: {difficulty_level}. {guidance}
 - Give three hints that get gradually more specific: where to look, which idea applies, then the general form of the step. None of them contains the answer. Put them in `hints`, in that order.
 - Each step builds on the one before.
 - Give an explanation, feedback for a correct answer, and guidance for a wrong one.
-- Answer types. Anything whose answer is a number (a count, a probability, a fraction, the result of arithmetic) is answer_type numeric: correct_answer is the number as a plain decimal or fraction, with no units or words, and tolerance is the accepted absolute difference (for example 0.005 for a probability to 3 decimals; 0 only for exact integers). Use multiple_choice when the student picks from options: put 2 to 5 options (ids A, B, C...) in `options`, never in the question text, and give the option id as correct_answer.{option_rule} Use text only for a short canonical word, term or expression (for example "independent" or "(1-p)^k p"); write it in one standard form. acceptable_answers lists other forms of the same answer, one form per entry; never put several answers in one entry.
+- Answer types. Anything whose answer is a number (a count, a probability, a fraction, the result of arithmetic) is answer_type numeric: correct_answer is the number as a plain decimal or fraction, with no units or words, and tolerance is the accepted absolute difference (for example 0.005 for a probability to 3 decimals; 0 only for exact integers). Use multiple_choice when the student picks from options: put 2 to 5 options (ids A, B, C...) in `options`, never in the question text, and give the option id as correct_answer. {OPTION_SIMILARITY_RULE} Use text only for a short canonical word, term or expression (for example "independent" or "(1-p)^k p"); write it in one standard form. acceptable_answers lists other forms of the same answer, one form per entry; never put several answers in one entry.
 - In explanations and feedback, refer to options by their content, never by letter. The options are shuffled after you write them.
-{difficulty_line}- List in source_excerpts the index of every excerpt a problem is based on."""
+- List in source_excerpts the index of every excerpt a problem is based on."""
 
         messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
-        schema = InteractiveExampleSetV2 if v2 else InteractiveExampleSet
-        cap = output_cap("interactive_examples", 16000)
+        schema = InteractiveExampleSetV2
+        cap = output_cap("interactive_examples")
         result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         examples = await _clear_word_form_hints(examples)
@@ -214,10 +204,9 @@ Difficulty: {difficulty_level}. {guidance}
             )
         if not examples:
             raise LLMOutputError("No usable practice problems were generated")
-        if v2:
-            for example in examples:
-                example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
-                example["estimated_time_minutes"] = max(5, MINUTES_PER_STEP * len(example["steps"]))
+        for example in examples:
+            example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
+            example["estimated_time_minutes"] = max(5, MINUTES_PER_STEP * len(example["steps"]))
         return examples[:count]
 
 
@@ -229,10 +218,7 @@ async def _clear_word_form_hints(examples: List[Dict]) -> List[Dict]:
     for example in examples:
         leaked = False
         for hint in word_form_hints(f"{example['title']}\n{example['problem_statement']}", example["steps"]):
-            # The judge's prompt revision follows this caller's area, as Ask's does (it used to follow the tutor's flag).
-            verdict = await judge_leak(
-                hint["hint"], hint["answers"], problem=hint["problem"], question=hint["question"], v2=prompts_v2("generation")
-            )
+            verdict = await judge_leak(hint["hint"], hint["answers"], problem=hint["problem"], question=hint["question"])
             if verdict.answer_revealed:
                 leaked = True
                 break

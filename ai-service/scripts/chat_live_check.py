@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("DATABASE_URL", "postgresql://unused@localhost/unused")
 
 from app.config import settings  # noqa: E402
-from app.services.chat import SYSTEM_PROMPT, build_sources, to_excerpt, usage_payload  # noqa: E402
+from app.services.chat import FROZEN_SYSTEM_PROMPT, build_sources, to_excerpt, usage_payload  # noqa: E402
 from app.services.llm.base import (  # noqa: E402
     AnswerCitation,
     AnswerDone,
@@ -83,7 +83,7 @@ async def ask(question: str) -> None:
 
     done = None
     async for event in provider.stream_cited_answer(
-        system=SYSTEM_PROMPT,
+        system=FROZEN_SYSTEM_PROMPT,
         history=[],
         question=question,
         excerpts=excerpts,

@@ -7,7 +7,7 @@ from tests.context_stub import stub_topic_context
 from app.services.content_generator.context import NoSourceMaterialError
 from app.services.content_generator.quiz import QuestionType, QuizGenerator, minimum_usable
 from app.services.llm.base import LLMOutputError
-from app.services.llm.schemas import ChoiceOption, GeneratedQuestion, QuestionSet
+from app.services.llm.schemas import ChoiceOption, GeneratedQuestion, QuestionSet, QuestionSetV2
 
 
 pytestmark = pytest.mark.usefixtures("passthrough_support")
@@ -59,7 +59,7 @@ class TestQuizGenerator:
         assert result["total_questions"] == 2
         assert result["question_types"] == [qt.value for qt in QuestionType]
         assert {q["question_type"] for q in result["questions"]} == {"multiple_choice", "true_false"}
-        assert llm.generate_structured.call_args.args[1] is QuestionSet
+        assert llm.generate_structured.call_args.args[1] is QuestionSetV2
         assert llm.generate_structured.call_args.kwargs["purpose"] == "topic_quiz"
 
     @pytest.mark.asyncio

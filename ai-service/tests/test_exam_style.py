@@ -22,6 +22,7 @@ from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import (
     ChoiceOption,
     ExamStyleProfile,
+    ExamStyleProfileV2,
     GeneratedQuestion,
     QuestionSet,
 )
@@ -63,7 +64,7 @@ class Scripted:
         self.prompts: List[str] = []
 
     async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
-        assert schema is ExamStyleProfile and purpose == "exam_style"
+        assert schema is ExamStyleProfileV2 and purpose == "exam_style"
         self.prompts.append(messages[-1].content)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):

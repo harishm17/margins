@@ -25,10 +25,9 @@ export default defineRailway(() => {
   // Deploy each service from GitHub on every push to main, after CI passes and only when its
   // own folder changed. Needs the Railway GitHub app installed for this repository; until
   // then deploy with `railway up` (see docs/deployment/RAILWAY.md).
-  // The prompt areas on the audited (v2) prompts: the ones whose eval re-run was no worse than the v1 baseline
-  // (docs/design/DECISIONS.md, "Prompt areas switched on"). Voice and grading stay on v1 until theirs pass, and ingest
-  // waits for its extraction check. Both services get the same list so their `prompts_v2 areas=` start lines match.
-  const PROMPTS_V2 = "generation,support,tutor,ask";
+  // The prompt areas on the audited (v2) prompts. Empty: ingest and voice are the areas left to switch, and they
+  // stay on v1 until theirs pass. Both services get the same value so their `prompts_v2 areas=` start lines match.
+  const PROMPTS_V2 = "";
   const AUTO_DEPLOY_FROM_GITHUB = true;
   const fromGithub = (rootDirectory: string) =>
     AUTO_DEPLOY_FROM_GITHUB
@@ -56,7 +55,6 @@ export default defineRailway(() => {
       PROMPTS_V2,
       // On since the workflow suite's real-model run of 2026-11-10 (docs/design/DECISIONS.md, "Checkpoint 1").
       // scripts/workflows.sh runs the suite with the same values. Remove a line to switch that behaviour off.
-      CLAIM_REQUOTE: "true",
       SUPPORT_REFILL: "true",
       LEAK_WORD_FORMS_TO_JUDGE: "true",
       ANTHROPIC_API_KEY: preserve(),
@@ -97,8 +95,7 @@ export default defineRailway(() => {
       NEXTAUTH_URL: SITE_URL,
       PROMPTS_V2,
       // Voice teach-back: the app says the reply it builds from the grader's result, the grader's own questions
-      // included, with no coach-model call for that turn (docs/design/DECISIONS.md, "Redesign step 1"). Needs "tutor"
-      // in PROMPTS_V2 for the questions. Remove the line to go back to the coach model wording every turn.
+      // included, with no coach-model call for that turn (docs/design/DECISIONS.md, "Redesign step 1"). Remove the line to go back to the coach model wording every turn.
       VOICE_GRADER_LED: "true",
       // Google sign-in (OAuth client "Margins web" in the Google Cloud project "studybuddy").
       GOOGLE_OAUTH_CLIENT_ID: preserve(),

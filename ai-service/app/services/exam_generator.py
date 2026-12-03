@@ -24,14 +24,13 @@ from app.services.content_generator.context import (
     name_in_instructions,
     resolve_concept_ids,
 )
-from app.prompt_revision import prompts_v2
-from app.services.content_generator.quiz import minimum_usable, question_rules, question_set_schema
+from app.services.content_generator.quiz import APPLICATION_RULES, DIFFICULTY_GUIDANCE, QUESTION_FORMAT_RULES, minimum_usable
 from app.services.content_generator.refill import refill_figures, refill_wanted
 from app.services.content_generator.support_check import check_support
 from app.services.exam_style import project_style_profile, style_guidance
 from app.services.llm.base import LLMError, LLMOutputError
 from app.services.llm.factory import LLMFactory
-from app.services.llm.schemas import content_rng
+from app.services.llm.schemas import QuestionSetV2, content_rng
 from app.services.llm.caps import output_cap
 
 logger = logging.getLogger(__name__)
@@ -230,19 +229,13 @@ class ExamGenerator:
 
         concepts = await fetch_concepts(topic["id"])
         neighbours = await fetch_confusable_neighbours(topic["id"])
-        v2 = prompts_v2("generation")
-        difficulties, application_rules, format_rules = question_rules()
-        guidance = difficulties.get(difficulty, difficulties['medium'])
-        closing = "" if v2 else f'\nSet difficulty to "{difficulty}".'
+        guidance = DIFFICULTY_GUIDANCE.get(difficulty, DIFFICULTY_GUIDANCE['medium'])
         style_block = f"{style}\n" if style else ""
         existing = do_not_reuse_block(await existing_content_digest(topic["id"]))
-        # v2 gives the reason without the pipeline's words ("spares", "a check"), which the model cannot act on.
+        # The reason is given without the pipeline's words ("spares", "a check"), which the model cannot act on.
         stand_alone = (
             "Each question must stand on its own and refer to no other question, because not every question written here "
             "ends up in the exam."
-            if v2
-            else "A few extra questions of each type are spares for questions that do not pass a check, so each one must "
-            "stand on its own."
         )
 
         async def ask(asked: Dict[str, int], avoid: str = "") -> tuple[List[Dict], int]:
@@ -255,15 +248,15 @@ class ExamGenerator:
 Use exactly this mix: {mix}. {stand_alone}
 Difficulty: {difficulty}. {guidance}
 
-{application_rules}
+{APPLICATION_RULES}
 {existing}{avoid}{format_concept_block(concepts, neighbours)}
-{style_block}{format_rules}{closing}"""
+{style_block}{QUESTION_FORMAT_RULES}"""
 
             result = await self.llm.generate_structured(
                 content_messages(topic['name'], topic.get('description') or '', chunks, instructions,
                                  course_map=context.course_map),
-                question_set_schema(),
-                max_tokens=output_cap("exam_questions", 16000),
+                QuestionSetV2,
+                max_tokens=output_cap("exam_questions"),
                 purpose="exam_questions",
             )
 
@@ -278,8 +271,7 @@ Difficulty: {difficulty}. {guidance}
                 remaining[q_type] -= 1
                 question['topic_id'] = topic['id']
                 question['topic_name'] = topic['name']
-                if v2:
-                    question['difficulty'] = difficulty  # the code knows it; the model is not asked
+                question['difficulty'] = difficulty  # the code knows it; the model is not asked
                 questions.append(question)
             return await check_support(questions, chunks)
 

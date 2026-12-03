@@ -108,14 +108,14 @@ async def answer(payload: ChatAnswerRequest) -> Union[StreamingResponse, JSONRes
             routing = asyncio.create_task(
                 chat_service.route_question(payload.project_id, payload.topic_id, payload.question, history)
             )
-        # The worked-example button is one fixed sentence that says nothing about the problem, so the passages
-        # are found from what the student has written in the conversation.
-        search = payload.question
-        if worked:
-            written = [turn.content for turn in history if turn.role == "user"][-2:]
-            search = " ".join(written) or payload.question
+        # A follow-up is also searched after the student's earlier messages (retrieve). The worked-example button is one
+        # fixed sentence that says nothing about the problem, so its passages are found from those messages alone.
         try:
-            chunks = await chat_service.retrieve(payload.project_id, search, payload.topic_id)
+            if worked:
+                search = chat_service.student_context(history) or payload.question
+                chunks = await chat_service.retrieve(payload.project_id, search, payload.topic_id)
+            else:
+                chunks = await chat_service.retrieve(payload.project_id, payload.question, payload.topic_id, history)
         except Exception as exc:
             if routing is not None:
                 routing.cancel()

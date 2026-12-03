@@ -19,7 +19,6 @@ from app.services import chat, course_planner, exam_relevance, exam_style, recal
 from app.services.concepts import extractor, linker
 from app.services.content_generator import context, gap_explainer, quiz, review_items, support_check
 from app.services.document_processor import validator
-from app.services.exam_grader import ExamGrader
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
@@ -139,7 +138,7 @@ async def b_review_requests(p, mp):
 async def b_gap(p, mp):
     gaps = [{"id": "g1", "concept_name": p, "text": p, "misconception": p}]
     chunks = [{"chunk_text": p, "filename": p, "page_start": 1, "page_end": 1}]
-    return render(gap_explainer._messages_v2(p, gaps, chunks, {"g1": 1}))
+    return render(gap_explainer._messages(p, gaps, chunks, {"g1": 1}))
 
 
 async def b_exam_relevance(p, mp):
@@ -152,12 +151,6 @@ async def b_exam_style(p, mp):
     # The stored profile is model text written from a past exam; it goes into the exam generator's prompt.
     profile = {"question_count": 3, "multi_part": True, "example_stems": [p], "phrasing_conventions": [p]}
     return await captured(mp, lambda: exam_style.extract_style_profile(p, p)) + "\n\n" + exam_style.style_guidance(profile)
-
-
-async def b_exam_grader(p, mp):
-    question = {"question_type": "short_answer", "question_text": p, "sample_answer": p, "key_points": [p], "points": 3,
-                "concept_ids": [p[:90]]}
-    return await captured(mp, lambda: ExamGrader().grade_submission("s1", [question], {"0": p}, {"0": p}))
 
 
 async def b_recall(p, mp):
@@ -220,7 +213,7 @@ async def b_linker(p, mp):
 
 BUILDERS: Dict[str, Callable] = {
     "support": b_support, "generation": b_generation, "review_requests": b_review_requests, "gap_explainer": b_gap,
-    "exam_relevance": b_exam_relevance, "exam_style": b_exam_style, "exam_grader": b_exam_grader, "recall": b_recall,
+    "exam_relevance": b_exam_relevance, "exam_style": b_exam_style, "recall": b_recall,
     "practice": b_practice, "reader": b_reader, "leak_judge": b_leak_judge, "ask": b_ask, "planner": b_planner,
     "extractor": b_extractor, "linker": b_linker,
 }

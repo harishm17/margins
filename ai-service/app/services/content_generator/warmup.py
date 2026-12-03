@@ -23,13 +23,12 @@ from app.services.content_generator.context import (
     name_in_instructions,
     resolve_concept_ids,
 )
-from app.prompt_revision import prompts_v2
 from app.services.content_generator.quiz import CHOICE_RULES, RULE_IN_EXCERPTS, SOURCE_EXCERPTS_RULE, minimum_usable
 from app.services.content_generator.refill import refill_figures, refill_once, refill_wanted
 from app.services.content_generator.support_check import check_support
 from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
-from app.services.llm.schemas import WarmupSet, WarmupSetV2
+from app.services.llm.schemas import WarmupSetV2
 from app.services.llm.caps import output_cap
 
 logger = logging.getLogger(__name__)
@@ -43,22 +42,10 @@ WARMUP_TYPES = ("multiple_choice", "true_false")
 WARMUP_MIX = "two easy, two medium and one hard"
 WARMUP_WANTED = {"easy": 2, "medium": 2, "hard": 1}
 
-WARMUP_INSTRUCTIONS = """Write {count} warm-up questions on "{topic}" from the excerpts above. The student answers some of them before reading, to find out what they already know and to prime what they are about to read.
-
-- Ask about the objectives of the topic, one idea per question. Use only multiple_choice and true_false questions; no calculations.
-- Tag each question's difficulty as easy, medium or hard. The set has {mix}. Easy questions ask for a definition or a plain fact, medium questions apply an idea to a small case, and hard questions need the idea combined with another or a common mix-up resisted.
-- multiple_choice: exactly 4 options with ids A, B, C, D, one correct answer. Vary which letter is correct. Keep options short, and about the same length and level of detail: the correct one must not be the longest or the most specific.
-- true_false: correct_answer is a boolean.
-- Each wrong option is the answer a student would give if they held one specific wrong idea; write that idea in `misconception`. When the wrong idea is a mix-up with another concept of the <concepts> or <confusable_concepts> list, also set `confusable_concept_id` to that concept's id. The correct option has neither.
-- The explanation says why the answer is right in one sentence; the student reads the material afterwards, so keep it short.
-- Set `mode` to recall on every question.
-- List in source_excerpts the index of every excerpt a question is based on.
-{concepts}"""
-
-# Audited prompt (PROMPTS_V2=generation): the option rules are the shared CHOICE_RULES. A hard question is one mix-up
+# The option rules are the shared CHOICE_RULES. A hard question is one mix-up
 # resisted, not two ideas combined: the student has not read yet, and "combined with another" contradicted "one idea per
 # question" two lines above it.
-WARMUP_INSTRUCTIONS_V2 = (
+WARMUP_INSTRUCTIONS = (
     """Write {count} warm-up questions on "{topic}" from the excerpts above. The student answers some of them before reading, to find out what they already know and to prime what they are about to read.
 
 - Ask about the objectives of the topic, one idea per question. Use only multiple_choice and true_false questions; no calculations.
@@ -76,14 +63,6 @@ WARMUP_INSTRUCTIONS_V2 = (
     + """
 {concepts}"""
 )
-
-
-def warmup_template() -> str:
-    return WARMUP_INSTRUCTIONS_V2 if prompts_v2("generation") else WARMUP_INSTRUCTIONS
-
-
-def warmup_schema():
-    return WarmupSetV2 if prompts_v2("generation") else WarmupSet
 
 
 def _usable_bank(questions: List[Dict]) -> List[Dict]:
@@ -121,7 +100,7 @@ async def generate_warmup(topic_id: str) -> Dict:
     neighbours = await fetch_confusable_neighbours(topic_id)
 
     async def ask(count: int, mix: str, avoid: str = "") -> tuple[List[Dict], int]:
-        instructions = warmup_template().format(
+        instructions = WARMUP_INSTRUCTIONS.format(
             count=count, topic=name_in_instructions(context.topic["name"]), mix=mix,
             concepts=format_concept_block(concepts, neighbours),
         )
@@ -130,8 +109,8 @@ async def generate_warmup(topic_id: str) -> Dict:
                 context.topic["name"], context.topic.get("description") or "", chunks, instructions + avoid,
                 course_map=context.course_map,
             ),
-            warmup_schema(),
-            max_tokens=output_cap("warmup", 8000),
+            WarmupSetV2,
+            max_tokens=output_cap("warmup"),
             purpose="warmup",
         )
         return await check_support([q for q in result.usable() if q["question_type"] in WARMUP_TYPES], chunks)

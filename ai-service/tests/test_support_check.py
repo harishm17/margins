@@ -153,7 +153,7 @@ class QuizProvider(MockProvider):
         self.supported = supported
 
     async def generate_structured(self, messages, schema, **kwargs):
-        if schema is QuestionSet:
+        if issubclass(schema, QuestionSet):
             return QuestionSet(questions=[question(f"Question {n}") for n in range(1, len(self.supported) + 1)])
         return SupportReport(
             items=[

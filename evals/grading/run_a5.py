@@ -24,8 +24,7 @@ provider; --max-usd caps the run.
 
 --recall grades a second local dataset instead (evals/.cache/grading/recall.json: about 40 hand-labelled recall answers
 to nine recall prompts, claims from the same corpora) with the app's recall grader (`grade_recall`, so its quote checks and
-abstaining apply), once, on the app's own model for recall_grading. The app picks the v1 or v2 prompt and schema from
-PROMPTS_V2 ("tutor"), so run it twice, with PROMPTS_V2= and PROMPTS_V2=tutor, under different --label values. The report gives
+abstaining apply), once, on the app's own model for recall_grading, with the prompt and schema the app sends. The report gives
 per-claim verdict agreement, the label against verdict table, the share of ungradable answers flagged, and cost.
 """
 import argparse
@@ -197,7 +196,6 @@ class _CapturePrompt:
     async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
         self.messages.append(messages)
         self.schemas.append(schema)
-        # v2's ShortAnswerChecksV2 has no points_earned (computed in code); its example() is a valid zero grade.
         return schema.example() if hasattr(schema, "example") else schema(points_earned=0, feedback="")
 
 
@@ -214,7 +212,7 @@ async def capture_requests(dataset: List[Dict[str, Any]]) -> "_CapturePrompt":
 
 async def estimate_usd(dataset: List[Dict[str, Any]], model: str, capture: Optional["_CapturePrompt"] = None) -> float:
     """Batch-price estimate for grading every answer once on `model`, from the prompts and schema the app's grader
-    builds (v1 or v2, as PROMPTS_V2 says)."""
+    builds."""
     _app()
     import adapters
     from spend import DEFAULT_OUTPUT_TOKENS, estimate_prompt_tokens

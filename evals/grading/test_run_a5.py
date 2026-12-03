@@ -151,16 +151,13 @@ def test_pick_model_switches_to_sonnet_only_for_a_clear_gain(scores, pick):
     assert run_a5.pick_model(_summary(*scores))[0] == pick
 
 
-@pytest.mark.parametrize("flag, schema, grader_prompt", [("", "ShortAnswerGrade", "v1"), ("grading", "ShortAnswerChecksV2", "v2")])
-def test_the_captured_request_follows_the_grading_flag(monkeypatch, flag, schema, grader_prompt):
-    from app.config import settings
-    from app.services.exam_grader import GRADER_SYSTEM_PROMPT, GRADER_SYSTEM_PROMPT_V2
+def test_the_captured_request_is_the_graders_own():
+    from app.services.exam_grader import GRADER_SYSTEM_PROMPT
 
-    monkeypatch.setattr(settings, "PROMPTS_V2", flag)
     dataset = [{"qid": "q01", "question": QUESTION, "answers": [{"n": 0, "text": "Metal moves heat."}]}]
     capture = asyncio.run(run_a5.capture_requests(dataset))
-    assert capture.schemas[0].__name__ == schema
-    assert capture.messages[0][0].content == (GRADER_SYSTEM_PROMPT_V2 if grader_prompt == "v2" else GRADER_SYSTEM_PROMPT)
+    assert capture.schemas[0].__name__ == "ShortAnswerGrade"
+    assert capture.messages[0][0].content == GRADER_SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------------------- the recall grader arm
@@ -183,15 +180,11 @@ RECALL_ANSWER = {
 }
 
 
-@pytest.mark.parametrize("flag, schema", [("", "RecallGradeResult"), ("tutor", "RecallGradeResultV2")])
-def test_the_captured_recall_requests_follow_the_flag_and_skip_unreadable_answers(monkeypatch, flag, schema):
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "PROMPTS_V2", flag)
+def test_the_captured_recall_requests_skip_unreadable_answers():
     unreadable = dict(RECALL_ANSWER, n=1, gradable=False, labels={}, text="idk")
     dataset = [dict(RECALL_ENTRY, answers=[RECALL_ANSWER, unreadable])]
     capture = asyncio.run(run_a5.capture_recall_requests(dataset))
-    assert [s.__name__ for s in capture.schemas] == [schema]
+    assert [s.__name__ for s in capture.schemas] == ["RecallGradeResultV2"]
 
 
 def recall_row_for(kind, gradable, status, claims):

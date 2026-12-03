@@ -19,7 +19,7 @@ from app.services.exam_relevance import (
 )
 from app.services.llm.base import LLMUnavailableError
 from app.services.llm.factory import LLMFactory
-from app.services.llm.schemas import ExamQuestionTopics, ExamTopicMap
+from app.services.llm.schemas import ExamQuestionTopics, ExamTopicMap, ExamTopicMapV2
 from tests.db_helpers import add_chunk, get_job, new_id, seed_job, seed_material, seed_project, seed_usage, seed_user
 
 EXAM = [
@@ -43,7 +43,7 @@ class Scripted:
         self.prompts: List[str] = []
 
     async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
-        assert schema is ExamTopicMap and purpose == "exam_style"
+        assert schema is ExamTopicMapV2 and purpose == "exam_style"
         self.prompts.append(messages[-1].content)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
