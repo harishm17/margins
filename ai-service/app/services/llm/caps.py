@@ -48,6 +48,8 @@ OUTPUT_CAPS: Dict[str, Cap] = {
     "concept_extraction": Cap("ingest", 24000),
     "concept_links": Cap("ingest", 16000),
     "upload_check": Cap("ingest", 4000),
+    # A page read from its image: a dense page with maths and tables is 2-4k tokens of markdown.
+    "read_page": Cap("ingest", 12000),
     # Voice: the drill set (the turn takes the AI service's own VOICE_MAX_TOKENS in routes/voice.py).
     "voice_drill": Cap("voice", 12000),
 }

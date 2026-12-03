@@ -29,6 +29,8 @@ belongs to which setting:
     voice                   MODEL_VOICE        voice coach turns
     voice_drill             MODEL_VOICE        voice drill packs
     validate_material       MODEL_VALIDATION   upload validation
+    read_page               VISION_PAGE_MODEL  a typed page read from its image (VISION_READ)
+    read_scan               VISION_SCAN_MODEL  a page with no text layer read from its image (VISION_READ)
 
 A setting is "<model-id>:<effort>". Accepted forms:
 
@@ -85,6 +87,8 @@ PURPOSES = {
     "voice_drill": PurposeConfig("MODEL_VOICE", "fast"),
     "validate_material": PurposeConfig("MODEL_VALIDATION", "fast"),
     "order_units": PurposeConfig("MODEL_VALIDATION", "fast"),
+    "read_page": PurposeConfig("VISION_PAGE_MODEL", "fast"),
+    "read_scan": PurposeConfig("VISION_SCAN_MODEL", "main"),
 }
 
 MODEL_SETTINGS = tuple(sorted({config.setting for config in PURPOSES.values()}))

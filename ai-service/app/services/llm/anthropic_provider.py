@@ -1,4 +1,5 @@
 """Claude (Anthropic API) provider."""
+import base64
 import logging
 import re
 from typing import Any, AsyncIterator, Dict, List, Optional, Type
@@ -14,6 +15,7 @@ from app.services.llm.base import (
     AnswerReset,
     AnswerText,
     Excerpt,
+    ImagePart,
     LLMAuthError,
     LLMCreditError,
     LLMError,
@@ -60,6 +62,14 @@ def _text_block(text: str, cache: bool) -> Dict[str, Any]:
     return block
 
 
+def _image_block(image: ImagePart) -> Dict[str, Any]:
+    """An image block. Images go before the text of their turn, which the vision guide says reads best."""
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": image.media_type, "data": base64.b64encode(image.data).decode("ascii")},
+    }
+
+
 def _to_request_messages(
     messages: List[LLMMessage],
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -73,11 +83,11 @@ def _to_request_messages(
             system.append(_text_block(message.content, message.cache))
             continue
         role = "assistant" if message.role == "assistant" else "user"
-        block = _text_block(message.content, message.cache)
+        blocks = [_image_block(image) for image in message.images] + [_text_block(message.content, message.cache)]
         if conversation and conversation[-1]["role"] == role:
-            conversation[-1]["content"].append(block)
+            conversation[-1]["content"].extend(blocks)
         else:
-            conversation.append({"role": role, "content": [block]})
+            conversation.append({"role": role, "content": blocks})
 
     # Only what a message marks with `cache` is cached (the breakpoint covers the system prompt
     # before it): a first generation writes nothing, a regeneration caches its excerpts.

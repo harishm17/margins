@@ -7,6 +7,26 @@ from pydantic import BaseModel
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 
+class ImagePart(BaseModel):
+    """A picture sent with a message (a page of a scan). PNG or JPEG bytes; the size is for the cost estimate."""
+
+    data: bytes
+    media_type: str  # image/png or image/jpeg
+    width: int = 0
+    height: int = 0
+
+    def visual_tokens(self) -> int:
+        """What the image costs as input: one token for each 28 x 28 pixel patch, as the models count it. An
+        image of unknown size counts as a full page (the most one image costs)."""
+        if self.width <= 0 or self.height <= 0:
+            return MAX_IMAGE_TOKENS
+        return min(MAX_IMAGE_TOKENS, -(-self.width // 28) * -(-self.height // 28))
+
+
+# The most visual tokens one image costs on the models that read pages (the high-resolution tier of the vision docs).
+MAX_IMAGE_TOKENS = 4784
+
+
 class LLMMessage(BaseModel):
     """One message in a request.
 
@@ -19,6 +39,8 @@ class LLMMessage(BaseModel):
     role: str  # 'system', 'user', 'assistant'
     content: str
     cache: bool = False
+    # Pictures that go before the text in the same user turn. Empty for every call that is only text.
+    images: List[ImagePart] = []
 
 
 class LLMUsage(BaseModel):

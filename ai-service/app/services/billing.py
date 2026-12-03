@@ -127,6 +127,9 @@ def _text_length(value: Any) -> int:
     """The characters of text in a call's input: messages, excerpts, history, tool definitions."""
     if isinstance(value, str):
         return len(value)
+    if isinstance(value, LLMMessage):
+        # A picture costs its visual tokens as input, at about 4 characters a token like the text.
+        return len(value.content) + 4 * sum(image.visual_tokens() for image in value.images)
     if isinstance(value, BaseModel):
         return _text_length(value.model_dump())
     if isinstance(value, dict):

@@ -324,7 +324,14 @@ class ReplayProvider(LLMProvider):
 
     @staticmethod
     def _message_body(messages: List[LLMMessage]) -> Dict[str, Any]:
-        return {"messages": [{"role": m.role, "content": m.content} for m in messages]}
+        # A picture is keyed by its digest, so a cassette never holds image bytes. A call with no pictures has the
+        # same body as before.
+        return {
+            "messages": [
+                {"role": m.role, "content": m.content, **({"images": [hashlib.sha256(i.data).hexdigest() for i in m.images]} if m.images else {})}
+                for m in messages
+            ]
+        }
 
     async def generate_text(self, messages: List[LLMMessage], *, purpose: str, max_tokens: int = 16000) -> LLMResponse:
         request = _Request("text", purpose, "", self._message_body(messages))
