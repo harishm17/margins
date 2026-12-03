@@ -653,8 +653,9 @@ def wired(monkeypatch):
             refused="user" if refused else None, message=refused,
         )
 
-    async def retrieve(project_id, question, topic_id):
+    async def retrieve(project_id, question, topic_id, history=()):
         state["retrieve_args"] = (project_id, question, topic_id)
+        state["retrieve_history"] = [turn.content for turn in history]
         return state["chunks"]
 
     async def concept_names(project_id, topic_id, chunk_ids=()):
@@ -704,6 +705,7 @@ class TestRoute:
         assert events[-1]["marks"][0]["marker"] == 1
         assert "".join(e["delta"] for e in events if e["type"] == "text") == events[-1]["text"]
         assert wired["retrieve_args"] == ("p1", "What is hashing?", "t1")
+        assert wired["retrieve_history"] == ["hi"]  # a follow-up is searched after the earlier messages too
 
     def test_the_route_event_carries_the_intent_and_the_topics_concepts(self, client, wired):
         wired["concepts"] = ["Null hypothesis", "P-value", "Type I error", "Power"]
@@ -802,6 +804,25 @@ class TestQuestionSearch:
 
         result = await search_chunks_for_question(project, "How do hash tables work?", limit=5, min_similarity=0.5)
         assert [str(r["id"]) for r in result] == [near]
+
+    async def test_a_follow_up_is_found_from_the_students_earlier_message_and_a_new_topic_from_its_own(self, db, monkeypatch):
+        # A3 eval (2026-11-09): Ask searched a follow-up with its own words, so "Why?" found the passages of none of 8
+        # topics and "What if that condition never turns false?" missed 5 of 22.
+        async def embed(text):
+            text = text.lower()
+            return unit(1.0) if "loop" in text else unit(0.0, 1.0) if "photosynthesis" in text else unit(0.0, 0.0, 1.0)
+
+        monkeypatch.setattr(search, "generate_query_embedding", embed)
+        project = await seed_project(db, await seed_user(db))
+        material = await seed_material(db, project, status="valid")
+        loops = await add_chunk(db, material, 0, "A while statement repeats its body as long as its test holds.", unit(1.0, 0.1))
+        leaves = await add_chunk(db, material, 1, "Chloroplasts turn light into sugar.", unit(0.0, 1.0, 0.1))
+        history = [LLMMessage(role="user", content="How does a while loop work?"), LLMMessage(role="assistant", content="It repeats.")]
+
+        assert await chat_service.retrieve(project, "Why?", None) == []
+        assert [str(c["id"]) for c in await chat_service.retrieve(project, "Why?", None, history)] == [loops]
+        switched = await chat_service.retrieve(project, "What is photosynthesis?", None, history)
+        assert [str(c["id"]) for c in switched][0] == leaves
 
     async def test_other_projects_are_not_searched(self, db, embeds_as_e0):
         user = await seed_user(db)

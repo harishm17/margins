@@ -9,8 +9,9 @@ question and the follow-up a student asks next. A follow-up is bare ("Why?"), le
 condition never turns false?"), stands alone, or contrasts two topics. A turn's gold chunks are its topic's relevant
 chunks (topics.jsonl); a contrast follow-up also counts the other topic's.
 
-1. Retrieval (free, always): every turn is searched the way Ask searches today (`chat_service.retrieve`: the turn's own
-   text, no topic, the app's similarity floor) with 8, 12 and 20 excerpts. A hit is a gold chunk among the excerpts.
+1. Retrieval (free, always): every turn is searched the way Ask searches it (`chat_service.retrieve`: the turn's own
+   text, and for a follow-up also after the first question, merged; no topic; the app's similarity floor) with 8, 12
+   and 20 excerpts. A hit is a gold chunk among the excerpts.
    Also the rank of the first gold chunk, and the share of turns that find nothing (Ask then says the materials do not
    cover it, with no model call). `pick_excerpt_count` applies M7's rule.
 2. Answers (--answers, paid): each pair goes through POST /chat/answer in process against the eval database, with the
@@ -234,7 +235,8 @@ def render_report(summary: Dict[str, Any], meta: Dict[str, Any]) -> str:
     if meta.get("pairs"):
         out += [
             f"{meta['pairs']} question pairs (a first question and a follow-up) over the retrieval eval's corpus, "
-            "searched the way Ask searches today: the turn's own text, no topic. A hit is a gold chunk (the topic's "
+            "searched the way Ask searches: the turn's own text, and a follow-up also after the first question, the two "
+            "searches merged; no topic. A hit is a gold chunk (the topic's "
             "sections) among the excerpts.",
             "",
         ]
@@ -248,7 +250,7 @@ def render_report(summary: Dict[str, Any], meta: Dict[str, Any]) -> str:
         out += ["", "## Excerpt count for M7", "", f"**{summary['pick']['k']}**: {summary['pick']['reason']}.", ""]
         out.append(
             "The rule: the smallest count in the sweep that finds a gold chunk for as many turns as today's count. "
-            "Bare follow-ups cannot hit at any count while Ask searches the turn's own text; that is E1's job."
+            "A follow-up is also searched after the first question (A4), so bare follow-ups can hit."
         )
     answers = summary.get("answers")
     if answers:
@@ -277,16 +279,18 @@ def render_report(summary: Dict[str, Any], meta: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------- the app
 
 
-async def ask_retrieval(text: str, k: int) -> List[Dict[str, Any]]:
+async def ask_retrieval(text: str, k: int, earlier: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """Ask's retrieval as the route calls it for a question with no topic (`chat_service.retrieve`), with k excerpts.
     If Ask's retrieval changes, this is the one function to edit. Calls run one at a time, so the setting is safe."""
     from app.config import settings
     from app.services import chat as chat_service
+    from app.services.llm.base import LLMMessage
 
     saved = settings.CHAT_TOP_K
     settings.CHAT_TOP_K = k
     try:
-        return await chat_service.retrieve(EVAL_PROJECT_ID, text, None)
+        history = [LLMMessage(role="user", content=message) for message in earlier]
+        return await chat_service.retrieve(EVAL_PROJECT_ID, text, None, history)
     finally:
         settings.CHAT_TOP_K = saved
 
@@ -411,7 +415,7 @@ async def run(args: argparse.Namespace) -> int:
             for turn in ("first", "followup"):
                 gold = gold_for(question, turn, gold_by_topic)
                 for k in KS:
-                    ranked = [str(row["id"]) for row in await ask_retrieval(question[turn], k)]
+                    ranked = [str(row["id"]) for row in await ask_retrieval(question[turn], k, [question["first"]] if turn == "followup" else [])]
                     records.append({"id": question["id"], "turn": turn, "kind": question["kind"], "k": k, **score_ranked(ranked, gold), "chunks": ranked})
         retrieval = aggregate_retrieval(records)
         k_pick, reason = pick_excerpt_count(retrieval, today)

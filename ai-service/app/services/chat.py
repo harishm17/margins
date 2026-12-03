@@ -37,7 +37,7 @@ from app.errors import describe_exception, public_message
 from app.services.budget import DailyBudgetExceeded
 from app.db.connection import execute_query
 from app.services.embeddings.generator import generate_query_embedding
-from app.services.embeddings.search import course_place, search_chunks_for_question
+from app.services.embeddings.search import RRF_K, course_place, search_chunks_for_question
 from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
@@ -600,15 +600,47 @@ async def topic_chunk_ids(project_id: str, topic_id: str) -> List[str]:
     return [str(row["chunk_id"]) for row in rows]
 
 
-async def retrieve(project_id: str, question: str, topic_id: Optional[str]) -> List[Dict[str, Any]]:
+# A follow-up ("Why?", "What if that condition never turns false?") is also searched after what the student wrote before
+# it. Two earlier messages, because the one before may itself be a bare "why?" (docs/design/DECISIONS.md, "Ask
+# searches a follow-up with the student's earlier messages").
+SEARCH_CONTEXT_TURNS = 2
+
+
+def student_context(history: Sequence[LLMMessage]) -> str:
+    """The student's last messages before this one, joined: what a follow-up leans on."""
+    written = [turn.content.strip() for turn in history if turn.role == "user" and turn.content.strip()]
+    return " ".join(written[-SEARCH_CONTEXT_TURNS:])
+
+
+async def retrieve(
+    project_id: str, question: str, topic_id: Optional[str], history: Sequence[LLMMessage] = ()
+) -> List[Dict[str, Any]]:
+    """The passages to answer from, best first. After earlier turns the question is searched as written and after the
+    student's earlier messages, and the two lists are merged by rank: the first finds a question on a new topic, the
+    second what a follow-up refers to."""
     boosted = await topic_chunk_ids(project_id, topic_id) if topic_id else []
-    return await search_chunks_for_question(
-        project_id,
-        question,
-        limit=settings.CHAT_TOP_K,
-        min_similarity=settings.CHAT_MIN_SIMILARITY,
-        topic_chunk_ids=boosted,
-    )
+
+    async def search(text: str) -> List[Dict[str, Any]]:
+        return await search_chunks_for_question(
+            project_id,
+            text,
+            limit=settings.CHAT_TOP_K,
+            min_similarity=settings.CHAT_MIN_SIMILARITY,
+            topic_chunk_ids=boosted,
+        )
+
+    context = student_context(history)
+    if not context:
+        return await search(question)
+    alone, after = await asyncio.gather(search(question), search(f"{context} {question}"))
+    scores: Dict[str, float] = {}
+    chunks: Dict[str, Dict[str, Any]] = {}
+    for ranked in (alone, after):
+        for rank, chunk in enumerate(ranked):
+            key = str(chunk["id"])
+            scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
+            chunks.setdefault(key, chunk)
+    return [chunks[key] for key in sorted(chunks, key=lambda key: -scores[key])][: settings.CHAT_TOP_K]
 
 
 def not_in_materials_events() -> List[Dict[str, Any]]:

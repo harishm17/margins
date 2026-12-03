@@ -1,0 +1,24 @@
+{
+  "label": "a4",
+  "date": "2026-12-03",
+  "today": 12,
+  "pairs": 38,
+  "commit": "9b8f85a7",
+  "dirty": true,
+  "ks": [
+    8,
+    12,
+    20
+  ],
+  "answer_ks": [],
+  "answer_model": null,
+  "mock": false,
+  "prompts": {
+    "PROMPTS_V2": "",
+    "areas": {
+      "ask": "v2"
+    },
+    "revision": "v2"
+  },
+  "cost_usd": 0
+}
