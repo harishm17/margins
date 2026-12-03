@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, CaretDown, CheckCircle, Eye, Microphone, MicrophoneSlash, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
+import { MathText } from '@/components/ui/math-text'
 import { quoteOnOneLine } from '@/lib/chat/citations'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Spinner } from '@/components/ui/spinner'
@@ -604,7 +605,7 @@ function FeedbackView({
                 ) : null}
                 <p>
                   Your pages say <span className="text-fg">“<LazyMarkdownInline>{quoteOnOneLine(item.sourceQuote)}</LazyMarkdownInline>”</span>
-                  {item.page !== null ? <span className="text-fg-3"> (p. {item.page})</span> : null}
+                  {item.page !== null ? <span className="text-fg-3"> ({formatPages(item.page, null, item.unit)})</span> : null}
                 </p>
               </li>
             ))}
@@ -639,7 +640,7 @@ function FeedbackView({
                 <li key={group.conceptName} className="text-small text-fg-2">
                   <span className="block text-caption text-fg-3">{group.conceptName}</span>
                   {group.items.map((item) => (
-                    <div key={item.claimId}>{pointer ? <PointerLink pointer={pointer} label={item.pointer} /> : <p>{item.pointer}</p>}</div>
+                    <div key={item.claimId}>{pointer ? <PointerLink pointer={pointer} label={item.pointer} /> : <p><MathText>{item.pointer}</MathText></p>}</div>
                   ))}
                 </li>
               )
@@ -657,7 +658,7 @@ function FeedbackView({
                   {item.conceptName}
                   {item.page !== null ? ` (${formatPages(item.page, null, item.unit)})` : ''}
                 </span>
-                <p className="text-fg">{item.text}</p>
+                <p className="text-fg"><MathText>{item.text}</MathText></p>
               </li>
             ))}
           </ul>
@@ -730,7 +731,7 @@ function firstCorrection(feedback: RecallFeedback): { concept: string; line: Rea
           <span className="text-fg">
             “<LazyMarkdownInline>{quoteOnOneLine(wrong.sourceQuote)}</LazyMarkdownInline>”
           </span>
-          {wrong.page !== null ? <span className="text-fg-3"> (p. {wrong.page})</span> : null}
+          {wrong.page !== null ? <span className="text-fg-3"> ({formatPages(wrong.page, null, wrong.unit)})</span> : null}
         </p>
       ),
     }
@@ -738,7 +739,7 @@ function firstCorrection(feedback: RecallFeedback): { concept: string; line: Rea
   const pointers = feedback.help?.pointers ?? []
   const missed = feedback.idk ? null : feedback.missed[0]
   const pointer = missed ? pointers.find((candidate) => candidate.conceptName === missed.conceptName) : pointers[0]
-  if (missed) return { concept: missed.conceptName, line: pointer ? <PointerLink pointer={pointer} label={missed.pointer} testId="recall-first-pointer" /> : <p>{missed.pointer}</p> }
+  if (missed) return { concept: missed.conceptName, line: pointer ? <PointerLink pointer={pointer} label={missed.pointer} testId="recall-first-pointer" /> : <p><MathText>{missed.pointer}</MathText></p> }
   if (feedback.idk && pointer) return { concept: pointer.conceptName, line: <PointerLink pointer={pointer} testId="recall-first-pointer" /> }
   return null
 }
@@ -754,7 +755,7 @@ function PointerLink({ pointer, label, testId = 'recall-pointer' }: { pointer: P
   const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${pointer.conceptName}`))
   return (
     <>
-      {split ? <span className="mt-1 block">{split[2]}</span> : null}
+      {split ? <span className="mt-1 block"><MathText>{split[2]}</MathText></span> : null}
       <Link href={pointer.href} data-testid={testId} className={cn(split ? 'gap-1' : 'mt-1 gap-1', HELP_LINK)}>
         {linkText}
       </Link>
