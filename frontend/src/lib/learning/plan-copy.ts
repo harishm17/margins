@@ -1,3 +1,4 @@
+import { masteryPercent } from '@/lib/mastery'
 import { EXAM_DAY_REVIEWS, FINAL_DAY_REVIEWS, MIN_PART_MINUTES, type Plan, type PlanItem } from './plan'
 import { questionsForMinutes, snapMinutes } from '../exams/form-defaults'
 import { minutesLabel } from './plan-settings'
@@ -75,12 +76,12 @@ export function overBudgetLabel(item: Pick<PlanItem, 'overBudget' | 'minutes'>, 
   return item.minutes > dailyMinutes ? `Longer than your usual ${minutesLabel(dailyMinutes)}` : 'Longer than the time left today'
 }
 
-const percent = (mastery: number) => `${Math.round(mastery * 100)}%`
+const percent = (mastery: number) => `${masteryPercent(mastery)}%`
 
 /** What a review row says: when it was due and how the topic stands, so five rows do not read the same. */
 function reviewReason(item: PlanItem): string {
   const late = /^Overdue by (\d+) days?$/.exec(item.note ?? '')
-  const mastery = typeof item.mastery === 'number' ? `mastery ${percent(item.mastery)}` : null
+  const mastery = typeof item.mastery === 'number' ? `topic progress ${percent(item.mastery)}` : null
   if (late) {
     const days = Number(late[1])
     const when = days === 1 ? 'Due yesterday' : `Due ${days} days ago`
@@ -117,7 +118,7 @@ export function describePlanItem(item: PlanItem, courseId: string, context: Desc
     case 'quiz':
       return {
         ...common,
-        reason: 'Your first quiz on this topic. It sets your mastery and when you review it next.',
+        reason: 'Your first quiz on this topic. It sets your topic progress and when you review it next.',
         verb: 'Take quiz',
       }
     case 'review':

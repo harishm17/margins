@@ -76,7 +76,7 @@ const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 export function planItemReading(lines: string[], topic: string, ticked: boolean): Reading {
   const reason = lines.find((line) => !line.includes(topic) && !/min$/.test(line)) ?? ''
   const minutes = minutesOf(lines.find((line) => /min$/.test(line)) ?? '')
-  const mastery = /mastery/i.test(reason) ? masteryOf(reason) : undefined
+  const mastery = /topic progress|mastery/i.test(reason) ? masteryOf(reason) : undefined
   if (!ticked) return { surface: 'plan', next: stepOf(reason), said: reason || undefined, mastery, minutes }
   return { surface: 'plan', next: /^Learn\b/.test(lines[0] ?? '') ? 'nothing' : undefined, said: `${lines[0]}, ticked done`, mastery, minutes }
 }
