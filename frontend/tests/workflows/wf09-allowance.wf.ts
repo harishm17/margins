@@ -153,9 +153,13 @@ test('WF9 allowance: work up to the limit, then every surface past it', async ({
     await page.goto(`${courseUrl}/materials`)
     await chooseFiles(page, [FILES.scan, FILES.slides])
     const row = page.locator('main table tbody tr', { hasText: FILES.scan })
-    await expect(row).toContainText(/Ready|Not usable/, { timeout: 3 * 60_000 })
+    // Its pages are read by the model, so past the limit the reading waits for the reset (its check still runs, K4).
+    await expect(row).toContainText(/Ready|Not usable|Waiting until/, { timeout: 3 * 60_000 })
     const rowText = (await row.innerText()).replace(/\s+/g, ' ').trim()
     console.log(`the scan, past the limit: "${rowText}"`)
+    await checks.check('WF9.scan-waits-for-reset', 'a scan uploaded past the limit says it waits for the allowance to reset, and when, with no running clock (B4, X4)', () =>
+      expect(rowText).toMatch(/Waiting until your AI allowance resets (tomorrow )?at \d{1,2}:\d{2}\s?[AP]M, step \d of \d$/)
+    )
     // The slides are read, and a new file in a confirmed course looks for topics again, which calls the AI.
     await expect(page.locator('main table tbody tr', { hasText: FILES.slides })).toContainText(/Ready|Not usable/, { timeout: 3 * 60_000 })
     await topicFindingSettled(courseId, uploaded)

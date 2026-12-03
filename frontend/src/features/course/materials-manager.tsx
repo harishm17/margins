@@ -67,8 +67,9 @@ import {
   pagesNotReadNote,
   problemMessage,
 } from './summary'
-import { useAiStatus } from '@/features/ai/ai-status'
+import { useAiStatus, useWaitedFor } from '@/features/ai/ai-status'
 import { fillResetTime } from '@/lib/budget/copy'
+import { WAITING_FOR_AI_STAGE } from '@/lib/jobs/poll-job'
 import { jobFailureMessage } from '@/lib/jobs/failure-message'
 
 type Category = 'lecture_notes' | 'sample_exams' | 'book_chapters' | 'syllabus'
@@ -183,7 +184,8 @@ function pipelineIndex(stage: string | null | undefined, jobType?: string): numb
  * A file being read: the current phase with its position ("step 2 of 3"), three segments for the
  * phases, the time so far and the usual time for a file with this many pages to read from images (or, while those are read,
  * the time left at its own pace; before the check has counted them, no figure). The block keeps the height of a finished row's
- * status, so nothing below it moves when the file is ready.
+ * status, so nothing below it moves when the file is ready. While the file's job is held for the AI (`waiting`) there is no
+ * time at all: it waits for the reset or for the outage to end, and the label says which.
  */
 function PipelineStatus({
   index,
@@ -192,6 +194,7 @@ function PipelineStatus({
   model,
   imageRead,
   label,
+  waiting = false,
 }: {
   index: number
   since: string | number
@@ -203,10 +206,13 @@ function PipelineStatus({
   imageRead?: { done: number; total: number } | null
   /** Replaces the phase word (waiting for the worker to pick the file up, or reading pages from images with a count). */
   label?: string
+  /** The job is held for the AI: no elapsed time and no estimate. */
+  waiting?: boolean
 }) {
-  const elapsed = useElapsed(since, true)
+  const ticking = useElapsed(since, !waiting)
+  const elapsed = waiting ? null : ticking
   const current = PIPELINE[index]
-  const typicalSeconds = model && imagePages !== null ? readSecondsFor(model, imagePages) : null
+  const typicalSeconds = !waiting && model && imagePages !== null ? readSecondsFor(model, imagePages) : null
   const left = imageRead && elapsed !== null ? secondsLeft(imageRead.done, imageRead.total, elapsed) : null
   return (
     <div aria-live="polite" className="min-h-[38px]">
@@ -399,7 +405,10 @@ function ServerRow({
   const queued = live?.status === 'queued'
   const unreadNote = pagesNotReadNote(row.pagesNotRead)
   const imageRead = imageReadProgress(stage)
-  const statusLabel = queued ? stageLabel(stage, 'queued') : imageRead ? imageReadLabel(imageRead) : undefined
+  const until = useWaitedFor()
+  // Only a job held for the AI has this stage (the page's own read of the row knows the stage, not the status).
+  const waiting = stage === WAITING_FOR_AI_STAGE
+  const statusLabel = queued || waiting ? stageLabel(stage, 'queued', undefined, until) : imageRead ? imageReadLabel(imageRead) : undefined
 
   let status: React.ReactNode
   if (row.status === 'processing') {
@@ -411,6 +420,7 @@ function ServerRow({
         model={readTimeModel}
         imageRead={imageRead}
         label={statusLabel}
+        waiting={waiting}
       />
     )
   } else if (row.status === 'ready' && row.examAnalysisFailure && role === 'exam') {

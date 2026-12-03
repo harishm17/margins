@@ -16,7 +16,8 @@ import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Spinner } from '@/components/ui/spinner'
 import { useJob } from '@/features/jobs/use-job'
 import { explainMistakeHref } from '@/lib/ask/explain'
-import { GRADING_WAITING_TEXT, GRADING_WAITING_TITLE } from '@/lib/ai/messages'
+import { GRADING_WAITING_TITLE, gradingWaitingText } from '@/lib/ai/messages'
+import { useWaitedFor } from '@/features/ai/ai-status'
 import { calibrationLine, examCalibration, isSureAndWrong } from '@/lib/exams/results'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { isWaitingForAi } from '@/lib/jobs/poll-job'
@@ -33,9 +34,6 @@ type Filter = 'all' | 'missed' | 'blank' | 'review'
 const pointsText = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
 
 /** The page says this while grading waits for the AI (copy for review). */
-export const WAITING_TITLE = GRADING_WAITING_TITLE
-export const WAITING_TEXT = GRADING_WAITING_TEXT
-
 /**
  * Grading in progress: a calm panel that refreshes the page when the job finishes. While the AI is
  * unavailable the grading job waits instead of failing, and the panel says the answers are saved.
@@ -47,6 +45,7 @@ export function GradingPanel({ result }: { result: NotGraded }) {
     onSettled: () => router.refresh(),
   })
   const waiting = job ? isWaitingForAi(job) : result.waitingForAi
+  const until = useWaitedFor()
 
   // With no job to follow (it was just created), or while it waits for the AI (which can take
   // longer than the poller waits), look again now and then.
@@ -56,8 +55,8 @@ export function GradingPanel({ result }: { result: NotGraded }) {
   if (waiting) {
     return (
       <div role="status" aria-live="polite" className="mx-auto flex max-w-[480px] flex-col items-center py-16 text-center">
-        <h2 className="text-heading text-fg">{WAITING_TITLE}</h2>
-        <p className="mt-1.5 text-small text-fg-2">{WAITING_TEXT}</p>
+        <h2 className="text-heading text-fg">{GRADING_WAITING_TITLE}</h2>
+        <p className="mt-1.5 text-small text-fg-2">{gradingWaitingText(until)}</p>
       </div>
     )
   }
@@ -216,13 +215,14 @@ function RegradeBanner({ jobId, waitingForAi }: { jobId: string; waitingForAi: b
   const router = useRouter()
   const { job } = useJob(jobId, { timeoutMs: 300_000, onSettled: () => router.refresh() })
   const waiting = job ? isWaitingForAi(job) : waitingForAi
+  const until = useWaitedFor()
   usePolling(() => router.refresh(), { active: waiting, intervalMs: 20_000, maxPolls: 45 })
   return (
     <div role="status" className="flex items-center gap-2.5 rounded-control bg-surface-2 px-3.5 py-3 text-small text-fg">
       <Spinner className="text-accent" />
       <span>
         {waiting
-          ? 'Grading again will finish when AI is available again. These results stay until then.'
+          ? `Grading again will finish when ${until}. These results stay until then.`
           : 'Grading again. These results stay until the new ones are ready, and this page updates by itself.'}
       </span>
     </div>

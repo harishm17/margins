@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { X } from '@phosphor-icons/react/dist/ssr'
 import { IconButton } from '@/components/ui/icon-button'
-import { aiMessage, isUnavailableCode, type AiMessage } from '@/lib/ai/messages'
+import { aiMessage, isUnavailableCode, waitedFor, type AiMessage } from '@/lib/ai/messages'
 import { AVAILABLE, type AiStatus } from '@/lib/ai/status'
 import { createStatusTracker, statusUrl } from '@/lib/ai/status-tracker'
 import { fillResetTime, refusalNote, refusalTitle, resetPhrase } from '@/lib/budget/copy'
@@ -129,6 +129,15 @@ export function useAiStatus(): UseAiStatus {
     return { ...message, text: fillResetTime(message.text) }
   }, [status.blocked, refused])
   return { status, refresh: context?.refresh ?? NOOP, report: context?.report ?? NOOP, blocked }
+}
+
+/**
+ * What a job held at `waiting_for_ai` waits for, from the AI status, with the student's local reset time:
+ * "your AI allowance resets at 4:00 PM", or "AI is available again" during an outage (lib/ai/messages `waitedFor`).
+ */
+export function useWaitedFor(): string {
+  const { status } = useAiStatus()
+  return fillResetTime(waitedFor(status.blocked, status.allowance?.refused ?? null))
 }
 
 /**

@@ -2,7 +2,9 @@
 
 import * as React from 'react'
 import { CheckCircle, Info, WarningCircle } from '@phosphor-icons/react/dist/ssr'
-import { useAiStatus } from '@/features/ai/ai-status'
+import { useAiStatus, useWaitedFor } from '@/features/ai/ai-status'
+import { waitingLabel } from '@/lib/ai/messages'
+import { isWaitingForAi, WAITING_FOR_AI_STAGE } from '@/lib/jobs/poll-job'
 import { fillResetTime } from '@/lib/budget/copy'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { formatElapsed } from '@/lib/format'
@@ -14,7 +16,6 @@ import { Spinner } from './spinner'
 export const STAGE_LABELS: Record<string, string> = {
   pending: 'Waiting to start',
   retrying: 'Trying again',
-  waiting_for_ai: 'Waiting for AI to be available',
   validating: 'Checking the file',
   chunking: 'Reading pages',
   embedding: 'Getting your pages ready for study and search',
@@ -26,11 +27,12 @@ export const STAGE_LABELS: Record<string, string> = {
 
 /**
  * The words for a job stage, or a neutral fallback for one we do not know. A queued job that has
- * already run is waiting for its retry (the AI service puts it back after a passing failure).
+ * already run is waiting for its retry (the AI service puts it back after a passing failure). A job held
+ * for the AI says what it waits for: `until` comes from the AI status (`useWaitedFor`).
  */
-export function stageLabel(stage: string | null | undefined, status?: string, attemptCount?: number): string {
+export function stageLabel(stage: string | null | undefined, status?: string, attemptCount?: number, until?: string): string {
   if (status === 'queued' || status === 'pending') {
-    if (stage === 'waiting_for_ai') return STAGE_LABELS.waiting_for_ai
+    if (stage === WAITING_FOR_AI_STAGE) return waitingLabel(until ?? 'AI is available again')
     return attemptCount && attemptCount > 0 ? STAGE_LABELS.retrying : STAGE_LABELS.pending
   }
   // Pages read from their images report a count after the colon ("reading_images:3/40"); the file's row shows it.
@@ -97,8 +99,11 @@ export function JobStatus({
   className,
 }: JobStatusProps) {
   const running = !job || job.status === 'queued' || job.status === 'processing'
-  const elapsed = useElapsed(since, running && !timedOut)
+  // A job held for the AI waits for the reset or for the outage to end, so its elapsed time says nothing.
+  const waiting = isWaitingForAi(job)
+  const elapsed = useElapsed(since, running && !timedOut && !waiting)
   const { blocked } = useAiStatus()
+  const until = useWaitedFor()
 
   let icon: React.ReactNode
   let text: React.ReactNode
@@ -126,15 +131,15 @@ export function JobStatus({
   } else {
     icon = <Spinner className="text-accent" />
     text =
-      job?.status === 'queued' && (job.attemptCount || job.stage === 'waiting_for_ai')
-        ? stageLabel(job.stage, job.status, job.attemptCount)
+      job?.status === 'queued' && (job.attemptCount || waiting)
+        ? stageLabel(job.stage, job.status, job.attemptCount, until)
         : (label ?? stageLabel(job?.stage, job?.status ?? 'queued'))
     // A new quiz set is "Preparing your questions", not "Waiting to start": the student asked for questions, not for a job.
     if (variant === 'quiz' && typeof text === 'string') {
       if (text === STAGE_LABELS.pending) text = 'Preparing your questions'
       else if (text === STAGE_LABELS.generating) text = 'Writing your questions'
     }
-    if (elapsed !== null) {
+    if (elapsed !== null && !waiting) {
       meta = (
         <span aria-hidden="true" className="tabular text-caption font-normal text-fg-3">
           {formatElapsed(elapsed)}

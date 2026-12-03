@@ -11,7 +11,7 @@
  * time (see lib/budget/copy).
  */
 
-import { ALLOWANCE_TEMPLATE } from '@/lib/budget/copy'
+import { ALLOWANCE_TEMPLATE, RESET_TOKEN } from '@/lib/budget/copy'
 
 export type AiTone = 'neutral' | 'warning' | 'danger'
 
@@ -161,8 +161,23 @@ export function refusalStatus(code: string): number {
 }
 
 /**
+ * What a job that waits for the AI waits for, to end a sentence ("Grading will finish when …"). The AI service holds
+ * such a job at the stage `waiting_for_ai` both while AI is unavailable and while the student's daily allowance is
+ * used, and only the AI status says which, so every surface words the wait from it. `blocked` is the status's code
+ * (LLM_DAILY_BUDGET for the allowance) and `refused` its allowance refusal. The allowance case carries RESET_TOKEN.
+ */
+export function waitedFor(blocked: string | null | undefined, refused?: string | null): string {
+  if (blocked !== 'LLM_DAILY_BUDGET') return 'AI is available again'
+  // A paused new account has not used an allowance of its own; AI comes back for it at the reset all the same.
+  return refused === 'reserve' ? `AI is available again ${RESET_TOKEN}` : `your AI allowance resets ${RESET_TOKEN}`
+}
+
+/** A file or job's status line while it waits: "Waiting until your AI allowance resets at 4:00 PM". */
+export const waitingLabel = (until: string) => `Waiting until ${until}`
+
+/**
  * What a page says while a submitted exam or quiz waits for the AI: the answers are stored and the
- * grading finishes by itself when AI is available again.
+ * grading finishes by itself once the AI can be used again (`until` from `waitedFor`).
  */
 export const GRADING_WAITING_TITLE = 'Your answers are saved'
-export const GRADING_WAITING_TEXT = 'Grading will finish when AI is available again. You can leave this page and come back.'
+export const gradingWaitingText = (until: string) => `Grading will finish when ${until}. You can leave this page and come back.`
