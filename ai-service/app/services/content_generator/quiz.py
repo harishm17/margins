@@ -66,8 +66,8 @@ CHOICE_RULES = f"""- multiple_choice: exactly 4 options with ids A, B, C, D and 
 # Lines the quiz, review and warm-up rules all send.
 EXPLANATION_AND_POINTS_RULE = "- Every question has an explanation of the correct answer and points from 1 to 5 by complexity."
 SOURCE_EXCERPTS_RULE = (
-    "- List in source_excerpts the index of every excerpt a question is based on, for every question, the warm-up "
-    "included: the student is shown these pages as the place to find the answer, so an empty list leaves them nowhere to look."
+    "- List in source_excerpts the index of every excerpt a question is based on, for every question: the student is "
+    "shown these pages as the place to find the answer, so an empty list leaves them nowhere to look."
 )
 
 # P-I1: a key point that names one route ("applies the chain rule") fails a right answer that took another.
