@@ -324,8 +324,8 @@ _V2_MODE_MARKERS = {
 
 
 def _turn_situation(system: str, question: str) -> Optional[str]:
-    """The text that holds the turn's situation: the system prompt (v1), or the end of the user message after
-    <student_message> (PROMPTS_V2=ask, where the system is the same for every turn). None for a plain lookup."""
+    """The text that holds the turn's situation: the end of the user message after <student_message> (the system is the
+    same for every turn), or a system prompt that holds a situation block itself. None for a plain lookup."""
     tail = question.rsplit("</student_message>", 1)[-1] if "</student_message>" in question else ""
     if "<situation>" in tail:
         intent = re.search(r"Intent: (\w+)\.", tail)
@@ -340,8 +340,8 @@ def _turn_situation(system: str, question: str) -> Optional[str]:
 def _tutoring_parts(
     system: str, excerpts: List[Excerpt], question: str = ""
 ) -> Optional[List[tuple[str, Optional[Excerpt]]]]:
-    """The mock's reply to a tutoring turn, read from the situation block (of the system prompt, or of the user
-    message under PROMPTS_V2=ask): a question back before an explanation, an explanation that ends with a check
+    """The mock's reply to a tutoring turn, read from the situation block (of the user message, or of a system prompt
+    that holds one): a question back before an explanation, an explanation that ends with a check
     question card, a request for the student's attempt. None for a plain lookup."""
     system = _turn_situation(system, question)
     if system is None:

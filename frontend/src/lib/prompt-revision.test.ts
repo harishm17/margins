@@ -12,12 +12,12 @@ describe('promptsV2', () => {
   it('is on for a listed area, in any case and with spaces', () => {
     assert.equal(promptsV2('voice', 'voice'), true)
     assert.equal(promptsV2('voice', 'tutor, Voice'), true)
-    assert.equal(promptsV2('tutor', 'voice'), false)
+    assert.equal(promptsV2('ingest', 'voice'), false)
   })
 
   it('"all" turns every area on', () => {
     assert.equal(promptsV2('voice', 'all'), true)
-    assert.equal(promptsV2('grading', 'ALL'), true)
+    assert.equal(promptsV2('ingest', 'ALL'), true)
   })
 
   it('refuses an area it does not know', () => {
@@ -28,6 +28,8 @@ describe('promptsV2', () => {
     // Whole-PR review of #90: PROMPTS_V2=voise was ignored.
     assert.throws(() => checkPromptAreas('tutor, voise'), /voise/)
     assert.doesNotThrow(() => checkPromptAreas(' Tutor, ALL ,'))
+    // The retired areas production's variable may still list are accepted and ignored.
+    assert.doesNotThrow(() => checkPromptAreas('generation,support,tutor,grading,ask,voice'))
     assert.doesNotThrow(() => checkPromptAreas(undefined))
   })
 })

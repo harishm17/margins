@@ -179,7 +179,8 @@ dbTest('guided reading: the prediction reveals the claim with a check question, 
   const w = await world('guided_reading')
   const asked = await coachCalls(w, 'next_claim')
   assert.equal(out(asked).done, false)
-  const none = await turn(w, 'skip this one')
+  // A bare "skip" could mean the claim or the session, so the model decides; "skip this one" runs next_claim (pre-run.test.ts).
+  const none = await turn(w, 'skip')
   assert.equal(none.plan, null)
   assert.equal((await stateOf(w)).guided.stage, 'predicting')
   const predicted = await turn(w, 'Probably something about two keys sharing a spot.')

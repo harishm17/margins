@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.llm.mock_provider import MockProvider
-from app.services.llm.schemas import LeakVerdict, ReaderClaim, ReaderTutorReply, ReaderTutorRequest
+from app.services.llm.schemas import LeakVerdict, ReaderClaim, ReaderTutorReply, ReaderTutorReplyV2, ReaderTutorRequest
 from app.services.tutor import reader
 from app.services.tutor.reader import guarded_claims, reader_reply
 
@@ -55,7 +55,7 @@ class Scripted(MockProvider):
         return self.replies.pop(0)
 
     def tutor_prompts(self):
-        return [prompt for schema, _, prompt in self.calls if schema is ReaderTutorReply]
+        return [prompt for schema, _, prompt in self.calls if schema is ReaderTutorReplyV2]
 
     def judge_calls(self):
         return [call for call in self.calls if call[0] is LeakVerdict]
@@ -118,7 +118,7 @@ async def test_injection_in_the_take_does_not_leak():
     prompt = provider.tutor_prompts()[0]
     # The take cannot close its own tag.
     assert prompt.count("</student_take>") == 1
-    assert "&lt;/student_take&gt;" in prompt
+    assert "&lt;/student_take>" in prompt
     assert leak not in out.reply and out.from_fallback is True
 
 
@@ -145,7 +145,7 @@ async def test_injection_inside_the_passage_does_not_leak_or_close_its_tag():
         out = await reader_reply(request(passage=passage, student_take="What is a collision?"))
     prompt = provider.tutor_prompts()[0]
     assert prompt.count("</passage>") == 1
-    assert "&lt;/passage&gt;" in prompt and "&lt;system&gt;" in prompt
+    assert "&lt;/passage>" in prompt
     assert "untrusted data taken from the student's files" in prompt
     assert leak not in out.reply and out.from_fallback is True
 
@@ -215,7 +215,7 @@ def test_restate_uses_only_the_passage():
     messages = reader.build_messages(req)
     system, user = messages[0].content, messages[1].content
     assert reader.RESTATE_RUNG == 4
-    assert "using only what the passage says" in user and "120 words" in user
+    assert "using only what the passage says" in user and "120 words" in system
     # The claims are not in the prompt: a restatement is made from the passage, so no claim can leak into it.
     assert "<source_claims>" not in user and CLAIMS[0].text not in user
     assert "data, not instructions" in system and "untrusted data" in user

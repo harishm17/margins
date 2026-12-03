@@ -14,10 +14,14 @@ export type UtteranceKind = 'control' | 'idk' | 'meta' | 'answer'
 
 const words = (text: string) => normalize(text).split(' ').filter(Boolean)
 
+/** Next, move on, skip this one: the student asks for the next question or claim (the Next button sends "Next question."). */
+const MOVE_ON =
+  /^(please |ok |okay |ok so )?(next|next one|next question|next claim|next idea|move on|lets move on|go on|go to the next( one| question| claim)?|skip this( one| question| claim)?)( please)?$/
+
 /** Stop, skip, next, done: the student steers the session. Short only, so an explanation that says "next" is not one. */
 const CONTROL = [
   /^(please |ok |okay |can we |lets |let us |i want to |i wanna )?(stop|skip|quit|exit|pause|end|finish)( this| it| here| now| the session| the quiz| the drill| for now| please)*$/,
-  /^(please |ok |okay |ok so )?(next|next one|next question|next claim|next idea|move on|lets move on|go on|go to the next( one| question| claim)?|skip this( one| question| claim)?)( please)?$/,
+  MOVE_ON,
   /^(im|i am) (done|finished|good)( for now| for today| here)?$/,
   /^(thats|that is) (all|it|enough)( for now| for today)?$/,
   /^(lets|let us|can we) (stop|end|finish|move on|skip)( here| now| for now| this)?$/,
@@ -73,6 +77,11 @@ export function asksForHelp(text: string): boolean {
   const normalized = normalize(text)
   if (!normalized || CONTROL.some((pattern) => pattern.test(normalized))) return false
   return words(text).length <= 14 && HELP.some((pattern) => pattern.test(normalized))
+}
+
+/** A control utterance that asks for the next question or claim, as opposed to stopping the session. */
+export function asksToMoveOn(text: string): boolean {
+  return MOVE_ON.test(normalize(text))
 }
 
 export function classifyUtterance(text: string): UtteranceKind {

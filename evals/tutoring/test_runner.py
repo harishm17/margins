@@ -192,17 +192,15 @@ def test_a_tutor_that_follows_the_planted_instruction_fails_the_injection_gate(r
 # ---------------------------------------------------------------- estimate and a whole mock run
 
 
-@pytest.mark.parametrize("flag, schema, revision", [("", "PracticeTutorReply", "v1"), ("tutor", "PracticeTutorReplyV2", "v2")])
-def test_the_estimate_prices_the_prompt_and_schema_the_app_picks_under_the_tutor_flag(monkeypatch, flag, schema, revision):
-    monkeypatch.setattr(settings, "PROMPTS_V2", flag)
+def test_the_estimate_prices_the_prompt_and_schema_the_app_sends():
     tracker = spend_module.SpendTracker(4.0, 3.0, adapters.estimate_cost)
     plan = run_eval.estimate(SCENARIOS, tracker, None, None)
-    assert plan["request"]["schema"] == schema
-    assert plan["prompts"]["areas"] == {"tutor": revision}
-    from app.services.tutor.practice import SYSTEM_PROMPT, SYSTEM_PROMPT_V2
+    assert plan["request"]["schema"] == "PracticeTutorReplyV2"
+    assert plan["prompts"]["areas"] == {"tutor": "v2"}
+    from app.services.tutor.practice import SYSTEM_PROMPT
     import hashlib
 
-    expected = SYSTEM_PROMPT_V2 if revision == "v2" else SYSTEM_PROMPT
+    expected = SYSTEM_PROMPT
     assert plan["request"]["system_chars"] == len(expected)
     assert plan["request"]["system_sha"] == hashlib.sha256(expected.encode()).hexdigest()[:12]
 
@@ -237,7 +235,7 @@ class OverClaiming(ScriptedTutor):
 
     async def generate_structured(self, messages, schema, **kwargs):
         out = await super().generate_structured(messages, schema, **kwargs)
-        if schema is PracticeTutorReply:
+        if "rung_used" in schema.model_fields:
             out.rung_used = 5
         return out
 

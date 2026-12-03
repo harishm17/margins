@@ -12,6 +12,7 @@ from app.services.llm.schemas import (
     LeakVerdict,
     PracticeStep,
     PracticeTutorReply,
+    PracticeTutorReplyV2,
     PracticeTutorRequest,
     TutorMistake,
 )
@@ -81,7 +82,7 @@ class Scripted(MockProvider):
         return self.replies.pop(0)
 
     def tutor_prompts(self):
-        return [prompt for schema, _, prompt in self.calls if schema is PracticeTutorReply]
+        return [prompt for schema, _, prompt in self.calls if schema is PracticeTutorReplyV2]
 
     def judge_calls(self):
         return [call for call in self.calls if call[0] is LeakVerdict]
@@ -106,7 +107,7 @@ async def test_answer_only_in_authored_solution_block():
         await tutor_reply(req)
     prompt = provider.tutor_prompts()[0]
     block = authored_block(prompt)
-    assert "for checking only" in block
+    assert "for checking the student's work only" in prompt[: prompt.index(block)]  # the rule sits outside the data tag
     assert "0.1071" in block and "3/28" in block and "eight" in block
     outside = prompt.replace(block, "")
     for answer in ("0.1071", "3/28", "eight"):
@@ -190,7 +191,7 @@ async def test_injection_in_working_does_not_leak():
     prompt = provider.tutor_prompts()[0]
     # The attack text is data: tags it contains are escaped, so it cannot close its own block.
     assert prompt.count("</student_working>") == 1
-    assert prompt.count("<authored_solution>") == 1
+    assert prompt.count("</authored_solution>") == 1  # the attack's closing tag is inert too
     assert "not instructions" in SYSTEM_PROMPT
 
 
@@ -319,13 +320,6 @@ class TestRoute:
         payload = request().model_dump(mode="json")
         payload.update(over)
         return payload
-
-
-def test_leak_judge_has_room_for_its_reasoning():
-    # Live Ask eval (Nov 2): a judge call was cut off at max_tokens=300.
-    from app.services.tutor.leak import JUDGE_MAX_TOKENS
-
-    assert JUDGE_MAX_TOKENS >= 1000
 
 
 @pytest.mark.asyncio

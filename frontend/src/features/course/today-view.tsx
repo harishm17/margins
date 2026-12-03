@@ -27,6 +27,7 @@ import { BuildingContent } from './building-content'
 import { CourseMenu } from './course-menu'
 import { ExamDateLine } from './exam-date-line'
 import { RefreshOnFocus } from './refresh-on-focus'
+import { SampleCreditNote } from './sample-credit'
 import { newTopicsLabel } from '@/lib/course-setup'
 import { courseSummary } from './summary'
 
@@ -283,6 +284,12 @@ export function TodayView({ course, today }: { course: CourseShell; today: Today
           </>
         }
       />
+
+      {course.credit ? (
+        <div className="-mt-4 mb-6">
+          <SampleCreditNote credit={course.credit} />
+        </div>
+      ) : null}
 
       {/* The date is the course's, so it is edited from the header: one line, not a card between the next step and the topics. */}
       {today.examPrompt ? <ExamDateLine courseId={course.id} /> : null}

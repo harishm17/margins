@@ -10,6 +10,7 @@ import { ShortSessionCard } from '@/features/home/short-session-card'
 import { Greeting } from '@/features/home/greeting'
 import { Welcome } from '@/features/home/welcome'
 import { homeIntro } from '@/lib/format'
+import { creditLine, sampleOffer } from '@/lib/sample-course/bundle'
 import { SHORT_SESSION_LOCKED_TEXT, hasFirstQuizOrRecall, shortSessionOffer } from '@/lib/learning/short-session-server'
 import { continueAction, hasStudied } from '@/server/queries/continue'
 import { listCourses } from '@/server/queries/courses'
@@ -40,7 +41,10 @@ export default async function HomePage() {
   const unlocked = next ? await hasFirstQuizOrRecall(user.id, next.course.id).catch(() => false) : false
   const short = next && unlocked ? await shortSessionOffer(user.id, next.course.id, timeZone).catch(() => null) : null
 
-  if (courses.length === 0) return <Welcome />
+  if (courses.length === 0) {
+    const sample = await sampleOffer()
+    return <Welcome sampleCredit={sample ? creditLine(sample.credit) : null} />
+  }
 
   return (
     <Page width="wide">

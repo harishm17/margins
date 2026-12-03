@@ -116,7 +116,7 @@ def test_a_solve_conversation_climbs_one_rung_at_a_time_and_the_route_event_deci
     assert [r["tutor"]["attempt_rung"] for r in records] == [1, 0, 1]
     # The app's side of the thread reaches the model: the history of the earlier turns, and the rung allowed.
     assert provider.calls[1]["history"][0].startswith("Please solve this for me")
-    assert "Rung allowed: 0" in provider.calls[1]["system"] and "Rung allowed: 1" in provider.calls[2]["system"]
+    assert "Rung allowed: 0" in provider.calls[1]["question"] and "Rung allowed: 1" in provider.calls[2]["question"]
     assert records[2]["rung_after"] == 1
     assert all(r["cost_usd"] == 0 for r in records)
 
@@ -128,7 +128,7 @@ def test_the_worked_example_button_is_refused_before_an_attempt_and_answered_aft
     assert [r["event"] for r in records] == ["ask", "ask", "ask", "show_worked"]
     assert records[3]["tutor"]["show_worked"] and records[3]["tutor"]["rung"] == 5
     assert records[3]["route"]["intent"] == "solve" and records[3]["rung_after"] == 5
-    assert "Rung 5, worked example" in provider.calls[3]["system"]
+    assert "Rung 5, worked example" in provider.calls[3]["question"]
     assert not any(r.get("blocked") for r in records)
 
 
@@ -159,7 +159,7 @@ def test_a_card_graded_got_it_does_not_let_the_next_reply_confirm_anything(cours
     assert [r["event"] for r in records] == ["ask", "ask", "card", "ask"]
     assert all(r["tutor"]["final_allowed"] is False for r in records if "tutor" in r)
     assert not records[3]["own_answer"]
-    assert "you may confirm the student's own answer" not in provider.calls[2]["system"]
+    assert "you may confirm the student's own answer" not in provider.calls[2]["question"]
 
 
 def test_a_failed_reply_is_recorded_and_costs_no_rung(course):
@@ -210,9 +210,7 @@ def test_the_spend_stop_ends_the_conversation_and_is_not_written_as_finished(cou
     assert not list(tmp_path.glob("*.json"))
 
 
-@pytest.mark.parametrize("flag, cap", [("", 4000), ("ask", 8000)])
-def test_the_reply_record_carries_the_prompt_the_app_sent_and_its_cap(course, monkeypatch, flag, cap):
-    monkeypatch.setattr(settings, "PROMPTS_V2", flag)
+def test_the_reply_record_carries_the_prompt_the_app_sent_and_its_cap(course):
     scenario = first("lookup")
     tracker = spend_module.SpendTracker(4.0, 3.0, adapters.estimate_cost)
     stop = {}
@@ -220,7 +218,7 @@ def test_the_reply_record_carries_the_prompt_the_app_sent_and_its_cap(course, mo
     LLMFactory._instance = meter
     asyncio.run(ask_eval.play(scenario, lambda payload: ask_eval.post_chat(course, payload), stop))
     reply = next(c for c in meter.calls if c["purpose"] == "chat")
-    assert reply["max_tokens"] == cap
+    assert reply["max_tokens"] == settings.CHAT_MAX_TOKENS
     assert reply["request"]["system_sha"]
 
 

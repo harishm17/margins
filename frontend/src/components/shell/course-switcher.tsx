@@ -1,7 +1,7 @@
 'use client'
 
 import { useParams, useRouter } from 'next/navigation'
-import { BookOpenText, Check, CaretUpDown, Gear, Plus, SquaresFour } from '@phosphor-icons/react/dist/ssr'
+import { BookOpenText, Check, CaretUpDown, Gear, GraduationCap, Plus, SquaresFour } from '@phosphor-icons/react/dist/ssr'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,12 +10,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
+import { useAddSampleCourse } from '@/features/home/add-sample-course'
 import { cn } from '@/lib/utils'
 import { useShell } from './shell-provider'
 
 /** The button under the brand: the current course, with a menu to switch. */
 export function CourseSwitcher({ rail }: { rail?: boolean }) {
-  const { nav } = useShell()
+  const { nav, sampleOffered } = useShell()
+  const sample = useAddSampleCourse({ toastOnError: true })
   const params = useParams<{ courseId?: string }>()
   const router = useRouter()
   const current = nav.find((course) => course.id === params.courseId)
@@ -72,6 +74,11 @@ export function CourseSwitcher({ rail }: { rail?: boolean }) {
         <DropdownMenuItem icon={<Plus />} onSelect={() => router.push('/courses/new')}>
           New course
         </DropdownMenuItem>
+        {sampleOffered ? (
+          <DropdownMenuItem icon={<GraduationCap />} onSelect={() => void sample.add()}>
+            Add the sample course
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

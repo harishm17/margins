@@ -195,6 +195,7 @@ async def test_a_ledger_failure_is_logged_not_raised(db, monkeypatch, caplog):
 )
 async def test_first_day_allowance_and_the_reserve_for_older_accounts(db, monkeypatch, age_days, own, others, refused):
     monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 8.0)
+    monkeypatch.setattr(settings, "FIRST_DAY_LLM_BUDGET_USD", 4.0)
     monkeypatch.setattr(settings, "GLOBAL_DAILY_LLM_BUDGET_USD", 20.0)
     user_id = await seed_user(db, age_days=age_days)
     if own:

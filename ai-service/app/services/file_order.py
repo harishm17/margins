@@ -12,10 +12,10 @@ from __future__ import annotations
 from typing import Any, Mapping, Tuple
 
 
-def file_order_sql(alias: str = "m") -> str:
-    """The ORDER BY terms for a query over `materials` (as `alias`; none for a query with no alias)."""
-    prefix = f"{alias}." if alias else ""
-    return f"{prefix}upload_position, {prefix}uploaded_at, {prefix}id"
+# The ORDER BY terms for a query over `materials`: aliased `m`, or with no alias. Plain constants, not a function, so
+# the schema contract test (tests/sql_inventory.py) can fill them into each statement and check the columns exist.
+FILE_ORDER = "m.upload_position, m.uploaded_at, m.id"
+MATERIALS_FILE_ORDER = "upload_position, uploaded_at, id"
 
 
 def file_place(position: Any, uploaded_at: Any, material_id: Any) -> Tuple:

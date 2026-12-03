@@ -71,8 +71,8 @@ export async function startWithPreRun(
   messages: readonly VoiceMessage[],
   emit: (event: VoiceEvent | VoiceStreamExtra) => void
 ): Promise<{ messages: VoiceMessage[]; result: VoiceToolResult }> {
-  // The first step of a session grades nothing: the browser is not told a graded step has begun.
-  if (plan.step !== 'start') emit({ type: 'working', step: plan.step })
+  // The first step of a session and the next question or claim grade nothing: the browser is not told a graded step has begun.
+  if (plan.step !== 'start' && plan.step !== 'next') emit({ type: 'working', step: plan.step })
   const ran = await runPreRun(plan, ctx)
   for (const event of ran.result.events) emit(event)
   return { messages: withAppResult(messages, ran.block), result: ran.result }

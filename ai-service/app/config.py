@@ -8,7 +8,10 @@ ENVIRONMENTS = ("development", "test", "production")
 
 # The areas PROMPTS_V2 may list (app/prompt_revision.py reads the setting). Kept here so the setting can be checked
 # when it is read: the web app has the same list in frontend/src/lib/prompt-revision.ts.
-PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask", "ingest", "voice")
+PROMPT_AREAS = ("ingest", "voice")
+# Retired 2026-12-03 (generation, support, tutor and ask run on v2 only, grading on v1 only): still accepted, and ignored,
+# so production's PROMPTS_V2 can name them. Remove once that variable no longer lists them.
+RETIRED_PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask")
 
 
 class Settings(BaseSettings):
@@ -123,16 +126,13 @@ class Settings(BaseSettings):
     VOICE_RETENTION_DAYS: int = 180
     VOICE_RETENTION_INTERVAL_SECONDS: float = 86400.0
 
-    # PR 1.6 behaviour flags, off by default here; production has all three on (.railway/railway.ts).
+    # PR 1.6 behaviour flags, off by default here; production has both on (.railway/railway.ts).
     # 99: a hint or reply whose only match with an answer is a number word ("pick any two items" for 2) goes to a leak
     # judge instead of being dropped (app/services/tutor/leak.py). A numeral or the exact answer text stays a hard leak.
     LEAK_WORD_FORMS_TO_JUDGE: bool = False
     # 102: a generated set left under its floor is regenerated once for the missing items instead of failing the job
     # (app/services/content_generator/refill.py).
     SUPPORT_REFILL: bool = False
-    # F0: the requote_concepts job gives a concept with no claims new ones from the topic's remaining files, keeping its
-    # id (app/services/concepts/requote.py). Off: the job completes without a model call.
-    CLAIM_REQUOTE: bool = False
 
     # Course structure. A topic is taught from the chunks of its primary sources, in document
     # order, up to this many tokens (whole sections are kept, the rest dropped from the end).
@@ -148,13 +148,12 @@ class Settings(BaseSettings):
     # Syllabus or calendar text given to the planner, for ordering and unit names.
     PLANNER_SYLLABUS_TOKENS: int = 6000
 
-    # Areas that use the audited prompts (app/prompt_revision.py): "generation,tutor" or "all".
-    # Empty keeps every area on its earlier prompts.
+    # Areas that use the audited prompts (app/prompt_revision.py): "voice" or "all". Only ingest and voice are left to
+    # switch; empty keeps both on their earlier prompts.
     PROMPTS_V2: str = ""
 
-    CHAT_MAX_TOKENS: int = 4000
-    # Under PROMPTS_V2=ask. Thinking counts toward the cap, and a cut-off shows half an answer and then an error.
-    CHAT_MAX_TOKENS_V2: int = 8000
+    # Thinking counts toward the cap, and a cut-off shows half an answer and then an error.
+    CHAT_MAX_TOKENS: int = 8000
     # Excerpts offered to the model per question, and the cosine similarity below which a chunk
     # is not offered at all. A question is shorter than a topic query, so its floor is lower
     # than retrieval's MIN_SIMILARITY. When nothing clears it the answer is "not in your
@@ -211,8 +210,9 @@ class Settings(BaseSettings):
     # the API key is shared, so this is the ceiling on the day's bill. 0 turns it off (not in production).
     GLOBAL_DAILY_LLM_BUDGET_USD: float = 40.00
     # An account under 24 hours old (by its spend_key's first_seen_at) may spend this much per UTC day instead of
-    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production).
-    FIRST_DAY_LLM_BUDGET_USD: float = 4.00
+    # DAILY_LLM_BUDGET_USD. 0 turns the smaller first-day allowance off (not in production). Set from what a first day
+    # costs: topic finding, four topics opened (about $1.04 each) and some Ask turns (docs/design/DECISIONS.md, 2026-12-03).
+    FIRST_DAY_LLM_BUDGET_USD: float = 6.00
     # The share of GLOBAL_DAILY_LLM_BUDGET_USD kept for accounts older than GLOBAL_RESERVE_MIN_AGE_DAYS: a younger
     # account is refused once the day's global spend reaches (1 - share) of the cap.
     GLOBAL_RESERVE_SHARE: float = 0.25
@@ -309,7 +309,7 @@ class Settings(BaseSettings):
     def _known_prompt_areas(cls, value: str) -> str:
         # A misspelt area ("voise") used to be ignored: the area stayed on its earlier prompts and nothing said so.
         listed = [part.strip().lower() for part in (value or "").split(",") if part.strip()]
-        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS})
+        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS + RETIRED_PROMPT_AREAS})
         if unknown:
             raise ValueError(f"PROMPTS_V2 names unknown areas: {', '.join(unknown)}. Known: all, {', '.join(PROMPT_AREAS)}")
         return value
