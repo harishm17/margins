@@ -4,10 +4,12 @@
 process served every job, and a second replica (or a deploy that overlaps the old one) ran the same
 topic's jobs side by side. Keys: `topic:<id>`, `unit:<id>`, `attempt:<id>`.
 
-Concept extraction and concept linking take the lock exclusive, because they rewrite the topic's concept
-graph. Content generation and review items also take it exclusive for now, which keeps today's order (one
-content job per topic at a time); PR 7's PARALLEL_TOPIC_JOBS moves them to shared. The gap explainer locks
-its own attempt, so it no longer waits behind the topic's generation.
+Concept extraction (`generate_content` for concepts, `extract_concepts`, `requote_concepts`) and concept linking
+take the lock exclusive, because they rewrite the concept graph. Every other content job (warm-up, notes, worked
+examples, practice, quiz, and review items) takes `topic:<id>` shared: each writes its own content type and only
+reads the concepts, so a topic's jobs overlap (app/services/generation_chain.py decides when each may start), and
+none of them runs while an extraction holds the lock. The gap explainer locks its own attempt, so it does not wait
+behind the topic's generation.
 
 The lock lives on its own connection for as long as the block runs (a session-level advisory lock belongs to its
 connection). Those connections come from a pool of their own (connection.get_lock_pool), so jobs holding locks never

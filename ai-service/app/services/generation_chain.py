@@ -1,35 +1,53 @@
-"""Queue a topic's missing study content one job at a time, and whole courses one topic at a time.
+"""Queue a topic's study content as a dependency graph, and whole courses one topic at a time.
 
-Content is generated on demand. Opening a topic with nothing written starts its concepts; when
-that finishes, the rest of the topic's types (warm-up, notes, worked examples, practice, quiz) are
-queued here, each one only after the previous one has finished, so they are ready by the time the
-student gets to them and no more than one job per topic is ever running. The chain lives on the
+Content is generated on demand. Opening a topic with nothing written starts its concepts; the
+other types are queued here as soon as what they read is stored, so they are ready by the time the
+student gets to them and nothing waits for a job it does not depend on. The graph lives on the
 server (in the completion path of the generate-content job) so it keeps going when the student
 closes the tab.
 
-A job carries the chain in its preferences:
+`CONTENT_GRAPH` says which types each type needs. A type is ready when every type it needs is
+stored (or, for the supporting types concepts and warm-up, has failed in this run). With concepts
+stored, the warm-up, notes, worked examples and practice are ready together and run side by side;
+the quiz is ready once the notes and both example sets are stored, because it reads them (the
+digest of what the topic already shows, so its questions do not reuse their cases).
+`CONTENT_ORDER` is the order a student meets the types in (the frontend shows that order, and
+keeps its own copy: frontend/src/lib/learning/topic-preparation.ts); it does not decide when a type
+may start.
 
-- `prepare_rest`: when this job is done, queue the topic's next missing type with the same flag.
-- `prepare_all` ("Prepare all topics now"): when the topic has nothing left to generate, go on to
-  the next topic in course order that is missing something. At most one topic is in flight per
-  project, because each job queues the next only after it has finished.
+`plan_next_jobs` creates a job for every type of the topic that is ready and has no content and no
+job. It runs when a chain job starts (so a run that begins with a later type fans out at once), and
+once a chain job has been marked completed or failed, so a job decides from what its siblings have
+settled and not from what they are still doing: of two jobs finishing together, the later one sees
+the other as settled. Two plans that create the same job are harmless: `create_job` refuses a
+second job for a target that has one active.
+
+A job carries the run in its preferences:
+
+- `prepare_rest`: plan this topic's graph.
+- `prepare_all` ("Prepare all topics now"): when the topic has nothing left that can run and no job
+  in flight, go on to the next topic in course order that is missing something. One topic's graph is
+  in flight per project at a time.
 - `prepare_concepts`: `prepare_all` limited to the concepts type, started when a course has no
   concepts yet.
-- `chain_skip`: "<topic id>:<type>" entries for concepts or warm-up jobs that failed in this run.
-  Those two types are supporting material, so their failure does not end the chain: the topic's
-  other types are still written and the run goes on. The failed job is shown as usual.
+- `run_id`: names the run. The job that starts a run is the run's id (it carries none); every job
+  planned from it carries it. What failed in the run is read back from `processing_jobs`: the
+  failed jobs whose id or `run_id` is the run's.
 
-The chain stops at the first failure of any other type (the failed job is shown with its Try again
-button as usual), and when the daily AI allowance is used up. The one exception is a topic that
-cannot be generated at all (no source material, or the model refuses it): a `prepare_all` run
-skips it and goes on.
+A failed supporting type (concepts, warm-up) does not end the run: the types that need it are
+still written. A failed required type (notes, either example set, quiz) is not queued again in the
+run; the types that need it do not start; the independent types already ready still run; the run
+then stops, the failed job is shown with its Try again button, and no later topic is started. The
+one exception is a topic that cannot be generated at all (no source material, or the model refuses
+it): a `prepare_all` run leaves it alone and goes on to the next topic. The run also stops when the
+daily AI allowance is used up.
 
 Once every confirmed topic of a unit has had its concepts extracted (or tried), a `link_concepts`
 job for the unit is queued (`plan_link_job`); it runs again whenever a topic of an already linked
 unit is extracted again.
 """
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from app.errors import describe_exception
@@ -41,24 +59,31 @@ from app.services.job_runner import create_job
 
 logger = logging.getLogger(__name__)
 
-# The order a student meets them in, and so the order they are prepared in.
+# The order a student meets the types in (shown in this order; the frontend keeps its own copy).
 CONTENT_ORDER = ("concepts", "warmup", "section_notes", "solved_examples", "interactive_examples", "topic_quiz")
-# Supporting types: a failure of one of these does not stop the chain (see `chain_skip`).
+# Each type with the types it needs stored before it may start.
+CONTENT_GRAPH: Dict[str, tuple] = {
+    "concepts": (),
+    "warmup": ("concepts",),
+    "section_notes": ("concepts",),
+    "solved_examples": ("concepts",),
+    "interactive_examples": ("concepts",),
+    "topic_quiz": ("section_notes", "solved_examples", "interactive_examples"),
+}
+# Supporting types: a type that needs one of these may start when it has failed in this run.
 OPTIONAL_TYPES = ("concepts", "warmup")
+# Failures of a required type that mean the topic cannot be generated at all.
+UNGENERABLE_CODES = ("NO_SOURCE_MATERIAL", "LLM_REFUSED")
 CHAIN_FLAGS = ("prepare_rest", "prepare_all", "prepare_concepts")
 
 
-def chain_preferences(preferences: Dict[str, Any]) -> Dict[str, Any]:
-    """The flags a follow-up job inherits."""
+def chain_preferences(preferences: Dict[str, Any], run_id: Optional[str] = None) -> Dict[str, Any]:
+    """The flags a follow-up job inherits, and the run they belong to (`run_id`, or the one already carried)."""
     flags: Dict[str, Any] = {flag: True for flag in CHAIN_FLAGS if preferences.get(flag)}
-    skipped = preferences.get("chain_skip")
-    if flags and isinstance(skipped, list) and skipped:
-        flags["chain_skip"] = [str(entry) for entry in skipped]
+    run = preferences.get("run_id") or run_id
+    if flags and run:
+        flags["run_id"] = str(run)
     return flags
-
-
-def skip_entry(topic_id: str, content_type: str) -> str:
-    return f"{topic_id}:{content_type}"
 
 
 def content_target(topic_id: str, content_type: str) -> str:
@@ -66,24 +91,57 @@ def content_target(topic_id: str, content_type: str) -> str:
     return f"content:{topic_id}:{content_type}"
 
 
-async def missing_content_types(
-    topic_id: str, *, only: Optional[tuple] = None, skip: Optional[set] = None
-) -> List[str]:
-    """The topic's types with no stored content and no job in flight, in CONTENT_ORDER.
+@dataclass
+class TopicProgress:
+    """Where one topic stands in a run. `stored`: types with content. `in_flight`: types with a job pending
+    or processing. `failed`: types whose job failed in this run and that have no content, with the error code."""
 
-    Concepts count as present when the topic has an active concept or an extraction finished (a
-    topic that yields none is not asked again), the warm-up when its bank exists. `only` limits
-    the types considered and `skip` leaves out types that failed in this run.
+    stored: set = field(default_factory=set)
+    in_flight: set = field(default_factory=set)
+    failed: Dict[str, Optional[str]] = field(default_factory=dict)
+
+    def ready(self, content_type: str) -> bool:
+        return all(
+            needed in self.stored or (needed in OPTIONAL_TYPES and needed in self.failed)
+            for needed in CONTENT_GRAPH[content_type]
+        )
+
+    @property
+    def ungenerable(self) -> bool:
+        """A required type failed for a reason that means the topic cannot be generated at all."""
+        return any(
+            content_type not in OPTIONAL_TYPES and code in UNGENERABLE_CODES
+            for content_type, code in self.failed.items()
+        )
+
+    @property
+    def stopped(self) -> bool:
+        """A required type failed in this run, so the run does not go on to other topics."""
+        return any(content_type not in OPTIONAL_TYPES for content_type in self.failed)
+
+    def to_plan(self, only: Optional[tuple] = None) -> List[str]:
+        """The types ready to start: ready, no content, no job, not failed in this run. In CONTENT_ORDER."""
+        if self.ungenerable:
+            return []
+        return [
+            content_type
+            for content_type in (only or CONTENT_ORDER)
+            if content_type not in self.stored
+            and content_type not in self.in_flight
+            and content_type not in self.failed
+            and self.ready(content_type)
+        ]
+
+
+async def topic_progress(topic_id: str, run_id: Optional[str] = None) -> TopicProgress:
+    """The topic's stored types, the types with a job in flight, and (given the run) the types that failed in it.
+
+    Concepts count as stored when the topic has an active concept or an extraction finished (a topic that
+    yields none is not asked again), the warm-up when its bank exists.
     """
-    rows = await execute_query(
+    stored_rows = await execute_query(
         """
         SELECT content_type FROM topic_content WHERE topic_id = $1
-        UNION
-        SELECT input_data->>'contentType'
-        FROM processing_jobs
-        WHERE job_type = 'generate_content'
-          AND status IN ('pending', 'processing')
-          AND input_data->>'topicId' = $1
         UNION
         SELECT 'concepts'
         WHERE EXISTS (SELECT 1 FROM concepts WHERE topic_id = $1 AND status = 'active')
@@ -97,12 +155,37 @@ async def missing_content_types(
         """,
         topic_id,
     )
-    present = {row["content_type"] for row in rows}
-    return [
-        content_type
-        for content_type in (only or CONTENT_ORDER)
-        if content_type not in present and content_type not in (skip or ())
-    ]
+    active_rows = await execute_query(
+        """
+        SELECT DISTINCT input_data->>'contentType' AS content_type
+        FROM processing_jobs
+        WHERE job_type = 'generate_content'
+          AND status IN ('pending', 'processing')
+          AND input_data->>'topicId' = $1
+        """,
+        topic_id,
+    )
+    progress = TopicProgress(
+        stored={row["content_type"] for row in stored_rows},
+        in_flight={row["content_type"] for row in active_rows},
+    )
+    if run_id:
+        failed_rows = await execute_query(
+            """
+            SELECT input_data->>'contentType' AS content_type, error_code
+            FROM processing_jobs
+            WHERE job_type = 'generate_content' AND status = 'failed'
+              AND input_data->>'topicId' = $1
+              AND (id = $2 OR input_data->'preferences'->>'run_id' = $2)
+            ORDER BY created_at
+            """,
+            topic_id,
+            run_id,
+        )
+        for row in failed_rows:
+            if row["content_type"] not in progress.stored:
+                progress.failed[row["content_type"]] = row["error_code"]
+    return progress
 
 
 @dataclass
@@ -161,58 +244,58 @@ async def _next_topic_ids(project_id: str, after_topic_id: str) -> List[str]:
     return ids[ids.index(after_topic_id) + 1 :] if after_topic_id in ids else []
 
 
-async def plan_next_job(
+async def plan_next_jobs(
     *,
     user_id: str,
     project_id: Optional[str],
     topic_id: str,
     preferences: Dict[str, Any],
-    skip_topic: bool = False,
-) -> Optional[PlannedJob]:
-    """Create the job that comes after a finished generate-content job, if there is one.
+    job_id: str,
+) -> List[PlannedJob]:
+    """Create a job for every type of the topic that is ready and missing, and, for a `prepare_all`
+    run whose topic has nothing left that can run and no job in flight, for the next topic that is
+    missing something. `preferences` and `job_id` are those of the job this runs for (a job that has
+    just started, or one that has been marked completed or failed): the job's id is the run's id
+    unless its preferences carry one. `dispatch` sends each planned job.
 
-    The job row is created here, before the finished job is marked completed, so a page that
-    sees the finish can already find the next job (the frontend follows it); `dispatch` sends it.
-    `skip_topic` leaves the rest of this topic alone (it could not be generated) and moves on
-    to the next topic when the run is `prepare_all`.
+    Call it once a finished job is marked completed or failed (`JobOutcome.after`, the handler's
+    `after_failure`), so that of siblings finishing together the later one sees the others as
+    settled. A topic whose jobs are still running is left alone; the last one to finish plans on.
     """
-    flags = chain_preferences(preferences)
+    flags = chain_preferences(preferences, job_id)
     if not flags or not project_id:
-        return None
+        return []
     if await over_budget_message(user_id):
         logger.info("Stopping the generation chain for project %s: the daily allowance is used up", project_id)
-        return None
+        return []
     if not (await ai_status.get_status()).available:
         # The student starts the rest again once the AI is back; a queued job would only fail.
         logger.info("Stopping the generation chain for project %s: the AI is unavailable", project_id)
-        return None
+        return []
 
     prepare_concepts = bool(flags.get("prepare_concepts"))
     only = ("concepts",) if prepare_concepts else None
-    skipped = flags.get("chain_skip", [])
+    run_id = flags["run_id"]
+    walk = bool(flags.get("prepare_all") or prepare_concepts)
 
-    def skips(for_topic_id: str) -> set:
-        prefix = f"{for_topic_id}:"
-        return {entry[len(prefix):] for entry in skipped if entry.startswith(prefix)}
-
-    if not skip_topic:
-        missing = await missing_content_types(topic_id, only=only, skip=skips(topic_id))
-        if missing:
-            return await _create_job(
-                user_id=user_id, project_id=project_id, topic_id=topic_id,
-                content_type=missing[0], preferences=flags,
+    topic_ids = [topic_id] + (await _next_topic_ids(project_id, topic_id) if walk else [])
+    for index, current in enumerate(topic_ids):
+        progress = await topic_progress(current, run_id)
+        planned = [
+            await _create_job(
+                user_id=user_id, project_id=project_id, topic_id=current, content_type=content_type,
+                preferences=flags,
             )
-    if not (flags.get("prepare_all") or prepare_concepts):
-        return None
-
-    for next_topic_id in await _next_topic_ids(project_id, topic_id):
-        missing = await missing_content_types(next_topic_id, only=only, skip=skips(next_topic_id))
-        if missing:
-            return await _create_job(
-                user_id=user_id, project_id=project_id, topic_id=next_topic_id,
-                content_type=missing[0], preferences=flags,
-            )
-    return None
+            for content_type in progress.to_plan(only)
+        ]
+        planned = [job for job in planned if job is not None]
+        if planned or progress.in_flight:
+            return planned  # one topic's graph at a time
+        if progress.stopped and not progress.ungenerable:
+            logger.info("Stopping the generation chain for project %s: a type failed for topic %s", project_id, current)
+            return []
+        # This topic has nothing left that can run (finished, or left alone): the run goes on.
+    return []
 
 
 async def plan_link_job(*, user_id: str, project_id: Optional[str], topic_id: str) -> Optional[PlannedJob]:
@@ -279,9 +362,10 @@ async def plan_relink_job(*, job_id: str, unit_id: str, user_id: str, project_id
     return await plan_link_job(user_id=user_id, project_id=project_id, topic_id=row["id"])
 
 
-async def continue_chain(**kwargs: Any) -> Optional[str]:
-    """plan_next_job and dispatch in one step. Returns the new job's id, if any."""
-    return await dispatch(await plan_next_job(**kwargs))
+async def continue_chain(**kwargs: Any) -> List[str]:
+    """plan_next_jobs and dispatch each in one step. Returns the new jobs' ids."""
+    sent = [await dispatch(planned) for planned in await plan_next_jobs(**kwargs)]
+    return [job_id for job_id in sent if job_id]
 
 
 async def content_exists(topic_id: str, content_type: str) -> bool:
