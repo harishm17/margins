@@ -7,6 +7,7 @@ import { apiFetch, isApiError } from '@/lib/api/client'
 import { parseStoredCitations } from '@/lib/chat/citations'
 import { applyChatEvent, INITIAL_ANSWER, type AnswerState } from '@/lib/chat/events'
 import { chatErrorMessage } from '@/lib/chat/errors'
+import type { ItemRef } from '@/lib/ask/reviewed-item'
 import { WORKED_EXAMPLE_REQUEST, type AskTurnView } from '@/lib/ask/tutor-message'
 import {
   lacksSources,
@@ -34,6 +35,8 @@ type Options = {
   topicId: string | null
   /** The concept the first question of a new conversation is about; sent only until the conversation exists. */
   conceptId?: string | null
+  /** The graded question the first message of a new conversation is about; sent only until the conversation exists. */
+  item?: ItemRef | null
   initialThreadId?: string | null
   initialMessages?: ChatMessage[]
   initialWorkedAllowed?: boolean
@@ -53,6 +56,7 @@ export function useAskChat({
   courseId,
   topicId,
   conceptId = null,
+  item = null,
   initialThreadId = null,
   initialMessages = [],
   initialWorkedAllowed = false,
@@ -218,6 +222,7 @@ export function useAskChat({
           threadId: threadRef.current,
           topicId,
           conceptId: threadRef.current ? null : conceptId,
+          item: threadRef.current ? null : item,
           // The button's message is the one fixed sentence, so a retry of it is the button again.
           ...(question === WORKED_EXAMPLE_REQUEST ? { event: 'show_worked' as const } : {}),
           signal: controller.signal,
@@ -319,7 +324,7 @@ export function useAskChat({
         }
       }
     },
-    [courseId, topicId, conceptId, nextId, report, attachStored]
+    [courseId, topicId, conceptId, item, nextId, report, attachStored]
   )
 
   /** Stop the answer. The server keeps writing it to the conversation. */

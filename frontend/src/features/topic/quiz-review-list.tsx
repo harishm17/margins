@@ -36,7 +36,18 @@ export function buildEntries(
  * (or model) answer, the grader's feedback, what a written answer was graded against, why, and a
  * way to ask about it.
  */
-export function ReviewList({ entries, courseId, topicId }: { entries: ReviewEntry[]; courseId: string; topicId: string }) {
+export function ReviewList({
+  entries,
+  courseId,
+  topicId,
+  attemptId,
+}: {
+  entries: ReviewEntry[]
+  courseId: string
+  topicId: string
+  /** The saved attempt these answers are from, for "Explain this mistake". Absent while the attempt is not saved as graded yet. */
+  attemptId?: string | null
+}) {
   return (
     <ol className="divide-y divide-border">
       {entries.map(({ index, question, review, answer }) => {
@@ -67,6 +78,7 @@ export function ReviewList({ entries, courseId, topicId }: { entries: ReviewEntr
               questionText: question.question_text,
               studentAnswer: given || null,
               sources: review.sources,
+              item: attemptId ? { kind: 'quiz', attemptId, index } : null,
             })}
           />
         )

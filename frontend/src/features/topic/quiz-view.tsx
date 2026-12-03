@@ -24,6 +24,7 @@ import { useAiStatus } from '@/features/ai/ai-status'
 type SubmitResponse =
   | {
       status: 'graded'
+      attempt: { id: string }
       score: number
       earnedPoints: number
       totalPoints: number
@@ -236,6 +237,7 @@ export function QuizView({ courseId, topicId, sets, attempts, waiting, voiceHref
       setResult({
         setId: activeSet.id,
         value: {
+          attemptId: response.attempt.id,
           score: response.score,
           earnedPoints: response.earnedPoints,
           totalPoints: response.totalPoints,

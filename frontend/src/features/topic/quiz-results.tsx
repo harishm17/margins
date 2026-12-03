@@ -38,6 +38,8 @@ export type QuizResult = {
   /** Where to look for the missed questions (spec 18.5), and which concepts each missed question tests. */
   helpAfterMiss?: HelpAfterMiss
   missedConcepts?: Record<string, string[]>
+  /** The saved attempt, once the server has one ("Explain this mistake" refers to it). */
+  attemptId?: string
 }
 
 /** Copy drafts for Harish to review (spec 18.6, 18.10). */
@@ -194,7 +196,7 @@ export function QuizResults({
     const lines = pointersFor(entry.index, entry.review.sources)
     return (
       <div>
-        <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} />
+        <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
         {lines.length > 0 ? (
           <p className="-mt-2 pb-4 text-small text-fg-2" data-testid="where-to-look">
             Where to look:{' '}
@@ -376,7 +378,7 @@ export function QuizResults({
               {section.missed ? (
                 section.entries.map((entry) => <React.Fragment key={entry.index}>{renderMissed(entry)}</React.Fragment>)
               ) : (
-                <ReviewList entries={section.entries} courseId={courseId} topicId={topicId} />
+                <ReviewList entries={section.entries} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
               )}
             </section>
           ))

@@ -147,3 +147,10 @@ test('an explain_short reply resets the count, and a broad, degraded or other-in
   assert.deepEqual(nextUnderstand(same, route({ intent: 'solve' }), 'commit'), same)
   assert.deepEqual(nextUnderstand(same, route({ intent: 'lookup' }), 'commit'), same)
 })
+
+test('W17: an explanation of a graded item is not a counted turn and records no new help', () => {
+  const reviewed = route({ intent: 'understand', reviewedItem: true, conceptIds: ['c9'] })
+  const counter = { noAttempt: 1, concepts: ['c1'] }
+  assert.equal(nextUnderstand(counter, reviewed, null), counter)
+  assert.equal(replyTaught(planOf(state()), reviewed, 'end_turn'), false)
+})

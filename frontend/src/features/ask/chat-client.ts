@@ -1,5 +1,6 @@
 /** Sends one question and reads the NDJSON answer stream. No React here. */
 import { parseApiError } from '@/lib/api/client'
+import type { ItemRef } from '@/lib/ask/reviewed-item'
 import { createLineSplitter, parseChatEvent, type ChatEvent } from '@/lib/chat/events'
 
 export class ChatRequestError extends Error {
@@ -25,6 +26,8 @@ export type StreamChatArgs = {
   topicId?: string | null
   /** The concept a new conversation is about (the knowledge map's "Ask about this"). */
   conceptId?: string | null
+  /** The graded question a new conversation is about ("Explain this mistake"): a reference the server checks. */
+  item?: ItemRef | null
   /** The student's "Show me a worked example" button. */
   event?: 'show_worked'
   /** This send's id: sending it again (a retry, a double Enter) never stores the question twice. */
@@ -47,6 +50,7 @@ export async function streamChat({
   threadId,
   topicId,
   conceptId,
+  item,
   event,
   clientRequestId,
   signal,
@@ -63,6 +67,7 @@ export async function streamChat({
         ...(threadId ? { threadId } : {}),
         ...(topicId ? { topicId } : {}),
         ...(conceptId ? { conceptId } : {}),
+        ...(item ? { item } : {}),
         ...(event ? { event } : {}),
         ...(clientRequestId ? { clientRequestId } : {}),
       }),

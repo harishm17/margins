@@ -299,6 +299,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         questionText: question.questionText,
         studentAnswer: question.studentAnswer,
         sources: question.sources,
+        item: { kind: 'exam', attemptId: result.id, index: question.questionIndex },
       })}
       gradeAction={
         question.questionType === 'short_answer' && question.studentAnswer ? (

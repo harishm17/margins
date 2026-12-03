@@ -1,5 +1,6 @@
 import { sourceText, mergeSources, type SourceRef } from '@/lib/topics/sources'
 import { mathToPlain } from '@/lib/utils/math-plain'
+import { itemRefParam, type ItemRef } from './reviewed-item'
 
 /** What the Ask box accepts. Plain module so server and client code can both import it. */
 export const MAX_QUESTION_CHARS = 2000
@@ -19,6 +20,8 @@ export type MistakeContext = {
   studentAnswer: string | null
   /** The files and pages the question is based on. */
   sources?: readonly SourceRef[]
+  /** Which graded question this is, so Ask can look it up. Absent when the question has no finished attempt behind it. */
+  item?: ItemRef | null
 }
 
 /**
@@ -44,5 +47,7 @@ export function explainMistakeHref(courseId: string, topicId: string | null, con
   const query = new URLSearchParams()
   if (topicId) query.set('topic', topicId)
   query.set('q', explainMistakeMessage(context))
+  // Only a reference: the server reads the answer and explanation from the attempt itself.
+  if (context.item) query.set('item', itemRefParam(context.item))
   return `/courses/${courseId}/ask?${query.toString()}`
 }
