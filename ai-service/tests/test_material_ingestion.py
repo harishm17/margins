@@ -395,6 +395,21 @@ class TestChunkJob:
         job = await s.job()
         assert (job["error_code"], job["retryable"]) == ("NO_CONTENT", False)
 
+    async def test_blank_file_with_image_reading_on_fails_with_the_image_wording(self, db, local_uploads, monkeypatch):
+        """A file that holds nothing even for the image reader must not tell the student to upload a text copy."""
+        monkeypatch.setattr(settings, "VISION_READ", True)
+        gcs_path = put_upload(local_uploads, "empty.pdf", PdfBuilder())  # one blank page: nothing to read
+        self.fake_embeddings(monkeypatch)
+        s = await Setup.create(db, "chunk_material", gcs_path, "empty.pdf", status="valid")
+
+        with pytest.raises(HTTPException) as raised:
+            await jobs.chunk_material_job(s.payload)
+
+        assert raised.value.status_code == 400
+        assert (await s.material())["validation_status"] == "invalid"
+        job = await s.job()
+        assert (job["error_code"], job["retryable"]) == ("NO_CONTENT_IMAGES", False)
+
     @pytest.mark.parametrize(
         "limit,value,note",
         [
