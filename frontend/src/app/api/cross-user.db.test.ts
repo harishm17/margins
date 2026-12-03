@@ -58,7 +58,8 @@ type World = Record<
   | 'recallAttempt'
   | 'quizSet'
   | 'warmupSession'
-  | 'voiceSession',
+  | 'voiceSession'
+  | 'figureKey',
   string
 >
 
@@ -76,6 +77,7 @@ const NAMES: Record<string, keyof World> = {
   edgeId: 'edge',
   jobId: 'job',
   sessionId: 'reviewSession',
+  figureKey: 'figureKey',
 }
 /** A submission id is an exam submission under exams/ and a quiz submission under topics/. */
 const SUBMISSION: Record<string, keyof World> = { exams: 'examSubmission', topics: 'quizSubmission' }
@@ -152,6 +154,9 @@ before(async () => {
   const other = await prisma.topic.create({ data: { projectId: project.id, name: 'T2', orderIndex: 1, userConfirmed: true } })
   const material = await prisma.material.create({
     data: { projectId: project.id, category: 'lecture_notes', filename: 'a.pdf', gcsPath: `x/${stamp}.pdf`, sizeBytes: BigInt(10) },
+  })
+  await prisma.materialFigure.create({
+    data: { materialId: material.id, key: 'p1-1', page: 1, caption: 'A private figure', mime: 'image/png', width: 80, height: 60, sizeBytes: 100, storagePath: `x/figures/${stamp}.png` },
   })
   const thread = await prisma.chatThread.create({ data: { userId: a.id, projectId: project.id, title: 'Q' } })
   const exam = await prisma.sampleExam.create({
@@ -251,6 +256,7 @@ before(async () => {
     quizSet: quizSet.id,
     warmupSession: warmupSession.id,
     voiceSession: voiceSession.id,
+    figureKey: 'p1-1',
   }
   setTestSession({ user: { id: b.id, email: b.email, name: null } })
 })

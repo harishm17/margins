@@ -25,6 +25,7 @@ from app.services.llm.base import LLMMessage
 from app.prompt_revision import prompts_v2
 from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, ExamStyleProfileV2
 from app.services.llm.caps import output_cap
+from app.services.document_processor.figures import model_text
 
 logger = logging.getLogger(__name__)
 
@@ -337,7 +338,7 @@ async def exam_text(material_id: str) -> str:
     rows = await execute_query(
         "SELECT chunk_text FROM material_chunks WHERE material_id = $1 ORDER BY chunk_index", material_id
     )
-    return "\n\n".join(row["chunk_text"] for row in rows)
+    return "\n\n".join(model_text(row["chunk_text"]) for row in rows)
 
 
 async def clear_style_profile(material_id: str) -> None:

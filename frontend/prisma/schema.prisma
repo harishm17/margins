@@ -144,6 +144,7 @@ model Material {
   // Relations
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   materialChunks MaterialChunk[]
+  figures        MaterialFigure[]
   topicSources   TopicSource[]
   conceptClaims  ConceptClaim[]
   marginNotes    MarginNote[]
@@ -153,6 +154,32 @@ model Material {
   @@index([validationStatus])
   @@index([projectId, validationStatus])
   @@map("materials")
+}
+
+// ============================================
+// Material Figures
+// ============================================
+
+// A picture, chart image or diagram of an uploaded file. Chunk text holds `![caption](figure:<key>)` where it sits;
+// the image is the object at storagePath (a `figures/` folder beside the uploaded file). The AI service replaces a
+// material's figures whenever it chunks the file again.
+model MaterialFigure {
+  id          String   @id @default(uuid())
+  materialId  String   @map("material_id")
+  key         String // p4-2 (page or slide 4, second figure) | d-1 (formats without pages)
+  page        Int?
+  caption     String   @default("")
+  mime        String // image/png | image/jpeg
+  width       Int
+  height      Int
+  sizeBytes   Int      @map("size_bytes")
+  storagePath String   @map("storage_path")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([materialId, key])
+  @@map("material_figures")
 }
 
 // ============================================

@@ -68,6 +68,16 @@ def model_text(text: str) -> str:
     return FIGURE_LINE.sub(_model_line, text)
 
 
+FIGURE_NOTE = (
+    "A bracketed [Figure ...] line in an excerpt marks a picture, chart or diagram of the source. The student sees it "
+    "beside the text, so you may point to it by its caption, but you cannot see what it shows."
+)
+
+
+def has_figure_marker(text: str) -> bool:
+    return "[Figure" in text and FIGURE_MARKER.search(text) is not None
+
+
 def _caption_only(match: "re.Match[str]") -> str:
     return match.group("alt").strip()
 
@@ -77,6 +87,18 @@ def embedder_text(text: str) -> str:
     if "](figure:" not in text:
         return text
     return re.sub(r"\n{3,}", "\n\n", FIGURE_LINE.sub(_caption_only, text)).strip()
+
+
+# `[Figure on page 4: caption]`, `[Figure: caption]` or `[Figure on page 4]`: the form `model_text` writes.
+FIGURE_MARKER = re.compile(r"\[Figure(?: on page \d+)?(?::[^\]\n]*)?\]")
+
+
+def strip_figure_text(text: str) -> str:
+    """The text with every figure line and every model-facing figure marker removed. For comparing a quote with a
+    chunk (`concepts.validate.normalize_for_match`): a quote that runs across a figure still matches the words around it."""
+    if "](figure:" not in text and "[Figure" not in text:
+        return text
+    return FIGURE_MARKER.sub("", FIGURE_LINE.sub("", text))
 
 
 def without_figures(text: str) -> str:

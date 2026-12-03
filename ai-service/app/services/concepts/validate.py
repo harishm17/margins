@@ -9,6 +9,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Protocol, Sequence, Set, Tuple, TypeVar
 
+from app.services.document_processor.figures import strip_figure_text
 from app.services.llm.schemas import (
     ConceptExtraction,
     ExtractedClaim,
@@ -55,7 +56,7 @@ def normalize_for_match(text: str) -> str:
     forms are folded (maths italic letters, ligatures, superscript digits), and whitespace is removed, so
     `_O_ ( _n_ )` in a chunk and `O(n)` in a quote are the same text. Only for comparing: what is stored is `normalize`.
     """
-    folded = unicodedata.normalize("NFKC", _MARKUP_TAG.sub("", text or "")).translate(_QUOTE_MARKS)
+    folded = unicodedata.normalize("NFKC", _MARKUP_TAG.sub("", strip_figure_text(text or ""))).translate(_QUOTE_MARKS)
     return _SPACE.sub("", folded.translate(_MARKUP_CHARS))
 
 
@@ -186,7 +187,8 @@ def validate_claims(
     dropped = 0
     prepared = {chunk_id: normalize_for_match(text) for chunk_id, text in chunks.items()}
     for claim in claims:
-        quote = normalize(claim.quote)
+        # A figure line or marker inside a quote is not words of the file: it is dropped before the quote is stored.
+        quote = normalize(strip_figure_text(claim.quote))
         chunk_text = prepared.get(claim.chunk_id)
         text = claim.text.strip()
         if (

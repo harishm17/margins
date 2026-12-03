@@ -284,11 +284,11 @@ export async function removeMaterialReferences(tx: Db, material: { id: string; p
   }
 }
 
-type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'project' | 'pendingFileDeletion'>
+type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion'>
 
 /**
  * Deletes one file: the explicit steps, the row (the database applies the foreign-key rules: chunks, mappings, sources and
- * claims go, notes lose their link), and the stored file queued for deletion in the same transaction. Returns the queued
+ * claims and figure rows go, notes lose their link), and the stored file and its figure images queued for deletion in the same transaction. Returns the queued
  * storage paths, to try right after the commit.
  */
 export async function deleteMaterial(
@@ -296,9 +296,11 @@ export async function deleteMaterial(
   material: { id: string; projectId: string; gcsPath: string }
 ): Promise<string[]> {
   await removeMaterialReferences(tx, material)
+  // The figure rows go with the material row; their images are objects of their own, so read their paths first.
+  const figures = await tx.materialFigure.findMany({ where: { materialId: material.id }, select: { storagePath: true } })
   await tx.material.delete({ where: { id: material.id } })
   const { queueFileDeletions } = await import('@/lib/storage/pending-deletions')
-  return queueFileDeletions(tx, [material.gcsPath], 'material_deleted')
+  return queueFileDeletions(tx, [material.gcsPath, ...figures.map((figure) => figure.storagePath)], 'material_deleted')
 }
 
 /**

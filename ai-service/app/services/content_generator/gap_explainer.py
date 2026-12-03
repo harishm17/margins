@@ -26,6 +26,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import GapExplanationSet, GapExplanationSetV2
 from app.services.llm.caps import output_cap
+from app.services.document_processor.figures import model_text
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ def _excerpts(gaps: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], Dict[st
     for gap in gaps:
         key = gap["chunk_id"] or f"quote:{gap['id']}"
         if key not in seen:
-            text = str(gap["chunk_text"] or gap["quote"] or "").strip()[:MAX_EXCERPT_CHARS]
+            text = model_text(str(gap["chunk_text"] or gap["quote"] or "").strip())[:MAX_EXCERPT_CHARS]
             start = gap["chunk_page_start"] if gap["chunk_id"] else gap["page_start"]
             end = gap["chunk_page_end"] if gap["chunk_id"] else gap["page_end"]
             chunks.append({"chunk_text": text, "filename": gap["filename"], "page_start": start, "page_end": end})

@@ -58,6 +58,7 @@ from app.services.llm.usage import estimate_cost_usd, track_llm_usage
 from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
+from app.services.document_processor.figures import model_text
 
 logger = logging.getLogger(__name__)
 
@@ -611,7 +612,7 @@ def chunk_ref(chunk_id: Any) -> str:
 
 
 def to_excerpt(chunk: Dict[str, Any]) -> Excerpt:
-    return Excerpt(ref=chunk_ref(chunk["id"]), title=excerpt_title(chunk), text=chunk["chunk_text"])
+    return Excerpt(ref=chunk_ref(chunk["id"]), title=excerpt_title(chunk), text=model_text(chunk["chunk_text"]))
 
 
 def build_sources(
@@ -879,7 +880,7 @@ def _passages_text(chunks: Sequence[Dict[str, Any]]) -> str:
     parts: List[str] = []
     used = 0
     for chunk in chunks:
-        text = (chunk.get("chunk_text") or "").strip()
+        text = model_text((chunk.get("chunk_text") or "").strip())
         if not text or used >= MAX_PASSAGE_CHARS:
             continue
         piece = f"{excerpt_title(chunk)}: {text}"[: MAX_PASSAGE_CHARS - used]

@@ -31,6 +31,7 @@ from app.services.embeddings.topic_mapping import ensure_topic_mappings
 from app.prompt_revision import prompts_v2
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
+from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
 
 logger = logging.getLogger(__name__)
 
@@ -365,10 +366,12 @@ def format_source_excerpts(
     parts += ["", "Source excerpts from the student's course materials:"]
     if v2 and any(chunk.get(SOURCES_CUT) for chunk in chunks if chunk.get("source_kind") == "primary"):
         parts.append(SOURCES_CUT_NOTICE)
+    if any(has_figure_marker(model_text(str(chunk.get("chunk_text") or ""))) for chunk in chunks):
+        parts.append(FIGURE_NOTE)
     announced_supporting = False
     announced_prerequisite = False
     for index, chunk in enumerate(chunks, 1):
-        text = str(chunk.get("chunk_text") or "").strip()
+        text = model_text(str(chunk.get("chunk_text") or "").strip())
         if not text:
             continue
         supporting = chunk.get("source_kind") == "supporting"

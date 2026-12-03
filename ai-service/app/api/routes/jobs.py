@@ -32,6 +32,7 @@ from app.services.document_processor.parse_types import (
 )
 from app.services.document_processor.sandbox import parse_document
 from app.services.document_processor.storage import local_copy
+from app.services.material_figures import discard_figures, figures_in_chunks, replace_figures, store_figures
 from app.services.embeddings.generator import embedding_text, generate_embeddings
 from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, write_plan
 from app.services.concepts.extractor import extract_concepts
@@ -354,11 +355,18 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         for chunk, embedding in zip(chunks, embeddings)
     ]
 
+    # The figures a chunk shows are written to storage first; the rows that point at them commit with the chunks.
+    # A storage failure here fails the job (it is retried), like an embedding failure.
+    stored_figures = await store_figures(
+        material["gcs_path"], figures_in_chunks(extracted.figures, [chunk.chunk_text for chunk in chunks])
+    )
+
     async def replace_chunks_transaction(conn):
         await conn.execute(
             "DELETE FROM material_chunks WHERE material_id = $1",
             input_data.materialId,
         )
+        await replace_figures(conn, input_data.materialId, stored_figures)
         for start in range(0, len(records), INSERT_BATCH_SIZE):
             await conn.executemany(
                 f"""
@@ -371,8 +379,12 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
             )
         return len(records)
 
-    chunks_created = await execute_in_transaction(replace_chunks_transaction)
-    logger.info("Stored %d chunks in database", chunks_created)
+    try:
+        chunks_created = await execute_in_transaction(replace_chunks_transaction)
+    except BaseException:
+        await discard_figures(stored_figures)
+        raise
+    logger.info("Stored %d chunks and %d figures in database", chunks_created, len(stored_figures))
 
     # Topic extraction stays off unless AUTO_EXTRACT_TOPICS_ON_CHUNK is set, to avoid
     # surprise topic churn while a student is still uploading files.

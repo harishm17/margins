@@ -34,6 +34,7 @@ from app.services.llm.base import (
     TurnToolUse,
 )
 from app.prompt_revision import prompts_v2
+from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker
 from app.services.llm.caps import STREAM_ABOVE
 from app.services.llm.limiter import llm_slot
 from app.services.llm.models import resolve_model
@@ -191,6 +192,8 @@ def _answer_conversation(
             conversation.append({"role": role, "content": [block]})
 
     final = [_search_result_block(excerpt) for excerpt in excerpts]
+    if any(has_figure_marker(excerpt.text) for excerpt in excerpts):
+        final.append({"type": "text", "text": FIGURE_NOTE})
     final.append({"type": "text", "text": question})
     if conversation and conversation[-1]["role"] == "user":
         conversation[-1]["content"].extend(final)

@@ -20,6 +20,7 @@ from abc import ABC, abstractmethod
 from typing import List, Optional
 
 from app.config import settings
+from app.services.document_processor.figures import embedder_text
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +130,8 @@ def embedding_text(section_hierarchy: Optional[str], chunk_text: str) -> str:
     changed. The chunk job and scripts/reembed_chunks.py both use this, so vectors stay
     comparable.
     """
-    text = (chunk_text or "").replace("\x00", "")
+    # A figure line is embedded as its caption, never as its storage key.
+    text = embedder_text((chunk_text or "").replace("\x00", ""))
     heading = (section_hierarchy or "").replace("\x00", "").strip()
     return f"{heading}\n\n{text}" if heading else text
 

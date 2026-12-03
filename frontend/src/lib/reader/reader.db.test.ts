@@ -337,8 +337,13 @@ test('deleting a file keeps the notes with their quote, removes its claims, and 
   // The dialog's counts, before the delete.
   assert.deepEqual(await fileDeleteImpact(prisma, w.material), { notes: 2, ideas: 2 })
 
+  await prisma.materialFigure.create({
+    data: { materialId: w.material.id, key: 'p1-1', page: 1, caption: 'A probe sequence', mime: 'image/png', width: 80, height: 60, sizeBytes: 100, storagePath: 'e2e/figures/p1-1-abc.png' },
+  })
   const queued = await prisma.$transaction((tx) => deleteMaterial(tx, w.material))
-  assert.deepEqual(queued, [w.material.gcsPath])
+  // The file and its figure images are queued for deletion; the figure rows went with the material.
+  assert.deepEqual(queued, [w.material.gcsPath, 'e2e/figures/p1-1-abc.png'])
+  assert.equal(await prisma.materialFigure.count({ where: { materialId: w.material.id } }), 0)
 
   // The notes stay, with their text and quote, no longer tied to the file or a passage that exists.
   const notes = await prisma.marginNote.findMany({ where: { userId: w.user.id }, orderBy: { createdAt: 'asc' } })

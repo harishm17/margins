@@ -37,6 +37,7 @@ import {
   type CheckVerdict,
 } from './take'
 import { claimsOnChunk, toNoteView, type MarginNoteView } from './load-reader'
+import { modelText, withoutFigureLines } from '@/lib/markdown/figure-text'
 
 const MAX_TAKE_CHARS = 2000
 const MAX_RUNG = 3
@@ -98,7 +99,7 @@ export async function explainPassage(
   const restating = input.cantParse && cantParseTurns >= RESTATE_AFTER_CANT_PARSE
   const rung = restating ? RESTATE_RUNG : readerRung(earlier)
   const answer = await ask({
-    passage: chunk.chunkText.slice(0, MAX_PASSAGE_CHARS),
+    passage: modelText(chunk.chunkText).slice(0, MAX_PASSAGE_CHARS),
     chunk_id: chunkId,
     student_take: take,
     cant_parse: input.cantParse,
@@ -121,7 +122,7 @@ export async function explainPassage(
       topicId,
       materialId: chunk.materialId,
       chunkId,
-      quote: chunk.chunkText,
+      quote: withoutFigureLines(chunk.chunkText),
       kind: 'question',
       text: take,
       reply: { reply: answer.reply, checkQuestion: answer.check_question, rung },
@@ -224,7 +225,7 @@ export async function answerReaderCheck(
   const claims = await claimsOnChunk(topic, asked.chunkId)
   const state = await prisma.tutorState.findUnique({ where: stateWhere(userId, topicId, asked.chunkId), select: { rung: true } })
   const result = await ask({
-    passage: chunk.chunkText.slice(0, MAX_PASSAGE_CHARS),
+    passage: modelText(chunk.chunkText).slice(0, MAX_PASSAGE_CHARS),
     chunk_id: asked.chunkId,
     student_take: take,
     cant_parse: false,
@@ -253,7 +254,7 @@ export async function answerReaderCheck(
       topicId,
       materialId: asked.materialId,
       chunkId: asked.chunkId,
-      quote: chunk.chunkText,
+      quote: withoutFigureLines(chunk.chunkText),
       kind: 'answer',
       text: answerText,
       reply: { reply: result.reply, checkQuestion: followUp, verdict, parentNoteId: asked.id },

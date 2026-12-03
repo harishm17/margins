@@ -34,6 +34,7 @@ from app.prompt_revision import prompts_v2
 from app.services.llm import untrusted
 from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
+from app.services.document_processor.figures import model_text, without_figures
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +143,7 @@ def build_outline(chunks: Sequence[Dict[str, Any]]) -> List[Section]:
                 page_end=page_end,
                 tokens=sum(int(c.get("token_count") or 0) for c in material_chunks),
                 heading=heading,
-                snippet=_snippet(first.get("chunk_text") or ""),
+                snippet=_snippet(model_text(first.get("chunk_text") or "")),
                 chunk_ids=[str(c["id"]) for c in material_chunks if c.get("id") is not None],
                 position=len(sections),
             )
@@ -161,7 +162,7 @@ def build_outline(chunks: Sequence[Dict[str, Any]]) -> List[Section]:
         if key is None:
             # No headings: a section per ~SECTION_TOKENS, labelled by its first line.
             for piece in _cut_by_tokens(run, SECTION_TOKENS):
-                add(piece, _first_line(piece[0].get("chunk_text") or "") or "Untitled section")
+                add(piece, _first_line(without_figures(piece[0].get("chunk_text") or "")) or "Untitled section")
             continue
         heading = " > ".join(key)
         if sum(int(c.get("token_count") or 0) for c in run) > MAX_SECTION_TOKENS:
@@ -803,7 +804,7 @@ async def _syllabus_text(project_id: str) -> str:
         tokens = int(row["token_count"] or count_tokens(row["chunk_text"]))
         if used + tokens > budget and parts:
             break
-        parts.append(row["chunk_text"].strip())
+        parts.append(model_text(row["chunk_text"]).strip())
         used += tokens
     return "\n\n".join(parts)
 

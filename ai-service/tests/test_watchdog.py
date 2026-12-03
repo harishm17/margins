@@ -164,8 +164,9 @@ async def test_vectors_from_another_embedding_model(db, posts):
     assert settings.EMBEDDING_MODEL in posts[0][1]
 
 
-async def seed_bucket(db, monkeypatch, *, kept=30, lost=("u/p/lost.pdf",)):
-    """A bucket with `kept` files that have materials, the `lost` ones that don't, a fresh upload and a non-material file."""
+async def seed_bucket(db, monkeypatch, *, kept=30, lost=("u/p/lost.pdf",), figures=()):
+    """A bucket with `kept` files that have materials, the `lost` ones that don't, a fresh upload, a non-material file
+    and the `figures` keys, each the stored figure of the first material."""
     from app.services.document_processor import storage
 
     monkeypatch.setattr(settings, "S3_BUCKET", "uploads")
@@ -176,6 +177,13 @@ async def seed_bucket(db, monkeypatch, *, kept=30, lost=("u/p/lost.pdf",)):
         await seed_material(db, project_id, gcs_path=f"s3://uploads/u/p/kept{i}.pdf")
         listed.append((f"u/p/kept{i}.pdf", old))
     listed += [(key, old) for key in lost]
+    for key in figures:
+        listed.append((key, old))
+        await db.execute(
+            "INSERT INTO material_figures (id, material_id, key, mime, width, height, size_bytes, storage_path) "
+            "SELECT gen_random_uuid()::text, id, 'p1-1', 'image/png', 80, 60, 100, $1 FROM materials LIMIT 1",
+            f"s3://uploads/{key}",
+        )
     deleted: list[str] = []
 
     async def list_objects():
@@ -207,6 +215,15 @@ async def test_orphaned_files_are_found_once_a_week_and_only_reported_on_a_dry_r
 @pytest.mark.asyncio
 async def test_the_sweep_deletes_orphans_once_the_dry_run_is_off(db, posts, monkeypatch):
     deleted = await seed_bucket(db, monkeypatch)
+    monkeypatch.setattr(settings, "STORAGE_SWEEP_DRY_RUN", False)
+    await watchdog.run_watchdog(NOW)
+    assert deleted == ["u/p/lost.pdf"]
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_keeps_the_figures_of_a_material(db, posts, monkeypatch):
+    live = "u/p/materials/m/figures/p1-1-abc.png"
+    deleted = await seed_bucket(db, monkeypatch, figures=(live,))
     monkeypatch.setattr(settings, "STORAGE_SWEEP_DRY_RUN", False)
     await watchdog.run_watchdog(NOW)
     assert deleted == ["u/p/lost.pdf"]

@@ -1,6 +1,17 @@
 import * as React from 'react'
 import type { Components } from 'react-markdown'
 
+/** An image drawn as text: its alt text, and its address when it has one. */
+export function ImageText({ src, alt }: { src?: unknown; alt?: string }) {
+  const address = typeof src === 'string' ? src : ''
+  return (
+    <span className="md-image-text">
+      {alt || 'Image'}
+      {address ? <span className="break-all"> ({address})</span> : null}
+    </span>
+  )
+}
+
 /**
  * Markdown elements the renderer draws its own way so that model text cannot make the browser load anything (SEC-L6).
  *
@@ -10,13 +21,5 @@ import type { Components } from 'react-markdown'
  * inline-html.ts.)
  */
 export const safeComponents: Components = {
-  img({ src, alt }) {
-    const address = typeof src === 'string' ? src : ''
-    return (
-      <span className="md-image-text">
-        {alt || 'Image'}
-        {address ? <span className="break-all"> ({address})</span> : null}
-      </span>
-    )
-  },
+  img: ({ src, alt }) => <ImageText src={src} alt={alt} />,
 }

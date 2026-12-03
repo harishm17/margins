@@ -34,6 +34,7 @@ from app.services.llm import LLMFactory, untrusted
 from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import ExamTopicMap, ExamTopicMapV2
 from app.services.llm.caps import output_cap
+from app.services.document_processor.figures import model_text
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
     by_file: Dict[str, Dict[str, Any]] = {}
     for row in rows:
         entry = by_file.setdefault(row["id"], {"id": row["id"], "filename": row["filename"], "chunks": []})
-        entry["chunks"].append(row["chunk_text"])
+        entry["chunks"].append(model_text(row["chunk_text"]))
     files = [entry for entry in by_file.values() if any(chunk.strip() for chunk in entry["chunks"])]
     for entry in files:
         entry["text"] = "\n\n".join(entry["chunks"])

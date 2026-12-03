@@ -216,3 +216,48 @@ async def local_copy(storage_path: str) -> AsyncIterator[str]:
     finally:
         if temp_dir:
             shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def figure_storage_path(material_path: str, key: str, token: str, extension: str) -> str:
+    """Where a figure of a material is stored: in a `figures/` folder beside the uploaded file, so it sits in the same
+    storage, under the same user and course, and goes when the file's folder or the course goes. `token` is new on
+    every write, so a re-chunk never overwrites the objects a reader may still be showing."""
+    folder = material_path.rsplit("/", 1)[0]
+    return f"{folder}/figures/{key}-{token}.{extension}"
+
+
+def figures_folder_path(material_path: str) -> str:
+    """The folder (path ending in `/`) that holds every figure of one material."""
+    return f"{material_path.rsplit('/', 1)[0]}/figures/"
+
+
+def _put_stored(storage_path: str, data: bytes, content_type: str) -> None:
+    if storage_path.startswith("s3://"):
+        parts = storage_path[5:].split("/", 1)
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise StorageError(f"Invalid S3 path format: {storage_path}")
+        _s3_client().put_object(Bucket=parts[0], Key=parts[1], Body=data, ContentType=content_type)
+        return
+    if not storage_path.startswith((LOCAL_PREFIX, LEGACY_LOCAL_PREFIX)):
+        raise StorageError(f"Not a stored path: {storage_path}")
+    relative = _local_relative_path(storage_path)
+    last_error: Optional[Exception] = None
+    for target in _local_candidates(relative):
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(data)
+            return
+        except OSError as exc:
+            last_error = exc
+    raise StorageError(f"Could not write {storage_path}: {last_error}")
+
+
+async def put_stored(storage_path: str, data: bytes, content_type: str) -> None:
+    """Store bytes at a stored path (the figures of a material). Raises StorageError on any failure."""
+    try:
+        await asyncio.to_thread(_put_stored, storage_path, data, content_type)
+    except StorageError:
+        raise
+    except Exception as exc:
+        raise StorageError(f"Could not write {storage_path}: {exc}") from exc

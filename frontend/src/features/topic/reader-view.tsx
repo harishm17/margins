@@ -10,6 +10,7 @@ import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
 import { cn } from '@/lib/utils'
+import { figureBaseFor } from '@/lib/markdown/figure-components'
 import { demoteHeadings } from '@/lib/reader/passage-text'
 import type { MarginNoteView, ReaderCheckView, ReaderData, ReaderFile, ReaderPassage } from '@/lib/reader/load-reader'
 import type { DetachedNoteView } from '@/lib/reader/detached-notes'
@@ -188,7 +189,9 @@ function Passage({ topicId, file, passage, focused, number, notes, check, onAdd,
               Focus here
             </Badge>
           ) : null}
-          <LazyMarkdown variant="reading">{body}</LazyMarkdown>
+          <LazyMarkdown variant="reading" figureBase={figureBaseFor(file.materialId)}>
+            {body}
+          </LazyMarkdown>
         </div>
         <div className="mt-3 lg:mt-1">
           <Button

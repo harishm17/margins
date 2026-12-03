@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from app.prompt_revision import prompts_v2
 from app.services.concepts.validate import normalize_for_match, quote_in
+from app.services.document_processor.figures import model_text
 from app.services.llm.base import LLMMessage, LLMUnavailableError
 from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
@@ -104,7 +105,7 @@ def _messages(
     v2 = prompts_v2("support")
 
     def text_of(i: int) -> str:
-        return str(chunks[i - 1].get("chunk_text") or "").strip()
+        return model_text(str(chunks[i - 1].get("chunk_text") or "").strip())
 
     if v2:  # one rule for untrusted text (llm/untrusted.py); maths in excerpts and keys stays as written
         excerpts = "\n".join(untrusted.tag("excerpt", text_of(i), index=i) for i in shown)
