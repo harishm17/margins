@@ -218,8 +218,13 @@ class Settings(BaseSettings):
     GLOBAL_RESERVE_SHARE: float = 0.25
     GLOBAL_RESERVE_MIN_AGE_DAYS: float = 7.0
     # How long the reservation of a model call in flight counts toward the allowance (app/services/budget.py) if the
-    # call's ledger row is never written (the process died). A call normally ends, and removes it, long before.
+    # call's ledger row is never written (the process died). While the call runs its reservation is renewed every
+    # third of this (billing.py), so a call that waits for a slot or retries keeps counting however long it takes.
     LLM_RESERVATION_TTL_SECONDS: float = 600.0
+    # A job's call refused only because calls in flight hold the room left asks again this often, for at most
+    # LLM_HELD_WAIT_SECONDS; after that the job is put back to wait (or retried) as when the AI is busy.
+    LLM_HELD_RECHECK_SECONDS: float = 2.0
+    LLM_HELD_WAIT_SECONDS: float = 900.0
 
     # The shared AI status (app/services/ai_status.py). An "unavailable" status older than this
     # many seconds counts as unknown, so the next real call tests the provider again.

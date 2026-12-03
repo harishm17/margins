@@ -209,6 +209,9 @@ def classify_failure(exc: Exception, default_code: str) -> tuple[str, bool, int]
     ones answer 5xx. A rate limit or an overloaded model answers 503 with a Retry-After
     header (see retry_after): both are expected to pass, and the dispatcher retries any 5xx.
     """
+    if isinstance(exc, DailyBudgetExceeded) and exc.held:
+        # Room held by calls in flight comes back as they settle: the AI is busy, the allowance is not spent.
+        return LLMRateLimitError.code, True, 503
     if isinstance(exc, (PermanentJobError, DailyBudgetExceeded)):
         return exc.code, False, 400
     if isinstance(exc, (LLMRateLimitError, LLMUnavailableError, LLMBusyError)):

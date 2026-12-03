@@ -348,8 +348,8 @@ async def reserve_call(user_id: str, estimate_usd: float, *, background: bool = 
     global) and held only for these few queries.
 
     A `background` call (a job) is decided on the ledger plus the unexpired reservations, so jobs started together
-    cannot all pass on the last cent; refused only because of calls in flight, it raises with `held` set and the job
-    waits for them to settle (job_runner._defer), not for the reset. A call the student is waiting on (Ask, a tutor
+    cannot all pass on the last cent; refused only because of calls in flight, it raises with `held` set, and the
+    job's call waits for them to settle (billing._begin), not for the reset. A call the student is waiting on (Ask, a tutor
     reply, a voice turn) is decided on the ledger alone, as one call has always been, so a student's own running jobs
     never turn their question away; it still reserves, so the jobs see it.
     """
@@ -382,6 +382,19 @@ async def reserve_call(user_id: str, estimate_usd: float, *, background: bool = 
     if refused is not None:
         raise DailyBudgetExceeded(refused.message or "Daily AI usage limit reached", refused.refused, refused.held)
     return reservation_id
+
+
+async def renew_reservation(reservation_id: str) -> None:
+    """Push a reservation's expiry one LLM_RESERVATION_TTL_SECONDS on, for a call still in flight. Never raises: a
+    missed renewal only lets the reservation lapse early."""
+    try:
+        await execute_update(
+            f"UPDATE llm_reservations SET expires_at = {UTC_NOW} + make_interval(secs => $2) WHERE id = $1",
+            reservation_id,
+            float(settings.LLM_RESERVATION_TTL_SECONDS),
+        )
+    except Exception:
+        logger.exception("Could not renew reservation %s", reservation_id)
 
 
 async def release_reservation(reservation_id: Optional[str]) -> None:

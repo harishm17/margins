@@ -9,7 +9,8 @@
 2. before each call, checks the allowance and reserves room for the call in one step (`budget.reserve_call`: the
    ledger plus the calls in flight, under a database lock per account) and raises `DailyBudgetExceeded` when it is
    spent, so calls started together cannot all pass on the last cent. The reservation is an estimate of the call
-   from its input size and `max_tokens` (`budget.estimate_call_cost_usd`);
+   from its input size and `max_tokens` (`budget.estimate_call_cost_usd`), renewed while the call is in flight. A
+   job's call refused only because calls in flight hold the room left waits for them to settle and asks again;
 3. writes one `llm_usage_events` row for each call as soon as the call returns or fails with usage, and removes the
    call's reservation in the same transaction (a call that reported nothing just releases it). The write is
    shielded from cancellation, so a student who closes the tab or a job that is killed still pays for the calls
@@ -32,7 +33,15 @@ from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Optional,
 
 from pydantic import BaseModel
 
-from app.services.budget import estimate_call_cost_usd, record_usage_event, release_reservation, reserve_call
+from app.config import settings
+from app.services.budget import (
+    DailyBudgetExceeded,
+    estimate_call_cost_usd,
+    record_usage_event,
+    release_reservation,
+    renew_reservation,
+    reserve_call,
+)
 from app.services.llm.base import (
     AnswerEvent,
     LLMMessage,
@@ -115,6 +124,8 @@ class _Call:
     seen: Optional[LLMUsage] = None
     # The call's reservation (budget.reserve_call), removed when its ledger row is written.
     reservation_id: Optional[str] = None
+    # Renews the reservation while the call is in flight (_keep_reserved); stopped by _write.
+    lease: Optional[asyncio.Task] = None
 
     def add(self, usage: LLMUsage) -> None:
         self.usages.append(usage)
@@ -144,6 +155,8 @@ _writes: set[asyncio.Task] = set()
 
 
 async def _write(scope: Scope, call: _Call) -> None:
+    if call.lease is not None:
+        call.lease.cancel()
     usages = call.usages or ([call.seen] if call.seen is not None else [])
     if not usages:
         task = asyncio.ensure_future(release_reservation(call.reservation_id))
@@ -173,9 +186,34 @@ async def _begin(estimate: Callable[[], float]) -> Optional[tuple[Scope, _Call]]
         )
     if not scope.billed:
         return None
-    # A job's call waits for room held by calls in flight; a call the student is waiting on does not (reserve_call).
+    # A job's call is refused while calls in flight hold the room left; a call the student is waiting on is decided
+    # on the settled spend alone (reserve_call).
     background = scope.source == "job"
-    return scope, _Call(reservation_id=await reserve_call(scope.user_id, estimate(), background=background))
+    waited = 0.0
+    while True:
+        try:
+            reservation_id = await reserve_call(scope.user_id, estimate(), background=background)
+            break
+        except DailyBudgetExceeded as exc:
+            # Held room comes back as those calls settle: wait for them here, so every call of every job (one in the
+            # middle of a handler too) goes on without failing or redoing the calls before it. Past the bound the job
+            # is put back to wait, as when the AI is busy (job_runner).
+            if not (exc.held and waited < settings.LLM_HELD_WAIT_SECONDS):
+                raise
+            await asyncio.sleep(settings.LLM_HELD_RECHECK_SECONDS)
+            waited += settings.LLM_HELD_RECHECK_SECONDS
+    call = _Call(reservation_id=reservation_id)
+    call.lease = asyncio.ensure_future(_keep_reserved(reservation_id))
+    return scope, call
+
+
+async def _keep_reserved(reservation_id: str) -> None:
+    """Renew a call's reservation until _write cancels this: a call can outlast LLM_RESERVATION_TTL_SECONDS while it
+    waits for a slot (limiter), retries or streams, and must keep counting toward the allowance until it is billed.
+    If the process dies the renewals stop and the reservation lapses within one TTL."""
+    while True:
+        await asyncio.sleep(settings.LLM_RESERVATION_TTL_SECONDS / 3)
+        await renew_reservation(reservation_id)
 
 
 class BillingProvider(LLMProvider):

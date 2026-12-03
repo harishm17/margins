@@ -268,12 +268,17 @@ class InFlight(LLMProvider):
     def __init__(self, db, usage=None, error=None):
         self.db, self.usage, self.error = db, usage, error
         self.started = 0
+        self.open = self.most_open = 0
         self.reserved_while_open = []
 
     async def generate_text(self, messages, *, purpose, max_tokens=16000):
         self.started += 1
+        self.open += 1
+        self.most_open = max(self.most_open, self.open)
         await asyncio.sleep(0.15)
-        self.reserved_while_open.append(await self.db.fetchval("SELECT COALESCE(SUM(amount_usd), 0)::float8 FROM llm_reservations"))
+        self.open -= 1
+        self.reserved_while_open.append(await self.db.fetchval(
+            "SELECT COALESCE(SUM(amount_usd), 0)::float8 FROM llm_reservations WHERE expires_at > (NOW() AT TIME ZONE 'UTC')"))
         if self.usage is not None:
             record_usage(self.usage.model_copy(update={"purpose": purpose}))
         if self.error is not None:
@@ -290,13 +295,21 @@ class InFlight(LLMProvider):
         raise NotImplementedError
 
 
-async def test_calls_started_together_on_the_last_cent_are_refused_beyond_the_first(db, monkeypatch):
+@pytest.mark.parametrize("first_call", ["spends the rest", "costs little"])
+async def test_jobs_started_together_on_the_last_cent(db, monkeypatch, first_call):
     # Before a call's cost is in the ledger it is a reservation: four calls starting at once cannot each pass on
-    # the same remaining cent (three jobs once ran past the cap together).
+    # the same remaining room (three jobs once ran past the cap together). The others wait for the call in flight
+    # to settle, then start if the settled spend leaves room: a topic's sibling jobs near the cap used to fail with
+    # the allowance spent while it was not.
     monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
+    monkeypatch.setattr(settings, "LLM_HELD_RECHECK_SECONDS", 0.02)
+    # Shorter than a call: the reservation of a call still running is kept alive, not left to lapse.
+    monkeypatch.setattr(settings, "LLM_RESERVATION_TTL_SECONDS", 0.1)
     user_id = await seed_user(db)
-    await seed_usage(db, user_id, 0.995)
-    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=10))
+    room = budget_module.estimate_call_cost_usd(None, 2, 16000) / 2  # less than one call's reservation
+    await seed_usage(db, user_id, 1.0 - room)
+    big = first_call == "spends the rest"
+    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10))  # costs more than the room left
     provider = BillingProvider(inner)
 
     async def call():
@@ -305,10 +318,15 @@ async def test_calls_started_together_on_the_last_cent_are_refused_beyond_the_fi
 
     results = await asyncio.gather(*(call() for _ in range(4)), return_exceptions=True)
 
-    assert sum(not isinstance(result, Exception) for result in results) == 1
-    assert [type(result) for result in results if isinstance(result, Exception)] == [DailyBudgetExceeded] * 3
-    assert inner.started == 1
-    assert inner.reserved_while_open[0] > 0  # the call in flight was counted while it ran
+    refused = [result for result in results if isinstance(result, Exception)]
+    assert inner.most_open == 1  # never two calls on room for one
+    assert all(amount > 0 for amount in inner.reserved_while_open)  # each call in flight was counted while it ran
+    if big:
+        assert (inner.started, [type(r) for r in refused]) == (1, [DailyBudgetExceeded] * 3)
+        assert not any(r.held for r in refused)  # refused as spent, once the first call settled
+    else:
+        assert (inner.started, refused) == (4, [])
+        assert await db.fetchval("SELECT SUM(cost_usd)::float8 FROM llm_usage_events WHERE user_id = $1", user_id) < 1.0
 
 
 @pytest.mark.parametrize("outcome", ["succeeds", "fails with usage", "fails with none", "is cancelled"])
