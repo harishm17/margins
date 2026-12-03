@@ -79,6 +79,8 @@ export type MaterialRow = {
   /** The reason a file is not usable (validationNotes). */
   notes: string | null
   uploadedAt: string
+  /** Where the file stands in the course's file order (`lib/reader/file-order.ts`); a new batch starts after the highest. */
+  uploadPosition: number
   /** The validate or chunk job to follow while the file is being processed. */
   job: (JobRef & { jobType: string }) | null
   /** A past exam whose style analysis failed: the job's error code (null when it did not fail). */
@@ -172,6 +174,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         validationStatus: true,
         validationNotes: true,
         uploadedAt: true,
+        uploadPosition: true,
         styleProfile: true,
         metadata: true,
       },
@@ -267,6 +270,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
       status,
       notes: material.validationNotes,
       uploadedAt: material.uploadedAt.toISOString(),
+      uploadPosition: material.uploadPosition,
       job: active ? { ...toJobRef(active), jobType: active.jobType } : null,
       examAnalysisFailure: examState.failedFileIds.includes(material.id)
         ? { errorCode: examFailureCode.get(material.id) ?? null }

@@ -105,6 +105,8 @@ type LocalUpload = {
   phase: 'uploading' | 'sent' | 'error'
   error?: string
   materialId?: string
+  /** Its place in the course's file order, sent with the upload (see `nextPosition`). */
+  position: number
   abort?: AbortController
 }
 
@@ -708,14 +710,14 @@ export function MaterialsManager({
     const problem = fileProblem(file, maxUploadMb)
     if (problem) {
       setUploads((current) => [
-        { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'error', error: problemMessage(problem, maxUploadMb) },
+        { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'error', error: problemMessage(problem, maxUploadMb), position },
         ...current,
       ])
       return Promise.resolve(false)
     }
     const abort = new AbortController()
     setUploads((current) => [
-      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort },
+      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position },
       ...current,
     ])
     return uploadMaterial({
@@ -743,7 +745,7 @@ export function MaterialsManager({
   function uploadAll(files: File[], afterEach?: (file: File, arrived: boolean) => void, category?: Category) {
     setNotice(null)
     // The files upload side by side, so each says where in the batch it was chosen, after the files the course has.
-    const base = knownFiles().length
+    const base = nextPosition()
     void Promise.all(
       files.map((file, index) =>
         startUpload(file, category, base + index).then((arrived) => {
@@ -763,6 +765,15 @@ export function MaterialsManager({
       .filter((item) => item.phase !== 'error' && !(item.materialId && serverIds.has(item.materialId)))
       .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
     return [...materials.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
+  }
+
+  /**
+   * The position a new batch starts at: one past the highest the course has or is sending. Not the number of files: after a
+   * file is deleted that would hand out positions old files still hold, and the list would mix the new batch in among them.
+   */
+  function nextPosition(): number {
+    const taken = [...materials.map((row) => row.uploadPosition), ...uploads.filter((item) => item.phase !== 'error').map((item) => item.position)]
+    return taken.length ? Math.max(...taken) + 1 : 0
   }
 
   /** Opens the file picker; with a file given, what is chosen takes that file's place instead of being added. */

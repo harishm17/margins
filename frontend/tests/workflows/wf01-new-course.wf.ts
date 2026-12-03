@@ -106,10 +106,10 @@ test('WF1 new course: upload a batch, the duplicate dialog, the topic check, con
     await expect(page.getByRole('heading', { level: 1, name: 'Materials' })).toBeVisible()
     order.materials = (await fileRows(page)).map(shortName)
   })
-  await checks.check('WF1.file-order', 'the files are listed in the order they were added, on the setup page and on Materials (F6)', () => {
-    const added = [...batch, FILES.pastExam]
-    expect(order.setup, `setup page: ${order.setup.join(', ')}`).toEqual(added)
-    expect(order.materials, `Materials page: ${order.materials.join(', ')}`).toEqual(added)
+  await checks.check('WF1.file-order', 'the files are listed newest first, in the reverse of the order they were added, on the setup page and on Materials (F6)', () => {
+    const newestFirst = [...batch, FILES.pastExam].reverse()
+    expect(order.setup, `setup page: ${order.setup.join(', ')}`).toEqual(newestFirst)
+    expect(order.materials, `Materials page: ${order.materials.join(', ')}`).toEqual(newestFirst)
   })
 
   await test.step('the topic check: rename one topic and merge another into it', async () => {

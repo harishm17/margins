@@ -9,7 +9,6 @@ import type { Expected } from './harness/checks'
 export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   // WF1, a new course
   'WF1.upload-status-not-cut-off': { fixedBy: 'deferred 14', finding: '43' }, // "Getting your pages ready for study and search, step 3 of 3" ends in an ellipsis
-  'WF1.file-order': { fixedBy: 'A2', finding: '4' }, // newest first: quiz-1, scan, lecture-3, lecture-2, lecture-1
   'WF1.one-rename-pattern': { fixedBy: 'deferred 16', finding: '44' }, // a "Rename" button under every topic
   // WF2, the first topic
   'WF2.warm-up.no-percent-yet': { fixedBy: 'deferred 15', finding: '49' }, // "Learning 0%" on the header, sidebar and overview after three warm-up answers
