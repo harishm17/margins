@@ -5,8 +5,9 @@
  * writes what is missing for the whole course, in course order, one topic at a time.
  *
  * It starts the first job only: the first confirmed topic with something missing, with
- * `prepare_all` in the job's preferences. When that job finishes the AI service queues the
- * topic's next missing type, and once the topic is complete the next topic's first one (see
+ * `prepare_all` in the job's preferences. The AI service plans that topic's content as a graph
+ * (every type whose inputs are stored runs, so a topic's jobs run side by side) and, once the
+ * topic has nothing left that can run and no job in flight, the next topic's first one (see
  * ai-service/app/services/generation_chain.py), so at most one topic is in flight and a run
  * keeps going when the student closes the tab. Nothing starts while the course already has a
  * generation job running.
@@ -162,7 +163,7 @@ export async function POST(
       status: 'queued',
       queuedJobs: 1,
       topicsToPrepare: missing.length,
-      message: `Writing content for ${missing.length} topic${missing.length === 1 ? '' : 's'}, one at a time.`,
+      message: `Writing content for ${missing.length} topic${missing.length === 1 ? '' : 's'}, one topic at a time.`,
     })
   } catch (error) {
     const refused = quotaErrorResponse(error)

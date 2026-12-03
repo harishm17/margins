@@ -47,10 +47,10 @@ async def test_a_topic_with_a_concept_or_a_warmup_bank_is_not_missing_them(db, c
     await db.execute(
         "INSERT INTO topic_quizzes (id, topic_id, questions, kind, created_at) "
         "VALUES ($1, $2, '[]'::jsonb, 'warmup', NOW())", new_id(), topic)
-    assert await generation_chain.missing_content_types(topic) == ORDER[2:]
+    assert (await generation_chain.topic_progress(topic)).stored == {"concepts", "warmup"}
     # A merged or removed concept does not count.
     await db.execute("UPDATE concepts SET status = 'removed' WHERE topic_id = $1", topic)
-    assert (await generation_chain.missing_content_types(topic))[0] == "concepts"
+    assert "concepts" not in (await generation_chain.topic_progress(topic)).stored
 
 
 async def test_unit_complete_queues_link_concepts(db, course, generators, dispatched):
@@ -120,7 +120,6 @@ async def test_an_extraction_during_a_link_queues_the_link_again(db, course, gen
 async def test_prepare_concepts_walks_the_course_for_concepts_only(db, course, generators, dispatched):
     ran = await finish_chain(db, course, dispatched, course.topics[0], "concepts", prepare_concepts=True)
     assert ran == [(topic, "concepts") for topic in course.topics]
-    assert generators.max_active == 1
     # The flag is inherited by every job of the run.
     row = await db.fetchrow(
         "SELECT input_data FROM processing_jobs WHERE input_data->>'topicId' = $1 "
@@ -128,23 +127,20 @@ async def test_prepare_concepts_walks_the_course_for_concepts_only(db, course, g
     assert "prepare_concepts" in row["input_data"]
 
 
-@pytest.mark.parametrize(
-    "error", [RuntimeError("model down"), LLMRefusalError("declined"), NoSourceMaterialError("No source material")]
-)
+@pytest.mark.parametrize("error", [LLMRefusalError("declined"), NoSourceMaterialError("No source material")])
 async def test_a_refused_or_sourceless_extraction_does_not_block_the_topic(db, course, generators, dispatched, error):
     topic = course.topics[0]
     generators.fail_with = error
     with pytest.raises(HTTPException):
         await run_job(db, course, topic, "concepts", prepare_rest=True)
     generators.fail_with = None
-    # The chain goes on within the topic, without asking for concepts again.
-    assert [job["data"]["contentType"] for job in dispatched] == ["warmup"]
-    assert dispatched[0]["data"]["preferences"]["chain_skip"] == [f"{topic}:concepts"]
+    # The graph goes on within the topic: its writers are ready though the concepts failed in this run.
+    assert [job["data"]["contentType"] for job in dispatched] == ORDER[1:5]
+    run = await db.fetchval("SELECT id FROM processing_jobs WHERE status = 'failed'")
+    assert {job["data"]["preferences"]["run_id"] for job in dispatched} == {run}
     ran = []
     while dispatched:
         job = dispatched.pop(0)
         ran.append(job["data"]["contentType"])
         await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
     assert ran == ORDER[1:]
-
-

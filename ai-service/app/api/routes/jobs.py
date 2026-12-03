@@ -57,15 +57,12 @@ from app.services.dispatch import (
     mark_undelivered,
 )
 from app.services.generation_chain import (
-    OPTIONAL_TYPES,
     PlannedJob,
     content_exists,
     continue_chain,
     dispatch as dispatch_job,
     plan_link_job,
-    plan_next_job,
     plan_relink_job,
-    skip_entry,
 )
 from app.services.job_reaper import reap_expired_jobs
 from app.services.llm.base import LLMRefusalError
@@ -587,13 +584,17 @@ RETURNING id,
     default_error_code="CONTENT_GENERATION_FAILED",
     stage="generating",
     uses_llm=True,
-    after_failure=lambda payload, job, exc: _link_after_failed_concepts(payload, job),
+    after_failure=lambda payload, job, exc: _after_failed_content(payload, job),
 )
 async def generate_content_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """Generate content for a topic (concepts, warm-up, notes, examples, or quiz).
 
-    Takes the topic lock shared: generation jobs for a topic may overlap (each stores its own content type),
-    but none runs while concept extraction holds the lock exclusive.
+    The topic's types form a dependency graph (app/services/generation_chain.py): a job that carries the
+    chain flags queues every type that is ready when it starts, and again once it is marked completed or
+    failed. Writing a type does not touch the others, so the jobs of one topic overlap: they take the topic
+    lock shared. Concept extraction rewrites the topic's concept graph and takes it exclusive, so it waits for
+    the writers and none starts while it runs. The quiz is queued only after the notes and both example
+    sets are stored; its own store is serialised by a transaction lock (`_save_generated_content`).
     """
     input_data = parse_input(ContentGenerationInput, payload.data)
 
@@ -609,52 +610,39 @@ async def generate_content_job(payload: JobPayload, job: JobContext) -> JobOutco
     if not topic:
         raise HTTPException(status_code=404, detail="Topic not found")
 
-    # Exclusive until PR 7's PARALLEL_TOPIC_JOBS: a topic's content jobs (one per content type) run one at a time,
-    # as they did under the old per-process lock, so the quiz never starts before the notes it builds on.
-    async with topic_lock(f"topic:{topic['id']}", exclusive=True):
-        try:
-            return await _generate_and_store_content(job, input_data, topic)
-        except Exception as exc:
-            await _skip_failed_topic(job, input_data, topic, exc)
-            raise
+    # A run that begins with a later type (the topic already has its concepts) fans out here.
+    await _plan_graph(job, topic["id"], input_data.preferences)
+
+    async with topic_lock(f"topic:{topic['id']}", exclusive=input_data.contentType == "concepts"):
+        return await _generate_and_store_content(job, input_data, topic)
 
 
-async def _skip_failed_topic(job: JobContext, input_data: ContentGenerationInput, topic, exc: Exception) -> None:
-    """A "Prepare all topics now" run goes on to the next topic when this one cannot be generated
-    at all (no source material, or the model refuses it). Any other failure stops the run."""
-    if input_data.contentType in OPTIONAL_TYPES:
-        # Whatever went wrong, the topic's notes, examples and quiz are still written.
-        await _continue_past_optional(job, input_data, topic)
-        return
-    if not isinstance(exc, (NoSourceMaterialError, LLMRefusalError)):
-        return
+async def _plan_graph(job: JobContext, topic_id: str, preferences: dict) -> None:
+    """Queue and dispatch the jobs of the topic's graph (and, for a whole-course run, the next topic's) that
+    are ready now. Errors are logged: planning never fails the job it runs for."""
     try:
         await continue_chain(
             user_id=job.user_id,
             project_id=job.project_id,
-            topic_id=topic["id"],
-            preferences={**input_data.preferences, "prepare_rest": False},
-            skip_topic=True,
+            topic_id=topic_id,
+            preferences=preferences,
+            job_id=job.id,
         )
     except Exception:
-        logger.exception("Could not continue the generation run after topic %s failed", topic["id"])
+        logger.exception("Could not plan the generation run after job %s (topic %s)", job.id, topic_id)
 
 
-async def _continue_past_optional(job: JobContext, input_data: ContentGenerationInput, topic) -> None:
-    """Concepts and the warm-up are supporting material: when one fails, the topic's notes,
-    examples and quiz are still written. The type is left out of the rest of this run; the
-    failed job is shown as usual."""
-    preferences = dict(input_data.preferences)
-    preferences["chain_skip"] = [
-        *(preferences.get("chain_skip") or []), skip_entry(topic["id"], input_data.contentType)
-    ]
-    try:
-        await continue_chain(
-            user_id=job.user_id, project_id=job.project_id, topic_id=topic["id"], preferences=preferences
-        )
-    except Exception:
-        logger.exception("Could not continue the generation run after %s failed for topic %s",
-                         input_data.contentType, topic["id"])
+async def _after_failed_content(payload: JobPayload, job: JobContext) -> None:
+    """Runs once a generate-content job is marked failed (a failure that will be retried is still in flight, so
+    nothing is decided yet). The run goes on from what has settled: a failed supporting type no longer holds back
+    the types that need it, a failed required type stops its dependents, and a topic that failed to extract its
+    concepts no longer holds its unit back from linking."""
+    data = payload.data or {}
+    topic_id = data.get("topicId")
+    if not topic_id:
+        return
+    await _plan_graph(job, topic_id, data.get("preferences") or {})
+    await _link_after_failed_concepts(payload, job)
 
 
 async def _link_after_failed_concepts(payload: JobPayload, job: JobContext) -> None:
@@ -891,18 +879,10 @@ async def _generate_and_store_content(job: JobContext, input_data: ContentGenera
 
     logger.info("Completed content generation: %s for topic %s", content_type, topic["id"])
 
-    # See app/services/generation_chain.py: the topic's next missing type (and, for a whole-course
-    # run, the next topic) gets its job row now, before this one is marked completed, and is
-    # dispatched once it has been.
-    next_job = await plan_next_job(
-        user_id=job.user_id,
-        project_id=job.project_id,
-        topic_id=topic['id'],
-        preferences=input_data.preferences,
-    )
-
+    # See app/services/generation_chain.py: once this job is marked completed, every type of the topic
+    # that is now ready (and, for a whole-course run, the next topic) is queued.
     async def queue_next():
-        await dispatch_job(next_job)
+        await _plan_graph(job, topic['id'], input_data.preferences)
 
     return JobOutcome(
         result={
@@ -916,8 +896,8 @@ async def _generate_and_store_content(job: JobContext, input_data: ContentGenera
 
 
 async def _generate_support_content(job: JobContext, input_data: ContentGenerationInput, topic) -> JobOutcome:
-    """The concepts or the warm-up bank of a topic, then the chain's next job. The last topic of
-    a unit to get concepts also queues the unit's link_concepts."""
+    """The concepts or the warm-up bank of a topic, then the jobs of its graph that are now ready. The last
+    topic of a unit to get concepts also queues the unit's link_concepts."""
     content_type = input_data.contentType
     if content_type == "concepts":
         result = (await extract_concepts(topic["id"])).as_result()
@@ -927,15 +907,8 @@ async def _generate_support_content(job: JobContext, input_data: ContentGenerati
         result.update(refilled=warmup.get("refilled", 0), short_by=warmup.get("short_by", 0))
     logger.info("Completed %s for topic %s", content_type, topic["id"])
 
-    next_job = await plan_next_job(
-        user_id=job.user_id,
-        project_id=job.project_id,
-        topic_id=topic["id"],
-        preferences=input_data.preferences,
-    )
-
     async def queue_next():
-        await dispatch_job(next_job)
+        await _plan_graph(job, topic["id"], input_data.preferences)
         if content_type == "concepts":
             # Decided once this job is marked completed: of two topics finishing together, the
             # later one sees the other as settled.
@@ -1062,16 +1035,14 @@ async def link_concepts_job(payload: JobPayload, job: JobContext) -> JobOutcome:
 )
 async def generate_review_items_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     """New items for the concepts of one topic that a review session lacks, appended to the topic's
-    review bank. One job per topic; it holds the topic lock shared."""
+    review bank. One job per topic; it holds the topic lock shared, so it runs beside the topic's content jobs."""
     input_data = parse_input(ReviewItemsInput, payload.data)
 
     topic = await execute_one("SELECT id FROM topics WHERE id = $1", input_data.topicId)
     if not topic:
         raise HTTPException(status_code=404, detail="Topic not found")
 
-    # Exclusive until PR 7's PARALLEL_TOPIC_JOBS: a topic's content jobs (one per content type) run one at a time,
-    # as they did under the old per-process lock, so the quiz never starts before the notes it builds on.
-    async with topic_lock(f"topic:{topic['id']}", exclusive=True):
+    async with topic_lock(f"topic:{topic['id']}", exclusive=False):
         result = await generate_review_items(
             topic["id"],
             [

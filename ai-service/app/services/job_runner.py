@@ -539,9 +539,13 @@ async def _defer(job: JobContext, exc: Exception, usages) -> bool:
     JOB_AI_WAIT_MAX_SECONDS: then it fails like any other job.
     """
     summary, input_tokens, output_tokens, cost = _usage_columns(usages)
-    budget = isinstance(exc, DailyBudgetExceeded)
+    # Spent allowance waits for the reset; room held by calls in flight (DailyBudgetExceeded.held) comes back as they settle.
+    budget = isinstance(exc, DailyBudgetExceeded) and not exc.held
     wait = _seconds_until_reset() + 60 if budget else settings.JOB_AI_WAIT_RECHECK_SECONDS
     code = exc.code if isinstance(exc, (LLMError, PermanentJobError, DailyBudgetExceeded)) else "LLM_UNAVAILABLE"
+    if isinstance(exc, DailyBudgetExceeded) and exc.held:
+        # The student's own work in flight holds the room: shown as the AI being busy, not as the allowance spent.
+        code = LLMRateLimitError.code
     row = await execute_one(
         f"""
         UPDATE processing_jobs

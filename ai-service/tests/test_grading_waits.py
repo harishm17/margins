@@ -12,6 +12,7 @@ from app.config import settings
 from app.main import app
 from app.models.jobs import JobPayload
 from app.services import ai_status, job_reaper
+from app.services import budget as budget_module
 from app.services.exam_grader import ExamGrader
 from app.services.job_runner import JobOutcome, job_handler
 from app.services.llm.base import LLMBusyError, LLMCreditError, LLMUnavailableError
@@ -107,6 +108,25 @@ class TestWaiting:
         now = datetime.now(UTC).replace(tzinfo=None)
         midnight = datetime(now.year, now.month, now.day) + timedelta(days=1)
         assert job["lease_until"] >= midnight
+
+    async def test_room_held_by_calls_in_flight_waits_for_them_not_for_the_reset(self, db, anthropic, monkeypatch):
+        # Jobs of one topic run side by side, each reserving its worst case: a sibling turned away by those reservations
+        # used to wait until midnight although the settled spend was under the cap.
+        monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
+        user_id = await seed_user(db)
+        await seed_usage(db, user_id, 0.5)
+        await budget_module.reserve_call(user_id, 0.6, background=True)  # a sibling's call in flight
+        job_id = await seed_job(db, user_id, "grade_exam")
+
+        async def body(payload, job):
+            await budget_module.reserve_call(job.user_id, 0.1, background=True)
+            return JobOutcome()
+
+        assert (await waiting_handler(body)(payload(job_id)))["status"] == "deferred"
+        job = await get_job(db, job_id)
+        assert job["error_code"] == "LLM_RATE_LIMITED"  # shown as busy, not as the allowance spent
+        now = datetime.now(UTC).replace(tzinfo=None)
+        assert job["lease_until"] <= now + timedelta(seconds=settings.JOB_AI_WAIT_RECHECK_SECONDS + 5)
 
     async def test_a_job_that_has_waited_too_long_fails_with_its_reason(self, db, anthropic):
         user_id = await seed_user(db)

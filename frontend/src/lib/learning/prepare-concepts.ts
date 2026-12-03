@@ -7,7 +7,7 @@ import { enqueueContentGenerationJob } from '@/lib/tasks/dispatch'
 /**
  * Courses planned before concepts existed get them without the student asking: opening the course
  * overview starts a `prepare_concepts` chain, which is "Prepare all topics now" limited to the
- * concepts type (the AI service walks the topics in course order, one at a time; see
+ * concepts type (the AI service walks the topics in course order, one topic at a time; see
  * ai-service/app/services/generation_chain.py).
  */
 

@@ -1,6 +1,6 @@
 /**
  * Whether opening a topic should start its preparation now: the concepts first, then the rest of
- * the topic's chain, notes among it. The topic page does this once: when the topic has no notes,
+ * every other type as its inputs become ready, notes among them. The topic page does this once: when the topic has no notes,
  * no failed attempt waits for a hand-pressed retry, and the jobs already running on the server
  * have been looked at (a refresh mid-write finds the running job instead of asking for a second
  * one; the server also allows one job per topic and type).
@@ -20,9 +20,10 @@ export type AutoStartInput = {
 }
 
 /**
- * What opening a topic asks for: its concepts, with the rest of the topic's chain to follow (the
- * AI service queues the warm-up, notes and the other types one after another). A topic that
- * already has concepts gets the first type it is missing instead (see the generate-content route).
+ * What opening a topic asks for: its concepts, with the rest of the topic to follow (once the concepts are
+ * stored the AI service queues the warm-up, notes and both example sets together, and the quiz when those are
+ * stored). A topic that already has concepts starts at the first type it is missing instead, and the other ready
+ * types are queued with it (see the generate-content route).
  */
 export function autoStartRequest(): { contentType: 'concepts'; preferences: { prepare_rest: true; only_if_missing: true } } {
   return { contentType: 'concepts', preferences: { prepare_rest: true, only_if_missing: true } }

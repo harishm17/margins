@@ -201,6 +201,9 @@ class Settings(BaseSettings):
     # account is refused once the day's global spend reaches (1 - share) of the cap.
     GLOBAL_RESERVE_SHARE: float = 0.25
     GLOBAL_RESERVE_MIN_AGE_DAYS: float = 7.0
+    # How long the reservation of a model call in flight counts toward the allowance (app/services/budget.py) if the
+    # call's ledger row is never written (the process died). A call normally ends, and removes it, long before.
+    LLM_RESERVATION_TTL_SECONDS: float = 600.0
 
     # The shared AI status (app/services/ai_status.py). An "unavailable" status older than this
     # many seconds counts as unknown, so the next real call tests the provider again.
