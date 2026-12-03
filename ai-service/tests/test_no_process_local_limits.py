@@ -28,7 +28,6 @@ ALLOWED = {
     ("services/ops.py", "_local_cooldown"): "fallback alert dedupe when the database is down; the database row is the shared one",
     ("services/exam_guard.py", "_cache"): "an LRU of guard verdicts, a cache: a miss only costs one more check",
     ("services/job_runner.py", "_running"): "this process's running job tasks, so shutdown and a lost lease can cancel them",
-    ("services/llm/mock_provider.py", "_failures_left"): "test double state, never in production",
 }
 
 

@@ -31,10 +31,10 @@
 #   mock (the default)  canned answers, no API key, no cost: CI and the Playwright specs
 #   replay              recorded answers from E2E_CASSETTE_DIR (the workflow suite, frontend/tests/workflows);
 #                       E2E_REPLAY_MISS=record calls the real model for a request with no recording and stores it
-#                       (it needs ANTHROPIC_API_KEY, from the shell or ai-service/.env, and costs money);
-#                       a provider error code written to $RUN/llm-fault fails every model call with that error until
-#                       the file is emptied (a staged outage, WF11); start empties it
+#                       (it needs ANTHROPIC_API_KEY, from the shell or ai-service/.env, and costs money)
 #   anthropic           the real model on every call (costs money)
+# With mock or replay, a provider error code written to $RUN/llm-fault fails every model call with that error until the
+# file is emptied: a staged outage (ai-service/app/services/llm/staged_fault.py; the e2e specs and WF11). start empties it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,8 +51,8 @@ llm_env() {
     replay)
       : "${E2E_CASSETTE_DIR:?E2E_LLM_PROVIDER=replay needs E2E_CASSETTE_DIR, the folder of recordings}"
       case "${E2E_REPLAY_MISS:-error}" in
-        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error LLM_REPLAY_FAULT_FILE=$RUN/llm-fault" ;;
-        record) echo "LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=record LLM_REPLAY_FAULT_FILE=$RUN/llm-fault" ;;
+        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error" ;;
+        record) echo "LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=record" ;;
         *) echo "E2E_REPLAY_MISS must be error or record, not $E2E_REPLAY_MISS" >&2; return 2 ;;
       esac ;;
     anthropic) echo "LLM_PROVIDER=anthropic" ;;
@@ -119,6 +119,7 @@ start() {
         AI_INTERNAL_TOKEN="$TOKEN" \
         ENVIRONMENT=development \
         JOB_REAPER_INTERVAL_SECONDS=5 \
+        LLM_FAULT_FILE="$RUN/llm-fault" \
         JOB_AI_WAIT_RECHECK_SECONDS=5 \
         LOCAL_UPLOADS_DIR="$RUN/uploads" \
         FRONTEND_URL="http://localhost:$WEB_PORT" \

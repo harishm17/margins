@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { endOutage, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { signIn as testSignIn } from './helpers/auth'
+import { endStagedOutage, stageOutage } from './helpers/outage'
 import { DEMO_EMAIL, demoIds } from './helpers/seed-demo'
 
 // The shared AI status (ai-service app/services/ai_status.py) and what students see while AI is
@@ -17,6 +18,7 @@ const markUnavailable = markAiUnavailable
 const markAvailable = markAiAvailable
 
 test.afterEach(async () => {
+  endStagedOutage()
   await markAvailable()
 })
 
@@ -96,17 +98,17 @@ test('mock exam: submitted during an outage, the answers are saved and graded on
   await page.getByRole('button', { name: /^(Start exam|Resume)/ }).click()
   await expect(page).toHaveURL(/\/take$/)
 
-  // Every written answer carries the mock's trigger: the first grading call fails as out of
-  // credit, as the real API would during an outage; the next one works (the outage is over).
+  // The provider runs out of credit: every grading call fails, as the real API's would, until the outage ends. The
+  // written answers are graded side by side, so an outage that failed only the first call let the others through.
   const questions = await withPrisma(async (prisma) => {
     const exam = await prisma.sampleExam.findUniqueOrThrow({ where: { id: examId }, select: { questions: true } })
     return exam.questions as Array<{ question_type: string; correct_answer?: unknown }>
   })
-  expect(questions.some((q) => q.question_type === 'short_answer')).toBe(true)
-  const trigger = `MOCK_LLM_FAIL:LLM_CREDIT_EXHAUSTEDx1@grade${Date.now()}`
+  expect(questions.filter((q) => q.question_type === 'short_answer').length).toBeGreaterThan(1)
   const answers = Object.fromEntries(
-    questions.map((q, index) => [String(index), q.question_type === 'short_answer' ? `Caching keeps data close. ${trigger}` : String(q.correct_answer ?? 'A')])
+    questions.map((q, index) => [String(index), q.question_type === 'short_answer' ? 'Caching keeps data close.' : String(q.correct_answer ?? 'A')])
   )
+  stageOutage('LLM_CREDIT_EXHAUSTED')
   const submitted = await page.request.post(`/api/exams/${examId}/submit`, { data: { answers } })
   expect(submitted.status()).toBe(200)
   const { submissionId } = await submitted.json()
