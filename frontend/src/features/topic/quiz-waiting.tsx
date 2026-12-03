@@ -35,7 +35,8 @@ type GradedResponse = {
   missedConcepts?: QuizResult['missedConcepts']
 }
 
-export const toQuizResult = (response: GradedResponse): QuizResult => ({
+export const toQuizResult = (response: GradedResponse, attemptId?: string): QuizResult => ({
+  attemptId,
   score: response.score,
   earnedPoints: response.earnedPoints,
   totalPoints: response.totalPoints,
@@ -92,7 +93,7 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
       )
       if (response.status !== 'graded') return false
       done.current = true
-      onGradedRef.current(item, toQuizResult(response))
+      onGradedRef.current(item, toQuizResult(response, item.submissionId))
       React.startTransition(() => router.refresh())
       return true
     } catch {

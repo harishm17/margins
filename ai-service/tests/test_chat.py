@@ -723,6 +723,7 @@ class TestRoute:
             "concept_ids": ["id-Null hypothesis", "id-P-value", "id-Type I error"],
             "broad": True,
             "degraded": False,
+            "reviewed_item": False,
         }
         call = wired["provider"].calls[0]
         assert "Null hypothesis" in call["question"] and "<ask_what_is_unclear>" in call["question"]
@@ -883,3 +884,73 @@ class TestExplainShort:
         assert done["check_question"]["question"] == "What does the hash function return?"
         assert "check_question" not in done["text"]
         assert chat_service.UNDERSTAND_MODES["explain_short"] in provider.calls[0]["system"]
+
+
+class TestReviewedItem:
+    """Production walk 2026-12-03, W17: "Explain this mistake" opened Ask on a graded question whose answer the review page had
+    just shown, and the reply was tutored as unseen homework: no correct value, and held for the leak judge (a second Opus call
+    when it was flagged). The app now sends the graded item from the student's attempt, and the router says whether a message is about it."""
+
+    item = chat_service.ReviewedItem(
+        question="Which structure gives O(1) average lookup by key?",
+        student_answer="B. Binary search tree",
+        correct_answer="A. Hash table",
+        explanation="A hash table finds the bucket from the key's hash.",
+    )
+    explain = "Explain this mistake.\n\nQuestion: Which structure gives O(1) average lookup?\nA) Hash table\nB) Binary search tree\nMy answer: B"
+    homework = "Find the probability that both marbles are red if the bag has 3 red and 5 blue."
+
+    @pytest.fixture
+    def judge_calls(self, monkeypatch):
+        calls = []
+
+        async def judge(reply, **kwargs):
+            calls.append(reply)
+            return LeakVerdict(answer_revealed=False, reason="")
+
+        monkeypatch.setattr(chat_service, "judge_leak", judge)
+        return calls
+
+    async def turn(self, monkeypatch, message, about, intent="check_answer", reviewed=item):
+        provider = RoutingProvider(decision=decision(intent).model_copy(update={"about_reviewed_question": about}), scripts=[answer_script("Reply.")])
+        monkeypatch.setattr(LLMFactory, "get_provider", classmethod(lambda cls: provider))
+        route = await chat_service.route_turn(message, [], [], reviewed)
+        events = [e async for e in chat_service.stream_answer(provider, [chunk("a")], message, [], route=route, tutor=chat_service.TutorParams(), reviewed=reviewed)]
+        return provider, route, events
+
+    async def test_a_message_about_the_item_is_explained_with_its_answer_and_not_judged(self, monkeypatch, judge_calls):
+        provider, route, events = await self.turn(monkeypatch, self.explain, about=True)
+        assert (route.intent, route.reviewed_item) == ("understand", True)
+        assert judge_calls == [] and len(provider.calls) == 1
+        assert [e["type"] for e in events] == ["route", "retrieved", "text", "done"]
+        asked = provider.calls[0]["question"]
+        assert "A. Hash table" in asked and "hash of" not in asked and "finds the bucket from the key's hash" in asked
+        assert "Mode: review." in asked and "Rung allowed" not in asked
+        assert provider.calls[0]["system"] == chat_service.FROZEN_SYSTEM_PROMPT
+        assert events[0]["reviewed_item"] is True
+
+    async def test_a_new_homework_problem_in_the_same_thread_is_routed_and_judged_as_before(self, monkeypatch, judge_calls):
+        provider, route, events = await self.turn(monkeypatch, self.homework, about=False, intent="solve")
+        assert (route.intent, route.reviewed_item) == ("solve", False)
+        assert len(judge_calls) == 1
+        assert "A. Hash table" not in provider.calls[0]["question"] and "<graded_item>" not in provider.calls[0]["question"]
+
+    async def test_without_an_item_the_router_cannot_make_a_turn_a_reviewed_one(self, monkeypatch, judge_calls):
+        _, route, _ = await self.turn(monkeypatch, self.explain, about=True, reviewed=None)
+        assert route.reviewed_item is False and route.intent == "check_answer"
+        assert len(judge_calls) == 1
+
+
+class TestReviewedItemRoute:
+    def test_the_graded_item_the_app_sends_reaches_the_router_and_the_prompt(self, client, wired):
+        # Production walk 2026-12-03, W17: the item's facts come from the app's own database read, in the request body.
+        wired["concepts"] = ["Hash tables"]
+        wired["provider"] = RoutingProvider(
+            decision=decision("check_answer").model_copy(update={"about_reviewed_question": True}), scripts=[answer_script("It is a hash table.")]
+        )
+        item = {"question": "Which gives O(1) lookup?", "student_answer": "B", "correct_answer": "A. Hash table", "explanation": "Hash of the key."}
+        events = lines(post(client, topic_id="t1", question="Explain this mistake.", reviewed_item=item))
+        assert events[0]["intent"] == "understand" and events[0]["reviewed_item"] is True
+        assert "progress" not in [e["type"] for e in events]
+        assert "A. Hash table" in wired["provider"].calls[0]["question"]
+        assert "<reviewed_question>" in wired["provider"].structured_calls[0][0][-1].content

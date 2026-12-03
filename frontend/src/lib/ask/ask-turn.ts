@@ -58,7 +58,8 @@ export function understandModeFor(input: UnderstandInput): UnderstandPlanMode {
 
 /** The mode the reply was actually written in, from the plan and the route the router found. */
 export function deliveredUnderstandMode(plan: Pick<AskPlan, 'tutor'>, route: AskRoute): UnderstandMode | null {
-  if (route.intent !== 'understand') return null
+  // An explanation of a graded item is not one of the thread's counted turns (see nextUnderstand).
+  if (route.intent !== 'understand' || route.reviewedItem) return null
   if (route.broad) return 'entry_points'
   if (route.hasAttempt) return 'explain'
   return plan.tutor.understand_mode ?? 'commit'
@@ -71,7 +72,8 @@ export function deliveredUnderstandMode(plan: Pick<AskPlan, 'tutor'>, route: Ask
  * turns do not count.
  */
 export function nextUnderstand(prev: UnderstandCounter, route: AskRoute, delivered: UnderstandMode | null): UnderstandCounter {
-  if (route.intent !== 'understand' || route.degraded || route.broad) return prev
+  // The student has the answer already and asked about it: it neither counts toward nor resets the count for their next question.
+  if (route.intent !== 'understand' || route.degraded || route.broad || route.reviewedItem) return prev
   const routed = route.conceptIds
   if (route.hasAttempt || delivered === 'explain_short') return { noAttempt: 0, concepts: routed.length > 0 ? routed : prev.concepts }
   const continues = prev.concepts.length === 0 || routed.length === 0 || routed.some((id) => prev.concepts.includes(id))
@@ -237,6 +239,8 @@ export function rungUsed(plan: AskPlan, route: AskRoute): Rung {
  */
 export function replyTaught(plan: AskPlan, route: AskRoute, stopReason: string): boolean {
   if (route.degraded || stopReason === 'leak_fallback') return false
+  // Showing the answer of a graded item is no new level-3 help: the quiz or exam already recorded that miss.
+  if (route.reviewedItem) return false
   if (route.intent === 'understand') {
     const mode = deliveredUnderstandMode(plan, route)
     return mode === 'explain' || mode === 'explain_short'

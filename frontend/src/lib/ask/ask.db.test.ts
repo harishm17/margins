@@ -400,3 +400,72 @@ dbTest('explain_short records level 3 on the routed concepts and resets the coun
   assert.equal(rows[0].conceptId, w.concept.id)
   assert.deepEqual(await counter(w), { understandNoAttempt: 0, understandConcepts: [w.concept.id] })
 })
+
+// Production walk 2026-12-03, W17: "Explain this mistake" opened Ask on a graded item with nothing that said its answer was shown.
+// The reference it carries is checked here, from the database, before Ask treats a turn as being about a graded item.
+dbTest('W17: a graded item reference loads the answer and explanation for the student who took the attempt, and for no one else', async () => {
+  const reviewed = await import('./reviewed-item-server')
+  const w = await world()
+  const set = await prisma.topicQuiz.create({
+    data: {
+      topicId: w.topic.id,
+      questions: [
+        { question_type: 'multiple_choice', question_text: 'Which gives O(1) lookup?', correct_answer: 'A', explanation: 'The key hashes to its bucket.', options: [{ id: 'A', text: 'Hash table' }, { id: 'B', text: 'Binary search tree' }] },
+        { question_type: 'true_false', question_text: 'Q1', correct_answer: true, explanation: 'x' },
+      ],
+    },
+  })
+  const attempt = await prisma.quizAttempt.create({
+    data: {
+      userId: w.user.id,
+      topicId: w.topic.id,
+      quizSetId: set.id,
+      answers: { '0': 'B', '1': 'true' },
+      results: { '0': { isCorrect: false, pointsEarned: 0, pointsPossible: 1 }, '1': { isCorrect: true, pointsEarned: 1, pointsPossible: 1 } },
+      score: 50,
+    },
+  })
+  const ref = (index: number, id = attempt.id) => ({ kind: 'quiz', attemptId: id, index })
+  const found = await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(0))
+  assert.deepEqual(found?.facts, {
+    question: 'Which gives O(1) lookup?',
+    studentAnswer: 'B. Binary search tree',
+    correctAnswer: 'A. Hash table',
+    explanation: 'The key hashes to its bucket.',
+  })
+  // Another student's attempt, another course, a question answered right, one that is not there, and a made-up id are all dropped.
+  const other = await prisma.user.create({ data: { email: `ask-other-${Date.now()}@example.com` } })
+  userIds.push(other.id)
+  assert.equal(await reviewed.loadReviewedItem(other.id, w.project.id, ref(0)), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, (await prisma.project.create({ data: { userId: w.user.id, name: 'Other course' } })).id, ref(0)), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(1)), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(7)), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(0, '00000000-0000-4000-8000-000000000000')), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, 'quiz.not-an-id.0'), null)
+})
+
+dbTest('W17: an exam attempt that is in progress or not graded yet shows no answer, so its reference is dropped', async () => {
+  const reviewed = await import('./reviewed-item-server')
+  const w = await world()
+  const exam = await prisma.sampleExam.create({
+    data: {
+      projectId: w.project.id,
+      name: 'E',
+      durationMinutes: 30,
+      difficultyLevel: 'medium',
+      questions: [{ question_type: 'true_false', question_text: 'Heaps are sorted arrays.', correct_answer: false, explanation: 'A heap only orders parent over child.', points: 1 }],
+    },
+  })
+  const grading = { total_points: 1, earned_points: 0, overall_score: 0, graded_questions: [{ question_index: 0, question_type: 'true_false', points_possible: 1, points_earned: 0, is_correct: false, feedback: '', needs_review: false }] }
+  const make = (data: object) => prisma.examSubmission.create({ data: { sampleExamId: exam.id, userId: w.user.id, answers: { '0': 'true' }, ...data } })
+  const ref = (id: string) => ({ kind: 'exam', attemptId: id, index: 0 })
+  const graded = await make({ status: 'submitted', aiGrading: grading, gradedAt: new Date() })
+  const ungraded = await make({ status: 'submitted' })
+  const inProgress = await make({ status: 'in_progress', startedAt: new Date(), deadlineAt: new Date(Date.now() + 60_000), aiGrading: grading })
+  const found = await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(graded.id))
+  assert.equal(found?.facts.correctAnswer, 'False')
+  assert.equal(found?.facts.studentAnswer, 'True')
+  assert.equal(found?.facts.explanation, 'A heap only orders parent over child.')
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(ungraded.id)), null)
+  assert.equal(await reviewed.loadReviewedItem(w.user.id, w.project.id, ref(inProgress.id)), null)
+})

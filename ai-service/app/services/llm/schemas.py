@@ -1742,6 +1742,11 @@ class RouteDecision(BaseModel):
         default=False,
         description="True when this message only says the student does not know, has no idea or is stuck, and holds no guess or idea of their own",
     )
+    about_reviewed_question: bool = Field(
+        default=False,
+        description="Only when a <reviewed_question> is given: True when the message is about that graded question (why the student's answer was "
+        "wrong, why the right answer is right, how to remember it), and False when it poses a different problem or question",
+    )
 
     @classmethod
     def example(cls) -> "RouteDecision":

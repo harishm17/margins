@@ -46,6 +46,9 @@ class ChatAnswerRequest(BaseModel):
     # The thread's tutor state, read by the app: the rung allowed, whether the student has their own
     # correct answer, and whether to ask which part of the last hint is unclear. Absent: rung 0.
     tutor: chat_service.TutorParams = Field(default_factory=chat_service.TutorParams)
+    # A graded quiz or exam question the student has been shown the answer to, read by the app from their own finished attempt. Its
+    # presence says the app checked it; the router says whether this message is about it.
+    reviewed_item: Optional[chat_service.ReviewedItem] = None
 
     @field_validator("question")
     @classmethod
@@ -106,7 +109,9 @@ async def answer(payload: ChatAnswerRequest) -> Union[StreamingResponse, JSONRes
         worked = payload.tutor.show_worked
         if payload.topic_id and not worked:
             routing = asyncio.create_task(
-                chat_service.route_question(payload.project_id, payload.topic_id, payload.question, history)
+                chat_service.route_question(
+                    payload.project_id, payload.topic_id, payload.question, history, reviewed=payload.reviewed_item
+                )
             )
         # A follow-up is also searched after the student's earlier messages (retrieve). The worked-example button is one
         # fixed sentence that says nothing about the problem, so its passages are found from those messages alone.
@@ -126,12 +131,12 @@ async def answer(payload: ChatAnswerRequest) -> Union[StreamingResponse, JSONRes
         else:
             if routing is None:
                 routing = chat_service.route_question(
-                    payload.project_id, None, payload.question, history, [str(chunk["id"]) for chunk in chunks]
+                    payload.project_id, None, payload.question, history, [str(chunk["id"]) for chunk in chunks], payload.reviewed_item
                 )
             route = await routing
 
     events = chat_service.stream_answer(
-        LLMFactory.get_provider(), chunks, payload.question, history, route=route, tutor=payload.tutor
+        LLMFactory.get_provider(), chunks, payload.question, history, route=route, tutor=payload.tutor, reviewed=payload.reviewed_item
     )
     return StreamingResponse(
         _ndjson(_billed_stream(payload, events)),
