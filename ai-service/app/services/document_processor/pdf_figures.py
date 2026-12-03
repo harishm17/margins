@@ -112,7 +112,7 @@ class PdfFigureReader:
                     sizes.append((round(rect.width * scale), round(rect.height * scale)))
         return sizes
 
-    def read_page(self, index: int, headers) -> tuple[str, list[ExtractedFigure]] | None:
+    def read_page(self, index: int, headers, margins=(0, 0, 0, 0)) -> tuple[str, list[ExtractedFigure]] | None:
         """(markdown with figure lines in place, the figures), or None when the page keeps no figure."""
         if not self.sink.enabled:
             return None
@@ -126,6 +126,7 @@ class PdfFigureReader:
                 self.doc,
                 pages=[index],
                 hdr_info=headers,
+                margins=margins,
                 write_images=True,
                 image_path=directory,
                 image_format="png",

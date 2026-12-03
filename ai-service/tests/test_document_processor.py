@@ -452,7 +452,7 @@ def test_only_the_child_module_uses_the_parsers():
     from pathlib import Path
 
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    allowed = {"extractors.py", "sandbox_child.py", "figure_sink.py", "pdf_figures.py", "page_images.py"}
+    allowed = {"extractors.py", "sandbox_child.py", "figure_sink.py", "pdf_figures.py", "page_images.py", "pdf_running_text.py"}
     pattern = re.compile(
         r"^\s*(import|from)\s+(pymupdf|pymupdf4llm|docx|pptx|fitz)\b"
         r"|document_processor(\.extractors|\s+import\s+extractors)"
@@ -465,6 +465,61 @@ def test_only_the_child_module_uses_the_parsers():
         if path.name not in allowed and pattern.search(path.read_text())
     ]
     assert offenders == []
+
+
+def _chapter_pdf(path, pages: int):
+    """Pages with a running header (page number and chapter title on even pages, section title and page number on odd
+    pages), a footer, a heading near the top and body text."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    for number in range(pages):
+        pg = doc.new_page()
+        printed = 186 + number + 1
+        if number % 2:
+            pg.insert_text((50, 30), str(printed), fontsize=8)
+            pg.insert_text((90, 30), "7 - Cellular Respiration", fontsize=8)
+        else:
+            pg.insert_text((50, 30), f"7.{number // 2 + 1} - Section Title {'ABCDEFGH'[number // 2]}", fontsize=8)
+            pg.insert_text((500, 30), str(printed), fontsize=8)
+        pg.insert_text((50, 62), f"Heading {number + 1}", fontsize=16)
+        pg.insert_textbox(pymupdf.Rect(50, 90, 540, 600), f"Body paragraph {number + 1} explains one step of glycolysis in detail.", fontsize=11)
+        pg.insert_text((50, 770), "Access for free at openstax.org", fontsize=8)
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+async def test_running_headers_and_footers_kept_in_page_text_sample_course_run_2026_12_03(tmp_path):
+    """OpenStax pages kept their running header, footer and printed page number in the page text, so they landed
+    mid-paragraph in chunks. They are left out; the heading near the top and the body stay."""
+    doc = await extract_document(_chapter_pdf(tmp_path / "chapter.pdf", 6), "chapter.pdf")
+    for validated in (doc, await extract_document(tmp_path / "chapter.pdf", "chapter.pdf", markdown=False)):
+        for number, pg in enumerate(validated.pages, start=1):
+            assert "Cellular Respiration" not in pg.text
+            assert "Section Title" not in pg.text
+            assert "openstax.org" not in pg.text
+            assert str(186 + number) not in pg.text
+            assert f"Heading {number}" in pg.text
+            assert f"Body paragraph {number} explains" in pg.text
+
+
+async def test_a_two_page_document_keeps_its_text_but_loses_a_lone_page_number(tmp_path):
+    import pymupdf
+
+    pdf = pymupdf.open()
+    for number in (1, 2):
+        pg = pdf.new_page()
+        pg.insert_text((50, 30), "Course Notes Week One", fontsize=8)
+        pg.insert_textbox(pymupdf.Rect(50, 90, 540, 600), f"Body text of page {number} about sample means.", fontsize=11)
+        pg.insert_text((300, 775), str(number), fontsize=8)
+    path = tmp_path / "short.pdf"
+    pdf.save(str(path))
+    pdf.close()
+    doc = await extract_document(path, "short.pdf")
+    assert all("Course Notes Week One" in pg.text for pg in doc.pages)
+    assert [bool(re.search(r"(^|\n)\s*[12]\s*($|\n)", pg.text)) for pg in doc.pages] == [False, False]
+    assert "Body text of page 2" in doc.pages[1].text
 
 
 async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_layer(tmp_path, monkeypatch):

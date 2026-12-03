@@ -56,6 +56,7 @@ from app.services.document_processor.page_images import (
     render_picture,
 )
 from app.services.document_processor.pdf_figures import PdfFigureReader
+from app.services.document_processor.pdf_running_text import RunningText
 from app.services.document_processor.vision_routing import (
     PICTURE_PAGE,
     PICTURE_PAGE_MAX_CHARS,
@@ -133,20 +134,23 @@ TEXT_LAYER_SHARE = 0.5
 
 
 def _read_pdf_page(
-    doc, index: int, headers, markdown: bool, figures: Optional[PdfFigureReader] = None
+    doc, index: int, headers, markdown: bool, figures: Optional[PdfFigureReader] = None,
+    running: Optional[RunningText] = None,
 ) -> tuple[str, bool, List[ExtractedFigure]]:
     """(normalised text of one PDF page, whether it came from the text layer in place of the markdown read, figures).
 
     A page that keeps a figure is read with its figure lines in place; every other page is read as it always was.
+    Running headers, running footers and page numbers (`RunningText`) are left out of every read.
     """
-    layer = _normalize_text(doc[index].get_text())
+    margins = running.margins(index) if running is not None else (0, 0, 0, 0)
+    layer = _normalize_text(running.page_text(index) if running is not None else doc[index].get_text())
     if not markdown:
         return layer, False, []
-    found = figures.read_page(index, headers) if figures is not None else None
+    found = figures.read_page(index, headers, margins) if figures is not None else None
     if found is not None:
         raw, page_figures = found
     else:
-        raw = pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True)
+        raw = pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True, margins=margins)
         page_figures = []
     # "mc <sup>2</sup>" -> "mc<sup>2</sup>"
     text = _normalize_text(re.sub(r"[ \t]+(<su[bp]>)", r"\1", raw))
@@ -158,11 +162,13 @@ def _read_pdf_page(
     return text, False, page_figures
 
 
-def _route_pdf_page(facts: PdfPageFacts, pdf_page, page: ExtractedPage, markdown: bool) -> None:
+def _route_pdf_page(
+    facts: PdfPageFacts, pdf_page, page: ExtractedPage, markdown: bool, running: Optional[RunningText] = None
+) -> None:
     """Decide whether a PDF page is read from its image (`vision_routing.route_page`) and keep the text layer that a typed
     page's read is checked against. A validation read (`markdown=False`) has only the text layer, which is all the scan
     reasons need."""
-    layer = _normalize_text(pdf_page.get_text())
+    layer = _normalize_text(pdf_page.get_text(clip=running.clip(pdf_page.number) if running is not None else None))
     layer_chars = _alnum_count(layer)
     reason = route_page(
         PageFacts(
@@ -199,11 +205,12 @@ def _extract_pdf(
         headers = pymupdf4llm.IdentifyHeaders(doc, body_limit=10) if markdown else None
         figures = PdfFigureReader(doc, sink, sink.directory) if markdown and sink.enabled else None
         routing = PdfPageFacts(doc)
+        running = RunningText(doc)
         for index in range(doc.page_count):
-            text, from_layer, page_figures = _read_pdf_page(doc, index, headers, markdown, figures)
+            text, from_layer, page_figures = _read_pdf_page(doc, index, headers, markdown, figures, running)
             budget.add(text)
             page = ExtractedPage(number=index + 1, text=text, from_text_layer=from_layer, figures=page_figures)
-            _route_pdf_page(routing, doc[index], page, markdown)
+            _route_pdf_page(routing, doc[index], page, markdown, running)
             pages.append(page)
         if markdown:
             draw_pages(
