@@ -239,6 +239,7 @@ export const REFERENCES: readonly Reference[] = [
  * or in `REFERENCES`.
  */
 export const NOT_REFERENCES: Readonly<Record<string, string>> = {
+  'Project.sampleCredit': 'licence and source of the sample course; ids of nothing',
   'Material.metadata': 'what the validator saw in the file (kind, page count); ids of nothing',
   'Material.styleProfile': 'how a past exam is written; paraphrased stems',
   'Material.examTopicMap': 'topic ids, no file or chunk ids; goes with the file itself',

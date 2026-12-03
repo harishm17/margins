@@ -85,6 +85,12 @@ model Project {
   // A backfill run's short lease: set when a run starts and honoured until it expires, so two runs do not
   // overlap and a run that died is picked up later. Never a "done" signal.
   evidenceBackfillClaimedAt DateTime? @map("evidence_backfill_claimed_at")
+  // Set on a course copied from the sample bundle (src/lib/sample-course): the bundle's id, and its credit block as it was when
+  // copied ({ title, authors, licence, licenceUrl, sourceUrl, changes }). Null on every course a student made. A partial unique
+  // index on (user_id, sample_key) where sample_key is not null (migrations/20261216000000_sample_course; Prisma cannot express it)
+  // keeps one copy of each sample per student.
+  sampleKey    String? @map("sample_key")
+  sampleCredit Json?   @map("sample_credit")
 
   // Relations
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)

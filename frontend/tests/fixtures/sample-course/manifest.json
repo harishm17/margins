@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "test-course",
+  "name": "Algorithms and hashing",
+  "description": "A small test course made on the mock model.",
+  "credit": {
+    "title": "Algorithms and hashing (test course)",
+    "authors": [
+      "Margins test fixtures"
+    ],
+    "licence": "Test data",
+    "sourceUrl": "https://studymargins.com",
+    "changes": "Two small test documents read by the mock model. Not a real course."
+  },
+  "counts": {
+    "materials": 2,
+    "topics": 3,
+    "chunks": 7,
+    "figures": 0
+  }
+}
