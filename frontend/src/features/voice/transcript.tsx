@@ -55,6 +55,30 @@ export function Transcript({ entries, interim, announce = false, earlier = false
     if (element) element.scrollTop = element.scrollHeight
   }, [entries.length, lastLength, interim])
 
+  // The room the coach's latest turn needs, and whatever was said after it, kept as --latest-turn on the log. On the
+  // phone sheet that is the log's least height, so the board above gives way to the turn instead of the turn being cut
+  // in its strip: a fixed share for the board left too little whenever a turn ran a line longer (finding 86).
+  const measured = React.useCallback(
+    (list: HTMLOListElement | null) => {
+      // The log itself; its own ref is set after this one, children first.
+      const element = list?.parentElement
+      if (!list || !element || earlier || typeof ResizeObserver === 'undefined') return
+      const measure = () => {
+        const turns = list.querySelectorAll('[data-testid="voice-coach-turn"]')
+        const from = turns[turns.length - 1] ?? list.lastElementChild
+        const height = from ? list.getBoundingClientRect().bottom - from.getBoundingClientRect().top : 0
+        const style = getComputedStyle(element)
+        element.style.setProperty('--latest-turn', `${Math.ceil(height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom))}px`)
+        element.scrollTop = element.scrollHeight
+      }
+      const observer = new ResizeObserver(measure)
+      observer.observe(list)
+      measure()
+      return () => observer.disconnect()
+    },
+    [earlier]
+  )
+
   const visible = entries.filter((entry) => entry.role === 'student' || hasContent(entry))
 
   return (
@@ -70,12 +94,12 @@ export function Transcript({ entries, interim, announce = false, earlier = false
       aria-label="Conversation"
       aria-live="off"
       data-testid="voice-transcript"
-      className={cn('overflow-y-auto py-1 pr-1', earlier ? 'max-h-40 max-md:max-h-24 max-md:shrink-0' : 'min-h-24 md:max-h-[22rem] max-md:min-h-16 max-md:flex-1', className)}
+      className={cn('overflow-y-auto py-1 pr-1', earlier ? 'max-h-40 max-md:max-h-24 max-md:shrink-0' : 'min-h-24 md:max-h-[22rem] max-md:min-h-[clamp(4rem,var(--latest-turn,4rem),50dvh)] max-md:flex-1', className)}
     >
       {visible.length === 0 && !interim ? (
         <p className="py-6 text-center text-small text-fg-3">The conversation shows up here.</p>
       ) : (
-        <ol className="flex flex-col gap-4">
+        <ol ref={measured} className="flex flex-col gap-4">
           {visible.map((entry) =>
             entry.role === 'student' ? <StudentTurn key={entry.id} text={entry.text} /> : <CoachTurn key={entry.id} entry={entry} />
           )}

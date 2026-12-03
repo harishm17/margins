@@ -245,9 +245,10 @@ function PipelineStatus({
   const left = imageRead && !waiting ? secondsLeft(imageRead.total - imageRead.done, pace, model) : null
   return (
     <div aria-live="polite" className="min-h-[38px]">
-      {/* How far it is (the count and the step) is what the line is for: the phase word is what gives way in a narrow column. */}
-      <StatusText icon={<Spinner className="text-accent" />} suffix={`${imageRead && !waiting ? `, ${imageReadCount(imageRead)}` : ''}, step ${index + 1} of ${PIPELINE.length}`}>
-        {label ?? current.label}
+      {/* How far it is (the count and the step) is what the line is for: the phase word is what gives way in a narrow column.
+          The comma ends the phase word, so the row's gap reads as the space after it ("Reading pages, step 2 of 3"). */}
+      <StatusText icon={<Spinner className="text-accent" />} suffix={`${imageRead && !waiting ? `${imageReadCount(imageRead)}, ` : ''}step ${index + 1} of ${PIPELINE.length}`}>
+        {`${label ?? current.label},`}
       </StatusText>
       <div className="mt-0.5 flex h-4 items-center gap-2 text-caption font-normal text-fg-3">
         <span aria-hidden="true" className="flex w-16 shrink-0 gap-0.5">
