@@ -76,6 +76,18 @@ export const REFERENCES: readonly Reference[] = [
     note: 'Pictures read from the file; the new file’s reader makes its own. The images are stored objects: deleteMaterial queues them with the file, and course and account deletion queue the folder they sit in.',
   },
   {
+    id: 'page-reads',
+    columns: ['MaterialPageRead.materialId'],
+    shape: 'foreign key',
+    holds: 'material',
+    onDelete: 'remove',
+    onReplace: 'remove',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'fk-cascade',
+    note: 'The image reader’s answers, kept only while the chunk job runs so a wait does not pay twice; dropped when the chunks are stored. Keyed by a hash of the page image, so a new file never reuses one.',
+  },
+  {
     id: 'topic-sources',
     columns: ['TopicSource.materialId'],
     shape: 'foreign key, with a range of chunk indexes',
@@ -240,6 +252,7 @@ export const REFERENCES: readonly Reference[] = [
  */
 export const NOT_REFERENCES: Readonly<Record<string, string>> = {
   'Project.sampleCredit': 'licence and source of the sample course; ids of nothing',
+  'MaterialPageRead.reading': 'the blocks the image reader returned for one page; ids of nothing',
   'Material.metadata': 'what the validator saw in the file (kind, page count); ids of nothing',
   'Material.styleProfile': 'how a past exam is written; paraphrased stems',
   'Material.examTopicMap': 'topic ids, no file or chunk ids; goes with the file itself',
