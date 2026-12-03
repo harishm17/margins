@@ -92,7 +92,8 @@ class TestWaiting:
         job = await get_job(db, job_id)
         assert (job["status"], job["stage"], job["attempt_count"]) == ("pending", "waiting_for_ai", 0)
 
-    async def test_a_topic_job_caught_by_an_outage_waits_for_the_ai(self, db, anthropic):
+    @pytest.mark.parametrize("error", [LLMUnavailableError("overloaded"), LLMBusyError("slots full")], ids=["overloaded", "busy"])
+    async def test_a_topic_job_caught_by_an_outage_waits_for_the_ai(self, db, anthropic, error):
         # A topic opened during an outage: its concepts job failed three times, the chain stopped, and the topic stayed
         # unprepared after the AI came back (WF11.retry-works). Every job that uses the AI waits instead of failing; an
         # overloaded model gets the dispatcher's quick retries first (test_cost_reliability), so the last attempt waits.
@@ -100,7 +101,7 @@ class TestWaiting:
         job_id = await seed_job(db, user_id, "generate_content", attempt_count=2, max_attempts=3)
 
         async def body(payload, job):
-            raise LLMUnavailableError("overloaded")
+            raise error
 
         result = await waiting_handler(body, "generate_content")(payload(job_id))
 

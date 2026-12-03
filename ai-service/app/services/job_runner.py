@@ -141,26 +141,29 @@ async def assert_job_owns_payload(user_id: str, data: Optional[Dict[str, Any]], 
 WAITING_FOR_AI = "waiting_for_ai"
 
 
+# Failures that are usually gone in seconds: a rate limit or an overloaded model (which also count towards the AI
+# status when they keep coming back), and this service's own model slots staying full (LLM_BUSY, never a status).
+_TRANSIENT_CODES = ai_status.TRANSIENT_CODES | {LLMBusyError.code}
+
+
 def waits_for_ai(exc: Exception) -> bool:
     """Whether this failure means "the AI cannot run now" rather than "this job is broken"."""
     if isinstance(exc, DailyBudgetExceeded):
         return True
-    return isinstance(exc, LLMError) and (
-        exc.code in ai_status.PROVIDER_DOWN_CODES or exc.code in ai_status.TRANSIENT_CODES
-    )
+    return isinstance(exc, LLMError) and (exc.code in ai_status.PROVIDER_DOWN_CODES or exc.code in _TRANSIENT_CODES)
 
 
 def _waits_now(exc: Exception, job: "JobContext", refused_before_running: bool) -> bool:
     """Whether a job that waits for the AI should wait now rather than fail this attempt.
 
     A known outage, a provider that is down (no credit, no key) or a spent allowance waits at once: trying again
-    cannot help. A rate limit or an overloaded model that this attempt ran into is usually gone in seconds, so the
-    dispatcher's retry after Retry-After comes first; only the last attempt waits instead of failing the job. That
-    last step is what keeps an outage from using up a job's attempts (WF11.retry-works).
+    cannot help. A rate limit, an overloaded model or full model slots that this attempt ran into is usually gone in
+    seconds, so the dispatcher's retry after Retry-After comes first; only the last attempt waits instead of failing
+    the job. That last step is what keeps an outage from using up a job's attempts (WF11.retry-works).
     """
     if not waits_for_ai(exc):
         return False
-    transient = isinstance(exc, LLMError) and exc.code in ai_status.TRANSIENT_CODES
+    transient = isinstance(exc, LLMError) and exc.code in _TRANSIENT_CODES
     return refused_before_running or not transient or job.attempt >= job.max_attempts
 
 

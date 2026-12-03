@@ -222,9 +222,10 @@ class Settings(BaseSettings):
     # third of this (billing.py), so a call that waits for a slot or retries keeps counting however long it takes.
     LLM_RESERVATION_TTL_SECONDS: float = 600.0
     # A job's call refused only because calls in flight hold the room left asks again this often, for at most
-    # LLM_HELD_WAIT_SECONDS; after that the job is put back to wait (or retried) as when the AI is busy.
+    # LLM_HELD_WAIT_SECONDS; after that the job is put back to wait (or retried) as when the AI is busy. Kept well under
+    # the dispatcher's 600 s request timeout (dispatch.py), so the job settles while the dispatcher still watches it.
     LLM_HELD_RECHECK_SECONDS: float = 2.0
-    LLM_HELD_WAIT_SECONDS: float = 900.0
+    LLM_HELD_WAIT_SECONDS: float = 300.0
 
     # The shared AI status (app/services/ai_status.py). An "unavailable" status older than this
     # many seconds counts as unknown, so the next real call tests the provider again.
