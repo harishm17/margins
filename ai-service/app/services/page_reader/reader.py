@@ -26,7 +26,6 @@ import hashlib
 import logging
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple
 
 from app.config import settings
@@ -37,11 +36,11 @@ from app.services.llm.base import ImagePart, LLMMessage, LLMProvider
 from app.services.llm.caps import output_cap
 from app.services.page_reader.check import check_read
 from app.services.page_reader.markdown import blocks_to_markdown
+from app.services.page_reader.prompt import PAGE_READ_PROMPT as PROMPT
 from app.services.page_reader.schema import PageRead
 
 logger = logging.getLogger(__name__)
 
-PROMPT = (Path(__file__).with_name("page_read.md")).read_text()
 
 # For a typed page: what replaces the sentences of the prompt that say the page has no text layer.
 _TYPED_SWAPS = (
