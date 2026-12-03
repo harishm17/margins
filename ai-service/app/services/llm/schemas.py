@@ -678,9 +678,19 @@ class InteractiveStep(BaseModel):
             "3 decimals; 0 only for exact integers"
         ),
     )
-    explanation: str
-    feedback_correct: str
-    feedback_incorrect: str
+    explanation: str = Field(
+        description="The worked answer: how to get the step's answer and why it is right. Shown once the student has the answer or asks to see it"
+    )
+    feedback_correct: str = Field(
+        description="One short sentence confirming what the student got right. It does not explain, because the explanation is shown beside it"
+    )
+    feedback_incorrect: str = Field(
+        description=(
+            "A nudge shown on the first wrong answer: one or two short sentences that name what to check or compare, "
+            "without giving the answer, an intermediate result or the working. The student still has the hints and the "
+            "explanation to come, so this must leave them something to find"
+        )
+    )
 
     def normalized(self) -> Optional[Dict[str, Any]]:
         """The stored step dict, or None when the step cannot be used.
@@ -1992,9 +2002,13 @@ class ClaimVerdict(BaseModel):
         default=None,
         description="For incorrect only. cue_miss: nothing relevant came to mind. discrimination: a wrong but related idea won. execution: right idea, run wrongly. careless: a slip, the rest of the answer shows they know it. misconception: the idea held is itself wrong.",
     )
+    missing_part: Optional[str] = Field(
+        default=None,
+        description="For partial only: the part of the claim the answer does not yet say, in a few words, without repeating what the student did say",
+    )
     pointer: Optional[str] = Field(
         default=None,
-        description="For missing or partial only: one short question that sends the student back to the right place in their pages without stating what the claim says",
+        description="For missing or partial only: one short question that sends the student back to the right place in their pages without stating what the claim says. For partial, it asks only about missing_part, never for the whole claim again",
     )
     reasoning_gap: Optional[bool] = Field(
         default=None,

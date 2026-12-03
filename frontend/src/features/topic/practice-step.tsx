@@ -401,9 +401,17 @@ export function ActiveStep({
               </LazyMarkdown>
             ) : null}
             {step.explanation ? (
-              <LazyMarkdown variant="compact" className="text-current!">
-                {step.explanation}
-              </LazyMarkdown>
+              // The confirmation above is the answer to "was I right"; the worked answer waits behind a click, so a right answer
+              // is not told twice (steps written before the two fields had separate jobs repeat each other).
+              <details className="group">
+                <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip text-small underline underline-offset-[3px] max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+                  See the worked explanation
+                  <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
+                </summary>
+                <LazyMarkdown variant="compact" className="mt-1 text-current!">
+                  {step.explanation}
+                </LazyMarkdown>
+              </details>
             ) : null}
           </div>
         </InlineAlert>

@@ -360,3 +360,16 @@ def body(**over):
     base.update(over)
     return base
 
+
+
+@pytest.mark.asyncio
+async def test_a_partial_claim_is_asked_only_for_its_missing_part():
+    """Production walk 2026-12-03: a partial verdict had no field saying what was missing, so its pointer asked for the whole
+    claim again while the page showed the student's own words for it. The question stands only when the verdict names the part."""
+    named = verdict("cl-1", "partial", "they collide", missing_part="which buckets are involved", pointer="Which two keys end up sharing a bucket?")
+    unnamed = verdict("cl-3", "partial", "bigger table has a lower load factor", pointer="What is the load factor and how do you find it?")
+    with use(Scripted([result([named, verdict("cl-2", "missing", pointer="What goes in each bucket?"), unnamed])])):
+        out = by_id(await grade_recall(request()))
+    assert out["cl-1"].pointer == "Look again at p. 4: Which two keys end up sharing a bucket?"
+    assert out["cl-1"].missing_part == "which buckets are involved"
+    assert out["cl-3"].pointer == "Look again at p. 7: Load factor"
