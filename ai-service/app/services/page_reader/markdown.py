@@ -60,12 +60,39 @@ def _unstored_figure(block: PageBlock) -> str:
     return f"{line}\n\n{caption}" if caption else line
 
 
+_NUMBER_MARKER = re.compile(r"^\(?(\d{1,3})[.)]?$")
+
+
+def _list_item(block: PageBlock, parent_level: int) -> str:
+    """One list line in markdown. The reader returns the marker as printed ("•", "–", "(a)", "2)"), which markdown does
+    not read as a list unless it is "-" or a number with a full stop, so the marker is mapped: a number keeps its number,
+    any bullet becomes "-", and a letter marker stays in the text after a "-". Nesting is four spaces a level, which both
+    a "-" and a "1." parent hold, and a level never jumps more than one below its parent (a first line indented four
+    spaces would be a code block)."""
+    level = min(max(block.level, 1), 3, parent_level + 1)
+    marker = block.marker.strip()
+    number = _NUMBER_MARKER.match(marker)
+    text = _runs(block)
+    if number and not marker.startswith("("):
+        line = f"{int(number.group(1))}. {text}"
+    elif marker and any(char.isalnum() for char in marker):
+        line = f"- {marker} {text}"
+    else:
+        line = f"- {text}"
+    return "    " * (level - 1) + line
+
+
 def blocks_to_markdown(read: PageRead, stored: List[ExtractedFigure]) -> Tuple[str, List[ExtractedFigure]]:
     """(the page's markdown, the stored figures it keeps as figure lines). `stored` are the page's figures in page order
     (not the one that is the whole page)."""
     parts: List[str] = []
     kept: List[ExtractedFigure] = []
+    # The items of one list are consecutive lines (a blank line between them would make a paragraph gap), and the
+    # level of the item before one bounds its nesting.
+    list_level = 0
     for block in read.blocks:
+        if block.kind != "list_item":
+            list_level = 0
         if block.kind == "heading":
             text = _runs(block)
             if text:
@@ -73,8 +100,14 @@ def blocks_to_markdown(read: PageRead, stored: List[ExtractedFigure]) -> Tuple[s
         elif block.kind == "paragraph":
             parts.append(_runs(block))
         elif block.kind == "list_item":
-            indent = "  " * (min(max(block.level, 1), 3) - 1)
-            parts.append(f"{indent}{block.marker.strip() or '-'} {_runs(block)}")
+            after_item = list_level > 0
+            line = _list_item(block, list_level)
+            list_level = (len(line) - len(line.lstrip())) // 4 + 1
+            # Joined to the item before it by one newline, so the list stays tight.
+            if after_item:
+                parts[-1] += "\n" + line
+            else:
+                parts.append(line)
         elif block.kind == "equation":
             latex = block.latex.strip()
             if latex:

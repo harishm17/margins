@@ -174,6 +174,24 @@ class TestPdfChunking:
             await extract_document(str(path), "bad.pdf")
 
 
+class TestLists:
+    def test_glyph_bullets_and_loose_items_become_one_markdown_list(self):
+        """Production walk 2026-12-03: bullets typed as glyphs stayed paragraphs, and items split by blank lines showed a
+        paragraph gap. Any reader's page text gets the same fix before it is chunked. A dash that starts a sentence, and
+        code, stay as written."""
+        text = (
+            "Induction\n\n• For small inputs, use case analysis\n\n• For large inputs, induct on k\n\n"
+            "   – Assume it holds for k\n\n- Done\n\n— said the lecturer, not a bullet.\n\n"
+            "```\n• not a list\n\n• in code\n```"
+        )
+        chunk = chunk_pages([page(text)])[0].chunk_text
+        assert chunk == (
+            "Induction\n\n- For small inputs, use case analysis\n- For large inputs, induct on k\n"
+            "   - Assume it holds for k\n- Done\n\n— said the lecturer, not a bullet.\n\n"
+            "```\n• not a list\n\n• in code\n```"
+        )
+
+
 class TestSplitter:
     def test_chunks_are_about_the_target_size(self):
         text = "\n\n".join(f"Paragraph {i}. " + " ".join(sentences(6, f"P{i}")) for i in range(60))
