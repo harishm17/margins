@@ -9,6 +9,7 @@ import { ReviewItem, reviewStatus } from '@/components/learning/review-item'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { MathText } from '@/components/ui/math-text'
 import { Progress } from '@/components/ui/progress'
 import { ProgressRing, scoreRingSize } from '@/components/ui/progress-ring'
 import { SegmentedControl } from '@/components/ui/segmented-control'
@@ -172,7 +173,9 @@ function QuestionRow({
 }) {
   const panelId = React.useId()
   const word = STATUS_WORD[status]
-  const preview = questionText.replace(/\s+/g, ' ').replace(/\$|\*\*|__|`/g, '').trim()
+  // The question's start with its maths and emphasis rendered, as the open review renders them. Stripping the dollar signs
+  // left the LaTeX inside them showing ("250\,n\log n"; WF4 recording, 2026-12-03).
+  const preview = questionText.replace(/\s+/g, ' ').trim()
   return (
     <li className="border-b border-border last:border-b-0">
       <div>
@@ -187,7 +190,9 @@ function QuestionRow({
           <Badge tone={word.tone} className="shrink-0">
             {word.label}
           </Badge>
-          <span className="min-w-0 flex-1 truncate text-small text-fg-2">{preview}</span>
+          <span className="min-w-0 flex-1 truncate text-small text-fg-2">
+            <MathText>{preview}</MathText>
+          </span>
           {/* The open review says the points itself. */}
           {open ? null : (
             <span className="shrink-0 tabular text-small text-fg-2 max-sm:sr-only">
