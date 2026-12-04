@@ -22,8 +22,10 @@ export default defineRailway(() => {
     S3_ACCESS_KEY_ID: ref(uploads, "ACCESS_KEY_ID"),
     S3_SECRET_ACCESS_KEY: ref(uploads, "SECRET_ACCESS_KEY"),
   };
-  // Deploy each service from GitHub on every push to main, after CI passes and only when its
-  // own folder changed. Needs the Railway GitHub app installed for this repository; until
+  // Deploy every service from GitHub on every push to main, after CI passes. No watch paths: they judge each push by
+  // its own diff, so a service whose deploy a failed CI run skipped stayed behind until its own folder changed again
+  // (ai ran old code beside a new web on 2026-12-03). web and ai are one release (ai waits for web's migration, web
+  // calls ai), so they always deploy together. Needs the Railway GitHub app installed for this repository; until
   // then deploy with `railway up` (see docs/deployment/RAILWAY.md).
   // The prompt areas on the audited (v2) prompts. Empty: ingest and voice are the areas left to switch, and they
   // stay on v1 until theirs pass. Both services get the same value so their `prompts_v2 areas=` start lines match.
@@ -33,8 +35,6 @@ export default defineRailway(() => {
     AUTO_DEPLOY_FROM_GITHUB
       ? { source: github("harishm17/margins", { branch: "main", rootDirectory, checkSuites: true }) }
       : {};
-  // Watch paths are relative to the repository, so they only make sense for GitHub deploys.
-  const watch = (folder: string) => (AUTO_DEPLOY_FROM_GITHUB ? { watchPatterns: [`/${folder}/**`] } : {});
   // Public site address (custom domain on the web service; www redirects here).
   const SITE_URL = "https://studymargins.com";
   // The web app reaches the AI service over the private network only.
@@ -42,7 +42,7 @@ export default defineRailway(() => {
 
   const ai = service("ai", {
     ...fromGithub("ai-service"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", ...watch("ai-service") },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     // /health stays 503 until the web app's deploy has applied the migration this code needs (app/db/schema_version.py).
     // Both services deploy on the same push and the web build plus `prisma migrate deploy` takes several minutes, so
     // the wait is longer than that.
@@ -80,7 +80,7 @@ export default defineRailway(() => {
 
   const web = service("web", {
     ...fromGithub("frontend"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", ...watch("frontend") },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     // Apply database migrations before the new version takes traffic.
     preDeploy: ["prisma migrate deploy"],
     healthcheck: "/login",
@@ -116,7 +116,7 @@ export default defineRailway(() => {
   // drill in docs/deployment/RESTORE.md). 10:30 UTC is 2:30 or 3:30 at night in California.
   const backup = service("backup", {
     ...fromGithub("backup"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", ...watch("backup") },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     deploy: { cronSchedule: "30 10 * * *", restartPolicyType: "NEVER" },
     replicas: { "us-west2": 1 },
     env: {
