@@ -58,7 +58,7 @@ railway service status -s ai
 ### Deploying on every push
 
 Railway deploys every service on every push to `main`, after CI passes, whatever folders the push changed: each
-service's watch path is `/**`, every file. Folder watch paths were dropped on purpose: Railway judges each push by its
+service's watch path is `**`, every file (not `/**`: Railway skipped a push with that, "No changes to watched files"). Folder watch paths were dropped on purpose: Railway judges each push by its
 own diff, so a service whose deploy was skipped (main's CI failed or was cancelled) stayed on old code until a later
 push touched its folder, and `web` and `ai` are one release. The pattern is stated in `.railway/railway.ts` rather
 than left out, because leaving it out (or an empty list) does not clear watch paths a service already has. A red or cancelled run on `main` still skips that deploy; the next green push to `main` deploys everything,
