@@ -57,8 +57,11 @@ railway service status -s ai
 
 ### Deploying on every push
 
-Railway deploys each
-service on every push to `main`, after CI passes and only when that service's folder changed. This is on; to set it up again elsewhere:
+Railway deploys every service on every push to `main`, after CI passes, whatever folders the push changed. There
+are no watch paths on purpose: Railway judges each push by its own diff, so a service whose deploy was skipped (main's
+CI failed or was cancelled) stayed on old code until a later push touched its folder, and `web` and `ai` are one
+release. A red or cancelled run on `main` still skips that deploy; the next green push to `main` deploys everything,
+or rerun the failed run with `gh run rerun`. This is on; to set it up again elsewhere:
 
 1. In the Railway dashboard, open the `web` service, Settings, Source, and connect the
    GitHub repository. That installs the Railway GitHub app; give it access to `margins`.

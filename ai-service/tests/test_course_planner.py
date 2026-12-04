@@ -447,7 +447,9 @@ class TestActiveCourse:
     async def test_an_unconfirmed_topic_with_study_activity_is_not_deleted_by_find_again(self, course):
         db = course.db
         studied = await seed_topic(db, course.project_id, "Studied before it was confirmed")
-        await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))  # uploaded after it: not covered
+        # Uploaded after it, so not covered. Stated, not left to two NOW()s: timestamps keep milliseconds, and a
+        # tie counts the file as planned (this flaked in CI on PR 104).
+        await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3), uploaded="SQL:NOW() + interval '1 second'")
         await db.execute(
             "INSERT INTO topic_content (id, topic_id, content_type, content_data, updated_at) "
             "VALUES (gen_random_uuid()::text, $1, 'section_notes', '[]'::jsonb, NOW())", studied)
