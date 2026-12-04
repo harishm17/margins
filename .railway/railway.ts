@@ -28,8 +28,9 @@ export default defineRailway(() => {
   // calls ai), so they always deploy together. Needs the Railway GitHub app installed for this repository; until
   // then deploy with `railway up` (see docs/deployment/RAILWAY.md).
   // Stated as a pattern for every file, not left out: leaving it out (or an empty list) does not clear watch paths a
-  // service already has, so the old folder patterns stayed in force after PR 104.
-  const EVERY_FILE = ["/**"];
+  // service already has, so the old folder patterns stayed in force after PR 104. `**` (the catch-all in Railway's
+  // own watch-path examples), not `/**`: with `/**` Railway skipped PR 105's merge as "No changes to watched files".
+  const EVERY_FILE = ["**"];
   // The prompt areas on the audited (v2) prompts. Empty: ingest and voice are the areas left to switch, and they
   // stay on v1 until theirs pass. Both services get the same value so their `prompts_v2 areas=` start lines match.
   const PROMPTS_V2 = "";
