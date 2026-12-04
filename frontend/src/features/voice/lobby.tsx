@@ -23,7 +23,7 @@ import { onDeviceEnvFromWindow, onDeviceReady, speechDestination } from './on-de
 import { CLOUD_TOGGLE_DESCRIPTION, CLOUD_TOGGLE_LABEL, PRIVACY_LINES, PRIVACY_TYPING, cloudPrivacyLine } from './privacy'
 import { setVoicePrefs } from './voice-prefs'
 import { defaultLanguageCode, hasSpeechSynthesis, isIosDevice, languageTag, VOICE_LANGUAGES } from './speech'
-import { SpeakRepliesToggle } from './voice-settings'
+import { SpeakRepliesToggle, useVoicePrefs } from './voice-settings'
 import type { StartConfig } from './use-voice-session'
 import type { VoiceUsage, VoiceStyle } from './voice-api'
 import { useAiStatus } from '@/features/ai/ai-status'
@@ -125,7 +125,9 @@ export function Lobby({
   )
   const [focus, setFocus] = React.useState('')
   // How the student answers: out loud, or typed. Chosen before Start, so Start is one button that always says the same thing.
-  const [answerBy, setAnswerBy] = React.useState<'speak' | 'type'>('speak')
+  // A saved setting, so the choice survives a reload and the next practice; switching during a practice updates it too.
+  const { answerBy } = useVoicePrefs()
+  const setAnswerBy = (next: 'speak' | 'type') => setVoicePrefs({ answerBy: next })
 
   // Where the voice goes depends on whether this browser can recognise on the device for this language (pack already installed).
   const tag = languageTag(language)

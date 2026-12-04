@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { clip, minutesLeftLabel, sessionLine } from './format'
+import { minutesLeftLabel, sessionLine } from './format'
 
 describe('minutesLeftLabel', () => {
   it('rounds down to whole minutes and handles the edges', () => {
@@ -20,15 +20,4 @@ describe('sessionLine', () => {
     assert.equal(sessionLine({ seconds: 120, exchanges: 1, typed: 1 }, true), 'You typed for 2 minutes and sent 1 message.')
   })
 
-})
-
-describe('clip', () => {
-  it('leaves short text alone and cuts long text on a word', () => {
-    assert.equal(clip('Why does BFS find shortest paths?'), 'Why does BFS find shortest paths?')
-    const long = 'Explain why breadth first search finds shortest paths in unweighted graphs but not in weighted graphs with varied edge costs, and what to use instead'
-    const out = clip(long, 60)
-    assert.ok(out.endsWith('...'))
-    assert.ok(out.length <= 60)
-    assert.doesNotMatch(out, /\s\.\.\.$/)
-  })
 })

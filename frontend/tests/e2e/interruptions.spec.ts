@@ -139,6 +139,36 @@ test.describe('voice practice', () => {
     await expect(page.getByTestId('voice-restored')).toContainText('It maps a key to a bucket with a hash function.')
   })
 
+  test('a reload keeps how the student answers: the lobby choice, and a switch to typing during the practice', async ({ page }) => {
+    // Production walk 2026-12-03: after a reload the lobby and the continued practice went back to answering out loud.
+    test.setTimeout(120_000)
+    await clearVoiceSessions()
+    await signIn(page, VOICE_TEST_EMAIL)
+    await installVoiceStubs(page, { synthesis: false })
+    await page.goto(`/courses/${fixture.courseId}/review/voice`)
+    await expect(page.getByTestId('voice-lobby')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('radio', { name: 'Type answers instead' }).click()
+    await reloadNow(page)
+    await expect(page.getByRole('radio', { name: 'Type answers instead' })).toBeChecked({ timeout: 30_000 })
+
+    // Start speaking, then switch to typing mid-practice: that is the choice a continued practice starts with.
+    await page.getByRole('radio', { name: 'Speak your answers' }).click()
+    const start = page.getByRole('button', { name: /Start (voice practice|sprint)/ })
+    await expect(start).toBeEnabled({ timeout: 15_000 })
+    await start.click()
+    await expect(page.getByTestId('voice-question')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Type instead' }).click()
+    await expect(page.getByLabel('Your answer')).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => Object.entries(sessionStorage).find(([key]) => key.startsWith('margins-voice:'))?.[1] ?? ''))
+      .toContain('"typed":true')
+    await reloadNow(page)
+    await page.getByTestId('voice-resume').getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 })
+    await expect(page.getByTestId('voice-session')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Your answer')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use microphone' })).toBeVisible()
+  })
+
 })
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { clip } from './format'
+import { MathText } from '@/components/ui/math-text'
 import {
   clearVoiceSnapshot,
   describeSnapshot,
@@ -50,15 +50,16 @@ export function ResumeCard({ courseId, scope, starting, onContinue }: Props) {
         </p>
       </div>
       {lastCoach ? (
-        <p className="text-small text-fg" data-testid="voice-resume-question">
+        // The coach's words as written, maths included; three lines at most, cut by the box rather than inside a formula.
+        <p className="line-clamp-3 text-small text-fg" data-testid="voice-resume-question">
           <span className="text-fg-2">Last question: </span>
-          {clip(lastCoach, 200)}
+          <MathText>{lastCoach}</MathText>
         </p>
       ) : null}
       {draft.trim() ? (
-        <p className="text-small text-fg" data-testid="voice-resume-draft">
+        <p className="line-clamp-3 break-words text-small text-fg" data-testid="voice-resume-draft">
           <span className="text-fg-2">You had typed, not sent: </span>
-          {clip(draft, 200)}
+          {draft.trim()}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">

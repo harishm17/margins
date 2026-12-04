@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
+import { MathText } from '@/components/ui/math-text'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
 import { formatPages, placeUnit } from '@/lib/topics/sources'
@@ -286,11 +287,11 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
                     }}
                     className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
                   >
-                    {item.question}
+                    <MathText>{item.question}</MathText>
                     <span className="sr-only"> (go to the passage)</span>
                   </a>
                 ) : (
-                  item.question
+                  <MathText>{item.question}</MathText>
                 )}
               </li>
             ))}

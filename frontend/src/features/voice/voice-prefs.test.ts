@@ -33,11 +33,12 @@ describe('parsePrefs', () => {
   })
 
   it('repairs single bad fields', () => {
-    assert.deepEqual(parsePrefs('{"rate":9,"speak":"no","voices":{"en-US":5,"fr-FR":"Amelie|fr-FR"}}'), {
+    assert.deepEqual(parsePrefs('{"rate":9,"speak":"no","voices":{"en-US":5,"fr-FR":"Amelie|fr-FR"},"answerBy":"keyboard"}'), {
       speak: true,
       rate: 1.4,
       voices: { 'fr-FR': 'Amelie|fr-FR' },
       recognition: 'cloud',
+      answerBy: 'speak',
     })
   })
 })
@@ -62,8 +63,8 @@ describe('the store', () => {
     resetVoicePrefsForTest()
     // No window here: the defaults hold and a change still reaches subscribers.
     assert.deepEqual(getVoicePrefs(), DEFAULT_PREFS)
-    setVoicePrefs({ rate: 1.3, speak: false, voice: { tag: 'en-US', key: 'Samantha|en-US' } })
-    assert.deepEqual(getVoicePrefs(), { speak: false, rate: 1.3, voices: { 'en-US': 'Samantha|en-US' }, recognition: 'cloud' })
+    setVoicePrefs({ rate: 1.3, speak: false, answerBy: 'type', voice: { tag: 'en-US', key: 'Samantha|en-US' } })
+    assert.deepEqual(getVoicePrefs(), { speak: false, rate: 1.3, voices: { 'en-US': 'Samantha|en-US' }, recognition: 'cloud', answerBy: 'type' })
     setVoicePrefs({ voice: { tag: 'en-US', key: null } })
     assert.deepEqual(getVoicePrefs().voices, {})
     resetVoicePrefsForTest()
