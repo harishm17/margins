@@ -27,6 +27,9 @@ export default defineRailway(() => {
   // (ai ran old code beside a new web on 2026-12-03). web and ai are one release (ai waits for web's migration, web
   // calls ai), so they always deploy together. Needs the Railway GitHub app installed for this repository; until
   // then deploy with `railway up` (see docs/deployment/RAILWAY.md).
+  // Stated as a pattern for every file, not left out: leaving it out (or an empty list) does not clear watch paths a
+  // service already has, so the old folder patterns stayed in force after PR 104.
+  const EVERY_FILE = ["/**"];
   // The prompt areas on the audited (v2) prompts. Empty: ingest and voice are the areas left to switch, and they
   // stay on v1 until theirs pass. Both services get the same value so their `prompts_v2 areas=` start lines match.
   const PROMPTS_V2 = "";
@@ -42,7 +45,7 @@ export default defineRailway(() => {
 
   const ai = service("ai", {
     ...fromGithub("ai-service"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
     // /health stays 503 until the web app's deploy has applied the migration this code needs (app/db/schema_version.py).
     // Both services deploy on the same push and the web build plus `prisma migrate deploy` takes several minutes, so
     // the wait is longer than that.
@@ -80,7 +83,7 @@ export default defineRailway(() => {
 
   const web = service("web", {
     ...fromGithub("frontend"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
     // Apply database migrations before the new version takes traffic.
     preDeploy: ["prisma migrate deploy"],
     healthcheck: "/login",
@@ -116,7 +119,7 @@ export default defineRailway(() => {
   // drill in docs/deployment/RESTORE.md). 10:30 UTC is 2:30 or 3:30 at night in California.
   const backup = service("backup", {
     ...fromGithub("backup"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
     deploy: { cronSchedule: "30 10 * * *", restartPolicyType: "NEVER" },
     replicas: { "us-west2": 1 },
     env: {
