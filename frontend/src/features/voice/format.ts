@@ -25,15 +25,6 @@ export function sessionLine(summary: { seconds: number; exchanges: number; typed
   return withMessages ? `${base} and sent ${summary.exchanges} ${summary.exchanges === 1 ? 'message' : 'messages'}.` : `${base}.`
 }
 
-/** Cut a long question to one line of the summary list, on a word boundary. */
-export function clip(text: string, max = 110): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  if (clean.length <= max) return clean
-  const cut = clean.slice(0, max - 3)
-  const space = cut.lastIndexOf(' ')
-  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, '')}...`
-}
-
 const NEUTRAL_FOCUS = 'e.g. the definitions I keep mixing up'
 const MAX_FOCUS_EXAMPLE = 40
 

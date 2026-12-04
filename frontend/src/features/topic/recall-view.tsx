@@ -163,7 +163,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
                   onClick={() => openPrompt(card.key)}
                   className="flex min-h-11 w-full items-center gap-3 rounded-control border border-border px-3.5 py-2 text-left hover:border-border-strong"
                 >
-                  <span className="min-w-0 flex-1 text-body-strong text-fg">{card.prompt}</span>
+                  <MathText className="min-w-0 flex-1 text-body-strong text-fg">{card.prompt}</MathText>
                   <span className="shrink-0 text-caption text-fg-3">Not answered yet</span>
                   <CaretDown aria-hidden="true" className="size-3.5 shrink-0 text-fg-3" />
                 </button>
@@ -359,7 +359,7 @@ export function Card({
   return (
     <section aria-labelledby={headingId}>
       <h3 id={headingId} className="text-body-strong text-fg">
-        {card.prompt}
+        <MathText>{card.prompt}</MathText>
       </h3>
       {answering ? (
         <div className="mt-4">

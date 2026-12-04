@@ -22,9 +22,11 @@ export type VoicePrefs = {
    * speech service Margins uses; 'browser' keeps to the browser's own recognizer. Ignored when cloud is not offered.
    */
   recognition: 'cloud' | 'browser'
+  /** How the student answers: out loud, or typed. The last choice, in the lobby or during a practice, is the next default. */
+  answerBy: 'speak' | 'type'
 }
 
-export const DEFAULT_PREFS: VoicePrefs = { speak: true, rate: 1, voices: {}, recognition: 'cloud' }
+export const DEFAULT_PREFS: VoicePrefs = { speak: true, rate: 1, voices: {}, recognition: 'cloud', answerBy: 'speak' }
 
 export function clampRate(value: number): number {
   if (!Number.isFinite(value)) return 1
@@ -56,6 +58,7 @@ export function parsePrefs(raw: string | null | undefined): VoicePrefs {
     rate: typeof record.rate === 'number' ? clampRate(record.rate) : 1,
     voices,
     recognition: record.recognition === 'browser' ? 'browser' : 'cloud',
+    answerBy: record.answerBy === 'type' ? 'type' : 'speak',
   }
 }
 
@@ -117,6 +120,7 @@ export function setVoicePrefs(patch: Partial<Omit<VoicePrefs, 'voices'>> & { voi
     rate: patch.rate === undefined ? before.rate : clampRate(patch.rate),
     voices,
     recognition: patch.recognition ?? before.recognition,
+    answerBy: patch.answerBy ?? before.answerBy,
   }
   try {
     storage()?.setItem(PREFS_KEY, JSON.stringify(current))

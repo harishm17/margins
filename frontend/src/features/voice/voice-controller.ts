@@ -1209,8 +1209,10 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     queueTurn(opening ?? '')
   }
 
+  /** The student asks for the microphone (Use microphone, or Try again on a microphone notice): answering out loud is their choice again. */
   async function enableMicrophone(): Promise<void> {
     if (ctx.ended || !(ctx.cloud || getRecognitionConstructor())) return
+    setVoicePrefs({ answerBy: 'speak' })
     await enableVoice()
   }
 
@@ -1220,7 +1222,8 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       options = next
     },
     start,
-    getConfig: () => ctx.config,
+    // How the practice is being answered now, not how it started: a practice picked up after a reload starts the same way.
+    getConfig: () => (ctx.config ? { ...ctx.config, typed: ctx.inputMode === 'text' } : null),
     enableMicrophone,
 
     end() {
@@ -1268,6 +1271,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
 
     typeInstead() {
       if (ctx.ended) return
+      setVoicePrefs({ answerBy: 'type' })
       switchToText()
     },
 
