@@ -118,8 +118,8 @@ export type TurnMetrics = {
   endOfSpeechToSoundMs?: number
   /** Voiced turns only: the student kept talking after the turn was sent, before the coach's first sound. */
   cutOff?: boolean
-  /** The recognised words that made a barge-in (at most 80 characters) and whether they were in the coach's current sentence. Missing for the button. */
-  interruptTrigger?: { words: string; overlapped: boolean }
+  /** The recognised words that made a barge-in (at most 80 characters) and the share of them (0 to 1) found in the coach's current sentence. Missing for the button. */
+  interruptTrigger?: { words: string; overlap: number }
 }
 
 export function postVoiceMetrics(sessionId: string, entry: TurnMetrics): void {

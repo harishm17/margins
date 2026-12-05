@@ -38,7 +38,7 @@ describe('buildMetrics', () => {
 
   it('measures a spoken turn from the last word to the first reply audio, and flags a cut-off and what triggered an interruption', () => {
     const metrics = buildMetrics(
-      clock({ lastWordAt: 200, endpointWaitMs: 1200.2, firstSpeak: 2000, cutOff: true, interruptTrigger: { words: 'wait no', overlapped: false }, interrupted: true })
+      clock({ lastWordAt: 200, endpointWaitMs: 1200.2, firstSpeak: 2000, cutOff: true, interruptTrigger: { words: 'wait no', overlap: 0 }, interrupted: true })
     )
     assert.deepEqual(metrics, {
       ttfaMs: 1000,
@@ -46,7 +46,7 @@ describe('buildMetrics', () => {
       endpointWaitMs: 1200,
       cutOff: true,
       endOfSpeechToSoundMs: 1800,
-      interruptTrigger: { words: 'wait no', overlapped: false },
+      interruptTrigger: { words: 'wait no', overlap: 0 },
     })
   })
 

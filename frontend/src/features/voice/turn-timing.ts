@@ -21,8 +21,8 @@ export type TurnClock = {
   lastWordAt: number | null
   /** The student's words arrived after this turn was sent and before the coach's first sound: the turn went out too early. */
   cutOff: boolean
-  /** The words that made the student's barge-in, and whether they were words of the coach's current sentence (null: the button, or no barge-in). */
-  interruptTrigger: { words: string; overlapped: boolean } | null
+  /** The words that made the student's barge-in, and the share of them found in the coach's current sentence (null: the button, or no barge-in). */
+  interruptTrigger: { words: string; overlap: number } | null
   firstEvent: number | null
   firstText: number | null
   firstSentence: number | null
@@ -109,7 +109,7 @@ export function buildMetrics(clock: TurnClock): TurnMetrics {
   if (clock.interruptTrigger) {
     metrics.interruptTrigger = {
       words: clock.interruptTrigger.words.slice(0, TRIGGER_WORDS_MAX),
-      overlapped: clock.interruptTrigger.overlapped,
+      overlap: clock.interruptTrigger.overlap,
     }
   }
   return metrics

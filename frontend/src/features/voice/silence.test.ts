@@ -6,7 +6,7 @@ import {
   idleAction,
   isEcho,
   isInterruption,
-  sharesWords,
+  overlapShare,
   type SpeechResult,
   type Timers,
 } from './silence'
@@ -197,9 +197,11 @@ describe('isInterruption', () => {
     }
   })
 
-  it('says whether the words came from the coach sentence', () => {
-    assert.equal(sharesWords('buckets please', coach), true)
-    assert.equal(sharesWords('wait, no', coach), false)
+  it('gives the share of the heard words that are the coach sentence words', () => {
+    assert.equal(overlapShare('buckets please', coach), 0.5)
+    assert.equal(overlapShare('wait, so what is that', coach), 0.2)
+    assert.equal(overlapShare('wait, no', coach), 0)
+    assert.equal(overlapShare('', coach), 0)
   })
 })
 

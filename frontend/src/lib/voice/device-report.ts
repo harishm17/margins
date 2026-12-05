@@ -8,10 +8,14 @@ export type ReportEntry = {
   endOfSpeechToSoundMs?: number
   cutOff?: boolean
   interrupts?: number
-  interruptTrigger?: { words: string; overlapped: boolean }
+  interruptTrigger?: { words: string; overlap: number }
 }
 
 export const GATES = { maxCutOffRate: 0.05, maxMedianMs: 1500, maxP95Ms: 3000 }
+/** Deliberate interruptions per session, as docs/voice-device-test.md asks. */
+export const DELIBERATE_INTERRUPTIONS = 2
+/** At this share of the heard words found in the coach's sentence, an interruption looks like the coach hearing itself. */
+export const SUSPECT_SHARE = 0.5
 
 export type DeviceReport = {
   turns: number
@@ -24,12 +28,17 @@ export type DeviceReport = {
   cutOffs: number
   cutOffRate: number | null
   /** Barge-ins by recognised words; the button is counted apart. */
-  interruptions: { words: string; overlapped: boolean }[]
+  interruptions: { words: string; overlap: number }[]
   buttonInterrupts: number
   /** Turns the session counted but no longer stores (the route keeps the last 200). */
   droppedEntries: number
-  gates: { name: string; pass: boolean; detail: string }[]
+  /** How many interruptions by speech the tester made on purpose. */
+  deliberate: number
+  gates: Gate[]
 }
+
+export type GateStatus = 'PASS' | 'FAIL' | 'CHECK'
+export type Gate = { name: string; status: GateStatus; detail: string }
 
 /** Nearest-rank percentile: the smallest value with at least p of the values at or below it. */
 export function percentile(values: number[], p: number): number | null {
@@ -38,7 +47,9 @@ export function percentile(values: number[], p: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]
 }
 
-export function buildDeviceReport(entries: ReportEntry[], total: number = entries.length): DeviceReport {
+const status = (pass: boolean): GateStatus => (pass ? 'PASS' : 'FAIL')
+
+export function buildDeviceReport(entries: ReportEntry[], total: number = entries.length, deliberate: number = DELIBERATE_INTERRUPTIONS): DeviceReport {
   const voiced = entries.filter((entry) => entry.endpointWaitMs !== undefined || entry.cutOff !== undefined)
   const sounds = voiced.flatMap((entry) => (entry.endOfSpeechToSoundMs === undefined ? [] : [entry.endOfSpeechToSoundMs]))
   const medianMs = percentile(sounds, 0.5)
@@ -47,28 +58,37 @@ export function buildDeviceReport(entries: ReportEntry[], total: number = entrie
   const cutOffRate = voiced.length > 0 ? cutOffs / voiced.length : null
   const interruptions = entries.flatMap((entry) => (entry.interruptTrigger ? [entry.interruptTrigger] : []))
   const buttonInterrupts = entries.filter((entry) => (entry.interrupts ?? 0) > 0 && !entry.interruptTrigger).length
-  const suspected = interruptions.filter((item) => item.overlapped).length
+  const suspected = interruptions.filter((item) => item.overlap >= SUSPECT_SHARE)
 
-  const gates = [
-    {
-      name: 'Self-triggered turns: 0',
-      pass: suspected === 0,
-      // Words that sit in the coach's current sentence are the sign of an echo; the rest need a person's judgement.
-      detail: `${suspected} interruption(s) repeated the coach's sentence; read the list to judge the other ${interruptions.length - suspected}`,
-    },
+  // The tester makes a known number of deliberate interruptions; any more than that were the coach cutting itself off.
+  // The report cannot hear which ones were deliberate, so a surplus or a suspect is "CHECK", never a silent PASS.
+  const selfTrigger: Gate = (() => {
+    const surplus = interruptions.length - deliberate
+    if (suspected.length === 0 && surplus <= 0) {
+      return { name: 'Self-triggered turns: 0', status: 'PASS', detail: `${interruptions.length} interruption(s) by speech, ${deliberate} deliberate, none repeating the coach` }
+    }
+    const reasons = [
+      ...(surplus > 0 ? [`${interruptions.length} by speech but ${deliberate} deliberate`] : []),
+      ...(suspected.length > 0 ? [`judge by ear: ${suspected.map((item) => `"${item.words}" (${item.overlap.toFixed(2)})`).join(', ')}`] : []),
+    ]
+    return { name: 'Self-triggered turns: 0', status: 'CHECK', detail: reasons.join('; ') }
+  })()
+
+  const gates: Gate[] = [
+    selfTrigger,
     {
       name: 'Cut-offs under 5% of voiced turns',
-      pass: cutOffRate !== null && cutOffRate < GATES.maxCutOffRate,
+      status: status(cutOffRate !== null && cutOffRate < GATES.maxCutOffRate),
       detail: cutOffRate === null ? 'no voiced turns' : `${cutOffs} of ${voiced.length} (${(cutOffRate * 100).toFixed(1)}%)`,
     },
     {
       name: 'End of speech to first sound, median 1.5 s or less',
-      pass: medianMs !== null && medianMs <= GATES.maxMedianMs,
+      status: status(medianMs !== null && medianMs <= GATES.maxMedianMs),
       detail: medianMs === null ? 'no timed turns' : `${medianMs} ms over ${sounds.length} turns`,
     },
     {
       name: 'End of speech to first sound, 95th percentile 3 s or less',
-      pass: p95Ms !== null && p95Ms <= GATES.maxP95Ms,
+      status: status(p95Ms !== null && p95Ms <= GATES.maxP95Ms),
       detail: p95Ms === null ? 'no timed turns' : `${p95Ms} ms over ${sounds.length} turns`,
     },
   ]
@@ -84,6 +104,7 @@ export function buildDeviceReport(entries: ReportEntry[], total: number = entrie
     interruptions,
     buttonInterrupts,
     droppedEntries: Math.max(0, total - entries.length),
+    deliberate,
     gates,
   }
 }
@@ -96,9 +117,12 @@ export function formatDeviceReport(report: DeviceReport): string {
   lines.push(
     `end of speech to first sound: median ${report.medianMs ?? '-'} ms, p95 ${report.p95Ms ?? '-'} ms`,
     `cut-offs: ${report.cutOffs}${report.cutOffRate === null ? '' : ` (${(report.cutOffRate * 100).toFixed(1)}%)`}`,
-    `interruptions by words: ${report.interruptions.length}, by button: ${report.buttonInterrupts}`
+    `interruptions by speech: ${report.interruptions.length} (deliberate: ${report.deliberate}), by button: ${report.buttonInterrupts}`
   )
-  for (const item of report.interruptions) lines.push(`  "${item.words}"  overlapped the coach's sentence: ${item.overlapped ? 'yes' : 'no'}`)
-  lines.push('', ...report.gates.map((gate) => `${gate.pass ? 'PASS' : 'FAIL'}  ${gate.name}  (${gate.detail})`))
+  for (const item of report.interruptions) {
+    const flag = item.overlap >= SUSPECT_SHARE ? '  <- check by ear' : ''
+    lines.push(`  "${item.words}"  share of words in the coach's sentence: ${item.overlap.toFixed(2)}${flag}`)
+  }
+  lines.push('', ...report.gates.map((gate) => `${gate.status}  ${gate.name}  (${gate.detail})`))
   return lines.join('\n')
 }

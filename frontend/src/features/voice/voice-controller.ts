@@ -30,7 +30,7 @@ import {
   idleAction,
   isEcho,
   isInterruption,
-  sharesWords,
+  overlapShare,
   type SpeechResult,
   type UtteranceCollector,
 } from './silence'
@@ -718,7 +718,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
         if (all[all.length - 1]?.isFinal) collector.skip(all)
         return
       }
-      bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlapped: sharesWords(heard, ctx.currentSentence) })
+      bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlap: overlapShare(heard, ctx.currentSentence) })
     }
     collector.update(all)
   }
@@ -1100,7 +1100,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   }
 
   /** `trigger`: the recognised words that caused it (none for the button). */
-  function bargeIn(countInterrupt: boolean, trigger?: { words: string; overlapped: boolean }) {
+  function bargeIn(countInterrupt: boolean, trigger?: { words: string; overlap: number }) {
     if (ctx.turnActive || ctx.speakingNow) {
       rememberInterruption()
       // The turn being cut off still reports: its timing goes with the next request, its metrics now.

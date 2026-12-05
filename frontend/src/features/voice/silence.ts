@@ -210,10 +210,17 @@ export function isInterruption(heard: string, spoken: string): boolean {
   return words(heard).filter((word) => !spokenSet.has(word)).length >= BARGE_IN_NEW_WORDS
 }
 
-/** True when any word of `heard` is a word of `sentence` (kept with each interruption, so a person can judge a self-trigger afterwards). */
-export function sharesWords(heard: string, sentence: string): boolean {
+/**
+ * The share (0 to 1, two decimals) of the heard words that are words of the coach's current sentence. It is kept with
+ * each interruption as evidence: an echo of the coach is mostly the coach's words, while a person's "wait, what is that"
+ * shares a common word or two at most.
+ */
+export function overlapShare(heard: string, sentence: string): number {
+  const heardWords = words(heard)
+  if (heardWords.length === 0) return 0
   const sentenceSet = new Set(words(sentence))
-  return words(heard).some((word) => sentenceSet.has(word))
+  const shared = heardWords.filter((word) => sentenceSet.has(word)).length
+  return Math.round((shared / heardWords.length) * 100) / 100
 }
 
 // ---- Idle --------------------------------------------------------------------------------
