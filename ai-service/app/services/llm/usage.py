@@ -45,6 +45,11 @@ def record_usage(usage: LLMUsage, *, bill: bool = True) -> None:
         sink.add(usage)
 
 
+def current_sink() -> Optional[UsageSink]:
+    """The billing sink the running call reports to, for a wrapper that watches usage on its way through."""
+    return _billing_sink.get()
+
+
 def note_partial_usage(usage: LLMUsage) -> None:
     """A stream reports what it has seen of its usage so far (the input tokens at its first event, the output tokens
     as they grow), so a stream that is cut off is billed for that instead of nothing. A final `record_usage` wins."""

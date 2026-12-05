@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # with no recording and stores the answer; "error" fails the call instead.
     LLM_CASSETTE_DIR: str = ""
     LLM_REPLAY_MISS: str = "error"
+    # Seeding: also write each recording served, with the call's slot, into this other folder (needs "error").
+    LLM_REPLAY_WRITE_SLOTS: str = ""
     # A file a test run writes a provider error code into to stage an outage (the e2e specs, WF11); empty or
     # missing means no outage. Read only by the mock and replay providers (llm/staged_fault.py).
     LLM_FAULT_FILE: str = ""

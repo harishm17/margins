@@ -30,6 +30,8 @@
 # The model behind the AI service, E2E_LLM_PROVIDER:
 #   mock (the default)  canned answers, no API key, no cost: CI and the Playwright specs
 #   replay              recorded answers from E2E_CASSETTE_DIR (the workflow suite, frontend/tests/workflows);
+#                       E2E_WRITE_SLOTS=<folder> also writes each recording served, with the call's slot, into that folder
+#                       (seeding a logical-key folder from an old one, no model calls; replay_provider.py)
 #                       E2E_REPLAY_MISS=record calls the real model for a request with no recording and stores it
 #                       (it needs ANTHROPIC_API_KEY, from the shell or ai-service/.env, and costs money)
 #   anthropic           the real model on every call (costs money)
@@ -52,7 +54,7 @@ llm_env() {
     replay)
       : "${E2E_CASSETTE_DIR:?E2E_LLM_PROVIDER=replay needs E2E_CASSETTE_DIR, the folder of recordings}"
       case "${E2E_REPLAY_MISS:-error}" in
-        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error LLM_STRICT_SLOTS=1" ;;
+        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error LLM_STRICT_SLOTS=1${E2E_WRITE_SLOTS:+ LLM_REPLAY_WRITE_SLOTS=$E2E_WRITE_SLOTS}" ;;
         record) echo "LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=record" ;;
         *) echo "E2E_REPLAY_MISS must be error or record, not $E2E_REPLAY_MISS" >&2; return 2 ;;
       esac ;;

@@ -34,6 +34,8 @@ production.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -65,8 +67,9 @@ from app.services.llm.base import (
     TurnToolUse,
 )
 from app.services.llm.models import resolve_model
+from app.services.llm.slot import current_slot, slot_key
 from app.services.llm.staged_fault import staged_fault
-from app.services.llm.usage import record_usage, track_llm_usage
+from app.services.llm.usage import billing_sink, current_sink, note_partial_usage, record_usage, track_llm_usage
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +91,25 @@ class LLMReplayMissError(LLMError):
 
     code = "LLM_REPLAY_MISS"
     retryable = False
+
+
+class LLMReplayInvalidError(LLMReplayMissError):
+    """A recording was found by the call's slot, but its answer does not fit this request (it names an id, an excerpt
+    or a quote the request does not hold). The recording is stale: record that call again."""
+
+    code = "LLM_REPLAY_INVALID"
+
+
+class LLMReplayStoppedError(LLMError):
+    """A replayed stream was read past the point where its recording was stopped (the original consumer stopped it
+    there). Never a normal finish: a consumer that reads on is told the stream did not finish."""
+
+    code = "LLM_REPLAY_STOPPED"
+    retryable = False
+
+
+class LLMReplayDuplicateError(LLMNotConfiguredError):
+    """Two recordings state the same slot: replay could not tell which one a call means."""
 
 
 def normalise(text: str, found: Optional[Dict[str, str]] = None) -> Tuple[str, Dict[str, str]]:
@@ -168,14 +190,23 @@ class _Request:
         raw = json.dumps(body, sort_keys=True, ensure_ascii=False)
         self.text, self.values = normalise(raw)
         self.key = hashlib.sha256(f"{method}\n{purpose}\n{schema}\n{self.text}".encode()).hexdigest()
+        # What the call site said the call is about (llm/slot.py); None for a call that said nothing.
+        self.slot = current_slot()
+        self.slot_key = slot_key(self.slot) if self.slot else None
 
     @property
     def group(self) -> Tuple[str, str, str]:
         return (self.method, self.purpose, self.schema)
 
+    @property
+    def logical(self) -> Optional[Tuple[str, str, str, str]]:
+        """The logical key: the call's method, purpose and schema with its slot. None when it has no slot."""
+        return (*self.group, self.slot_key) if self.slot_key else None
+
     def describe(self) -> str:
         what = f"{self.method} purpose={self.purpose}"
-        return f"{what} schema={self.schema}" if self.schema else what
+        what = f"{what} schema={self.schema}" if self.schema else what
+        return f"{what} slot={self.slot_key}" if self.slot_key else f"{what} (no slot)"
 
 
 class _Entry:
@@ -189,6 +220,11 @@ class _Entry:
     @property
     def group(self) -> Tuple[str, str, str]:
         return (self.data["method"], self.data["purpose"], self.data.get("schema") or "")
+
+    @property
+    def logical(self) -> Optional[Tuple[str, str, str, str]]:
+        slot = self.data.get("slot")
+        return (*self.group, slot_key(slot)) if slot else None
 
     @property
     def shingles(self) -> set:
@@ -217,6 +253,7 @@ class ReplayProvider(LLMProvider):
         on_miss: str = "error",
         inner: Optional[LLMProvider] = None,
         fault_file: Optional[str] = None,
+        write_slots: Optional[Path | str] = None,
     ):
         if on_miss not in ("error", "record"):
             raise LLMNotConfiguredError(f"LLM_REPLAY_MISS must be error or record, not {on_miss!r}")
@@ -226,7 +263,13 @@ class ReplayProvider(LLMProvider):
         self.on_miss = on_miss
         self.inner = inner
         self.fault_file = fault_file or None
+        # Seeding mode (module docstring): every recording served is also written here with the call's slot.
+        self.write_slots = Path(write_slots) if write_slots else None
+        if self.write_slots is not None and (on_miss == "record" or self.write_slots.resolve() == self.dir.resolve()):
+            raise LLMNotConfiguredError("LLM_REPLAY_WRITE_SLOTS needs LLM_REPLAY_MISS=error and a folder other than LLM_CASSETTE_DIR")
         self._entries: Dict[str, _Entry] = {}
+        self._by_slot: Dict[Tuple[str, str, str, str], _Entry] = {}
+        self._seeded: Dict[Tuple[str, str, str, str], str] = {}
         self._load()
 
     def _load(self) -> None:
@@ -235,10 +278,24 @@ class ReplayProvider(LLMProvider):
         for path in sorted(self.dir.rglob("*.json")):
             try:
                 data = json.loads(path.read_text())
-                self._entries[data["key"]] = _Entry(path, data)
+                key, entry = data["key"], _Entry(path, data)
             except (OSError, ValueError, KeyError):
                 logger.warning("replay: skipped unreadable recording %s", path)
-        logger.info("replay: %d recordings loaded from %s (on miss: %s)", len(self._entries), self.dir, self.on_miss)
+                continue
+            self._entries[key] = entry
+            logical = entry.logical
+            if logical is not None:
+                twin = self._by_slot.get(logical)
+                if twin is not None:
+                    raise LLMReplayDuplicateError(
+                        f"Two recordings state the same slot {logical[3]} for {logical[0]} purpose={logical[1]}: "
+                        f"{twin.path} and {path}. Keep one, or tell the calls apart with `attempt` in the slot."
+                    )
+                self._by_slot[logical] = entry
+        logger.info(
+            "replay: %d recordings loaded from %s, %d with a slot (on miss: %s)",
+            len(self._entries), self.dir, len(self._by_slot), self.on_miss,
+        )
 
     def model_for(self, purpose: str) -> Optional[str]:
         return resolve_model(purpose).model
@@ -275,20 +332,34 @@ class ReplayProvider(LLMProvider):
         if fault is not None:
             logger.info("replay fault %s: %s", request.describe(), fault.code)
             raise fault
+        if request.slot is None:
+            logger.warning("replay unslotted %s key=%s", request.describe(), request.key[:12])
         entry = self._entries.get(request.key)
         if entry is not None:
             logger.info("replay hit %s key=%s", request.describe(), request.key[:12])
-            return entry, entry.data["response"]
+            return self._seed(request, entry)
+        entry = self._by_slot.get(request.logical) if request.logical else None
+        if entry is not None:
+            try:
+                self._validate(request, entry)
+            except LLMReplayInvalidError as invalid:
+                logger.warning("replay invalid: %s", invalid)
+                if self.on_miss != "record":
+                    raise
+                self._drop(entry)  # stale: the call is made again and its answer takes the slot
+            else:
+                logger.info("replay slot hit %s key=%s -> %s", request.describe(), request.key[:12], entry.path.name)
+                return self._seed(request, entry)
         entry = self._reordered(request)
         if entry is not None:
             logger.info("replay reordered %s key=%s -> %s", request.describe(), request.key[:12], entry.path.name)
-            return entry, entry.data["response"]
+            return self._seed(request, entry)
         if self.on_miss == "record":
             return None
         near, score = self._nearest(request)
         if near is not None and score >= NEAR_MATCH_MIN:
             logger.info("replay near match %s key=%s score=%.2f -> %s", request.describe(), request.key[:12], score, near.path.name)
-            return near, near.data["response"]
+            return self._seed(request, near)
         detail = f"; nearest with the same data shares {score:.2f}" if near is not None else "; every recording of it has other data"
         if not any(entry.group == request.group for entry in self._entries.values()):
             detail = ""
@@ -297,6 +368,50 @@ class ReplayProvider(LLMProvider):
         logger.warning("replay miss: %s", message)
         raise LLMReplayMissError(message)
 
+    def _validate(self, request: _Request, entry: _Entry) -> None:
+        """A recording found by slot must still be an answer to this request. Raises LLMReplayInvalidError naming the
+        slot and the reason; the module docstring says what is checked."""
+        answer = entry.data["response"]
+        payload = answer["result"] if "result" in answer else answer["events"]
+        problem = _answer_problem(request, self._decode(request, entry, payload))
+        if problem:
+            raise LLMReplayInvalidError(f"Recording {entry.path.name} for {request.describe()} does not fit this request: {problem}")
+
+    def _drop(self, entry: _Entry) -> None:
+        """Remove a stale recording: from the index and from disk."""
+        self._entries.pop(entry.data["key"], None)
+        if entry.logical is not None and self._by_slot.get(entry.logical) is entry:
+            del self._by_slot[entry.logical]
+        entry.path.unlink(missing_ok=True)
+
+    def _seed(self, request: _Request, entry: _Entry) -> Tuple[_Entry, Dict[str, Any]]:
+        """The answer to replay. In seeding mode (LLM_REPLAY_WRITE_SLOTS) the recording that served the call is also
+        written to the new folder with the call's slot, which is how recordings made before slots get theirs without
+        a paid call. A slot that two different recordings served is not written twice: it is listed in
+        `_conflicts.jsonl` there, for a person to decide (a regenerate, or a call that needs an `attempt` field)."""
+        if self.write_slots is not None and request.logical is not None and entry.data.get("slot") is None:
+            served = entry.data["key"]
+            first = self._seeded.setdefault(request.logical, served)
+            digest = hashlib.sha256("\n".join(request.logical).encode()).hexdigest()[:24]
+            path = self.write_slots / request.method / (request.purpose or "none") / f"{digest}.json"
+            if first != served:
+                line = {"slot": request.slot, "purpose": request.purpose, "kept": first, "also_served_by": served, "file": entry.path.name}
+                self.write_slots.mkdir(parents=True, exist_ok=True)
+                with open(self.write_slots / "_conflicts.jsonl", "a") as handle:
+                    handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+                logger.warning("replay seed conflict %s: served by %s and %s", request.describe(), first[:12], served[:12])
+            elif not path.exists():
+                self._write_entry(path, {**entry.data, "slot": request.slot})
+        return entry, entry.data["response"]
+
+    @staticmethod
+    def _write_entry(path: Path, data: Dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+        with os.fdopen(fd, "w") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+
     def _store(self, request: _Request, answer: Dict[str, Any]) -> None:
         path = self.dir / request.method / (request.purpose or "none") / f"{request.key[:24]}.json"
         entry = _Entry(path, {
@@ -304,11 +419,14 @@ class ReplayProvider(LLMProvider):
             "method": request.method,
             "purpose": request.purpose,
             "schema": request.schema,
+            **({"slot": request.slot} if request.slot else {}),
             "request": request.text,
             "recorded_values": request.values,
             "response": answer,
         })
         self._entries[request.key] = entry
+        if request.logical is not None:
+            self._by_slot[request.logical] = entry
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
         with os.fdopen(fd, "w") as handle:
@@ -397,21 +515,17 @@ class ReplayProvider(LLMProvider):
         request = _Request("cited_answer", purpose, "", body)
         found = self._find(request)
         if found is not None:
-            entry, answer = found
-            for raw in self._decode(request, entry, answer["events"]):
-                event = _ANSWER_EVENTS[raw["type"]].model_validate(raw)
-                if isinstance(event, AnswerDone):
-                    record_usage(event.usage)
+            async for event in self._replay_stream(request, *found, _ANSWER_EVENTS, AnswerDone):
                 yield event
             return
-        events: List[Dict[str, Any]] = []
-        async for event in self._real_model().stream_cited_answer(
+        real = self._real_model().stream_cited_answer(
             system=system, history=history, question=question, excerpts=excerpts, max_tokens=max_tokens, purpose=purpose,
             cache_system=cache_system,
-        ):
-            events.append(event.model_dump(mode="json"))
-            yield event
-        self._store(request, {"events": self._encode(request, events)})
+        )
+        # aclosing: a consumer closing this stream must reach the recorder at once, not when it is collected.
+        async with contextlib.aclosing(self._record_stream(request, real)) as events:
+            async for event in events:
+                yield event
 
     async def stream_turn(
         self,
@@ -426,24 +540,145 @@ class ReplayProvider(LLMProvider):
         request = _Request("turn", purpose, "", body)
         found = self._find(request)
         if found is not None:
-            entry, answer = found
-            for raw in self._decode(request, entry, answer["events"]):
-                event = _TURN_EVENTS[raw["type"]].model_validate(raw)
-                if isinstance(event, TurnDone):
-                    record_usage(event.usage)
+            async for event in self._replay_stream(request, *found, _TURN_EVENTS, TurnDone):
                 yield event
             return
-        events: List[Dict[str, Any]] = []
-        async for event in self._real_model().stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose):
-            events.append(event.model_dump(mode="json"))
+        real = self._real_model().stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose)
+        # aclosing: a consumer closing this stream must reach the recorder at once, not when it is collected.
+        async with contextlib.aclosing(self._record_stream(request, real)) as events:
+            async for event in events:
+                yield event
+
+    async def _replay_stream(
+        self, request: _Request, entry: _Entry, answer: Dict[str, Any], kinds: Dict[str, Type[BaseModel]], done_type: type
+    ) -> AsyncIterator[Any]:
+        """The recorded events of a stream. A recording of a stream that was stopped (see `_record_stream`) gives the
+        events the consumer got and then raises LLMReplayStoppedError when asked for more: a consumer that stopped
+        there before stops there again, and one that reads on is told so, never given a finish that did not happen."""
+        for raw in self._decode(request, entry, answer["events"]):
+            event = kinds[raw["type"]].model_validate(raw)
+            if isinstance(event, done_type):
+                record_usage(event.usage)
             yield event
-        self._store(request, {"events": self._encode(request, events)})
+        stopped = answer.get("stopped")
+        if stopped is not None:
+            # What the original reported before it was stopped: a call that reported nothing is billed as a call that
+            # was cut off (billing.py), the same as it was then.
+            if stopped.get("partial_usage"):
+                note_partial_usage(LLMUsage.model_validate(stopped["partial_usage"]))
+            raise LLMReplayStoppedError(
+                f"The recording of {request.describe()} was stopped after {stopped['after_events']} events (last: {stopped.get('last_event')})"
+            )
+
+    async def _record_stream(self, request: _Request, real: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        """Pass the real model's stream through and keep it. A stream that ends is kept as a finished one. A stream its
+        consumer stops (a closed generator, a cancelled task: the tutor stopping on a leak, a browser that went away, a
+        voice turn the student cut in on) is kept with a `stopped` marker holding where it stopped and the usage the
+        model had reported by then, so replay does not turn it into a finish."""
+        events: List[Dict[str, Any]] = []
+        capture = _Capture()
+        stream = real.__aiter__()
+        try:
+            while True:
+                capture.outer = current_sink()
+                with billing_sink(capture):
+                    try:
+                        event = await stream.__anext__()
+                    except StopAsyncIteration:
+                        break
+                events.append(event.model_dump(mode="json"))
+                yield event
+            self._store(request, {"events": self._encode(request, events)})
+        except (asyncio.CancelledError, GeneratorExit):
+            seen = capture.seen
+            marker = {
+                "after_events": len(events),
+                "last_event": events[-1]["type"] if events else None,
+                "partial_usage": seen.model_dump() if seen is not None else None,
+            }
+            self._store(request, {"events": self._encode(request, events), "stopped": marker})
+            raise
+        finally:
+            with contextlib.suppress(Exception):
+                await stream.aclose()  # type: ignore[attr-defined]
+
+
+class _Capture:
+    """A usage sink that remembers what a stream reported and passes it on to the sink that was there."""
+
+    def __init__(self) -> None:
+        self.outer: Optional[Any] = None
+        self.seen: Optional[LLMUsage] = None
+
+    def add(self, usage: LLMUsage) -> None:
+        self.seen = usage
+        if self.outer is not None:
+            self.outer.add(usage)
+
+    def partial(self, usage: LLMUsage) -> None:
+        self.seen = usage
+        if self.outer is not None:
+            self.outer.partial(usage)
+
+
+_CITES = "excerpt"  # a key holding excerpt numbers has this in its name
+_QUOTES = {"quote", "evidence_quote", "student_quote", "cited_text"}
+_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+_EXCERPT_NUMBER_VALUE = re.compile(r'index=\\*"(\d+)\\*"')
+
+
+def _strings(value: Any) -> List[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in _strings(item)]
+    if isinstance(value, list):
+        return [s for item in value for s in _strings(item)]
+    return []
+
+
+def _answer_problem(request: _Request, answer: Any) -> Optional[str]:
+    """Why a recorded answer, filled with this request's values, is not an answer to this request. None when it fits.
+
+    An id the answer names must be in the request; so must every excerpt number it cites; and a quote it gives must be
+    in the text the request holds (with the app's own rule for quotes, concepts/validate.py)."""
+    from app.services.concepts.validate import normalize_for_match, quote_in
+
+    mine = {value.lower() for value in request.values.values()}
+    for found in _UUID.findall(json.dumps(answer, ensure_ascii=False)):
+        if found.lower() not in mine:
+            return f"it names the id {found}, which this request does not have"
+    body = json.loads(request.text)
+    numbers = {int(n) for n in _EXCERPT_NUMBER_VALUE.findall(request.text)}
+    haystack: Optional[str] = None
+
+    def walk(value: Any, key: str) -> Optional[str]:
+        nonlocal haystack
+        if isinstance(value, dict):
+            return next((p for k, v in value.items() if (p := walk(v, k))), None)
+        if isinstance(value, list):
+            if _CITES in key and all(isinstance(n, int) for n in value):
+                missing = [n for n in value if n not in numbers]
+                return f"it cites excerpt {missing[0]}, which this request does not have" if missing else None
+            return next((p for v in value if (p := walk(v, key))), None)
+        if isinstance(value, int) and not isinstance(value, bool) and _CITES in key:
+            return f"it cites excerpt {value}, which this request does not have" if value not in numbers else None
+        if isinstance(value, str) and key in _QUOTES and value.strip():
+            if haystack is None:
+                haystack = normalize_for_match("\n".join(_strings(body)))
+            if not quote_in(value, haystack):
+                return f"it quotes {value[:60]!r}, which is not in this request's text"
+        return None
+
+    return walk(answer, "")
 
 
 def _usages(response: Dict[str, Any]) -> List[LLMUsage]:
     if "usage" in response:
         return [LLMUsage.model_validate(u) for u in response["usage"]]
-    return [LLMUsage.model_validate(e["usage"]) for e in response.get("events", []) if e.get("type") == "done"]
+    found = [LLMUsage.model_validate(e["usage"]) for e in response.get("events", []) if e.get("type") == "done"]
+    partial = (response.get("stopped") or {}).get("partial_usage")
+    return found or ([LLMUsage.model_validate(partial)] if partial else [])
 
 
 def recording_cost(cassette_dir: Path | str, *, since: float = 0.0) -> Dict[str, Any]:
