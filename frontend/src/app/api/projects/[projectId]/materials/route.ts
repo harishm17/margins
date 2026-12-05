@@ -1,7 +1,7 @@
 /**
  * API route for material uploads
- * POST /api/projects/[projectId]/materials?category=lecture_notes&filename=notes.pdf
- * (category: lecture_notes, book_chapters, sample_exams or syllabus)
+ * POST /api/projects/[projectId]/materials?category=lecture_notes&filename=notes.pdf[&id=<uuid>][&position=<n>]
+ * (category: lecture_notes, book_chapters, sample_exams or syllabus; id: the file's id, chosen by the browser)
  *
  * The request body is the file itself (not multipart), so it can be checked and streamed to
  * storage without being held in memory. The size limit (MAX_UPLOAD_MB, default 25) is judged
@@ -10,7 +10,7 @@
 
 import { logServerError } from '@/lib/ops/log'
 import { enforceMutationLimit } from '@/lib/api/rate-limit'
-import { assertQuota, quota, quotaErrorResponse, quotaResponse } from '@/lib/api/quota'
+import { assertQuota, quotaErrorResponse } from '@/lib/api/quota'
 import { Readable } from 'stream'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
@@ -28,6 +28,7 @@ import {
 } from '@/lib/storage/upload-limits'
 import { enqueueValidationJob, TaskEnqueueError } from '@/lib/tasks/dispatch'
 import { z } from 'zod'
+import { Prisma } from '@prisma/client'
 import { roleForCategory } from '@/lib/materials/role'
 import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
@@ -56,6 +57,23 @@ const ALLOWED_MIME_TYPES = new Set([
 ])
 
 const MAX_POSITION = 100_000
+
+/** The id the browser chose for the file (crypto.randomUUID). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** An upload that ended before its file was stored: its row goes, and the promise to remove what was written commits with it. */
+async function dropUnfinishedUpload(materialId: string, path: string, reason: string): Promise<void> {
+  try {
+    const queued = await prisma.$transaction(async (tx) => {
+      await tx.material.deleteMany({ where: { id: materialId, validationStatus: 'uploading' } })
+      return queueFileDeletions(tx, [path], reason)
+    })
+    await deleteQueuedFilesNow(queued)
+  } catch (error) {
+    // The AI service's reaper removes an upload row left this way (job_reaper.py, stale uploads).
+    logServerError('Could not remove an unfinished upload', error)
+  }
+}
 
 /** The `position` query value as a whole number from 0 to MAX_POSITION; anything else (absent, negative, text) is 0. */
 function parsedPosition(value: string | null): number {
@@ -139,19 +157,49 @@ export async function POST(
     if (!request.body) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
-    // Refuse before the upload is read when the course or the account is full; the insert below checks again under the lock.
-    const full = await prisma.$transaction(async (tx) =>
-      (await quota(tx, session.user, 'files', { projectId })) ?? (await quota(tx, session.user, 'storage', { bytes: lengthCheck.length ?? 0 }))
-    )
-    if (full) return quotaResponse(full)
-
-    // 5. Stream the body to storage, checking the size and the file signature on the way.
-    // Storage is written first so a failed upload leaves no orphaned database record.
+    // 5. The file's row first, before any of the body is read, so the course knows a file is on its way from the moment the
+    // student starts sending it: its counts include it, and topics are not planned without it (a plan made before a slow
+    // upload landed was made again when it did, replacing the list the student was checking). The browser picks the id, so
+    // its own row with the upload's progress and the server's row are known to be one file. The quotas are checked under
+    // the lock as the row goes in, with the size the request states (Content-Length, which the stream is held to).
+    const requestedId = query.get('id')
+    if (requestedId !== null && !UUID.test(requestedId)) {
+      return NextResponse.json({ error: 'Invalid upload id' }, { status: 400 })
+    }
     const { randomUUID } = await import('crypto')
-    const materialId = randomUUID()
+    const materialId = requestedId ?? randomUUID()
     const gcsPath = generateMaterialPath(session.user.id, projectId, materialId, filename)
-    const limiter = createSizeLimiter(maxBytes, lengthCheck.length)
+    const declaredBytes = lengthCheck.length
+    try {
+      await prisma.$transaction(async (tx) => {
+        await assertQuota(tx, session.user, 'files', { projectId })
+        await assertQuota(tx, session.user, 'storage', { bytes: declaredBytes })
+        await tx.material.create({
+          data: {
+            id: materialId,
+            projectId,
+            category: validation.data.category,
+            // Past exams and syllabi are known now; the validator sets the role of everything else.
+            role: roleForCategory(validation.data.category),
+            filename,
+            uploadPosition: position,
+            sizeBytes: BigInt(declaredBytes),
+            validationStatus: 'uploading',
+            gcsPath,
+            metadata: { mimeType: mimeType || null, extension },
+          },
+        })
+      })
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return NextResponse.json({ error: 'This upload has already started.' }, { status: 409 })
+      }
+      throw error
+    }
 
+    // 6. Stream the body to storage, checking the size and the file signature on the way. However it ends short of a
+    // stored file (refused, cut off, the student cancelled), the row goes, with whatever part of the file was written.
+    const limiter = createSizeLimiter(maxBytes, lengthCheck.length)
     let storedPath: string
     try {
       storedPath = await uploadStream(
@@ -161,6 +209,7 @@ export async function POST(
         [createSignatureCheck(extension), limiter.stream]
       )
     } catch (error) {
+      await dropUnfinishedUpload(materialId, gcsPath, 'upload_unfinished')
       if (error instanceof UploadTooLargeError) {
         return NextResponse.json({ error: error.message }, { status: 413 })
       }
@@ -172,34 +221,20 @@ export async function POST(
       }
       throw error
     }
-    const fileSize = limiter.bytesSeen()
 
-    // 8. The material and its validation job, together, only after the upload succeeded. If they
-    // can't be written (the course or the account was deleted meanwhile, or anything else), the
-    // stored file is deleted too, so nothing is left that no row points at.
-    const { material, job } = await recordStoredFile(storedPath, () =>
+    // 7. The file is stored: the row becomes a file to read, with its validation job, together. The row may be gone (the
+    // student removed it while it uploaded, or the course or account was deleted); then the stored file is deleted too, so
+    // nothing is left that no row points at.
+    const finished = await recordStoredFile(storedPath, () =>
       prisma.$transaction(async (tx) => {
-        await assertQuota(tx, session.user, 'files', { projectId })
-        await assertQuota(tx, session.user, 'storage', { bytes: fileSize })
-        const material = await tx.material.create({
-          data: {
-            id: materialId,
-            projectId,
-            category: validation.data.category,
-            // Past exams and syllabi are known now; the validator sets the role of everything else.
-            role: roleForCategory(validation.data.category),
-            filename,
-            uploadPosition: position,
-            sizeBytes: BigInt(fileSize),
-            validationStatus: 'pending',
-            gcsPath: storedPath,
-            metadata: {
-              mimeType: mimeType || null,
-              extension,
-            },
-          },
+        const updated = await tx.material.updateMany({
+          where: { id: materialId, projectId, validationStatus: 'uploading' },
+          // uploadedAt is when the file arrived, as before rows were written first: file order and the reading time shown
+          // count from it. While uploading it held the start, which is what the reaper's stale-upload check reads.
+          data: { validationStatus: 'pending', gcsPath: storedPath, sizeBytes: BigInt(limiter.bytesSeen()), uploadedAt: new Date() },
         })
-
+        if (updated.count === 0) return null
+        const material = await tx.material.findUniqueOrThrow({ where: { id: materialId } })
         const job = await tx.processingJob.create({
           data: {
             userId: session.user.id,
@@ -214,8 +249,13 @@ export async function POST(
         return { material, job }
       })
     )
+    if (!finished) {
+      await deleteQueuedFilesNow(await prisma.$transaction((tx) => queueFileDeletions(tx, [storedPath], 'upload_removed')))
+      return NextResponse.json({ error: 'The file was removed while it uploaded.' }, { status: 409 })
+    }
+    const { material, job } = finished
 
-    // 10. Enqueue validation task
+    // 8. Enqueue validation task
     try {
       await enqueueValidationJob(job.id, material.id)
     } catch (enqueueError) {
@@ -247,7 +287,7 @@ export async function POST(
       )
     }
 
-    // 11. Return response
+    // 9. Return response
     return NextResponse.json({
       material: {
         id: material.id,

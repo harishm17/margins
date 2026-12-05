@@ -55,7 +55,7 @@ export function deriveExamStyleState(files: ExamStyleFile[], jobs: ExamStyleJob[
   if (files.length === 0) return { ...base, kind: 'none' }
   if (files.some((file) => file.hasProfile)) return { ...base, kind: 'ready' }
   const busy = files.some(
-    (file) => file.validationStatus === 'pending' || ACTIVE.includes(latest.get(file.id)?.status ?? '')
+    (file) => ['uploading', 'pending'].includes(file.validationStatus) || ACTIVE.includes(latest.get(file.id)?.status ?? '')
   )
   if (busy) return { ...base, kind: 'analysing' }
   if (failedFiles.length > 0) {

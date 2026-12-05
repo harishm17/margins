@@ -331,6 +331,8 @@ export const getNavIndex = cache(async (userId: string, timeZone = 'UTC'): Promi
         select: { id: true, title: true, weekLabel: true, orderIndex: true },
       },
       materials: {
+        // Search opens a file; one still uploading has nothing to open yet.
+        where: { validationStatus: { not: 'uploading' } },
         orderBy: [...FILE_ORDER_NEWEST_FIRST],
         select: { id: true, filename: true },
       },

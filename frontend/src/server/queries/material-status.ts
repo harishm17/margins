@@ -1,17 +1,12 @@
 import { prisma } from '@/lib/db/prisma'
 import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/active-jobs'
-
-/**
- * How far a file is: the one definition the Materials page rows and the sidebar's setup step both read. A file is being read
- * while it has an active job (or finished validating and its reading has not started), unusable if validation refused it,
- * and failed if its jobs failed.
- */
-export type MaterialStatus = 'processing' | 'ready' | 'unusable' | 'failed'
+import { materialInProgress, type MaterialStatus } from '@/lib/materials/status'
 
 /** `jobs` are the file's validate/chunk jobs, newest first. */
 export function materialStatusOf(validationStatus: string, jobs: { status: string }[]): MaterialStatus {
   const active = jobs.find((job) => ACTIVE_JOB_STATUSES.includes(job.status))
   const latest = jobs[0]
+  if (validationStatus === 'uploading') return 'uploading'
   if (validationStatus === 'invalid') return 'unusable'
   if (active) return 'processing'
   if (validationStatus === 'pending') return latest?.status === 'completed' ? 'processing' : 'failed'
@@ -47,6 +42,6 @@ export async function materialCounts(userId: string, courseId: string): Promise<
   const statuses = materials.map((material) => materialStatusOf(material.validationStatus, byMaterial.get(material.id) ?? []))
   return {
     readyCount: statuses.filter((status) => status === 'ready').length,
-    processingCount: statuses.filter((status) => status === 'processing').length,
+    processingCount: statuses.filter(materialInProgress).length,
   }
 }
