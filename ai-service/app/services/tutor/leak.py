@@ -298,6 +298,21 @@ async def judge_leak(
     brought): the judge works from the problem and the `passages` of their files. With
     `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
     confirm move), and a new case with new numbers is not read as a worked example."""
+    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
+    with llm_slot("leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply)):
+        return await LLMFactory.get_provider().generate_structured(
+            messages,
+            LeakVerdict,
+            max_tokens=output_cap("leak_judge"),
+            purpose="router",
+        )
+
+
+def judge_messages(
+    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, transfer_question: bool
+) -> List[LLMMessage]:
+    """The request that asks the judge whether `reply` gives the answer away (one function, so the contract test builds
+    the same one)."""
     own_note = OWN_ANSWER_NOTE_NO_KEY if no_key else OWN_ANSWER_NOTE
     # The one untrusted-text rule (llm/untrusted.py) rather than an `&lt;` escape, which turned `x<3` in an answer into
     # text the judge could not match.
@@ -318,13 +333,7 @@ async def judge_leak(
         + block("tutor_reply", reply)
         + f"{JUDGE_INSTRUCTIONS_NO_KEY if no_key else JUDGE_INSTRUCTIONS}"
     )
-    with llm_slot("leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply)):
-        return await LLMFactory.get_provider().generate_structured(
-            [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)],
-            LeakVerdict,
-            max_tokens=output_cap("leak_judge"),
-            purpose="router",
-        )
+    return [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)]
 
 
 def reuses_problem_numbers(reply: str, problem: str, extra_text: str = "") -> List[float]:

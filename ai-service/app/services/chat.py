@@ -449,9 +449,11 @@ async def route_turn(
     return route.model_copy(update={"usage": usage_total(calls)})
 
 
-async def _route_turn(
+def router_messages(
     question: str, history: Sequence[LLMMessage], names: List[str], reviewed: Optional[ReviewedItem] = None
-) -> RouteResult:
+) -> List[LLMMessage]:
+    """The request that asks what the student's message is for (one function, so the contract test builds the same
+    one)."""
     turns = "\n".join(
         f"{'student' if turn.role == 'user' else 'assistant'}: {turn.content.strip()[:ROUTER_TURN_CHARS]}"
         for turn in list(history)[-ROUTER_TURNS:]
@@ -467,11 +469,17 @@ async def _route_turn(
     parts.append(ROUTER_INSTRUCTIONS)
     if reviewed is not None:
         parts.append(ROUTER_REVIEWED_INSTRUCTIONS)
+    return [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))]
+
+
+async def _route_turn(
+    question: str, history: Sequence[LLMMessage], names: List[str], reviewed: Optional[ReviewedItem] = None
+) -> RouteResult:
     try:
         with llm_slot("ask_route", turn=len(history), said=digest(question)):
             decision = await asyncio.wait_for(
                 LLMFactory.get_provider().generate_structured(
-                    [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))],
+                    router_messages(question, history, names, reviewed),
                     RouteDecision,
                     max_tokens=output_cap("ask_router"),
                     purpose="router",
@@ -980,6 +988,37 @@ def _fallback_events(route: RouteResult, usage: Dict[str, Any], retrieved: int) 
     ]
 
 
+def asked_text(question: str, route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem] = None) -> str:
+    """The user message of an answer: the student's words, then the turn's situation (lookup and logistics have one too)."""
+    if route is None:
+        return question
+    return f"{untrusted.tag('student_message', question)}\n\n{situation_for(route, tutor, reviewed)}"
+
+
+def leak_notice(leak: Optional[str]) -> str:
+    """What a written-again reply is told about why the first was held back; nothing on the first attempt."""
+    if not leak:
+        return ""
+    return (
+        f"\n\n<leak_notice>\nYour previous reply was held back because it {untrusted.neutralise(leak)}. "
+        "Write the reply again for the same situation without that.\n</leak_notice>"
+    )
+
+
+def answer_request(asked: str, history: List[LLMMessage], chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The request of a cited answer (one function, so the contract test builds the same one). The system prompt is
+    fixed, so every turn after the first reads it from the cache (R8)."""
+    return dict(
+        system=FROZEN_SYSTEM_PROMPT,
+        history=history,
+        question=asked,
+        excerpts=[to_excerpt(chunk) for chunk in chunks],
+        max_tokens=settings.CHAT_MAX_TOKENS,
+        purpose="chat",
+        cache_system=True,
+    )
+
+
 async def _judged_answer(
     provider: LLMProvider,
     chunks: List[Dict[str, Any]],
@@ -997,29 +1036,15 @@ async def _judged_answer(
     proxy in between see that the answer is coming."""
     usage: Dict[str, Any] = {}
     leak: Optional[str] = None
-    excerpts = [to_excerpt(chunk) for chunk in chunks]
     for attempt in (1, 2):
-        notice = (
-            f"\n\n<leak_notice>\nYour previous reply was held back because it {untrusted.neutralise(leak)}. "
-            "Write the reply again for the same situation without that.\n</leak_notice>"
-            if leak
-            else ""
-        )
+        notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
         with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=attempt):
             events = [
                 event
                 async for event in translate_answer(
-                    provider.stream_cited_answer(
-                        # The system stays byte-identical across the attempts; the notice rides in the user turn.
-                        system=FROZEN_SYSTEM_PROMPT,
-                        history=history,
-                        question=asked + notice,
-                        excerpts=excerpts,
-                        max_tokens=settings.CHAT_MAX_TOKENS,
-                        purpose="chat",
-                        cache_system=True,
-                    ),
+                    # The system stays byte-identical across the attempts; the notice rides in the user turn.
+                    provider.stream_cited_answer(**answer_request(asked + notice, history, chunks)),
                     chunks,
                     # These replies carry no card; a block the model adds anyway is cut out of the text.
                     hold_check=True,
@@ -1098,9 +1123,7 @@ async def _stream_answer(
     chunks = sorted(chunks, key=course_place)
     tutoring = is_tutoring(route)
     # The student's words, then the turn's situation: lookup and logistics have one too.
-    asked = question
-    if route is not None:
-        asked = f"{untrusted.tag('student_message', question)}\n\n{situation_for(route, tutor, reviewed)}"
+    asked = asked_text(question, route, tutor, reviewed)
     try:
         if route is not None and is_judged(route, question, history):
             async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
@@ -1108,16 +1131,7 @@ async def _stream_answer(
             return
         with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=1):
             async for event in translate_answer(
-                provider.stream_cited_answer(
-                    system=FROZEN_SYSTEM_PROMPT,
-                    history=history,
-                    question=asked,
-                    excerpts=[to_excerpt(chunk) for chunk in chunks],
-                    max_tokens=settings.CHAT_MAX_TOKENS,
-                    purpose="chat",
-                    # The system prompt is fixed, so every turn after the first reads it from the cache (R8).
-                    cache_system=True,
-                ),
+                provider.stream_cited_answer(**answer_request(asked, history, chunks)),
                 chunks,
                 hold_check=tutoring,
                 keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),

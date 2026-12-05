@@ -268,10 +268,9 @@ class ExamGrader:
         shown = f"{question.get('correct_answer')} {unit}".strip() if unit else question.get('correct_answer')
         return self._result(question, is_correct, shown)
 
-    async def _grade_short_answer(
-        self, question: Dict, student_answer: str, student_thinking: Optional[str] = None
-    ) -> Dict:
-        """Grade a short answer question with Claude."""
+    @staticmethod
+    def short_answer_messages(question: Dict, student_answer: str, student_thinking: Optional[str] = None) -> List[LLMMessage]:
+        """The request that grades one short answer (one function, so the contract test builds the same one)."""
         sample_answer = question.get('sample_answer', '')
         key_points = question.get('key_points', [])
         max_points = question.get('points', 3)
@@ -310,10 +309,19 @@ Feedback: 2-3 sentences on what was good and what was missing.
 Key point checks: one entry for each key point above, in the same order, saying whether the answer meets it, partly meets it, or misses it. The points you award should agree with these checks.
 If the answer states a specific wrong idea, give it in misconception as the idea itself; a gap or a slip is not a misconception."""
 
-        messages = [
+        return [
             LLMMessage(role="system", content=GRADER_SYSTEM_PROMPT),
             LLMMessage(role="user", content=prompt),
         ]
+
+    async def _grade_short_answer(
+        self, question: Dict, student_answer: str, student_thinking: Optional[str] = None
+    ) -> Dict:
+        """Grade a short answer question with Claude."""
+        messages = self.short_answer_messages(question, student_answer, student_thinking)
+        key_points = question.get('key_points', [])
+        max_points = question.get('points', 3)
+        concept_ids = [c for c in (question.get('concept_ids') or []) if isinstance(c, str) and c]
 
         try:
             with llm_slot("grade_short_answer", question=digest(question["question_text"]), said=digest(student_answer, student_thinking or "")):

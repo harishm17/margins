@@ -28,7 +28,7 @@ from app.services.content_generator.quiz import APPLICATION_RULES, DIFFICULTY_GU
 from app.services.content_generator.refill import refill_figures, refill_wanted
 from app.services.content_generator.support_check import check_support
 from app.services.exam_style import project_style_profile, style_guidance
-from app.services.llm.base import LLMError, LLMOutputError
+from app.services.llm.base import LLMError, LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2, content_rng
 from app.services.llm.caps import output_cap
@@ -212,6 +212,40 @@ class ExamGenerator:
         )
         return [dict(topic) for topic in topics]
 
+    @staticmethod
+    def exam_questions_messages(
+        topic: Dict,
+        chunks: List[Dict],
+        asked: Dict[str, int],
+        difficulty: str,
+        style: str,
+        concepts: List[Dict],
+        neighbours: List[Dict],
+        existing: str,
+        avoid: str,
+        course_map: str,
+    ) -> List[LLMMessage]:
+        """The request for the exam questions of one topic: `asked` is how many of each type (one function, so the
+        contract test builds the same one)."""
+        guidance = DIFFICULTY_GUIDANCE.get(difficulty, DIFFICULTY_GUIDANCE['medium'])
+        style_block = f"{style}\n" if style else ""
+        # The reason is given without the pipeline's words ("spares", "a check"), which the model cannot act on.
+        stand_alone = (
+            "Each question must stand on its own and refer to no other question, because not every question written here "
+            "ends up in the exam."
+        )
+        requested = sum(asked.values())
+        mix = ", ".join(f"{n} {q_type}" for q_type, n in asked.items())
+        instructions = f"""Write {requested} exam questions on "{name_in_instructions(topic['name'])}" from the excerpts above, for a timed practice exam.
+
+Use exactly this mix: {mix}. {stand_alone}
+Difficulty: {difficulty}. {guidance}
+
+{APPLICATION_RULES}
+{existing}{avoid}{format_concept_block(concepts, neighbours)}
+{style_block}{QUESTION_FORMAT_RULES}"""
+        return content_messages(topic['name'], topic.get('description') or '', chunks, instructions, course_map=course_map)
+
     async def _generate_topic_questions(
         self,
         topic: Dict,
@@ -230,33 +264,15 @@ class ExamGenerator:
 
         concepts = await fetch_concepts(topic["id"])
         neighbours = await fetch_confusable_neighbours(topic["id"])
-        guidance = DIFFICULTY_GUIDANCE.get(difficulty, DIFFICULTY_GUIDANCE['medium'])
-        style_block = f"{style}\n" if style else ""
         existing = do_not_reuse_block(await existing_content_digest(topic["id"]))
-        # The reason is given without the pipeline's words ("spares", "a check"), which the model cannot act on.
-        stand_alone = (
-            "Each question must stand on its own and refer to no other question, because not every question written here "
-            "ends up in the exam."
-        )
 
         async def ask(asked: Dict[str, int], avoid: str = "") -> tuple[List[Dict], int]:
             """One model call for `asked` questions (the quota plus spares), the support check over them, and the
             questions it keeps."""
-            requested = sum(asked.values())
             mix = ", ".join(f"{n} {q_type}" for q_type, n in asked.items())
-            instructions = f"""Write {requested} exam questions on "{name_in_instructions(topic['name'])}" from the excerpts above, for a timed practice exam.
-
-Use exactly this mix: {mix}. {stand_alone}
-Difficulty: {difficulty}. {guidance}
-
-{APPLICATION_RULES}
-{existing}{avoid}{format_concept_block(concepts, neighbours)}
-{style_block}{QUESTION_FORMAT_RULES}"""
-
             with llm_slot("exam_questions", topic=topic["name"], mix=mix, attempt=2 if avoid else 1):
                 result = await self.llm.generate_structured(
-                    content_messages(topic['name'], topic.get('description') or '', chunks, instructions,
-                                     course_map=context.course_map),
+                    self.exam_questions_messages(topic, chunks, asked, difficulty, style, concepts, neighbours, existing, avoid, context.course_map),
                     QuestionSetV2,
                     max_tokens=output_cap("exam_questions"),
                     purpose="exam_questions",

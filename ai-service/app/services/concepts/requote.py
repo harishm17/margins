@@ -104,6 +104,16 @@ async def estimate_prompt_tokens(topic_id: str) -> int:
     return len(text) // 4
 
 
+def requote_messages(topic: Dict[str, Any], chunks: List[Dict[str, Any]], course_map: str, concepts: List[Dict[str, Any]]) -> List[LLMMessage]:
+    """The request that asks for quotes for concepts that have none (one function, so the contract test builds the same
+    one)."""
+    return [
+        LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
+        LLMMessage(role="user", content=format_excerpts(topic, chunks, course_map, v2=False)),
+        LLMMessage(role="user", content=format_concepts(concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
+    ]
+
+
 async def propose_quotes(topic_id: str) -> RequotePlan:
     """Ask the model for quotes for the topic's claimless concepts and validate them. Makes at most one model call, and
     none when there is nothing to do or no source to quote. Raises LLM errors as the extraction does."""
@@ -125,11 +135,7 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
 
     with llm_slot("requote_concepts", topic=context.topic["name"], concepts=set_digest(concept["name"] for concept in plan.concepts)):
         raw = await LLMFactory.get_provider().generate_structured(
-            [
-                LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
-                LLMMessage(role="user", content=format_excerpts(context.topic, chunks, context.course_map, v2=False)),
-                LLMMessage(role="user", content=format_concepts(plan.concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
-            ],
+            requote_messages(context.topic, chunks, context.course_map, plan.concepts),
             ConceptRequote,
             max_tokens=16000,
             purpose="requote_concepts",
