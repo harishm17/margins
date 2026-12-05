@@ -1,4 +1,5 @@
-# Multi-stage build for the Python AI service
+# Multi-stage build for the Python AI service. Built from the repository root (`docker build -f ai-service/Dockerfile .`):
+# Railway builds every service from the root so every push to main deploys all of them (docs/deployment/RAILWAY.md).
 
 # Stage 1: install the locked dependencies with uv
 FROM python:3.14-slim AS builder
@@ -11,7 +12,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never
 
-COPY pyproject.toml uv.lock ./
+COPY ai-service/pyproject.toml ai-service/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 # Bake the local embedding model into the image so cold starts never download it.
@@ -49,7 +50,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     HF_HUB_OFFLINE=1
 
 # Copy application code last, owned by root and read-only to the app user
-COPY . .
+COPY ai-service/ .
 RUN chmod 755 start.sh
 
 USER app

@@ -31,13 +31,18 @@ export default defineRailway(() => {
   // service already has, so the old folder patterns stayed in force after PR 104. `**` (the catch-all in Railway's
   // own watch-path examples), not `/**`: with `/**` Railway skipped PR 105's merge as "No changes to watched files".
   const EVERY_FILE = ["**"];
+  // Every service builds from the repository root, its Dockerfile named by path. A service with a root directory is
+  // only deployed by pushes that change that folder, whatever its watch paths say: with `**` and root directories,
+  // PR 107's merge (ai-service only) deployed ai and skipped web and backup as "No changes to watched files". The
+  // root is stated, not left out, for the same reason as the watch paths.
+  const REPO_ROOT = "/";
   // The prompt areas on the audited (v2) prompts. Empty: ingest and voice are the areas left to switch, and they
   // stay on v1 until theirs pass. Both services get the same value so their `prompts_v2 areas=` start lines match.
   const PROMPTS_V2 = "";
   const AUTO_DEPLOY_FROM_GITHUB = true;
-  const fromGithub = (rootDirectory: string) =>
+  const fromGithub = () =>
     AUTO_DEPLOY_FROM_GITHUB
-      ? { source: github("harishm17/margins", { branch: "main", rootDirectory, checkSuites: true }) }
+      ? { source: github("harishm17/margins", { branch: "main", rootDirectory: REPO_ROOT, checkSuites: true }) }
       : {};
   // Public site address (custom domain on the web service; www redirects here).
   const SITE_URL = "https://studymargins.com";
@@ -45,8 +50,8 @@ export default defineRailway(() => {
   const aiServiceUrl = "http://${{ai.RAILWAY_PRIVATE_DOMAIN}}:8000";
 
   const ai = service("ai", {
-    ...fromGithub("ai-service"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
+    ...fromGithub(),
+    build: { builder: "DOCKERFILE", dockerfilePath: "ai-service/Dockerfile", watchPatterns: EVERY_FILE },
     // /health stays 503 until the web app's deploy has applied the migration this code needs (app/db/schema_version.py).
     // Both services deploy on the same push and the web build plus `prisma migrate deploy` takes several minutes, so
     // the wait is longer than that.
@@ -83,8 +88,8 @@ export default defineRailway(() => {
   });
 
   const web = service("web", {
-    ...fromGithub("frontend"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
+    ...fromGithub(),
+    build: { builder: "DOCKERFILE", dockerfilePath: "frontend/Dockerfile", watchPatterns: EVERY_FILE },
     // Apply database migrations before the new version takes traffic.
     preDeploy: ["prisma migrate deploy"],
     healthcheck: "/login",
@@ -119,8 +124,8 @@ export default defineRailway(() => {
   // Nightly encrypted backup of the database and the uploads bucket to Cloudflare R2 (backup/backup.sh; restore and
   // drill in docs/deployment/RESTORE.md). 10:30 UTC is 2:30 or 3:30 at night in California.
   const backup = service("backup", {
-    ...fromGithub("backup"),
-    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile", watchPatterns: EVERY_FILE },
+    ...fromGithub(),
+    build: { builder: "DOCKERFILE", dockerfilePath: "backup/Dockerfile", watchPatterns: EVERY_FILE },
     deploy: { cronSchedule: "30 10 * * *", restartPolicyType: "NEVER" },
     replicas: { "us-west2": 1 },
     env: {

@@ -31,8 +31,8 @@ services:
   # pre-deploy step.
   migrate:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: margins-migrate
     entrypoint: ["prisma", "migrate", "deploy"]
     environment:
@@ -47,8 +47,8 @@ services:
   # Next.js frontend service
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
     container_name: margins-frontend
     # Local docker volume writes for uploaded files require write access on /data/uploads.
     # Run frontend as root in compose to avoid EACCES on named volumes across host setups.
@@ -88,8 +88,8 @@ services:
   # Python AI service
   ai-service:
     build:
-      context: ./ai-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: ai-service/Dockerfile
     container_name: margins-ai
     ports:
       - "8000:8000"

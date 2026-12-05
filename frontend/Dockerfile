@@ -1,11 +1,12 @@
-# Standard Multi-stage build for Next.js frontend
+# Multi-stage build for the Next.js app. Built from the repository root (`docker build -f frontend/Dockerfile .`):
+# Railway builds every service from the root so every push to main deploys all of them (docs/deployment/RAILWAY.md).
 
 # Stage 1: Dependencies
 FROM node:24-slim AS deps
 WORKDIR /app
 
 # Copy package files
-COPY package.json package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json ./
 
 # Install dependencies (Standard version)
 RUN npm ci
@@ -21,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -
 COPY --from=deps /app/node_modules ./node_modules
 
 # Copy source code
-COPY . .
+COPY frontend/ .
 
 # Generate Prisma Client
 RUN npx prisma generate
@@ -42,7 +43,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 # Prisma CLI for `prisma migrate deploy` (Railway runs it as the pre-deploy command). The
 # standalone build has only the client, so install the CLI at the locked version on its own.
-COPY package-lock.json /tmp/package-lock.json
+COPY frontend/package-lock.json /tmp/package-lock.json
 RUN mkdir -p /opt/prisma && cd /opt/prisma \
     && npm install --no-save --no-audit --no-fund \
        "prisma@$(node -p "require('/tmp/package-lock.json').packages['node_modules/prisma'].version")" \
