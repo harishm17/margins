@@ -130,7 +130,19 @@ def _delete_s3(bucket_name: str, key: str) -> None:
             client.delete_object(Bucket=bucket_name, Key=item["Key"])
 
 
+def to_stored_path(path: str) -> str:
+    """The stored-path form (`s3://bucket/key` or `local://key`) of a path. A path that already has a scheme is returned
+    as it is; a bare key (`user/course/materials/id/name`, which an upload row held while its file was still arriving, in
+    the versions that wrote the row first) goes where new uploads go: the bucket when S3_BUCKET is set, else local disk.
+    The web app's `storedPath` (lib/storage/files.ts) does the same."""
+    if path.startswith(("s3://", LOCAL_PREFIX, LEGACY_LOCAL_PREFIX)):
+        return path
+    bucket = settings.S3_BUCKET.strip()
+    return f"s3://{bucket}/{path}" if bucket else f"{LOCAL_PREFIX}{path}"
+
+
 def _delete_stored(storage_path: str) -> None:
+    storage_path = to_stored_path(storage_path)
     if storage_path.startswith("s3://"):
         parts = storage_path[5:].split("/", 1)
         if len(parts) != 2 or not parts[0] or not parts[1]:

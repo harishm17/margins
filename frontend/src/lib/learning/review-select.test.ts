@@ -152,7 +152,9 @@ test('reports concepts with no fresh item as missing grouped by topic, mode and 
     item('have-e', ['e'], { topicId: 'tb', difficulty: 'easy' }),
     item('wrong-mode-a', ['a'], { mode: 'composition', topicId: 'ta' }),
   ]
-  const { items, missing } = select(dueList, bank)
+  const { items, missing, unwritten } = select(dueList, bank)
+  // Only the ideas with no question at all are to be written; an idea asked for an easier opener is in `missing` too, but not here.
+  assert.deepEqual([...unwritten].sort(), ['a', 'b', 'c', 'd'])
   assert.deepEqual(items.map((i) => i.itemKey), ['have-e'])
   const sorted = missing
     .map((m) => ({ ...m, conceptIds: [...m.conceptIds].sort() }))

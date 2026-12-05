@@ -238,7 +238,9 @@ async def remove_stale_uploads() -> int:
 
     The web app writes a material's row, as `uploading`, before it reads the file, so the course counts the file and
     the planner waits for it (`_start_topic_extraction`). A request that ends in an error removes its own row; this
-    removes the rows no request is left to finish. The courses they held back are planned by `plan_settled_courses`.
+    removes the rows no request is left to finish: a streaming upload touches `uploaded_at` every 30 seconds, so a row
+    untouched for UPLOAD_STALE_SECONDS has no request left. The queued path is the row's stored path; a bare key from
+    an older row is made into one by the deletion worker (`storage.to_stored_path`). The courses they held back are planned by `plan_settled_courses`.
     """
     removed = await execute_query(
         f"""
@@ -270,7 +272,7 @@ async def plan_settled_courses() -> int:
     from app.api.routes.jobs import _start_topic_extraction
 
     courses = await execute_query(
-        """
+        f"""
         SELECT p.id AS project_id, p.user_id
         FROM projects p
         WHERE EXISTS (
@@ -280,6 +282,20 @@ async def plan_settled_courses() -> int:
           AND NOT EXISTS (SELECT 1 FROM topics t WHERE t.project_id = p.id)
           AND NOT EXISTS (
                 SELECT 1 FROM processing_jobs j WHERE j.project_id = p.id AND j.job_type = 'extract_topics'
+            )
+          -- Only a course something settled in lately: materials have no updated_at, so the latest change is a file
+          -- that arrived or was validated, or a job that ended, inside the window. Without this the first run after
+          -- a deploy would plan (and spend model calls on) every old course that never had a plan.
+          AND (
+                EXISTS (
+                    SELECT 1 FROM materials m
+                    WHERE m.project_id = p.id
+                      AND GREATEST(m.uploaded_at, COALESCE(m.validated_at, m.uploaded_at)) > {UTC_NOW} - make_interval(secs => $1::float8)
+                )
+                OR EXISTS (
+                    SELECT 1 FROM processing_jobs j
+                    WHERE j.project_id = p.id AND j.completed_at > {UTC_NOW} - make_interval(secs => $1::float8)
+                )
             )
           AND NOT EXISTS (
                 SELECT 1 FROM materials m
@@ -292,11 +308,18 @@ async def plan_settled_courses() -> int:
                   AND j.status IN ('pending', 'processing')
             )
         LIMIT 20
-        """
+        """,
+        settings.PLAN_SWEEP_WINDOW_SECONDS,
     )
+    started = 0
     for course in courses:
-        await _start_topic_extraction(course["project_id"], course["user_id"])
-    return len(courses)
+        # One course failing to start must not hold back the courses after it on every run.
+        try:
+            await _start_topic_extraction(course["project_id"], course["user_id"])
+            started += 1
+        except Exception:
+            logger.exception("Could not start the plan of course %s", course["project_id"])
+    return started
 
 
 async def reaper_loop() -> None:

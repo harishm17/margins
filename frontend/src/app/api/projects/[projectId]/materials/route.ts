@@ -15,7 +15,7 @@ import { Readable } from 'stream'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { requireAuth } from '@/lib/auth/get-session'
-import { uploadStream, generateMaterialPath, recordStoredFile } from '@/lib/storage/files'
+import { uploadStream, generateMaterialPath, recordStoredFile, storedPath } from '@/lib/storage/files'
 import { deleteQueuedFilesNow, queueFileDeletions } from '@/lib/storage/pending-deletions'
 import {
   IncompleteUploadError,
@@ -57,6 +57,12 @@ const ALLOWED_MIME_TYPES = new Set([
 ])
 
 const MAX_POSITION = 100_000
+
+/**
+ * While a file streams in, its row's uploaded_at is touched this often. The AI service's reaper removes an upload row
+ * untouched for UPLOAD_STALE_SECONDS (a few minutes, well above this), which is how a request lost to a restart is found.
+ */
+const HEARTBEAT_MS = Number(process.env.UPLOAD_HEARTBEAT_MS) || 30_000
 
 /** The id the browser chose for the file (crypto.randomUUID). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -168,7 +174,10 @@ export async function POST(
     }
     const { randomUUID } = await import('crypto')
     const materialId = requestedId ?? randomUUID()
-    const gcsPath = generateMaterialPath(session.user.id, projectId, materialId, filename)
+    // The row holds the file's final stored path from the start (what uploadStream returns for this key), so it never
+    // changes and a delete or the reaper queues the real file whenever it happens.
+    const storageKey = generateMaterialPath(session.user.id, projectId, materialId, filename)
+    const gcsPath = storedPath(storageKey)
     const declaredBytes = lengthCheck.length
     try {
       await prisma.$transaction(async (tx) => {
@@ -199,107 +208,119 @@ export async function POST(
 
     // 6. Stream the body to storage, checking the size and the file signature on the way. However it ends short of a
     // stored file (refused, cut off, the student cancelled), the row goes, with whatever part of the file was written.
-    const limiter = createSizeLimiter(maxBytes, lengthCheck.length)
-    let storedPath: string
+    // Everything from here to the end is covered by the finally: whatever throws, the row and what was written go unless
+    // the finish step ran. The heartbeat keeps the row from looking lost to the reaper while bytes are still arriving.
+    let finishRan = false
+    const heartbeat = setInterval(() => {
+      prisma.material
+        .updateMany({ where: { id: materialId, validationStatus: 'uploading' }, data: { uploadedAt: new Date() } })
+        .catch((error) => logServerError('Could not touch an upload row', error))
+    }, HEARTBEAT_MS)
     try {
-      storedPath = await uploadStream(
-        Readable.fromWeb(request.body as import('stream/web').ReadableStream),
-        gcsPath,
-        mimeType,
-        [createSignatureCheck(extension), limiter.stream]
-      )
-    } catch (error) {
-      await dropUnfinishedUpload(materialId, gcsPath, 'upload_unfinished')
-      if (error instanceof UploadTooLargeError) {
-        return NextResponse.json({ error: error.message }, { status: 413 })
+      const limiter = createSizeLimiter(maxBytes, lengthCheck.length)
+      let storedFilePath: string
+      try {
+        storedFilePath = await uploadStream(
+          Readable.fromWeb(request.body as import('stream/web').ReadableStream),
+          storageKey,
+          mimeType,
+          [createSignatureCheck(extension), limiter.stream]
+        )
+      } catch (error) {
+        if (error instanceof UploadTooLargeError) {
+          return NextResponse.json({ error: error.message }, { status: 413 })
+        }
+        if (error instanceof InvalidSignatureError) {
+          return NextResponse.json({ error: error.message }, { status: 400 })
+        }
+        if (error instanceof IncompleteUploadError) {
+          return NextResponse.json({ error: error.message }, { status: 400 })
+        }
+        throw error
       }
-      if (error instanceof InvalidSignatureError) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      if (error instanceof IncompleteUploadError) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      throw error
-    }
 
-    // 7. The file is stored: the row becomes a file to read, with its validation job, together. The row may be gone (the
-    // student removed it while it uploaded, or the course or account was deleted); then the stored file is deleted too, so
-    // nothing is left that no row points at.
-    const finished = await recordStoredFile(storedPath, () =>
-      prisma.$transaction(async (tx) => {
-        const updated = await tx.material.updateMany({
-          where: { id: materialId, projectId, validationStatus: 'uploading' },
-          // uploadedAt is when the file arrived, as before rows were written first: file order and the reading time shown
-          // count from it. While uploading it held the start, which is what the reaper's stale-upload check reads.
-          data: { validationStatus: 'pending', gcsPath: storedPath, sizeBytes: BigInt(limiter.bytesSeen()), uploadedAt: new Date() },
+      // 7. The file is stored: the row becomes a file to read, with its validation job, together. The row may be gone (the
+      // student removed it while it uploaded, or the course or account was deleted); then the stored file is deleted too, so
+      // nothing is left that no row points at.
+      const finished = await recordStoredFile(storedFilePath, () =>
+        prisma.$transaction(async (tx) => {
+          const updated = await tx.material.updateMany({
+            where: { id: materialId, projectId, validationStatus: 'uploading' },
+            // uploadedAt is when the file arrived, as before rows were written first: file order and the reading time shown
+            // count from it. While uploading it held the start, which is what the reaper's stale-upload check reads.
+            data: { validationStatus: 'pending', gcsPath: storedFilePath, sizeBytes: BigInt(limiter.bytesSeen()), uploadedAt: new Date() },
+          })
+          if (updated.count === 0) return null
+          const material = await tx.material.findUniqueOrThrow({ where: { id: materialId } })
+          const job = await tx.processingJob.create({
+            data: {
+              userId: session.user.id,
+              projectId,
+              jobType: 'validate_material',
+              status: 'pending',
+              stage: 'validating',
+              inputData: { materialId: material.id },
+              progressPercent: 0,
+            },
+          })
+          return { material, job }
         })
-        if (updated.count === 0) return null
-        const material = await tx.material.findUniqueOrThrow({ where: { id: materialId } })
-        const job = await tx.processingJob.create({
+      )
+      finishRan = true
+      if (!finished) {
+        await deleteQueuedFilesNow(await prisma.$transaction((tx) => queueFileDeletions(tx, [storedFilePath], 'upload_removed')))
+        return NextResponse.json({ error: 'The file was removed while it uploaded.' }, { status: 409 })
+      }
+      const { material, job } = finished
+
+      // 8. Enqueue validation task
+      try {
+        await enqueueValidationJob(job.id, material.id)
+      } catch (enqueueError) {
+        const retryable = enqueueError instanceof TaskEnqueueError
+          ? enqueueError.retryable
+          : true
+        await prisma.processingJob.update({
+          where: { id: job.id },
           data: {
-            userId: session.user.id,
-            projectId,
-            jobType: 'validate_material',
-            status: 'pending',
-            stage: 'validating',
-            inputData: { materialId: material.id },
-            progressPercent: 0,
+            status: 'failed',
+            errorCode: retryable ? 'ENQUEUE_FAILED' : 'ENQUEUE_PERMANENT',
+            errorMessage: 'Failed to enqueue validation job',
+            retryable,
+            completedAt: new Date(),
           },
         })
-        return { material, job }
-      })
-    )
-    if (!finished) {
-      await deleteQueuedFilesNow(await prisma.$transaction((tx) => queueFileDeletions(tx, [storedPath], 'upload_removed')))
-      return NextResponse.json({ error: 'The file was removed while it uploaded.' }, { status: 409 })
-    }
-    const { material, job } = finished
 
-    // 8. Enqueue validation task
-    try {
-      await enqueueValidationJob(job.id, material.id)
-    } catch (enqueueError) {
-      const retryable = enqueueError instanceof TaskEnqueueError
-        ? enqueueError.retryable
-        : true
-      await prisma.processingJob.update({
-        where: { id: job.id },
-        data: {
-          status: 'failed',
-          errorCode: retryable ? 'ENQUEUE_FAILED' : 'ENQUEUE_PERMANENT',
-          errorMessage: 'Failed to enqueue validation job',
-          retryable,
-          completedAt: new Date(),
+        // Row first, then the file, through the deletion queue: the row delete and the promise to remove the
+        // file commit together, and a failed delete is retried by the AI service's reaper.
+        const queued = await prisma.$transaction(async (tx) => {
+          await tx.material.delete({ where: { id: material.id } })
+          return queueFileDeletions(tx, [storedFilePath], 'upload_enqueue_failed')
+        })
+        await deleteQueuedFilesNow(queued)
+
+        return NextResponse.json(
+          { error: 'Failed to start material validation' },
+          { status: 502 }
+        )
+      }
+      // 9. Return response
+      return NextResponse.json({
+        material: {
+          id: material.id,
+          filename: material.filename,
+          category: material.category,
+          role: material.role,
+          sizeBytes: material.sizeBytes.toString(),
+          validationStatus: material.validationStatus,
+          uploadedAt: material.uploadedAt,
         },
+        jobId: job.id,
       })
-
-      // Row first, then the file, through the deletion queue: the row delete and the promise to remove the
-      // file commit together, and a failed delete is retried by the AI service's reaper.
-      const queued = await prisma.$transaction(async (tx) => {
-        await tx.material.delete({ where: { id: material.id } })
-        return queueFileDeletions(tx, [storedPath], 'upload_enqueue_failed')
-      })
-      await deleteQueuedFilesNow(queued)
-
-      return NextResponse.json(
-        { error: 'Failed to start material validation' },
-        { status: 502 }
-      )
+    } finally {
+      clearInterval(heartbeat)
+      if (!finishRan) await dropUnfinishedUpload(materialId, gcsPath, 'upload_unfinished')
     }
-
-    // 9. Return response
-    return NextResponse.json({
-      material: {
-        id: material.id,
-        filename: material.filename,
-        category: material.category,
-        role: material.role,
-        sizeBytes: material.sizeBytes.toString(),
-        validationStatus: material.validationStatus,
-        uploadedAt: material.uploadedAt,
-      },
-      jobId: job.id,
-    })
   } catch (error) {
     const refused = quotaErrorResponse(error)
     if (refused) return refused

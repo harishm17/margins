@@ -221,8 +221,11 @@ export function selectReviewItems(input: {
   max: number
   /** The student's IANA zone: decides which items were answered "today" and which due day is older. */
   timeZone: string
-}): { items: BankItem[]; missing: MissingItems[]; deferred: BankItem[] } {
+}): { items: BankItem[]; missing: MissingItems[]; deferred: BankItem[]; unwritten: string[] } {
   const { bank, now, max, timeZone } = input
+  // Due concepts with no question to serve at all: their questions must be written. (`missing` also holds easier openers
+  // asked for concepts that do have a question; those only fill the bank.)
+  const unwritten: string[] = []
   const missingByGroup = new Map<string, MissingItems>()
   const addMissing = (topicId: string, mode: Mode, difficulty: Difficulty, conceptId: string) => {
     const groupKey = `${topicId}\u0000${mode}\u0000${difficulty}`
@@ -243,7 +246,10 @@ export function selectReviewItems(input: {
     used += 1
     handled.push({ concept, mode })
     if (candidates.length > 0) slots.push({ concept, candidates })
-    else addMissing(concept.topicId, mode, BANDS[targetBand(concept)], concept.conceptId)
+    else {
+      addMissing(concept.topicId, mode, BANDS[targetBand(concept)], concept.conceptId)
+      unwritten.push(concept.conceptId)
+    }
   }
 
   // Open warm: the weakest concepts need an easy item to start on; ask for one where there is none.
@@ -288,7 +294,7 @@ export function selectReviewItems(input: {
       if (best) deferred.push(best)
     }
   }
-  return { items: placed, missing: [...missingByGroup.values()], deferred }
+  return { items: placed, missing: [...missingByGroup.values()], deferred, unwritten }
 }
 
 /**

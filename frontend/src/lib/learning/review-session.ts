@@ -206,7 +206,8 @@ function sessionConcepts(context: ReviewContext, meta: SessionMeta, now: Date, t
     .sort(weakestFirst)
 }
 
-type Plan = { add: SessionItem[]; missing: MissingItems[] }
+/** `unwritten`: the ideas the session needs a question for and the bank has none (an easier opener asked for an idea that has one is only in `missing`). */
+type Plan = { add: SessionItem[]; missing: MissingItems[]; unwritten: string[] }
 
 /** What the review adds to a session that serves `served` already: the whole shape at the start, items for the rest later. */
 function planReview(context: ReviewContext, meta: SessionMeta, served: SessionItem[], now: Date, timeZone: string): Plan {
@@ -215,7 +216,7 @@ function planReview(context: ReviewContext, meta: SessionMeta, served: SessionIt
   const due = sessionConcepts(context, meta, now, timeZone).filter((c) => !servedConcepts.has(c.conceptId))
   const bank = context.bank.filter((item) => !servedKeys.has(item.itemKey))
   const room = (meta.limit ?? MAX_REVIEW_ITEMS) - served.filter((item) => item.phase === 'opening' || item.phase === 'body').length
-  if (room <= 0) return { add: [], missing: [] }
+  if (room <= 0) return { add: [], missing: [], unwritten: [] }
   const selected = selectReviewItems({ due, bank, now, max: room, timeZone })
 
   const mastery = Object.fromEntries(sessionConcepts(context, meta, now, timeZone).map((c) => [c.conceptId, c.mastery]))
@@ -228,7 +229,7 @@ function planReview(context: ReviewContext, meta: SessionMeta, served: SessionIt
     placed = more.map((item) => ({ item, phase: 'body' as const }))
   }
   const add = placed.flatMap(({ item, phase }) => toSessionItem(item, context, phase) ?? [])
-  return { add, missing: selected.missing }
+  return { add, missing: selected.missing, unwritten: selected.unwritten }
 }
 
 /** A drill's items: the weak prerequisite's, then 3 to 5 on the concept. */
@@ -242,14 +243,15 @@ async function planDrill(
 ): Promise<Plan> {
   const conceptId = meta.scope.conceptId as string
   const concept = asDrillConcept(context, conceptId, now)
-  if (!concept) return { add: [], missing: [] }
+  if (!concept) return { add: [], missing: [], unwritten: [] }
   const prerequisite = await weakestPrerequisite(context, userProject.projectId, conceptId, now)
   const selected = selectDrillItems({ concept, prerequisite, bank: context.bank, served: served.map(asBankItem), now, timeZone })
   const add = selected.items.flatMap((item) => {
     const phase: SessionPhase = prerequisite && item.conceptIds.includes(prerequisite.conceptId) ? 'prerequisite' : 'drill'
     return toSessionItem(item, context, phase) ?? []
   })
-  return { add, missing: selected.missing }
+  // Any missing slot of a drill is a question it needs.
+  return { add, missing: selected.missing, unwritten: selected.missing.flatMap((group) => group.conceptIds) }
 }
 
 // ------------------------------------------------------------------------------------------ jobs
@@ -406,7 +408,7 @@ export async function previewReviewSize(input: {
   const context = restrictToRuleGraded(await loadReviewContext({ userId, projectId, now, timeZone }), blockedCode(await getAiStatus(userId)))
   const plan = planReview(context, meta, [], now, timeZone)
   const served = new Set(plan.add.flatMap((item) => item.conceptIds))
-  const written = new Set(plan.missing.flatMap((group) => group.conceptIds).filter((id) => !served.has(id)))
+  const written = new Set(plan.unwritten.filter((id) => !served.has(id)))
   const room = meta.limit ?? MAX_REVIEW_ITEMS
   return { ready: plan.add.length, toWrite: Math.max(0, Math.min(written.size, room - plan.add.length)) }
 }
@@ -483,9 +485,7 @@ export async function startSession(input: {
   // its questions are being written (a drill's slot, or a due idea with none held), it starts empty ("Writing your
   // questions") and the whole set is picked when they are in (finding 54). An easier opener asked for an idea that already
   // has a question only fills the bank, so it is not waited for.
-  const held = new Set(plan.add.flatMap((item) => item.conceptIds))
-  const writesQuestions = kind === 'drill' ? plan.missing.length > 0 : plan.missing.some((group) => group.conceptIds.some((id) => !held.has(id)))
-  const items = meta.pending.length > 0 && writesQuestions ? [] : plan.add
+  const items = meta.pending.length > 0 && plan.unwritten.length > 0 ? [] : plan.add
   const session = await prisma.itemSession.create({
     data: { userId, projectId, kind, topicIds, items: asJson(items), answers: {}, results: asJson(meta) },
     select: { id: true },
@@ -523,9 +523,9 @@ function planRetests(context: ReviewContext, items: SessionItem[], meta: Session
   const { items: retests, missing } = closingRetests(answered, context.bank, { now, timeZone })
   const add = retests.flatMap((bank) => toSessionItem(bank, context, 'retest') ?? [])
   // A short session caps its retests (the 10-minute review has two, the mini quiz none).
-  if (meta.retestCap === undefined) return { add, missing }
+  if (meta.retestCap === undefined) return { add, missing, unwritten: [] }
   const room = Math.max(0, meta.retestCap - servedRetests.length)
-  return { add: add.slice(0, room), missing: room > add.length ? missing.slice(0, room - add.length) : [] }
+  return { add: add.slice(0, room), missing: room > add.length ? missing.slice(0, room - add.length) : [], unwritten: [] }
 }
 
 /** An answer the model must grade (a short answer) cannot be graded while the AI is unavailable. */
@@ -573,7 +573,9 @@ async function computeAdvance(
         row.kind === 'drill'
           ? await planDrill(ctx, meta, items, { projectId: row.projectId }, now, timeZone)
           : planReview(ctx, meta, items, now, timeZone)
-      items = [...items, ...plan.add]
+      // A session's size does not change after its first question shows: the plan fills only a session that started empty
+      // while its questions were written. One that started with questions keeps them (what the jobs wrote only fills the bank).
+      if (items.length === 0) items = plan.add
       if (items.length === 0) meta.failure = 'We could not prepare questions for this right now. Try again in a minute.'
     } else {
       items = [...items, ...planRetests(ctx, items, meta, now, timeZone).add]
@@ -711,9 +713,13 @@ async function missHelp(row: { userId: string; kind: string }, items: SessionIte
   }
 }
 
-/** A miss so far will come back once at the end, and the retests are not picked yet (review only, with room under its cap). */
-function retestsComing(kind: SessionKind, items: SessionItem[], meta: SessionMeta): boolean {
-  if (kind !== 'review' || meta.retestsBuilt || meta.retestCap === 0) return false
+/**
+ * A miss so far will come back once at the end, and the retests are not picked yet (review only, with room under its cap).
+ * Not promised while the AI is blocked: the retests are built from rule-graded questions then, and a miss with none gets
+ * no retest. (A retest job that fails is only known once the retests are built, when this is false already.)
+ */
+function retestsComing(kind: SessionKind, items: SessionItem[], meta: SessionMeta, aiBlocked: boolean): boolean {
+  if (kind !== 'review' || meta.retestsBuilt || meta.retestCap === 0 || aiBlocked) return false
   return items.some((item, index) => {
     const graded = meta.graded[String(index)]
     return !!graded && item.phase !== 'retest' && graded.score < SUCCESS
@@ -793,7 +799,7 @@ async function toView(row: { id: string; userId: string; kind: string; projectId
     next: firstUnanswered(items.length, answered),
     message: meta.failure,
     summary: row.completedAt ? { ...summaryOf(items, meta, conceptNames, kind), helpAfterMiss: help } : null,
-    retestsComing: retestsComing(kind, items, meta),
+    retestsComing: retestsComing(kind, items, meta, blockedCode(await getAiStatus(row.userId)) !== null),
     short: meta.short === true,
     closingRetests: kind === 'review' && meta.retestCap !== 0,
   }

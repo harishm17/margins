@@ -1,5 +1,6 @@
 'use client'
 
+import { randomUUID } from '@/lib/random-uuid'
 import { materialsSummary, type MaterialsCounts } from './materials-summary'
 import * as React from 'react'
 import Link from 'next/link'
@@ -746,14 +747,15 @@ export function MaterialsManager({
   }, [])
 
   /**
-   * Stops a file this browser is sending, or dismisses one that failed. A file still being sent is removed on the server as
-   * well: its row was written when the upload began, and its last bytes may already have landed. When the server has dropped
-   * it already (an upload whose request ends is removed there), the delete finds nothing, which is fine.
+   * Stops a file this browser is sending, or dismisses one that failed. The file is removed on the server as well, in both
+   * cases: its row was written when the upload began, its last bytes may already have landed, and a failure that cut the
+   * connection (a restart, a network drop) can leave the row behind. When the server has dropped it already (an upload
+   * whose request ends is removed there), the delete finds nothing, which is fine. A sent file is a real file: never removed here.
    */
   function cancelUpload(upload: LocalUpload) {
     upload.abort?.abort()
     removeUpload(upload.key)
-    if (upload.phase !== 'uploading' || !upload.materialId) return
+    if (upload.phase === 'sent' || !upload.materialId) return
     void apiFetch(`/api/materials/${upload.materialId}`, { method: 'DELETE' })
       .catch(() => undefined)
       .finally(() => router.refresh())
@@ -780,7 +782,7 @@ export function MaterialsManager({
       return Promise.resolve(false)
     }
     const abort = new AbortController()
-    const materialId = crypto.randomUUID()
+    const materialId = randomUUID()
     setUploads((current) => [
       { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position, materialId },
       ...current,
@@ -830,7 +832,10 @@ export function MaterialsManager({
     const local = visibleUploads
       .filter((item) => item.phase !== 'error')
       .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
-    return [...shownRows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
+    // A row still uploading is this browser's own upload (already in `local`), or a ghost of one that was lost (the reaper
+    // removes it soon): neither is a second copy of the file the student is choosing again.
+    const rows = shownRows.filter((row) => row.status !== 'uploading')
+    return [...rows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
   }
 
   /**

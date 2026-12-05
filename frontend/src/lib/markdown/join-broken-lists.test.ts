@@ -32,16 +32,32 @@ describe('joinBrokenLists', () => {
     assert.match(out, /<li>Show that\n<pre><code class="language-math math-display">x\^2 \+\n {2}1<\/code><\/pre>\n<\/li>\n<li>Conclude/)
   })
 
-  it('leaves text alone when the numbering does not go on, or something else starts at the margin first', () => {
-    for (const text of [
-      '1. One.\n2. Two.\n```text\ncode\n```\nAfter the list.',
-      '1. One.\n2. Two.\n```text\ncode\n```\n5. Another list.',
-      '1. One.\n2. Two.\n## Heading\n3. Three.',
-      '1. One.\n2. Two.\n```text\n3. inside the code\n```',
-      '- One.\n```text\ncode\n```\n- Two.',
-      '1. One.\n2. Two:\n\n   ```text\n   code\n   ```\n3. Three.',
-    ]) {
-      assert.equal(joinBrokenLists(text), text)
-    }
-  })
+  // Each row: the input and what comes out. Text that already renders as written must come out unchanged; the review of
+  // the first version (2026-12-05) found it joining a blank-line paragraph, a divider and a setext underline into the item.
+  const cases: { name: string; text: string; expected?: string }[] = [
+    { name: 'the numbering does not go on after a block', text: '1. One.\n2. Two.\n```text\ncode\n```\nAfter the list.' },
+    { name: 'another list starts at 5', text: '1. One.\n2. Two.\n```text\ncode\n```\n5. Another list.' },
+    { name: 'a heading ends the list', text: '1. One.\n2. Two.\n## Heading\n3. Three.' },
+    { name: 'a numbered line inside the code', text: '1. One.\n2. Two.\n```text\n3. inside the code\n```' },
+    { name: 'a bullet list', text: '- One.\n```text\ncode\n```\n- Two.' },
+    { name: 'a block already indented into the item', text: '1. One.\n2. Two:\n\n   ```text\n   code\n   ```\n3. Three.' },
+    { name: 'a paragraph after a blank line, no block', text: '1. One.\n2. Two.\n\nA paragraph.\n\n3. Three.' },
+    { name: 'a paragraph line then the item, no block', text: '1. One.\n2. Two.\n\nA paragraph.\n3. Three.' },
+    { name: 'a blank line right before the item, after a block', text: '1. One.\n2. Two.\n```text\ncode\n```\nText.\n\n3. Three.' },
+    { name: 'a divider before the item', text: '1. One.\n2. Two.\n\n---\n3. Three.' },
+    { name: 'a divider after a block', text: '1. One.\n2. Two.\n```text\ncode\n```\n---\n3. Three.' },
+    { name: 'a setext underline before the item', text: '1. One.\n2. Two\n===\n3. Three.' },
+    { name: 'a block that ends right on the item', text: '1. One.\n2. Two.\n```text\ncode\n```\n3. Three.', expected: '1. One.\n2. Two.\n   ```text\n   code\n   ```\n3. Three.' },
+    { name: 'a one-line maths block opens nothing', text: '1. One.\n2. Two $$x^2$$\nand more.\n3. Three.' },
+    {
+      name: 'a one-line maths block earlier does not hide a later broken list',
+      text: '$$x^2$$\n\n1. One.\n2. Two.\n```text\ncode\n```\nIs it?\n3. Three.',
+      expected: '$$x^2$$\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
+    },
+  ]
+  for (const { name, text, expected } of cases) {
+    it(`${expected ? 'joins' : 'leaves alone'}: ${name}`, () => {
+      assert.equal(joinBrokenLists(text), expected ?? text)
+    })
+  }
 })

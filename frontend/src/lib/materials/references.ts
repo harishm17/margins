@@ -328,10 +328,13 @@ export async function deleteMaterial(
   // this waits for that job and then sees its rows, and a chunk job that starts later fails on the deleted row and
   // removes the images it wrote (material_figures.py). Without the lock its rows went with the cascade unqueued.
   await tx.$executeRaw`SELECT id FROM materials WHERE id = ${material.id} FOR UPDATE`
+  // The path is read here, under the lock, not taken from the caller's earlier read: the row may have changed since.
+  const locked = await tx.material.findUnique({ where: { id: material.id }, select: { gcsPath: true } })
+  const gcsPath = locked?.gcsPath ?? material.gcsPath
   const figures = await tx.materialFigure.findMany({ where: { materialId: material.id }, select: { storagePath: true } })
   await tx.material.delete({ where: { id: material.id } })
   const { queueFileDeletions } = await import('@/lib/storage/pending-deletions')
-  return queueFileDeletions(tx, [material.gcsPath, ...figures.map((figure) => figure.storagePath)], 'material_deleted')
+  return queueFileDeletions(tx, [gcsPath,...figures.map((figure) => figure.storagePath)], 'material_deleted')
 }
 
 /**

@@ -27,6 +27,7 @@ before(async () => {
     () => false
   )
   if (!available) return
+  process.env.UPLOAD_HEARTBEAT_MS = '50'
   ;({ POST } = await import('./route'))
   ;({ materialCounts } = await import('@/server/queries/material-status'))
   ;({ openStoredFile } = await import('@/lib/storage/files'))
@@ -91,13 +92,55 @@ test('a file is a row of its course from the first byte, and an upload that ends
   assert.equal((await rowOf(upload.id))?.validationStatus, 'uploading')
   assert.deepEqual(await materialCounts(userId, projectId), { readyCount: 0, processingCount: 1 })
 
+  // The row holds the final stored path from the start, and the part written so far is a file at it.
   const path = (await rowOf(upload.id))!.gcsPath
+  assert.match(path, /^(local|s3):\/\//)
+  await until(async () => (await openStoredFile(path)) !== null)
   upload.endShort()
   assert.equal((await upload.response).status, 400)
   assert.equal(await rowOf(upload.id), null)
-  // Removed at once; the queue keeps the promise only while a removal is still owed.
   assert.equal(await openStoredFile(path), null)
-  assert.equal(await prisma.pendingFileDeletion.count({ where: { path, doneAt: null } }), 0)
+  assert.equal(await prisma.pendingFileDeletion.count({ where: { path } }), 0)
+})
+
+test('an upload that streams keeps its row fresh, and a failed finish step still drops the row and the file', async (t) => {
+  if (!available) return t.skip('no database')
+  const upload = startUpload()
+  await until(async () => (await rowOf(upload.id)) !== null)
+  const first = (await prisma.material.findUniqueOrThrow({ where: { id: upload.id } })).uploadedAt
+  // Heartbeat (UPLOAD_HEARTBEAT_MS, set short for this file): the reaper judges a lost request by this time.
+  await until(async () => (await prisma.material.findUniqueOrThrow({ where: { id: upload.id } })).uploadedAt > first)
+
+  const path = (await rowOf(upload.id))!.gcsPath
+  // A finish transaction that throws (here the job insert is refused for this course) must not leave the row behind.
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION refuse_jobs() RETURNS trigger AS $$ BEGIN
+      IF NEW.project_id = '${projectId}' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
+  await prisma.$executeRawUnsafe('CREATE TRIGGER refuse_jobs BEFORE INSERT ON processing_jobs FOR EACH ROW EXECUTE FUNCTION refuse_jobs()')
+  try {
+    upload.finish()
+    assert.equal((await upload.response).status, 500)
+  } finally {
+    await prisma.$executeRawUnsafe('DROP TRIGGER refuse_jobs ON processing_jobs')
+    await prisma.$executeRawUnsafe('DROP FUNCTION refuse_jobs()')
+  }
+  assert.equal(await rowOf(upload.id), null)
+  assert.equal(await openStoredFile(path), null)
+  assert.equal(await prisma.pendingFileDeletion.count({ where: { path } }), 0)
+})
+
+test('cancelling at 100% (the row read before the finish landed) still queues the file the row holds now', async (t) => {
+  if (!available) return t.skip('no database')
+  const upload = startUpload()
+  await until(async () => (await rowOf(upload.id)) !== null)
+  const path = (await rowOf(upload.id))!.gcsPath
+  const { deleteMaterial } = await import('@/lib/materials/references')
+  const queued = await prisma.$transaction((tx) => deleteMaterial(tx, { id: upload.id, projectId, gcsPath: 'stale/earlier/read.pdf' }))
+  assert.deepEqual(queued, [path])
+  assert.equal(await prisma.pendingFileDeletion.count({ where: { path } }), 1)
+  await prisma.pendingFileDeletion.deleteMany({ where: { path } })
+  upload.endShort()
+  await upload.response
 })
 
 test('a file removed while it uploads stays removed when its last bytes land', async (t) => {
@@ -110,7 +153,7 @@ test('a file removed while it uploads stays removed when its last bytes land', a
   upload.finish()
   assert.equal((await upload.response).status, 409)
   assert.equal(await rowOf(upload.id), null)
-  // Removed at once; the queue keeps the promise only while a removal is still owed.
+  // The file did land at the path the row held, so this is a real deletion: nothing is left on disk, and no row is owed.
   assert.equal(await openStoredFile(path), null)
-  assert.equal(await prisma.pendingFileDeletion.count({ where: { path, doneAt: null } }), 0)
+  assert.equal(await prisma.pendingFileDeletion.count({ where: { path } }), 0)
 })
