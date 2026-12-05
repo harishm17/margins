@@ -47,9 +47,9 @@ npm install                 # once: the `railway` SDK that evaluates .railway/ra
 railway config plan         # preview what would change; read it before applying
 railway config apply        # apply it
 
-# Deploy the working tree of one service
-railway up frontend   --path-as-root -s web
-railway up ai-service --path-as-root -s ai
+# Deploy the working tree of one service (every service builds from the repository root)
+railway up -s web
+railway up -s ai
 
 railway logs -s web          # runtime logs (add -b for build logs)
 railway service status -s ai
@@ -57,19 +57,28 @@ railway service status -s ai
 
 ### Deploying on every push
 
-Railway deploys every service on every push to `main`, after CI passes, whatever folders the push changed: each
-service's watch path is `**`, every file (not `/**`: Railway skipped a push with that, "No changes to watched files"). Folder watch paths were dropped on purpose: Railway judges each push by its
-own diff, so a service whose deploy was skipped (main's CI failed or was cancelled) stayed on old code until a later
-push touched its folder, and `web` and `ai` are one release. The pattern is stated in `.railway/railway.ts` rather
-than left out, because leaving it out (or an empty list) does not clear watch paths a service already has. A red or cancelled run on `main` still skips that deploy; the next green push to `main` deploys everything,
-or rerun the failed run with `gh run rerun`. This is on; to set it up again elsewhere:
+Railway deploys every service on every push to `main`, after CI passes, whatever folders the push changed. Two
+settings make that so, and both are stated in `.railway/railway.ts` rather than left out, because leaving a setting
+out (or an empty list) does not clear a value a service already has:
+
+- Every service builds from the repository root (root directory `/`), its Dockerfile named by path
+  (`frontend/Dockerfile`, `ai-service/Dockerfile`, `backup/Dockerfile`; each copies only its own folder, and the root
+  `.dockerignore` keeps the context small). A service with a root directory is deployed only by pushes that change
+  that folder, whatever its watch paths say: with folder root directories, PR 107's merge (ai-service only) deployed
+  `ai` and skipped `web` and `backup` as "No changes to watched files".
+- Each service's watch path is `**`, every file (not `/**`: Railway skipped a push with that).
+
+Deploys judged by each push's own folders leave a service behind: when a deploy is skipped (main's CI failed or was
+cancelled), the service stayed on old code until a later push touched its folder (on 2026-12-03 `ai` ran old code
+beside a new `web`), and `web` and `ai` are one release. A red or cancelled run on `main` still skips that deploy; the
+next green push to `main` deploys everything, or rerun the failed run with `gh run rerun`. This is on; to set it up
+again elsewhere:
 
 1. In the Railway dashboard, open the `web` service, Settings, Source, and connect the
    GitHub repository. That installs the Railway GitHub app; give it access to `margins`.
-   The deploy this starts builds from the repository root and fails; step 2 fixes that.
 2. Set `AUTO_DEPLOY_FROM_GITHUB = true` in `.railway/railway.ts`, then `railway config plan`
-   and `railway config apply`. This points both services at `main` with their own folder as
-   the root directory.
+   and `railway config apply`. This points every service at `main`, built from the repository root with its own
+   Dockerfile.
 
 `railway config apply` asks before deleting anything, and refuses destructive changes in
 non-interactive sessions unless you add `--confirm-destructive`.
