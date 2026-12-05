@@ -289,7 +289,8 @@ class ReplayProvider(LLMProvider):
                 if twin is not None:
                     raise LLMReplayDuplicateError(
                         f"Two recordings state the same slot {logical[3]} for {logical[0]} purpose={logical[1]}: "
-                        f"{twin.path} and {path}. Keep one, or tell the calls apart with `attempt` in the slot."
+                        f"{twin.path} and {path}. Keep one, or tell the calls apart: an `attempt` in the slot for a repeated call. "
+                        f"A stream that was stopped is a different recording from one that finished (it holds a `stopped` marker): give the call that stops its own `attempt`."
                     )
                 self._by_slot[logical] = entry
         logger.info(
@@ -375,7 +376,10 @@ class ReplayProvider(LLMProvider):
         payload = answer["result"] if "result" in answer else answer["events"]
         problem = _answer_problem(request, self._decode(request, entry, payload))
         if problem:
-            raise LLMReplayInvalidError(f"Recording {entry.path.name} for {request.describe()} does not fit this request: {problem}")
+            message = f"Recording {entry.path.name} for {request.describe()} does not fit this request: {problem}"
+            # Logged here as well, as a miss is: a job that fails on it logs only the error's code.
+            logger.warning("replay invalid fixture: %s", message)
+            raise LLMReplayInvalidError(message)
 
     def _drop(self, entry: _Entry) -> None:
         """Remove a stale recording: from the index and from disk."""

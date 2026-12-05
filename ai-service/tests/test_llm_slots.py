@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services import billing
 from app.services.llm import slot
-from app.services.llm.mock_provider import MockProvider
 from app.services.llm.slot import MissingSlotError, digest, llm_slot, require_slot, set_digest
 
 APP = Path(__file__).resolve().parents[1] / "app"

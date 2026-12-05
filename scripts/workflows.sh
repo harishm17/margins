@@ -66,8 +66,18 @@ status=0
 (cd "$ROOT/frontend" && PLAYWRIGHT_BASE_URL="http://localhost:$E2E_WEB_PORT" npx playwright test -c playwright.workflows.config.ts "$@") || status=$?
 
 (cd "$ROOT/frontend" && npx tsx tests/workflows/report.ts "$WF_RESULTS_DIR") || status=1
-misses="$(grep -c "No recording for" "$E2E_RUN_DIR/ai.log" || true)"
-echo "Requests with no recording: $misses (the AI service's log: $E2E_RUN_DIR/ai.log)"
+misses="$(grep -cE "No recording for|does not fit this request" "$E2E_RUN_DIR/ai.log" || true)"
+echo "Requests with no usable recording: $misses (the AI service's log: $E2E_RUN_DIR/ai.log)"
+if [ "$misses" != 0 ]; then
+  # Grouped by the task each call's slot names: a miss (no recording) apart from an invalid fixture (a recording found
+  # by slot whose answer no longer fits the request).
+  echo "  by task:"
+  grep -E "No recording for|does not fit this request" "$E2E_RUN_DIR/ai.log" | awk '
+    { kind = ($0 ~ /No recording for/) ? "miss" : "invalid fixture"
+      task = "(no slot)"
+      if (match($0, /"task":"[a-z_]+"/)) task = substr($0, RSTART + 8, RLENGTH - 9)
+      print kind, task }' | sort | uniq -c | sort -rn | sed 's/^/    /'
+fi
 if [ "$E2E_REPLAY_MISS" = record ]; then
   echo "Recorded this run (real model calls, priced at list rates):"
   (cd "$ROOT/ai-service" && uv run python -m app.services.llm.replay_provider "$WF_CASSETTE_DIR" "$started")

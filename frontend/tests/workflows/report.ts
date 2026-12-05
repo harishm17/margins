@@ -6,6 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { NOT_EXERCISED_ALLOWED } from './not-exercised'
 import type { CheckResult, Outcome } from './harness/checks'
 
 type Record_ = { workflow: string; title: string; status: string; counts: Record<Outcome, number>; notRun: string[]; results: CheckResult[] }
@@ -17,17 +18,22 @@ const records = files
   .sort((a, b) => Number(a.workflow.slice(2)) - Number(b.workflow.slice(2)))
 
 const lines: string[] = ['', `Workflow checks (${dir})`]
-const totals: Record<Outcome, number> = { pass: 0, 'expected-fail': 0, 'unexpected-pass': 0, fail: 0 }
+const totals: Record<Outcome, number> = { pass: 0, 'expected-fail': 0, 'unexpected-pass': 0, fail: 0, 'not-exercised': 0 }
 const problems: string[] = []
+const notExercised: string[] = []
 const byPlanItem = new Map<string, string[]>()
 
 for (const record of records) {
   const c = record.counts
-  lines.push(`  ${record.workflow.padEnd(5)} ${record.status.padEnd(8)} ${c.pass} pass, ${c['expected-fail']} expected failures, ${c.fail} failures, ${c['unexpected-pass']} unexpected passes`)
+  lines.push(`  ${record.workflow.padEnd(5)} ${record.status.padEnd(8)} ${c.pass} pass, ${c['expected-fail']} expected failures, ${c.fail} failures, ${c['unexpected-pass']} unexpected passes, ${c['not-exercised']} not exercised`)
   for (const outcome of Object.keys(totals) as Outcome[]) totals[outcome] += c[outcome]
   if (record.status !== 'passed') problems.push(`${record.workflow}: a step failed (${record.status}); see the Playwright output`)
   for (const result of record.results) {
     if (result.outcome === 'fail') problems.push(`${result.id} failed: ${result.error}`)
+    if (result.outcome === 'not-exercised') {
+      notExercised.push(result.id)
+      if (!(result.id in NOT_EXERCISED_ALLOWED)) problems.push(`${result.id} was not exercised and is not in not-exercised.ts`)
+    }
     if (result.outcome === 'unexpected-pass') problems.push(`${result.id} passes now: remove it from expected-failures.ts`)
     if (result.outcome === 'expected-fail' && result.fixedBy) {
       const list = byPlanItem.get(result.fixedBy) ?? []
@@ -39,7 +45,8 @@ for (const record of records) {
 }
 
 if (records.length === 0) problems.push(`no workflow results in ${dir}`)
-lines.push(`  total ${totals.pass} pass, ${totals['expected-fail']} expected failures, ${totals.fail} failures, ${totals['unexpected-pass']} unexpected passes`)
+lines.push(`  total ${totals.pass} pass, ${totals['expected-fail']} expected failures, ${totals.fail} failures, ${totals['unexpected-pass']} unexpected passes, ${totals['not-exercised']} not exercised`)
+if (notExercised.length > 0) lines.push('', `Not exercised (${notExercised.length}): ${notExercised.join(', ')}`)
 if (byPlanItem.size > 0) {
   lines.push('', 'Expected failures, by the plan item that fixes them:')
   for (const [item, ids] of [...byPlanItem].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))) lines.push(`  ${item}: ${ids.join(', ')}`)

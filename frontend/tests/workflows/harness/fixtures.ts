@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test as base } from '../../e2e/helpers/page-loads'
 import { EXPECTED_FAILURES } from '../expected-failures'
+import { NOT_EXERCISED_ALLOWED } from '../not-exercised'
 import { Checks } from './checks'
 
 /** Where each workflow writes its checks for report.ts. scripts/workflows.sh sets it and clears it before a run. */
@@ -16,7 +17,7 @@ export const test = base.extend<{ checks: Checks }>({
   checks: async ({}, provide, testInfo) => {
     const workflow = /^(WF\d+)\b/.exec(testInfo.title)?.[1]
     if (!workflow) throw new Error(`A workflow's title starts with its id, like "WF2 ...": "${testInfo.title}"`)
-    const checks = new Checks(workflow, EXPECTED_FAILURES)
+    const checks = new Checks(workflow, EXPECTED_FAILURES, NOT_EXERCISED_ALLOWED)
     await provide(checks)
 
     const report = checks.report()

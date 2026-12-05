@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { Checks, outcomeOf } from './checks'
+import { Checks, NotExercised, outcomeOf } from './checks'
 
 const EXPECTED = {
   'WF9.blank-mastery': { fixedBy: 'SW11', finding: '38' },
@@ -36,7 +36,7 @@ describe('workflow checks', () => {
         ['WF9.never-run', 'unexpected-pass'],
       ]
     )
-    assert.deepEqual(checks.counts(), { pass: 1, 'expected-fail': 1, fail: 1, 'unexpected-pass': 1 })
+    assert.deepEqual(checks.counts(), { pass: 1, 'expected-fail': 1, fail: 1, 'unexpected-pass': 1, 'not-exercised': 0 })
     const listed = checks.results.find((r) => r.id === 'WF9.blank-mastery')
     assert.deepEqual([listed?.fixedBy, listed?.finding, listed?.error], ['SW11', '38', 'mastery moved 7% to 28%'])
     assert.equal(checks.results.find((r) => r.id === 'WF9.new')?.error, 'boom | Call log: noise')
@@ -56,5 +56,29 @@ describe('workflow checks', () => {
     await assert.rejects(checks.check('WF8.other', 'not mine', () => undefined), /does not belong to WF9/)
     await checks.check('WF9.ok', 'once', () => undefined)
     await assert.rejects(checks.check('WF9.ok', 'twice', () => undefined), /ran twice/)
+  })
+})
+
+describe('checks the model gave nothing to look at', () => {
+  const notLooked = () => {
+    throw new NotExercised('the reply had no citation')
+  }
+
+  it('counts them apart from passes and failures, and prints the count', async () => {
+    const checks = new Checks('WF9', {}, { 'WF9.cites': 'a reply may carry no citation' })
+    await checks.check('WF9.cites', 'the citation opens its source', notLooked)
+    assert.equal(checks.counts()['not-exercised'], 1)
+    assert.match(checks.report(), /NOEX WF9\.cites/)
+    assert.match(checks.report(), /1 not exercised/)
+  })
+
+  it('fails the run only when the check is not in the allow-list', async () => {
+    const listed = new Checks('WF9', {}, { 'WF9.cites': 'a reply may carry no citation' })
+    await listed.check('WF9.cites', 'listed', notLooked)
+    assert.deepEqual(listed.problems(), [])
+
+    const unlisted = new Checks('WF9', {})
+    await unlisted.check('WF9.cites', 'not listed', notLooked)
+    assert.deepEqual(unlisted.problems().map((r) => [r.id, r.outcome]), [['WF9.cites', 'not-exercised']])
   })
 })
