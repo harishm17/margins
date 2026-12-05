@@ -140,35 +140,29 @@ class TestStructured:
         await _recorder(tmp_path, second_run).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
         assert second_run.calls == 0
 
-    async def test_the_same_excerpts_in_another_order_replay_the_recording(self, tmp_path):
-        # Retrieval breaks ties by random chunk ids (finding 92), so one course can list the same excerpts in another
-        # order, renumbered. Record mode replays the recording instead of paying for the same content again.
-        inner = FakeModel()
-        await _recorder(tmp_path, inner).generate_structured(_excerpts(["p. 1", "p. 5"]), Linked, purpose="warmup")
-        again = await _recorder(tmp_path, inner).generate_structured(_excerpts(["p. 5", "p. 1"]), Linked, purpose="warmup")
-        assert inner.calls == 1
-        assert again.reason == "call 1"
-
     async def test_a_request_never_recorded_fails_clearly_without_retries(self, tmp_path):
         with pytest.raises(LLMReplayMissError, match="concepts") as raised:
             await _replayer(tmp_path).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
         assert raised.value.code == "LLM_REPLAY_MISS"
         assert raised.value.retryable is False
 
-    @pytest.mark.parametrize("change, replays", [("instructions", True), ("data", False)])
-    async def test_a_near_match_replays_only_when_the_data_is_the_same(self, tmp_path, change, replays):
-        """WF10 (2026-12-03): a changed voice prompt near-matched a recording about another question, and the coach read
-        out a question that was not on the board. A near match stands in for a reworded prompt, never for other data."""
-        await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-        changed = _messages(NEW_A, NEW_B, extra="The student opened the reader. " if change == "data" else "")
-        if change == "instructions":
-            changed[0] = LLMMessage(role="system", content="You link ideas to topics, closest first.")
-        if replays:
-            replayed = await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
-            assert replayed.topic_id == NEW_A
+    @pytest.mark.parametrize("change", ["reworded instructions", "other data", "excerpts in another order"])
+    async def test_a_request_that_only_looks_like_a_recording_is_a_miss_not_a_stand_in(self, tmp_path, change):
+        """WF10 (2026-12-03): a near match served a recording about another question and the coach read it out. Looking
+        alike is no longer a way to be found: only the exact request, or the same slot, is."""
+        await _recorder(tmp_path).generate_structured(_excerpts(["p. 1", "p. 5"]), Linked, purpose="warmup")
+        if change == "excerpts in another order":
+            changed = _excerpts(["p. 5", "p. 1"])
+        elif change == "other data":
+            changed = _excerpts(["p. 1", "p. 5"], extra="The student opened the reader. ")
         else:
-            with pytest.raises(LLMReplayMissError, match="other data"):
-                await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
+            changed = _excerpts(["p. 1", "p. 5"])
+            changed[0] = LLMMessage(role="system", content="You write short warm-ups.")
+        with pytest.raises(LLMReplayMissError, match="No recording for"):
+            await _replayer(tmp_path).generate_structured(changed, Linked, purpose="warmup")
+        inner = FakeModel()
+        await _recorder(tmp_path, inner).generate_structured(changed, Linked, purpose="warmup")
+        assert inner.calls == 1  # record mode pays for it: nothing similar stands in
 
 class TestStreams:
     async def test_a_cited_answer_replays_its_events_with_the_new_excerpt_refs(self, tmp_path):

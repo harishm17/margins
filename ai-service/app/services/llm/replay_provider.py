@@ -4,25 +4,33 @@ The workflow suite (frontend/tests/workflows) drives the whole app through a bro
 records every model call against the real API; later runs replay the recordings, so the suite can
 run as often as needed without spending.
 
-A request is matched by its content with the volatile parts taken out: ids, emails and dates become
-numbered placeholders in order of first appearance (`⟨id1⟩`, `⟨email1⟩`, `⟨date1⟩`), so a fresh user
-with new ids still matches the recording. Answers are stored with the same placeholders and filled
-with the new request's values on replay, so an answer that names a topic id names the new topic.
+A call is found in two steps, and only two. Nothing else stands in for a recording.
 
-- A request is recorded once. Every repeat replays that answer, in this run and later ones: each
-  workflow signs up a fresh user and builds the same course, and the recording run pays for it once.
-  (A regenerate whose prompt is unchanged therefore shows the same content on replay.)
-- A request whose lines are a recording's lines in another order, excerpt numbers aside, replays that
-  recording in both modes. Retrieval breaks score ties by random chunk ids, so the same excerpts can
-  come back in a different order from run to run; the content is the same, so is the answer.
-- With LLM_REPLAY_MISS=error, a request with no exact recording replays the nearest recording of the
-  same call (same method, purpose and schema) with the same data when they share at least half their
-  word triples, and otherwise fails with LLMReplayMissError. The data is everything but the
-  instructions: the messages other than the system prompt (the conversation, the question, the
-  excerpts, the tools) and the tagged blocks inside the system prompt (`<notes>...</notes>`). A near
-  match stands in for a reworded prompt, never for another student's answer or another question: one
-  that did made the coach read out a question that was not on the board (WF10, 2026-12-03). With LLM_REPLAY_MISS=record, it calls the real model and
-  stores the answer.
+1. Exactly: the request with its volatile parts taken out. Ids, emails and dates become numbered placeholders in order
+   of first appearance (`⟨id1⟩`, `⟨email1⟩`, `⟨date1⟩`), so a fresh user with new ids still matches. Answers are stored
+   with the same placeholders and filled with the new request's values on replay, so an answer that names a topic id
+   names the new topic.
+2. By slot. The call site says what the call is about (llm/slot.py: a task and the identity of what the answer depends
+   on, such as the topic, the byte hashes of the files behind the excerpts, the count asked, the student's words). A
+   recording that states the same slot, for the same method, purpose and schema, is the answer even when the request's
+   bytes changed (a fixed text extraction, files in another order). It is checked first: a recording that no longer fits
+   the request is an invalid fixture (LLMReplayInvalidError, a kind of miss), never replayed. What is checked: every
+   id the answer names (a topic, a concept, a claim) is one the request names; every excerpt number it cites exists
+   in the request; every quote it holds is found in the request's text.
+
+   A slot is one recording. Two recordings that state the same slot stop the load (LLMReplayDuplicateError); tell the
+   calls apart in the slot (an `attempt`), or keep one. A stream that was stopped is its own recording (it holds a
+   `stopped` marker) and replays as stopped.
+
+A call with neither is a miss (LLMReplayMissError, LLM_REPLAY_MISS=error): it is not served by a recording that
+looks similar. With LLM_REPLAY_MISS=record it calls the real model and stores the answer with its slot.
+
+- A request is recorded once. Every repeat replays that answer, in this run and later ones: each workflow signs up
+  a fresh user and builds the same course, and the recording run pays for it once. (A regenerate whose prompt is
+  unchanged therefore shows the same content on replay.)
+- Seeding (LLM_REPLAY_WRITE_SLOTS): a replay run over recordings made before slots writes each recording it served, with
+  the slot of the call that served it, into a new folder, with no model call. A slot served by two different recordings
+  is written once and listed in `_conflicts.jsonl` there.
 - Replayed calls report the recorded token usage, so the allowance and the cost ledger behave as they
   did when recorded.
 - Failed calls are not recorded.
@@ -72,8 +80,6 @@ from app.services.llm.staged_fault import staged_fault
 from app.services.llm.usage import billing_sink, current_sink, note_partial_usage, record_usage, track_llm_usage
 
 logger = logging.getLogger(__name__)
-
-NEAR_MATCH_MIN = 0.5
 
 _VOLATILE = re.compile(
     r"(?P<id>\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)"
@@ -150,40 +156,8 @@ def _filled(text: str, values: Dict[str, str], fallback: Dict[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda m: values.get(m.group(0), fallback.get(m.group(0), m.group(0))), text)
 
 
-_EXCERPT_NUMBER = re.compile(r'index=\\*"\d+\\*"')
-
-
-def _content(text: str) -> Tuple[str, ...]:
-    """A request's lines in sorted order, excerpt numbers aside: equal for the same content listed in another order."""
-    return tuple(sorted(_EXCERPT_NUMBER.sub("index", text).replace("\\n", "\n").splitlines()))
-
-
-_TAGGED = re.compile(r"<([a-z_]+)(?: [^>]*)?>(.*?)</\1>", re.DOTALL)
-
-
-def _data(text: str) -> str:
-    """What a normalised request is about, without its instructions (see the module docstring)."""
-    try:
-        body = json.loads(text)
-    except ValueError:
-        return text
-    system = [str(body.get("system") or "")]
-    rest = {key: value for key, value in body.items() if key != "system"}
-    if isinstance(body.get("messages"), list):
-        messages = body["messages"]
-        system += [str(m.get("content")) for m in messages if isinstance(m, dict) and m.get("role") == "system"]
-        rest["messages"] = [m for m in messages if not (isinstance(m, dict) and m.get("role") == "system")]
-    rest["system_data"] = sorted(_TAGGED.findall("\n".join(system)))
-    return json.dumps(rest, sort_keys=True, ensure_ascii=False)
-
-
-def _shingles(text: str) -> set:
-    words = re.findall(r"\w+|[^\w\s]", text.lower())
-    return {" ".join(words[i : i + 3]) for i in range(max(len(words) - 2, 1))}
-
-
 class _Request:
-    """One call, normalised: its key, its placeholder values and the text used for near matches."""
+    """One call, normalised: its key, its placeholder values and its slot."""
 
     def __init__(self, method: str, purpose: str, schema: str, body: Dict[str, Any]):
         self.method, self.purpose, self.schema = method, purpose, schema
@@ -213,9 +187,6 @@ class _Entry:
     def __init__(self, path: Path, data: Dict[str, Any]):
         self.path = path
         self.data = data
-        self._shingles: Optional[set] = None
-        self._content: Optional[Tuple[str, ...]] = None
-        self._data: Optional[str] = None
 
     @property
     def group(self) -> Tuple[str, str, str]:
@@ -225,25 +196,6 @@ class _Entry:
     def logical(self) -> Optional[Tuple[str, str, str, str]]:
         slot = self.data.get("slot")
         return (*self.group, slot_key(slot)) if slot else None
-
-    @property
-    def shingles(self) -> set:
-        if self._shingles is None:
-            self._shingles = _shingles(self.data["request"])
-        return self._shingles
-
-    @property
-    def content(self) -> Tuple[str, ...]:
-        if self._content is None:
-            self._content = _content(self.data["request"])
-        return self._content
-
-    @property
-    def request_data(self) -> str:
-        if self._data is None:
-            self._data = _data(self.data["request"])
-        return self._data
-
 
 class ReplayProvider(LLMProvider):
     def __init__(
@@ -309,24 +261,6 @@ class ReplayProvider(LLMProvider):
 
     # -- lookup and storage -------------------------------------------------------------------
 
-    def _nearest(self, request: _Request) -> Tuple[Optional[_Entry], float]:
-        """The closest recording of the same call with the same data, and how close it is."""
-        wanted, data = _shingles(request.text), _data(request.text)
-        best, best_score = None, 0.0
-        for entry in self._entries.values():
-            if entry.group != request.group or entry.request_data != data:
-                continue
-            union = len(wanted | entry.shingles)
-            score = len(wanted & entry.shingles) / union if union else 0.0
-            if score > best_score:
-                best, best_score = entry, score
-        return best, best_score
-
-    def _reordered(self, request: _Request) -> Optional[_Entry]:
-        """A recording of the same call whose request has the same lines in another order (excerpt numbers aside)."""
-        content = _content(request.text)
-        return next((entry for entry in self._entries.values() if entry.group == request.group and entry.content == content), None)
-
     def _find(self, request: _Request) -> Optional[Tuple[_Entry, Dict[str, Any]]]:
         """The answer to replay, or None when the real model must be called (record mode)."""
         fault = staged_fault(self.fault_file)
@@ -351,19 +285,10 @@ class ReplayProvider(LLMProvider):
             else:
                 logger.info("replay slot hit %s key=%s -> %s", request.describe(), request.key[:12], entry.path.name)
                 return self._seed(request, entry)
-        entry = self._reordered(request)
-        if entry is not None:
-            logger.info("replay reordered %s key=%s -> %s", request.describe(), request.key[:12], entry.path.name)
-            return self._seed(request, entry)
         if self.on_miss == "record":
             return None
-        near, score = self._nearest(request)
-        if near is not None and score >= NEAR_MATCH_MIN:
-            logger.info("replay near match %s key=%s score=%.2f -> %s", request.describe(), request.key[:12], score, near.path.name)
-            return self._seed(request, near)
-        detail = f"; nearest with the same data shares {score:.2f}" if near is not None else "; every recording of it has other data"
-        if not any(entry.group == request.group for entry in self._entries.values()):
-            detail = ""
+        of_this_call = sum(1 for entry in self._entries.values() if entry.group == request.group)
+        detail = f"; {of_this_call} recordings of this call exist, none states this slot" if request.slot and of_this_call else ""
         message = f"No recording for {request.describe()} (key {request.key[:12]}{detail})"
         # Logged here as well: a job that fails on it logs only the error's code.
         logger.warning("replay miss: %s", message)
@@ -703,24 +628,13 @@ def recording_cost(cassette_dir: Path | str, *, since: float = 0.0) -> Dict[str,
     }
 
 
-def duplicate_recordings(cassette_dir: Path | str) -> List[List[Path]]:
-    """Recordings the reordered rule treats as one request, each group sorted. A group should not exist: replay picks
-    its member by the run's excerpt order, so what follows from the answer differs from run to run. Groups are left
-    from before the rule, when each order was recorded with an answer of its own; keep one recording of each."""
-    groups: Dict[Tuple[Tuple[str, str, str], Tuple[str, ...]], List[Path]] = {}
-    for entry in ReplayProvider(cassette_dir, on_miss="error")._entries.values():
-        groups.setdefault((entry.group, entry.content), []).append(entry.path)
-    return [sorted(paths) for paths in groups.values() if len(paths) > 1]
-
-
 if __name__ == "__main__":
     # python -m app.services.llm.replay_provider CASSETTE_DIR [SINCE_UNIX_TIME]
-    # Prints what the recordings made since then cost, and any groups of recordings that replay as one request.
+    # Prints what the recordings made since then cost.
     import sys
 
     if len(sys.argv) not in (2, 3):
         sys.exit("usage: python -m app.services.llm.replay_provider CASSETTE_DIR [SINCE_UNIX_TIME]")
     root = Path(sys.argv[1])
     summary = recording_cost(root, since=float(sys.argv[2]) if len(sys.argv) == 3 else 0.0)
-    summary["duplicates"] = [[str(p.relative_to(root)) for p in group] for group in duplicate_recordings(root)]
     print(json.dumps(summary))
