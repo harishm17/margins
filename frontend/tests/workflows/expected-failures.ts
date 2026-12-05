@@ -26,13 +26,14 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   // WF3, review and drill
   'WF3.weakest-are-studied': { fixedBy: 'deferred 15', finding: '83' }, // voice practice's three weakest topics are all topics the student never opened
   // WF3.focus-mix-ups-once (G7, finding 82) passes on the recording of 2026-11-10: no answer's mix-up falls under several ideas of the focus. G7 (deferred 15) is not built.
-  'WF3.drill-size-known': { fixedBy: 'deferred 11', finding: '54' }, // the drill said 3 questions and grew to 4
   'WF3.fix-it-now-wait-estimate': { fixedBy: 'deferred 18', finding: '80' }, // "Preparing your questions" and a bar, no time
   'WF3.position-second-browser': { fixedBy: 'deferred 15', finding: '30, 31' }, // a second browser opens the review on the next question, not the feedback
   'WF3.follow-up-wait-estimate': { fixedBy: 'deferred 18', finding: '53' }, // "This takes a moment" while a fresh question is written
-  // WF3.retests-as-announced (S4, finding 97) passes on the recording of 2026-12-03: each missed idea got a question of its own. The
-  // cause stays (deferred 11): the header counts missed ideas (`retestsToCome`), while `closingRetests` serves questions, and one
-  // question can cover several missed ideas or none can be written, so fewer retests come than announced.
+  // WF3.drill-size-known (S4, finding 54) is fixed: a drill showed the questions it held and added the ones being written
+  // as they came, so 3 became 4. A session whose questions are being written now starts when they are in.
+  // WF3.retests-as-announced (S4, finding 97) is fixed: the header counted missed ideas before any retest was picked, and one
+  // question can cover several, so 5 were announced and 3 came. It now says only that retests come at the end, and counts them
+  // once they are in the session.
   'WF3.review-end-one-action': { fixedBy: 'deferred 16', finding: '55' }, // a filled button and an outlined one
   'WF3.drill-end-one-action': { fixedBy: 'deferred 16', finding: '55' }, // a filled button and two outlined ones
   'WF3.practice-confidence': { fixedBy: 'deferred 16', finding: '88' }, // a practice step's answer options have no "How sure are you?" row

@@ -479,8 +479,15 @@ export async function startSession(input: {
   meta.pending = jobs.pending
 
   const topicIds = [...new Set([...plan.add.map((item) => item.topicId), ...plan.missing.map((m) => m.topicId)])]
+  // A session states only the questions it holds, and its size does not change once the first question shows. When some of
+  // its questions are being written (a drill's slot, or a due idea with none held), it starts empty ("Writing your
+  // questions") and the whole set is picked when they are in (finding 54). An easier opener asked for an idea that already
+  // has a question only fills the bank, so it is not waited for.
+  const held = new Set(plan.add.flatMap((item) => item.conceptIds))
+  const writesQuestions = kind === 'drill' ? plan.missing.length > 0 : plan.missing.some((group) => group.conceptIds.some((id) => !held.has(id)))
+  const items = meta.pending.length > 0 && writesQuestions ? [] : plan.add
   const session = await prisma.itemSession.create({
-    data: { userId, projectId, kind, topicIds, items: asJson(plan.add), answers: {}, results: asJson(meta) },
+    data: { userId, projectId, kind, topicIds, items: asJson(items), answers: {}, results: asJson(meta) },
     select: { id: true },
   })
   await sendJobs(jobs.toSend)
@@ -704,18 +711,13 @@ async function missHelp(row: { userId: string; kind: string }, items: SessionIte
   }
 }
 
-/** Misses that will come back once at the end and are not served yet (review only, and within the retest cap). */
-function retestsToCome(kind: SessionKind, items: SessionItem[], meta: SessionMeta): number {
-  if (kind !== 'review' || meta.retestsBuilt) return 0
-  const missed = new Set<string>()
-  items.forEach((item, index) => {
+/** A miss so far will come back once at the end, and the retests are not picked yet (review only, with room under its cap). */
+function retestsComing(kind: SessionKind, items: SessionItem[], meta: SessionMeta): boolean {
+  if (kind !== 'review' || meta.retestsBuilt || meta.retestCap === 0) return false
+  return items.some((item, index) => {
     const graded = meta.graded[String(index)]
-    if (!graded || item.phase === 'retest' || graded.score >= SUCCESS) return
-    for (const id of item.conceptIds) missed.add(id)
+    return !!graded && item.phase !== 'retest' && graded.score < SUCCESS
   })
-  const retested = new Set(items.filter((item) => item.phase === 'retest').flatMap((item) => item.conceptIds))
-  const count = [...missed].filter((id) => !retested.has(id)).length
-  return meta.retestCap === undefined ? count : Math.min(count, meta.retestCap)
 }
 
 function titleOf(kind: SessionKind, meta: SessionMeta, topicNames: Map<string, string>, names: Map<string, string>): string {
@@ -791,7 +793,7 @@ async function toView(row: { id: string; userId: string; kind: string; projectId
     next: firstUnanswered(items.length, answered),
     message: meta.failure,
     summary: row.completedAt ? { ...summaryOf(items, meta, conceptNames, kind), helpAfterMiss: help } : null,
-    retestsToCome: retestsToCome(kind, items, meta),
+    retestsComing: retestsComing(kind, items, meta),
     short: meta.short === true,
     closingRetests: kind === 'review' && meta.retestCap !== 0,
   }
