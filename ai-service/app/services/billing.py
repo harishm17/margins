@@ -192,7 +192,7 @@ async def _begin(estimate: Callable[[], float]) -> Optional[tuple[Scope, _Call]]
     waited = 0.0
     while True:
         try:
-            reservation_id = await reserve_call(scope.user_id, estimate(), background=background)
+            reservation_id = await _reserve(scope.user_id, estimate(), background)
             break
         except DailyBudgetExceeded as exc:
             # Held room comes back as those calls settle: wait for them here, so every call of every job (one in the
@@ -205,6 +205,29 @@ async def _begin(estimate: Callable[[], float]) -> Optional[tuple[Scope, _Call]]
     call = _Call(reservation_id=reservation_id)
     call.lease = asyncio.ensure_future(_keep_reserved(reservation_id))
     return scope, call
+
+
+async def _reserve(user_id: str, amount: float, background: bool) -> str:
+    """reserve_call, shielded: a caller cancelled while the reservation is being written (the student left, the job
+    was killed) can no longer leave it behind. The insert may commit after the wait is cancelled, and nothing else
+    knows its id, so it held that much of the allowance until it lapsed (LLM_RESERVATION_TTL_SECONDS, 10 minutes).
+    The reservation is released once written, and the cancellation goes on."""
+    task = asyncio.ensure_future(reserve_call(user_id, amount, background=background))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        undo = asyncio.ensure_future(_release_when_reserved(task))
+        _writes.add(undo)
+        undo.add_done_callback(_writes.discard)
+        raise
+
+
+async def _release_when_reserved(task: "asyncio.Future[str]") -> None:
+    try:
+        reservation_id = await task
+    except Exception:  # noqa: BLE001 (refused or failed: nothing was reserved)
+        return
+    await release_reservation(reservation_id)
 
 
 async def _keep_reserved(reservation_id: str) -> None:
