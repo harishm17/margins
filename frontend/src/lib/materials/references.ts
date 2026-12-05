@@ -317,24 +317,39 @@ type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 
  * Deletes one file: the explicit steps, the row (the database applies the foreign-key rules: chunks, mappings, sources and
  * claims and figure rows go, notes lose their link), and the stored file and its figure images queued for deletion in the same transaction. Returns the queued
  * storage paths, to try right after the commit.
+ *
+ * `onlyIfUploading`: the row goes only if it is still an upload in progress, judged under the lock; otherwise nothing is
+ * changed and the result is null (a failed upload's dismiss must never remove a file the server did keep).
  */
 export async function deleteMaterial(
   tx: Db & ProjectTx,
-  material: { id: string; projectId: string; gcsPath: string }
-): Promise<string[]> {
-  await removeMaterialReferences(tx, material)
+  material: { id: string; projectId: string; gcsPath: string },
+  options?: { onlyIfUploading?: false }
+): Promise<string[]>
+export async function deleteMaterial(
+  tx: Db & ProjectTx,
+  material: { id: string; projectId: string; gcsPath: string },
+  options: { onlyIfUploading: true }
+): Promise<string[] | null>
+export async function deleteMaterial(
+  tx: Db & ProjectTx,
+  material: { id: string; projectId: string; gcsPath: string },
+  options: { onlyIfUploading?: boolean } = {}
+): Promise<string[] | null> {
   // The figure rows go with the material row; their images are objects of their own, so read their paths first. Lock
   // the row before reading them: a chunk job writing new figure rows holds a key-share lock on it until it commits, so
   // this waits for that job and then sees its rows, and a chunk job that starts later fails on the deleted row and
   // removes the images it wrote (material_figures.py). Without the lock its rows went with the cascade unqueued.
   await tx.$executeRaw`SELECT id FROM materials WHERE id = ${material.id} FOR UPDATE`
-  // The path is read here, under the lock, not taken from the caller's earlier read: the row may have changed since.
-  const locked = await tx.material.findUnique({ where: { id: material.id }, select: { gcsPath: true } })
+  // The path and status are read here, under the lock, not taken from the caller's earlier read: the row may have changed since.
+  const locked = await tx.material.findUnique({ where: { id: material.id }, select: { gcsPath: true, validationStatus: true } })
+  if (options.onlyIfUploading && locked?.validationStatus !== 'uploading') return null
+  await removeMaterialReferences(tx, material)
   const gcsPath = locked?.gcsPath ?? material.gcsPath
   const figures = await tx.materialFigure.findMany({ where: { materialId: material.id }, select: { storagePath: true } })
   await tx.material.delete({ where: { id: material.id } })
   const { queueFileDeletions } = await import('@/lib/storage/pending-deletions')
-  return queueFileDeletions(tx, [gcsPath,...figures.map((figure) => figure.storagePath)], 'material_deleted')
+  return queueFileDeletions(tx, [gcsPath, ...figures.map((figure) => figure.storagePath)], 'material_deleted')
 }
 
 /**

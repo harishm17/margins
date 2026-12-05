@@ -473,7 +473,7 @@ class TestAutoTopicExtraction:
     async def extraction_jobs(db):
         return await db.fetch("SELECT * FROM processing_jobs WHERE job_type = 'extract_topics'")
 
-    @pytest.mark.parametrize("other", ["uploading", "pending"])
+    @pytest.mark.parametrize("other", ["uploading", "pending", "deleted"])
     async def test_extraction_waits_for_other_files_then_the_reaper_plans_once_they_settle(
         self, db, local_uploads, dispatched, other
     ):
@@ -486,9 +486,14 @@ class TestAutoTopicExtraction:
         bare_key = "u/p/materials/b/b.pdf"
         (local_uploads / "u/p/materials/b").mkdir(parents=True)
         (local_uploads / bare_key).write_bytes(b"%PDF-1.4")
-        b_material = await seed_material(db, a.project_id, bare_key, "b.pdf", other)
+        b_material = await seed_material(db, a.project_id, bare_key, "b.pdf", "pending" if other == "deleted" else other)
 
         await jobs.chunk_material_job(a.payload)
+        # Days pass: the course is old by the time the blocking file goes (the sweep windows on what changed lately).
+        old = "(now() AT TIME ZONE 'UTC') - interval '3 days'"
+        await db.execute(f"UPDATE projects SET files_changed_at = {old}")
+        await db.execute(f"UPDATE materials SET uploaded_at = {old}, validated_at = {old} WHERE validation_status <> 'uploading'")
+        await db.execute(f"UPDATE processing_jobs SET completed_at = {old}")
         assert await self.extraction_jobs(db) == []
         assert await job_reaper.remove_stale_uploads() == 0
         assert await job_reaper.plan_settled_courses() == 0
@@ -501,6 +506,10 @@ class TestAutoTopicExtraction:
             # The queue really removes it (a bare key used to fail for ever: "Not a stored path").
             assert await file_deletions.drain_pending_deletions() == {"done": 1, "failed": 0}
             assert not (local_uploads / bare_key).exists()
+        elif other == "deleted":
+            # A validation that kept failing left the file pending; the student deletes it. No job ends and no timestamp
+            # is left on the course by the delete itself.
+            await db.execute("DELETE FROM materials WHERE id = $1", b_material)
         else:
             await db.execute("UPDATE materials SET validation_status = 'invalid' WHERE id = $1", b_material)
         assert await job_reaper.plan_settled_courses() == 1
@@ -518,7 +527,7 @@ class TestAutoTopicExtraction:
         await jobs.chunk_material_job(a.payload)
         await db.execute("DELETE FROM processing_jobs WHERE job_type = 'extract_topics'")
         old = "(now() AT TIME ZONE 'UTC') - interval '2 days'"
-        await db.execute(f"UPDATE materials SET uploaded_at = {old}, validated_at = {old}")
+        await db.execute(f"UPDATE projects SET files_changed_at = {old}")
         await db.execute(f"UPDATE processing_jobs SET completed_at = {old}")
         assert await job_reaper.plan_settled_courses() == 0
         await db.execute("UPDATE processing_jobs SET completed_at = now() AT TIME ZONE 'UTC'")

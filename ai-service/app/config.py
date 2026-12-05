@@ -200,9 +200,10 @@ class Settings(BaseSettings):
     # lost its request (the web process stopped mid-upload); the reaper removes it and anything it stored. Keep it well
     # above the heartbeat.
     UPLOAD_STALE_SECONDS: float = 180.0
-    # The reaper's planning sweep only plans a course whose files or jobs changed within this long: it rescues a course
-    # whose last file just settled, and must not plan old courses that never had a plan.
-    PLAN_SWEEP_WINDOW_SECONDS: float = 3600.0
+    # The reaper's planning sweep only plans a course whose files changed (projects.files_changed_at) or whose job ended
+    # within this long: it rescues a course whose last file just settled, and must not plan old courses that never had a
+    # plan. A day, so a sweep that was down for hours still finds what settled meanwhile.
+    PLAN_SWEEP_WINDOW_SECONDS: float = 86400.0
     # A job still pending (never claimed) this long after creation is dispatched again, then
     # again after twice, three times this long, and so on. After JOB_MAX_REDISPATCHES
     # re-dispatches it is failed with JOB_DISPATCH_FAILED.

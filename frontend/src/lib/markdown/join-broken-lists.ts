@@ -19,10 +19,10 @@ const DIVIDER_OR_UNDERLINE = /^ {0,3}(([-*_])( *\2){2,}|=+|-+) *$/
 
 const indentOf = (line: string) => line.length - line.trimStart().length
 
-/** The fence that opens a block on this line, or undefined. A `$$...$$` on one line closes itself: it opens nothing. */
+/** The fence that opens a block on this line, or undefined. A `$$` line holding a second `$$` (`$$x^2$$`, `$$a$$ so`) closes itself: it opens nothing. */
 function blockOpener(line: string): string | undefined {
   const opener = FENCE.exec(line)?.[1]
-  if (opener === '$$' && line.trim().length > 2 && line.trim().endsWith('$$')) return undefined
+  if (opener === '$$' && line.indexOf('$$', line.indexOf('$$') + 2) !== -1) return undefined
   return opener
 }
 

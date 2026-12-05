@@ -209,6 +209,12 @@ function sessionConcepts(context: ReviewContext, meta: SessionMeta, now: Date, t
 /** `unwritten`: the ideas the session needs a question for and the bank has none (an easier opener asked for an idea that has one is only in `missing`). */
 type Plan = { add: SessionItem[]; missing: MissingItems[]; unwritten: string[] }
 
+/** The ideas a plan still needs a question written for: no question in the bank, and none placed in the plan. The one place that decides it. */
+function conceptsToWrite(plan: Plan): string[] {
+  const placed = new Set(plan.add.flatMap((item) => item.conceptIds))
+  return plan.unwritten.filter((id) => !placed.has(id))
+}
+
 /** What the review adds to a session that serves `served` already: the whole shape at the start, items for the rest later. */
 function planReview(context: ReviewContext, meta: SessionMeta, served: SessionItem[], now: Date, timeZone: string): Plan {
   const servedConcepts = new Set(served.flatMap((item) => item.conceptIds))
@@ -407,8 +413,7 @@ export async function previewReviewSize(input: {
   if (input.includeNotDue) meta.includeNotDue = true
   const context = restrictToRuleGraded(await loadReviewContext({ userId, projectId, now, timeZone }), blockedCode(await getAiStatus(userId)))
   const plan = planReview(context, meta, [], now, timeZone)
-  const served = new Set(plan.add.flatMap((item) => item.conceptIds))
-  const written = new Set(plan.unwritten.filter((id) => !served.has(id)))
+  const written = new Set(conceptsToWrite(plan))
   const room = meta.limit ?? MAX_REVIEW_ITEMS
   return { ready: plan.add.length, toWrite: Math.max(0, Math.min(written.size, room - plan.add.length)) }
 }
@@ -485,7 +490,7 @@ export async function startSession(input: {
   // its questions are being written (a drill's slot, or a due idea with none held), it starts empty ("Writing your
   // questions") and the whole set is picked when they are in (finding 54). An easier opener asked for an idea that already
   // has a question only fills the bank, so it is not waited for.
-  const items = meta.pending.length > 0 && plan.unwritten.length > 0 ? [] : plan.add
+  const items = meta.pending.length > 0 && conceptsToWrite(plan).length > 0 ? [] : plan.add
   const session = await prisma.itemSession.create({
     data: { userId, projectId, kind, topicIds, items: asJson(items), answers: {}, results: asJson(meta) },
     select: { id: true },
