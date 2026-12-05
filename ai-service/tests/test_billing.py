@@ -185,6 +185,7 @@ FILES = [{"id": "c1", "text": "t", "page": 1}]
 MODEL_ROUTES = {
     # path: (body, source of its ledger rows, can the spy reach the model with this body)
     "/tutor/practice": (practice_request().model_dump(mode="json"), "tutor", True),
+    "/tutor/practice/stream": (practice_request().model_dump(mode="json"), "tutor", True),
     "/tutor/reader": (reader_request().model_dump(mode="json"), "tutor", True),
     "/grade/quiz": ({"user_id": "u1", "project_id": "p1", "questions": [SHORT], "answers": {"0": "x"}}, "quiz", True),
     "/grade/recall": (
@@ -233,6 +234,7 @@ async def test_a_model_call_made_for_a_route_carries_the_students_account(path, 
         return budget_module.Allowance(None, 0.0, budget_module.ai_status.next_reset_utc())
 
     monkeypatch.setattr("app.api.routes.voice.allowance_today", open_allowance)
+    monkeypatch.setattr("app.api.routes.tutor.allowance_today", open_allowance)
     await post(path, body)
     assert spy.scopes, f"{path} never reached the model"
     assert (spy.scopes[0].user_id, spy.scopes[0].project_id, spy.scopes[0].source) == ("u1", "p1", source)

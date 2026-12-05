@@ -73,6 +73,7 @@ def routes(w):
     base = {"user_id": w.b, "project_id": w.project}
     return {
         "/tutor/practice": {**practice_request().model_dump(mode="json"), **base},
+        "/tutor/practice/stream": {**practice_request().model_dump(mode="json"), **base},
         "/tutor/reader": {**reader_request().model_dump(mode="json"), **base},
         "/grade/quiz": {**base, "questions": [SHORT], "answers": {"0": "x"}},
         "/grade/recall": {**base, "prompt": "p", "answer": "a", "claims": [{"id": "k", "text": "t"}]},
@@ -122,7 +123,7 @@ async def test_every_job_route_is_in_the_table(world):
 
 
 @pytest.mark.parametrize("path", [
-    "/tutor/practice", "/tutor/reader", "/grade/quiz", "/grade/recall", "/voice/generate-drill", "/voice/turn", "/chat/answer",
+    "/tutor/practice", "/tutor/practice/stream", "/tutor/reader", "/grade/quiz", "/grade/recall", "/voice/generate-drill", "/voice/turn", "/chat/answer",
 ])
 async def test_a_route_answers_not_found_to_another_users_ids(db, world, monkeypatch, path):
     from app.config import settings

@@ -1,5 +1,7 @@
 """The practice tutor's retry before the authored fallback, and the drafts it keeps from rejected replies."""
 import re
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -127,3 +129,24 @@ def test_a_long_reply_keeps_its_closing_question_and_loses_lead_in_instead():
     assert practice.limit_reply("Good start. Which draw changes the bag?") == "Good start. Which draw changes the bag?"
     assert not practice.limit_reply(lead + " Then you are done.").endswith("done.")
 
+
+
+def test_the_streamed_route_sends_sentences_then_the_reply_and_never_a_held_back_draft():
+    import json
+
+    body = confirm_request().model_dump(mode="json")
+    # The second sentence states a later answer: the first was already sent, the second never is.
+    provider = Scripted([reply("Yes, 0.1071 is right. Now a new case: a bag has 99 marbles; what do you get?", rung=0, kind=None)])
+
+    async def allowed(user_id):  # the allowance lives in the database, which this test does not use
+        return SimpleNamespace(refused=None)
+
+    with use(provider), patch("app.api.routes.tutor.allowance_today", allowed):
+        response = TestClient(app).post("/tutor/practice/stream", json=body)
+    assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert [e["type"] for e in events] == ["sentence", "done"]
+    assert events[0]["text"].startswith("Yes, 0.1071 is right")
+    done = events[1]["reply"]
+    assert done["reply"] == f"{events[0]['text']} {practice.CONFIRM_FALLBACK}" and done["leaked"] is True
+    assert "rejected_drafts" not in done and "99 marbles" not in response.text

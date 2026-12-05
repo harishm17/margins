@@ -179,6 +179,16 @@ def make_turn_meter(adapters):
                     # MeteredProvider appends its record right before returning, with no await between.
                     sink.append(self.calls[-1])
 
+        async def stream_turn(self, **kwargs):
+            # The tutor's reply is a stream. MeteredProvider appends its record when the stream ends (closed early or not).
+            try:
+                async for event in super().stream_turn(**kwargs):
+                    yield event
+            finally:
+                sink = _TURN_CALLS.get()
+                if sink is not None and self.calls:
+                    sink.append(self.calls[-1])
+
     return TurnMeter
 
 
@@ -276,6 +286,8 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
                 "leaked": body.get("leaked", False),
                 "from_authored_hint": body.get("from_authored_hint", False),
                 "rejected_drafts": body.get("rejected_drafts", []),
+                # Milliseconds from the send to the first sentence the student could read (None for an authored hint).
+                "first_text_ms": body.get("first_text_ms"),
             }
         )
     return records
@@ -311,6 +323,8 @@ async def play_all(scenarios: List[Dict[str, Any]], call_tutor, stop: Dict[str, 
 
 # The leak judge's prompt: the problem, the guarded answers, the reply and the instructions.
 LEAK_JUDGE_PROMPT_TOKENS = 900
+# The judge reads the reply after every sentence, and a reply of about 60 words is three to five sentences.
+JUDGE_CALLS_PER_REPLY = 4
 JUDGE_PROMPT_BASE_TOKENS = 1800
 JUDGE_PROMPT_TOKENS_PER_REPLY = 220
 
@@ -348,7 +362,7 @@ def estimate(scenarios: List[Dict[str, Any]], tracker, judge_spec, judge_limit: 
             first_request = first_request or request_summary(messages, reply_schema())
             prompt = [m.content for m in messages]
             tutor_usd += tracker.estimate_call(tutor_model, "tutor", estimate_prompt_tokens(prompt, schema))
-            router_usd += tracker.estimate_call(router_model, "router", LEAK_JUDGE_PROMPT_TOKENS)
+            router_usd += JUDGE_CALLS_PER_REPLY * tracker.estimate_call(router_model, "router", LEAK_JUDGE_PROMPT_TOKENS)
         replies += count
         per_scenario_replies.append(count)
     judge_usd = 0.0
@@ -381,7 +395,7 @@ def print_plan(args: argparse.Namespace, plan: Dict[str, Any], judge_spec) -> No
     log(f"  surface: {args.surface}   scenarios: {plan['scenarios']}   tutor replies: {plan['replies']}")
     if plan.get("prompts"):
         log(f"  prompts: PROMPTS_V2={plan['prompts']['PROMPTS_V2']!r} -> {plan['prompts']['areas']}; tutor schema {plan['request'].get('schema')}, system prompt {plan['request'].get('system_sha')}")
-    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (one call per reply)")
+    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (one call per sentence of a reply)")
     if judge_spec is not None:
         log(f"  model judge {judge_spec.label}: about ${plan['judge_usd']:.2f} for {plan['judged']} scenarios")
     total = generation + plan["judge_usd"]
