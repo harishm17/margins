@@ -292,7 +292,10 @@ class ReplayProvider(LLMProvider):
         detail = f"; nearest with the same data shares {score:.2f}" if near is not None else "; every recording of it has other data"
         if not any(entry.group == request.group for entry in self._entries.values()):
             detail = ""
-        raise LLMReplayMissError(f"No recording for {request.describe()} (key {request.key[:12]}{detail})")
+        message = f"No recording for {request.describe()} (key {request.key[:12]}{detail})"
+        # Logged here as well: a job that fails on it logs only the error's code.
+        logger.warning("replay miss: %s", message)
+        raise LLMReplayMissError(message)
 
     def _store(self, request: _Request, answer: Dict[str, Any]) -> None:
         path = self.dir / request.method / (request.purpose or "none") / f"{request.key[:24]}.json"
