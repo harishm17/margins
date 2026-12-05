@@ -204,7 +204,7 @@ class ExamGenerator:
             SELECT id, name, description, keywords
             FROM topics
             WHERE project_id = $1 AND id = ANY($2::text[])
-            ORDER BY order_index
+            ORDER BY order_index, created_at, id
             """,
             project_id,
             topic_ids,

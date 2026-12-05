@@ -119,7 +119,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
 
 async def _topics(project_id: str) -> List[Dict[str, Any]]:
     rows = await execute_query(
-        "SELECT id, name, objectives FROM topics WHERE project_id = $1 ORDER BY order_index", project_id
+        "SELECT id, name, objectives FROM topics WHERE project_id = $1 ORDER BY order_index, created_at, id", project_id
     )
     return [{"key": f"T{n}", "id": row["id"], "name": row["name"], "objectives": list(row["objectives"] or [])}
             for n, row in enumerate(rows, start=1)]
