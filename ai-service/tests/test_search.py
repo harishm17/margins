@@ -216,7 +216,7 @@ class TestTiesInCourseOrder:
     def test_equal_scores_come_in_one_order_whatever_the_leg_a_row_arrives_in(self):
         import itertools
 
-        chunks = [placed(f"{n}-id", n, f"m{n}", index) for n, index in ((1, 0), (1, 3), (2, 0), (3, 1))]
+        chunks = [placed(f"c{place}", n, f"m{n}", index) for place, (n, index) in enumerate(((1, 0), (1, 3), (2, 0), (3, 1)))]
         for x, y in itertools.permutations(chunks, 2):  # x leads the vector leg and y the full-text leg: one tie
             in_course_order = [c["id"] for c in sorted((x, y), key=search.course_place)]
             assert [c["id"] for c in fuse([x], [y])] == in_course_order == [c["id"] for c in fuse([y], [x])]
