@@ -14,6 +14,7 @@ import pytest
 from app.api.routes.jobs import router as jobs_router
 from app.config import settings
 from app.main import app
+from app.services import billing as billing_module
 from app.services import budget as budget_module
 from app.services.billing import BillingProvider, UnbilledModelCall, billed, current_scope, unbilled
 from app.services.budget import DailyBudgetExceeded
@@ -329,13 +330,36 @@ async def test_jobs_started_together_on_the_last_cent(db, monkeypatch, first_cal
         assert await db.fetchval("SELECT SUM(cost_usd)::float8 FROM llm_usage_events WHERE user_id = $1", user_id) < 1.0
 
 
-@pytest.mark.parametrize("outcome", ["succeeds", "fails with usage", "fails with none", "is cancelled"])
-async def test_a_reservation_is_removed_when_its_call_is_written(db, outcome):
+async def _until(check, seconds: float = 5.0) -> None:
+    for _ in range(int(seconds / 0.01)):
+        if await check():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+@pytest.mark.parametrize(
+    "outcome", ["succeeds", "fails with usage", "fails with none", "is cancelled", "is cancelled while reserving"]
+)
+async def test_a_reservation_is_removed_when_its_call_is_written(db, monkeypatch, outcome):
     user_id = await seed_user(db)
-    usage = None if outcome in ("fails with none", "is cancelled") else LLMUsage(model="claude-haiku-5-5", input_tokens=10)
+    cancelled = outcome.startswith("is cancelled")
+    usage = None if outcome == "fails with none" or cancelled else LLMUsage(model="claude-haiku-5-5", input_tokens=10)
     error = RuntimeError("boom") if outcome.startswith("fails") else None
     inner = InFlight(db, usage, error)
     provider = BillingProvider(inner)
+    reservations = lambda: db.fetchval("SELECT count(*) FROM llm_reservations")  # noqa: E731
+    if outcome == "is cancelled while reserving":
+        # The reservation is written but its id is not back yet when the caller is cancelled. Before the fix the row
+        # stayed and held that room for LLM_RESERVATION_TTL_SECONDS (main's CI flaked on the cancel landing here).
+        reserve = billing_module.reserve_call
+
+        async def slow_reserve(*args, **kwargs):
+            reservation_id = await reserve(*args, **kwargs)
+            await asyncio.sleep(0.3)
+            return reservation_id
+
+        monkeypatch.setattr(billing_module, "reserve_call", slow_reserve)
 
     async def call():
         async with billed(user_id, None, "job", "j"):
@@ -343,12 +367,24 @@ async def test_a_reservation_is_removed_when_its_call_is_written(db, outcome):
 
     task = asyncio.ensure_future(call())
     if outcome == "is cancelled":
-        await asyncio.sleep(0.05)
+        await _until(lambda: _true(inner.started == 1))
+        task.cancel()
+    elif outcome == "is cancelled while reserving":
+        await _until(lambda: _equals(reservations(), 1))
         task.cancel()
     with pytest.raises((RuntimeError, asyncio.CancelledError)) if outcome != "succeeds" else contextlib.nullcontext():
         await task
 
-    assert await db.fetchval("SELECT count(*) FROM llm_reservations") == 0
+    await _until(lambda: _equals(reservations(), 0), seconds=2.0)
     ledger = await db.fetchval("SELECT count(*) FROM llm_usage_events")
     assert ledger == (1 if outcome in ("succeeds", "fails with usage", "is cancelled") else 0)
+    assert inner.started == (0 if outcome == "is cancelled while reserving" else 1)
+
+
+async def _true(value: bool) -> bool:
+    return value
+
+
+async def _equals(awaitable, expected) -> bool:
+    return await awaitable == expected
 
