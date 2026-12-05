@@ -57,8 +57,16 @@ describe('buildMetrics', () => {
   })
 
   it('keeps how long a turn waited when no reply audio played, which recognizer heard it, and the echo evidence', () => {
-    const metrics = buildMetrics(clock({ lastWordAt: 200, endpointWaitMs: 1000, endedAt: 5200, recognizer: 'browser', echoShare: 0.4 }))
-    assert.deepEqual(metrics, { endpointWaitMs: 1000, cutOff: false, noSoundAfterMs: 5000, echoShare: 0.4, recognizer: 'browser' })
+    const metrics = buildMetrics(clock({ lastWordAt: 200, endpointWaitMs: 1000, endedAt: 5200, recognizer: 'browser', answerStart: { duringSound: false, msSinceSound: 420.4, echoLike: true } }))
+    assert.deepEqual(metrics, {
+      endpointWaitMs: 1000,
+      cutOff: false,
+      noSoundAfterMs: 5000,
+      startedDuringSound: false,
+      msSinceSound: 420,
+      echoLike: true,
+      recognizer: 'browser',
+    })
   })
 })
 

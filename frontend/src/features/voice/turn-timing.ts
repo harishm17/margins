@@ -25,8 +25,8 @@ export type TurnClock = {
   interruptTrigger: { words: string; overlap: number } | null
   /** What heard the answer that opened this turn (undefined when it was typed). */
   recognizer?: 'cloud' | 'device' | 'browser'
-  /** The share of the answer's words found in what the coach had voiced just before: evidence of the coach opening the turn by itself (null when typed). */
-  echoShare: number | null
+  /** How the answer began against the coach's sound: the first word came while it sounded, or msSinceSound after it ended (null when it did not follow a sound), and whether the answer reads as a piece of what the coach had voiced. Null when typed. */
+  answerStart: { duringSound: boolean; msSinceSound: number | null; echoLike: boolean } | null
   /** When the turn ended with no reply audio played (interrupted, failed, or a muted coach): a lower bound for the first sound. */
   endedAt: number | null
   firstEvent: number | null
@@ -50,7 +50,7 @@ export const emptyClock = (): TurnClock => ({
   lastWordAt: null,
   cutOff: false,
   interruptTrigger: null,
-  echoShare: null,
+  answerStart: null,
   endedAt: null,
   firstEvent: null,
   firstText: null,
@@ -117,7 +117,11 @@ export function buildMetrics(clock: TurnClock): TurnMetrics {
     // turns would be missing from the median.
     const noSound = clock.firstSpeak === null ? between(clock.lastWordAt, clock.endedAt) : undefined
     if (noSound !== undefined) metrics.noSoundAfterMs = noSound
-    if (clock.echoShare !== null && Number.isFinite(clock.echoShare)) metrics.echoShare = Math.min(1, Math.max(0, clock.echoShare))
+    if (clock.answerStart) {
+      metrics.startedDuringSound = clock.answerStart.duringSound
+      if (clock.answerStart.msSinceSound !== null) metrics.msSinceSound = Math.max(0, Math.round(clock.answerStart.msSinceSound))
+      metrics.echoLike = clock.answerStart.echoLike
+    }
     if (clock.recognizer) metrics.recognizer = clock.recognizer
   }
   if (clock.interruptTrigger) {

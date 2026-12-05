@@ -9,6 +9,7 @@
  * (some browsers never finalise the last phrase) `staleInterimMs` commits it anyway.
  */
 import { END_OF_TURN_CAP_MS, END_OF_TURN_WAIT_MS } from '@/lib/voice/turn-contract'
+import { stemmer } from 'stemmer'
 import { isBackchannel } from './backchannel'
 
 export type SpeechResult = { transcript: string; isFinal: boolean }
@@ -23,6 +24,8 @@ export const STALE_INTERIM_MS = 2500
 export const HOLD_AFTER_MS = 700
 /** Shorter than this (after trimming) is noise ("uh", a click) and is dropped. */
 export const MIN_UTTERANCE_CHARS = 2
+/** How long after the coach's sound ends the microphone can still hear it (room and speaker tail, recognizer delay). */
+export const ECHO_GRACE_MS = 1500
 
 const browserTimers: Timers = {
   set: (fn, ms) => setTimeout(fn, ms),
@@ -52,7 +55,12 @@ export type WaitInfo = { text: string; interim: boolean }
  * of the same words), plus the quiet the recognizer had already waited out when it handed that text over. `early`: the
  * student pressed Done.
  */
-export type CommitInfo = { waitedMs: number; early: boolean }
+export type CommitInfo = {
+  waitedMs: number
+  early: boolean
+  /** How long before the commit the first of these words was heard (to tell whether the answer began while the coach was still sounding). */
+  startedAgoMs: number
+}
 
 export type UtteranceCollectorOptions = {
   /** The wait after the last words for these words; default is the short-answer wait. */
@@ -106,6 +114,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
   let lastText = ''
   /** When the last new word of the waiting text was heard: the one value every commit (timer or Done) reads. */
   let lastWordAt = 0
+  let firstWordAt = 0
 
   const setHolding = (next: boolean) => {
     if (holding === next) return
@@ -131,7 +140,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
     consumed = lastLength
     pending = []
     options.onInterim?.('')
-    if (isSpeakable(text, minChars)) options.onCommit(text, { waitedMs, early })
+    if (isSpeakable(text, minChars)) options.onCommit(text, { waitedMs, early, startedAgoMs: Math.max(0, now() - firstWordAt) })
   }
 
   return {
@@ -151,7 +160,10 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
       // The same words again (a final flag, a noise hold that sent no new word) are not a later last word: the wait
       // restarts (the noise is meant to hold the turn), but the time of the last word stays, and a credit that arrives
       // with the final of the same words moves it earlier, never later.
-      if (text !== lastText) {
+      // Compared as words: a final that only adds punctuation or changes case is not a later word.
+      const sameWords = lastText !== '' && words(text).join(' ') === words(lastText).join(' ')
+      if (!sameWords) {
+        if (lastText === '') firstWordAt = now()
         lastText = text
         lastWordAt = now() - credit
       } else if (credit > 0) {
@@ -234,15 +246,12 @@ const FUNCTION_WORDS = new Set(
     'there here has have had do does did will would i you he she we they me my your our them his her').split(' ')
 )
 
-/** Plural, -ed and -ing endings folded, so a misheard "bucket" is the coach's "buckets". */
-function stem(word: string): string {
-  for (const ending of ['ing', 'ed', 'es', 's']) {
-    if (word.length - ending.length >= 3 && word.endsWith(ending) && !(ending === 's' && word.endsWith('ss'))) {
-      return word.slice(0, -ending.length)
-    }
-  }
-  return word
-}
+/**
+ * The Porter stemmer, an established one rather than endings of our own: "nodes" and "node", "stores" and "stored",
+ * "entries" and "entry" fold together. It also folds "notes" with "noted" (both are forms of "note", so that is
+ * right) and keeps "hat" apart from "hated" and "str" from "string".
+ */
+const stem = (word: string): string => stemmer(word)
 
 /** The words of `text` that count as evidence: lower case, endings folded, function words and stray letters left out. */
 export function contentWords(text: string): string[] {
@@ -254,7 +263,8 @@ export function contentWords(text: string): string[] {
 /** How many of the heard words are not words the coach voiced. */
 export function newWordCount(heard: string, voiced: string): number {
   const voicedSet = new Set(contentWords(voiced))
-  return contentWords(heard).filter((word) => !voicedSet.has(word)).length
+  // Different words: "nodes nodes" is one new word, not two.
+  return new Set(contentWords(heard).filter((word) => !voicedSet.has(word))).size
 }
 
 /**
@@ -264,8 +274,30 @@ export function newWordCount(heard: string, voiced: string): number {
  */
 export const BARGE_IN_NEW_WORDS = 2
 
-/** True when `heard` is a real interruption of the coach: not a backchannel, and at least two words the coach did not voice. */
+/**
+ * Short phrases that stop the coach on their own, whatever the coach said: they are made of function and command words
+ * that the two-new-words rule counts as one word or none ("stop it", "hold on", "I'm lost"). They sit beside the
+ * backchannel list in meaning: that one is a nod, this one is a hand up. Apostrophes are dropped ("I'm" is "im"). A bare
+ * "no" is not here, since the coach says "No, ..." itself; "no no" and "wait, no" are.
+ */
+const INTERRUPTION_PHRASES: string[][] = [
+  ['stop'], ['wait'], ['hold', 'on'], ['no', 'no'], ['excuse', 'me'], ['sorry'], ['im', 'lost'], ['go', 'back'], ['repeat', 'that'], ['say', 'that', 'again'],
+]
+
+const phraseWords = (text: string): string[] => words(text.replace(/['’]/g, ''))
+
+/** True when what was heard begins with one of the interruption phrases. */
+export function leadsWithInterruptionPhrase(heard: string): boolean {
+  const heardWords = phraseWords(heard)
+  return INTERRUPTION_PHRASES.some((phrase) => phrase.every((word, at) => heardWords[at] === word))
+}
+
+/**
+ * True when `heard` is a real interruption of the coach: an interruption phrase, or else not a backchannel and at least
+ * two different words the coach did not voice.
+ */
 export function isInterruption(heard: string, voiced: string): boolean {
+  if (leadsWithInterruptionPhrase(heard)) return true
   return !isBackchannel(heard) && newWordCount(heard, voiced) >= BARGE_IN_NEW_WORDS
 }
 

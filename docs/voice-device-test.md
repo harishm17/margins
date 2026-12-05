@@ -58,7 +58,7 @@ npx tsx scripts/voice-device-report.ts <session id> --deliberate 2 --pauses 2
 - the median and 95th percentile of the time from your last word to the coach's first sound, and the same with the turns that never got a sound counted at the least they waited;
 - the cut-off count and rate, and how many cut-offs were beyond your deliberate pauses;
 - the interruptions by speech beside the number you made on purpose, each with its words and the share of those words that the coach had voiced (0 to 1);
-- how many of your answers were mostly the coach's own words;
+- how many answers began while the coach was sounding or within 1.5 seconds after it, and how many of those also read as the coach's own words (by timing, not by how many words you share with the question);
 - PASS, FAIL or CHECK for each gate.
 
 A session keeps only the last 200 turn entries. The report says so if turns were dropped; at 40 to 80 turns this should not happen.
@@ -67,10 +67,10 @@ A session keeps only the last 200 turn entries. The report says so if turns were
 
 Each session must pass all of them. PASS means the data shows the gate holds. CHECK means the data cannot show it, so a person has to settle it; it is never a pass.
 
-1. Zero self-triggered turns. The coach's own voice, picked up by the microphone, never cuts the coach off and never opens a turn. The gate is PASS only when all of these hold: the number of interruptions by speech equals the number you made on purpose; none of them has a share of 0.5 or more; and none of your answers is mostly the coach's own words (share 0.5 or more against what the coach had just said). Otherwise it is CHECK and lists the cause:
+1. Zero self-triggered turns. The coach's own voice, picked up by the microphone, never cuts the coach off and never opens a turn. The gate is PASS only when all of these hold: the number of interruptions by speech equals the number you made on purpose; none of them has a share of 0.5 or more; and no answer that began during or within 1.5 seconds after the coach's sound reads as the coach's own words, with no more answers beginning during the sound than interruptions made. Otherwise it is CHECK and lists the cause:
    - more interruptions than you made: some were the coach hearing itself, so compare the listed words with what you wrote down;
    - fewer than you made: your interruptions were not heard by speech. On an iPhone the browser's recognizer is switched off while the coach speaks, so only the button works there; this means the coach's own voice was never tested during speech on that device, and the gate cannot pass on it;
-   - answers mostly made of the coach's words: either you repeated the question, or the coach opened the turn itself; judge by what you remember saying.
+   - an answer that began in or just after the coach's sound and reads as its words: either you repeated it, or the coach opened the turn itself; judge by what you remember saying. A quick answer that reuses words from the question is fine.
 2. Cut-offs under 5% of voiced turns. A cut-off is a turn that was sent while you were still talking: more of your words arrived after the turn was sent and before the coach's first sound, within 4 seconds of your last word before the pause (4 seconds is the longest wait the coach ever uses). The gate fails at 5% or more, and is CHECK below 40 voiced turns. Words that cut a turn off and also cut the coach off count as a cut-off only, not as an interruption.
 3. End of speech to first sound, median 1.5 seconds or less and 95th percentile 3 seconds or less. This runs from your last recognised word to the first audio of the coach's reply. A filler line does not count as the first sound. For an even number of turns the median is the upper of the two middle values. Turns that never got a reply sound (interrupted, failed, muted) cannot be timed, and they are usually the slow ones, so the report counts them at the least they waited: if that already breaks the limit, the gate fails; if some turns have no time at all, the gate is CHECK.
 

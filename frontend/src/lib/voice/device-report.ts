@@ -6,6 +6,8 @@
  * audio, too few turns, fewer deliberate interruptions heard than made, no echo evidence) the gate is CHECK, never PASS.
  */
 
+import { ECHO_GRACE_MS } from '../../features/voice/silence'
+
 export type ReportEntry = {
   endpointWaitMs?: number
   endOfSpeechToSoundMs?: number
@@ -14,7 +16,9 @@ export type ReportEntry = {
   interrupts?: number
   interruptTrigger?: { words: string; overlap: number }
   recognizer?: 'cloud' | 'device' | 'browser'
-  echoShare?: number
+  startedDuringSound?: boolean
+  msSinceSound?: number
+  echoLike?: boolean
 }
 
 export const GATES = { maxCutOffRate: 0.05, maxMedianMs: 1500, maxP95Ms: 3000 }
@@ -49,8 +53,11 @@ export type DeviceReport = {
   /** Barge-ins by recognised words, not counting the words that continued an answer sent too early; the button is counted apart. */
   interruptions: { words: string; overlap: number }[]
   buttonInterrupts: number
-  /** Voiced answers whose words are mostly the coach's: the coach may have opened the turn itself. */
-  echoTurns: number[]
+  /** Answers that began during or just after the coach's sound and read as the coach's own words: the coach may have opened them. */
+  echoSuspects: number
+  /** Answers whose first word came while the coach was sounding (each speech interruption makes one), and within the echo grace after it. */
+  duringSoundTurns: number
+  justAfterSoundTurns: number
   /** Voiced turns that carry the echo evidence at all. */
   echoChecked: number
   recognizers: Record<string, number>
@@ -104,8 +111,17 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
   const buttonInterrupts = entries.filter((entry) => (entry.interrupts ?? 0) > 0 && !entry.interruptTrigger).length
   const suspected = interruptions.filter((item) => item.overlap >= SUSPECT_SHARE)
 
-  const checked = voiced.filter((entry) => entry.echoShare !== undefined)
-  const echoTurns = checked.flatMap((entry) => (entry.echoShare! >= SUSPECT_SHARE ? [entry.echoShare!] : []))
+  // Did the coach open a turn by itself? Evidence is time: an answer whose first word came while the coach was sounding
+  // (each deliberate interruption makes exactly one) or within the echo grace after it, and that also reads as a piece of
+  // the coach's own words. Answers that merely reuse the question's words ("hash table") are not evidence.
+  const checked = voiced.filter((entry) => entry.startedDuringSound !== undefined)
+  const duringSoundTurns = checked.filter((entry) => entry.startedDuringSound).length
+  const justAfterSoundTurns = checked.filter(
+    (entry) => !entry.startedDuringSound && entry.msSinceSound !== undefined && entry.msSinceSound < ECHO_GRACE_MS
+  ).length
+  const echoSuspects = checked.filter(
+    (entry) => entry.echoLike && (entry.startedDuringSound || (entry.msSinceSound !== undefined && entry.msSinceSound < ECHO_GRACE_MS))
+  ).length
   const recognizers: Record<string, number> = {}
   for (const entry of voiced) {
     const kind = entry.recognizer ?? 'unknown'
@@ -123,10 +139,15 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
       reasons.push(`only ${interruptions.length} of ${deliberate} deliberate interruptions were heard by speech, so the coach's own voice was not tested while it spoke (the iPhone's browser recognizer is off then)`)
     }
     if (suspected.length > 0) reasons.push(`judge by ear: ${suspected.map((item) => `"${item.words}" (${item.overlap.toFixed(2)})`).join(', ')}`)
-    if (checked.length === 0) reasons.push('no turn carries echo evidence for the coach opening a turn by itself')
-    if (echoTurns.length > 0) reasons.push(`${echoTurns.length} answer(s) were mostly the coach's own words (${echoTurns.map((share) => share.toFixed(2)).join(', ')}): the coach may have opened them`)
+    if (checked.length === 0) reasons.push('no turn carries timing evidence for the coach opening a turn by itself')
+    if (duringSoundTurns > interruptions.length + buttonInterrupts) {
+      reasons.push(`${duringSoundTurns} answers began while the coach was sounding but only ${interruptions.length + buttonInterrupts} interruptions were recorded`)
+    }
+    if (echoSuspects > 0) {
+      reasons.push(`${echoSuspects} answer(s) began during or within ${ECHO_GRACE_MS} ms of the coach's sound and read as its own words: the coach may have opened them`)
+    }
     if (reasons.length === 0) {
-      return { name, status: 'PASS', detail: `${interruptions.length} interruption(s) by speech, ${deliberate} deliberate, none repeating the coach; ${checked.length} answers checked against the coach's words` }
+      return { name, status: 'PASS', detail: `${interruptions.length} interruption(s) by speech, ${deliberate} deliberate, none repeating the coach; ${checked.length} answers checked for starting during or just after the coach's sound` }
     }
     return { name, status: 'CHECK', detail: reasons.join('; ') }
   })()
@@ -176,7 +197,9 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
     deliberatePauses: pauses,
     interruptions,
     buttonInterrupts,
-    echoTurns,
+    echoSuspects,
+    duringSoundTurns,
+    justAfterSoundTurns,
     echoChecked: checked.length,
     recognizers,
     droppedEntries: Math.max(0, total - entries.length),
@@ -201,7 +224,9 @@ export function formatDeviceReport(report: DeviceReport): string {
     const flag = item.overlap >= SUSPECT_SHARE ? '  <- check by ear' : ''
     lines.push(`  "${item.words}"  share of words the coach had voiced: ${item.overlap.toFixed(2)}${flag}`)
   }
-  lines.push(`answers mostly made of the coach's words (share ${SUSPECT_SHARE} or more): ${report.echoTurns.length} of ${report.echoChecked} checked`)
+  lines.push(
+    `answers that began while the coach was sounding: ${report.duringSoundTurns}; within ${ECHO_GRACE_MS} ms after it: ${report.justAfterSoundTurns}; of those, reading as the coach's own words: ${report.echoSuspects} (of ${report.echoChecked} checked)`
+  )
   lines.push('', ...report.gates.map((gate) => `${gate.status}  ${gate.name}  (${gate.detail})`))
   return lines.join('\n')
 }

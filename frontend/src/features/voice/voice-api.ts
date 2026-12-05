@@ -122,8 +122,12 @@ export type TurnMetrics = {
   interruptTrigger?: { words: string; overlap: number }
   /** Voiced turns only: what heard the answer. */
   recognizer?: 'cloud' | 'device' | 'browser'
-  /** Voiced turns only: the share (0 to 1) of the answer's words found in what the coach had voiced just before it. */
-  echoShare?: number
+  /** Voiced turns only: the first word of the answer came while the coach's sound was playing. */
+  startedDuringSound?: boolean
+  /** Voiced turns only: the first word came this long after the coach's sound ended (missing when it came during the sound or there was none). */
+  msSinceSound?: number
+  /** Voiced turns only: the answer reads as a piece of what the coach had voiced, in order. */
+  echoLike?: boolean
   /** Voiced turns with no reply audio: the wait from the last word to the interruption, failure or end. The sound would have come no sooner. */
   noSoundAfterMs?: number
 }
@@ -142,10 +146,8 @@ export function cleanMetrics(entry: TurnMetrics): Record<string, unknown> {
       }
     } else if (key === 'recognizer') {
       if (value === 'cloud' || value === 'device' || value === 'browser') clean.recognizer = value
-    } else if (key === 'cutOff') {
-      if (typeof value === 'boolean') clean.cutOff = value
-    } else if (key === 'echoShare') {
-      if (typeof value === 'number' && Number.isFinite(value)) clean.echoShare = Math.min(1, Math.max(0, value))
+    } else if (key === 'cutOff' || key === 'startedDuringSound' || key === 'echoLike') {
+      if (typeof value === 'boolean') clean[key] = value
     } else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       clean[key] = value
     }

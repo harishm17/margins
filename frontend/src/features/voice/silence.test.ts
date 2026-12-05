@@ -142,6 +142,15 @@ describe('the time of the last word', () => {
     collector.flush()
     assert.deepEqual(waits, [950])
   })
+
+  it('is not moved by a final that only changes case or punctuation (normalised words, not raw text)', () => {
+    const { clock, waits, collector } = setup()
+    collector.update([final('a hash function maps keys')])
+    clock.advance(500)
+    collector.update([final('A hash function, maps keys.')])
+    clock.advance(1200)
+    assert.deepEqual(waits, [1700])
+  })
 })
 
 describe('the adaptive wait', () => {
@@ -229,6 +238,41 @@ describe('what the coach has voiced', () => {
     for (const heard of ['wait, no', 'sorry what', 'can you repeat that', 'wait what', 'say that again', 'yeah okay but why']) {
       assert.equal(isInterruption(heard, coach), true, heard)
     }
+  })
+
+  it('folds word endings with a real stemmer, and keeps unrelated words apart', () => {
+    const same: [string, string][] = [
+      ['node', 'nodes'],
+      ['value', 'values'],
+      ['store', 'stores'],
+      ['store', 'stored'],
+      ['entry', 'entries'],
+    ]
+    // One voiced word and the same word in another form: not two new words, so not an interruption.
+    for (const [voiced, heard] of same) {
+      assert.equal(isInterruption(`${heard} ${heard}x`, `the ${voiced}`), false, `${voiced}/${heard}`)
+      assert.equal(overlapShare(heard, voiced), 1, `${voiced}/${heard}`)
+    }
+    // notes/noted both stem to "note", so they merge (harmless: both are forms of one word). The others stay apart.
+    assert.equal(overlapShare('notes', 'noted'), 1)
+    assert.equal(overlapShare('hated', 'hat'), 0)
+    assert.equal(overlapShare('str', 'string'), 0)
+  })
+
+  it('treats a short interruption phrase as an interruption whatever the coach said', () => {
+    for (const heard of ['stop', 'wait', 'hold on', 'no no', 'excuse me', 'sorry', "I'm lost", 'go back', 'repeat that', 'say that again', 'hold on a second']) {
+      assert.equal(isInterruption(heard, 'stop wait hold on no no excuse me sorry lost go back repeat that say that again'), true, heard)
+    }
+    // A bare "no" is the coach's own word ("No, ..."), so it is not a phrase.
+    assert.equal(isInterruption('no', 'No, that is not right.'), false)
+  })
+
+  it('does not take the coach saying the same thing in other word forms for a person (the probe: nodes store values)', () => {
+    assert.equal(isInterruption('nodes store values', 'Each node stores a value and a pointer to the next node.'), false)
+  })
+
+  it('counts distinct new words: one new word said twice is still one', () => {
+    assert.equal(isInterruption('resizing resizing', coach), false)
   })
 
   it('counts only what has been voiced: words still to come are not echo', () => {

@@ -7,7 +7,9 @@ const spoken = (ms: number, extra: Partial<ReportEntry> = {}): ReportEntry => ({
   cutOff: false,
   endOfSpeechToSoundMs: ms,
   recognizer: 'cloud',
-  echoShare: 0.1,
+  startedDuringSound: false,
+  msSinceSound: 4000,
+  echoLike: false,
   ...extra,
 })
 const interruption = (words: string, overlap: number): ReportEntry => ({
@@ -17,7 +19,8 @@ const interruption = (words: string, overlap: number): ReportEntry => ({
   interrupts: 1,
   interruptTrigger: { words, overlap },
   recognizer: 'cloud',
-  echoShare: 0,
+  startedDuringSound: true,
+  echoLike: false,
 })
 const timings = (count: number) => Array.from({ length: count }, (_, i) => spoken(1000 + (i % 5) * 100))
 const gateStatuses = (report: { gates: { status: string }[] }) => report.gates.map((gate) => gate.status)
@@ -47,13 +50,19 @@ describe('buildDeviceReport', () => {
     assert.equal(buildDeviceReport([...base, interruption('wait no', 0), interruption('why is that', 0.25), interruption('one more thing', 0)], { deliberate: 3 }).gates[0].status, 'PASS')
   })
 
-  it('checks answers that were mostly the coach own words, and a session with no echo evidence at all', () => {
-    const echoed = buildDeviceReport([...timings(40), spoken(1200, { echoShare: 0.8 }), interruption('wait no', 0), interruption('why is that', 0.25)])
+  it('checks answers that began in or just after the coach sound and read as its words, not quick honest answers, and a session with no timing evidence', () => {
+    const pair = [interruption('wait no', 0), interruption('why is that', 0.25)]
+    const echoed = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, echoLike: true }), ...pair])
     assert.equal(echoed.gates[0].status, 'CHECK')
-    assert.deepEqual(echoed.echoTurns, [0.8])
-    const strip = (entry: ReportEntry): ReportEntry => ({ ...entry, echoShare: undefined })
-    const old = timings(40).map(strip)
-    assert.match(buildDeviceReport([...old, strip(interruption('wait no', 0)), strip(interruption('why is that', 0.25))]).gates[0].detail, /no turn carries echo evidence/)
+    assert.equal(echoed.echoSuspects, 1)
+    // A quick answer that reuses the question's words is not evidence (the bug: "hash table" scored 1.0 against the question).
+    const quick = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, echoLike: false }), ...pair])
+    assert.equal(quick.gates[0].status, 'PASS')
+    // More answers began during the sound than interruptions were recorded: something other than a person began them.
+    const stray = buildDeviceReport([...timings(40), spoken(1200, { startedDuringSound: true }), ...pair])
+    assert.equal(stray.gates[0].status, 'CHECK')
+    const strip = (entry: ReportEntry): ReportEntry => ({ ...entry, startedDuringSound: undefined })
+    assert.match(buildDeviceReport([...timings(40).map(strip), ...pair.map(strip)]).gates[0].detail, /no turn carries timing evidence/)
   })
 
   it('leaves words that continued an answer sent too early out of the self-trigger count', () => {
@@ -72,7 +81,7 @@ describe('buildDeviceReport', () => {
   })
 
   it('does not let turns with no reply audio drop out of the latency gates (the slowest turns are the ones with none)', () => {
-    const silent = (waited?: number): ReportEntry => ({ endpointWaitMs: 1200, cutOff: false, recognizer: 'cloud', echoShare: 0, noSoundAfterMs: waited })
+    const silent = (waited?: number): ReportEntry => ({ endpointWaitMs: 1200, cutOff: false, recognizer: 'cloud', startedDuringSound: false, echoLike: false, noSoundAfterMs: waited })
     const slowButMissing = buildDeviceReport([...timings(37), silent(6000), silent(7000), silent(8000)])
     // The timed turns are fast, but three turns waited at least 6 s: the 95th percentile cannot pass.
     assert.equal(slowButMissing.gates[3].status, 'FAIL')
