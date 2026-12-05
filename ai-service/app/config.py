@@ -195,6 +195,9 @@ class Settings(BaseSettings):
     # takes over jobs whose lease ran out. 0 turns the periodic reaper off (POST /jobs/reap
     # still works).
     JOB_REAPER_INTERVAL_SECONDS: float = 60.0
+    # An upload's row is written before its bytes are read (frontend materials route). A row still uploading after this
+    # long lost its request (the web process stopped mid-upload); the reaper removes it and anything it stored.
+    UPLOAD_STALE_SECONDS: float = 3600.0
     # A job still pending (never claimed) this long after creation is dispatched again, then
     # again after twice, three times this long, and so on. After JOB_MAX_REDISPATCHES
     # re-dispatches it is failed with JOB_DISPATCH_FAILED.

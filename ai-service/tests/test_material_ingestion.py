@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from app.api.routes import jobs
 from app.config import settings
 from app.models.jobs import JobPayload
+from app.services import job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
 from app.services.document_processor.validator import material_role, validate_material
 from app.services.llm import LLMFactory
@@ -472,30 +473,36 @@ class TestAutoTopicExtraction:
     async def extraction_jobs(db):
         return await db.fetch("SELECT * FROM processing_jobs WHERE job_type = 'extract_topics'")
 
-    async def test_extraction_waits_for_uploads_still_being_validated(
-        self, db, local_uploads, dispatched
+    @pytest.mark.parametrize("other", ["uploading", "pending"])
+    async def test_extraction_waits_for_other_files_then_the_reaper_plans_once_they_settle(
+        self, db, local_uploads, dispatched, other
     ):
+        """A file still uploading held no row, so the course was planned without it and planned again when it landed,
+        replacing the list the student was checking. And when the last file waited for ended any way but being read
+        (an upload that never finished, a file found not to be course material), nothing started the plan."""
         path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
         a = await Setup.create(db, "chunk_material", path, "doc.pdf", status="valid")
-        b_material = await seed_material(db, a.project_id, path, "doc.pdf", "pending")
+        b_material = await seed_material(db, a.project_id, "uploads/b.pdf", "b.pdf", other)
 
         await jobs.chunk_material_job(a.payload)
         assert await self.extraction_jobs(db) == []
+        assert await job_reaper.remove_stale_uploads() == 0
+        assert await job_reaper.plan_settled_courses() == 0
 
-        # Once the other file is validated (invalid here) and nothing is in flight, the next
-        # chunk job to finish starts extraction.
-        await db.execute("UPDATE materials SET validation_status = 'invalid' WHERE id = $1", b_material)
-        second = await seed_job(
-            db, a.user_id, "chunk_material", project_id=a.project_id,
-            input_data={"materialId": a.material_id},
-        )
-        await jobs.chunk_material_job(
-            JobPayload(jobId=second, jobType="", data={"materialId": a.material_id})
-        )
+        if other == "uploading":
+            # The web process stopped mid-upload: the reaper removes the row and queues what it may have stored.
+            await db.execute("UPDATE materials SET uploaded_at = (now() AT TIME ZONE 'UTC') - interval '2 hours' WHERE id = $1", b_material)
+            assert await job_reaper.remove_stale_uploads() == 1
+            assert await db.fetchval("SELECT path FROM pending_file_deletions") == "uploads/b.pdf"
+        else:
+            await db.execute("UPDATE materials SET validation_status = 'invalid' WHERE id = $1", b_material)
+        assert await job_reaper.plan_settled_courses() == 1
 
         (extraction,) = await self.extraction_jobs(db)
         assert extraction["target_key"] == f"extract:{a.project_id}"
         assert dispatched == [(extraction["id"], a.project_id)]
+        # A course planned once is left to the student.
+        assert await job_reaper.plan_settled_courses() == 0
 
     async def test_a_file_with_nothing_to_plan_from_does_not_plan_the_course_again(self, db, local_uploads, dispatched):
         """Production walk, 2026-12-03: a past exam read after the plan made the whole topic list again while the
