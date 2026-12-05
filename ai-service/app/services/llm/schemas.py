@@ -1622,7 +1622,7 @@ class TutorMistake(BaseModel):
 
 def _without_service_fields(schema: Dict[str, Any]) -> None:
     """The model writes the fields of the class; `leaked` and `from_authored_hint` are set in code."""
-    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts"):
+    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts", "first_text_ms"):
         schema.get("properties", {}).pop(name, None)
 
 
@@ -1642,12 +1642,9 @@ class RejectedDraft(BaseModel):
 
 
 class PracticeTutorReply(BaseModel):
-    """The model's structured answer, and what the route returns (spec 6.1)."""
+    """The reply the practice tutor sends: its words (written by the model, checked sentence by sentence, with the authored hint
+    as the closing when a check fails) and what it reported about them (spec 6.1). What the route returns."""
 
-    # First and required, so the model writes its notes before the reply (fields come out in this order).
-    analysis: str = Field(
-        description="Private notes, never shown: the likely paths from the student's work to their answer and where the first break is",
-    )
     reply: str = Field(description="What the student reads: at most 80 words and at most one question")
     rung_used: int = Field(description="The rung (0 to 5) the reply gives; never above the rung allowed")
     mistake: TutorMistake
@@ -1664,13 +1661,15 @@ class PracticeTutorReply(BaseModel):
     # Every draft the leak check held back this turn, with why. For the tutoring eval only, like
     # `claimed_rung`: it is never serialised, so the student never receives it.
     rejected_drafts: List[RejectedDraft] = Field(default_factory=list, exclude=True)
+    # Milliseconds from the start of the turn to the first sentence released to the student (None when the reply was the
+    # authored hint). For the tutoring eval's time to first text only, like the two fields above.
+    first_text_ms: Optional[int] = Field(default=None, exclude=True)
 
     model_config = ConfigDict(json_schema_extra=_without_service_fields)
 
     @classmethod
     def example(cls) -> "PracticeTutorReply":
         return cls(
-            analysis="",
             reply="What have you tried so far on this step? (mock)",
             rung_used=0,
             mistake=TutorMistake(located=False, where="", kind=None),
@@ -1678,11 +1677,15 @@ class PracticeTutorReply(BaseModel):
         )
 
 
-class PracticeTutorReplyV2(BaseModel):
-    """Prompt revision (tutor area): the model-written fields of PracticeTutorReply, without the
-    `analysis` scratchpad (thinking replaces it). The word limit is stated once, in the system prompt."""
+# The tool the practice tutor calls, after its reply text, to pass PracticeTutorReport.
+PRACTICE_REPORT_TOOL = "report_reply"
 
-    reply: str = Field(description="What the student reads")
+
+class PracticeTutorReport(BaseModel):
+    """What the practice tutor reports about its reply, after the reply text. The reply itself is streamed as plain text
+    (so the student reads it sentence by sentence), and the model passes these fields as the input of one tool call at the
+    end. The app uses `mistake.kind` to choose the next move."""
+
     rung_used: int = Field(
         description="The rung (0 to 5) of the help the reply gives, on the ladder's scale: 1 locate, 2 narrow, 3 name, 4 structure, "
         "5 only for a worked analogue. Never above the rung allowed, which is a limit, not a target"
@@ -1693,8 +1696,8 @@ class PracticeTutorReplyV2(BaseModel):
     )
 
     @classmethod
-    def example(cls) -> "PracticeTutorReplyV2":
-        return cls.model_validate(PracticeTutorReply.example().model_dump(exclude={"analysis"}))
+    def example(cls) -> "PracticeTutorReport":
+        return cls.model_validate(PracticeTutorReply.example().model_dump(include={"rung_used", "mistake", "reveals_answer"}))
 
 
 V1ReplyT = TypeVar("V1ReplyT", bound=BaseModel)

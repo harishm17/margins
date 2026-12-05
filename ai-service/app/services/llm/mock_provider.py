@@ -30,6 +30,7 @@ from app.services.llm.base import (
 )
 from app.config import settings
 from app.services.llm.limiter import call_limit
+from app.services.llm.schemas import PRACTICE_REPORT_TOOL, PracticeTutorReply, PracticeTutorReport
 from app.services.llm.models import PURPOSES
 from app.services.llm.staged_fault import staged_fault
 from app.services.llm.usage import record_usage
@@ -254,6 +255,13 @@ def _mock_turn(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> t
     utterance_text = " ".join(
         APP_RESULT.sub("", block.get("text", "")) for block in last if block.get("type") == "text"
     ).strip()
+    if PRACTICE_REPORT_TOOL in available:
+        # The practice tutor: its reply as text, and the fields it reports as the tool call after it.
+        example = PracticeTutorReply.example()
+        report = PracticeTutorReport.example().model_dump(mode="json")
+        if results:
+            return "", None  # a tool result is never sent back to the tutor; nothing to say
+        return example.reply, {"name": PRACTICE_REPORT_TOOL, "input": report}
     if "get_concept_to_explain" in available:
         return _teach_turn(messages, tools, calls, results, utterance_text, app)
     if "next_claim" in available:

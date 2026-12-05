@@ -12,7 +12,7 @@ from app.services.llm.schemas import (
     LeakVerdict,
     PracticeStep,
     PracticeTutorReply,
-    PracticeTutorReplyV2,
+    PracticeTutorReport,
     PracticeTutorRequest,
     ReaderCheckReply,
     ReaderCheckReplyV2,
@@ -26,7 +26,9 @@ from app.services.llm.schemas import (
     RecallGradeResultV2,
     TutorMistake,
 )
+from app.services.llm.schemas import PRACTICE_REPORT_TOOL
 from app.services.tutor.practice import build_messages, tutor_reply
+from tests.test_tutor_practice import Scripted as PracticeScripted
 from app.services.tutor.reader import reader_reply
 
 
@@ -82,43 +84,29 @@ def practice_request(**over):
     return PracticeTutorRequest(**IDS, **base)
 
 
-def practice_reply_v2(text="Which draw changes what is left in the bag?"):
-    return PracticeTutorReplyV2(
-        reply=text, rung_used=1, mistake=TutorMistake(located=True, where="second draw", kind="execution"), reveals_answer=False
-    )
-
-
 def system_of(messages):
     return next(m.content for m in messages if m.role == "system")
 
 
-def test_practice_v2_schema_has_no_analysis_and_keeps_the_fields_the_evals_read():
-    order, required = required_and_order(PracticeTutorReplyV2)
-    assert "analysis" not in order and "analysis" not in required
-    assert {"reply", "rung_used", "mistake", "reveals_answer"} <= set(order)
-    assert order[0] == "reply"
+def test_the_practice_tutor_reports_its_fields_in_a_tool_after_its_reply_text():
+    order, required = required_and_order(PracticeTutorReport)
+    assert set(order) == {"rung_used", "mistake", "reveals_answer"} and set(required) == set(order)
+    assert "analysis" not in order and "reply" not in order  # the reply is streamed as text, not passed in the tool
+    assert PRACTICE_REPORT_TOOL in system_of(build_messages(practice_request()))
 
 
 @pytest.mark.asyncio
-async def test_practice_asks_for_the_v2_schema_and_returns_the_v1_shape():
-    provider = Scripted([practice_reply_v2()])
+async def test_practice_streams_its_reply_with_the_report_tool_and_returns_the_v1_shape():
+    provider = PracticeScripted([PracticeTutorReply(
+        reply="Which draw changes what is left in the bag?", rung_used=1,
+        mistake=TutorMistake(located=True, where="second draw", kind="execution"), reveals_answer=False,
+    )])
     with use(provider):
         out = await tutor_reply(practice_request())
-    assert provider.calls[0][0] is PracticeTutorReplyV2
+    assert [t["name"] for t in provider.calls[0][1]["tools"]] == [PRACTICE_REPORT_TOOL]
     assert isinstance(out, PracticeTutorReply)
-    assert out.analysis == "" and out.rung_used == 1 and out.mistake.kind == "execution"
+    assert out.rung_used == 1 and out.mistake.kind == "execution"
     assert out.claimed_rung == 1 and out.rejected_drafts == [] and out.reveals_answer is False
-
-
-@pytest.mark.asyncio
-async def test_practice_copes_with_a_reply_that_still_carries_analysis():
-    full = PracticeTutorReply(
-        analysis="notes", reply="Which draw changes the bag?", rung_used=1,
-        mistake=TutorMistake(located=False, where="", kind=None), reveals_answer=False,
-    )
-    with use(Scripted([full])):
-        out = await tutor_reply(practice_request())
-    assert out.analysis == ""
 
 
 def test_practice_authored_solution_rule_sits_outside_the_data_tag():

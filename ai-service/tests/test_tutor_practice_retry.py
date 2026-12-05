@@ -10,7 +10,7 @@ from app.services.tutor import practice
 from app.services.tutor.practice import tutor_reply
 from tests.test_tutor_practice import HINTS_1, THREE_STEPS, Scripted, request, reply, step, use
 
-LATER_ANSWER_CONFIRM = "Yes, 0.1071 is right. Now a new case: a bag has 99 marbles; what do you get?"
+LATER_ANSWER_CONFIRM = "Yes, 0.1071 is right, so scale it up: a bag has 99 marbles, what do you get?"
 CLEAN_CONFIRM = "Yes, 0.1071 is right. Try the same idea on a bag of 4 red and 6 blue: what is P(both red)?"
 
 
@@ -37,8 +37,8 @@ async def test_a_string_hit_is_retried_with_the_value_named_and_the_passing_retr
     notice = notice_of(provider.tutor_prompts()[1])
     assert '"99"' in notice and "answer to step 3" in notice and "would read that value as the answer" in notice
     assert "<leak_notice>" not in provider.tutor_prompts()[0]
-    # The retry went through the judge as well as the string check; the string-hit draft never reached it.
-    assert len(provider.tutor_prompts()) == 2 and len(provider.judge_calls()) == 1
+    # The retry went through the judge as well as the string check (once for each of its two sentences); the string-hit draft never reached it.
+    assert len(provider.tutor_prompts()) == 2 and len(provider.judge_calls()) == 2
     # What was held back is kept, with the value and the verdict on its retry.
     assert [(d.attempt, d.kind, d.values, d.retry_passed) for d in out.rejected_drafts] == [(1, "string", ["99"], True)]
     assert out.rejected_drafts[0].draft == LATER_ANSWER_CONFIRM and "later step" in out.rejected_drafts[0].reason
@@ -46,7 +46,7 @@ async def test_a_string_hit_is_retried_with_the_value_named_and_the_passing_retr
 
 @pytest.mark.asyncio
 async def test_a_retry_that_states_the_value_again_falls_back_and_keeps_both_drafts():
-    again = "Right, 0.1071. Scale it to 99 and tell me what you see?"
+    again = "Scale it to 99 and tell me what you see?"
     provider = Scripted([reply(LATER_ANSWER_CONFIRM, rung=0, kind=None), reply(again, rung=0, kind=None)])
     with use(provider):
         out = await tutor_reply(confirm_request())
@@ -101,7 +101,7 @@ async def test_a_number_word_answer_in_ordinary_prose_goes_to_the_judge_not_the_
     provider = Scripted([reply(text, rung=1)])
     with use(provider):
         out = await tutor_reply(request(steps=steps, step_index=0, rung_allowed=1))
-    assert out.reply == text and out.leaked is False and len(provider.judge_calls()) == 1
+    assert out.reply == text and out.leaked is False and len(provider.judge_calls()) == 2  # one per sentence
     # The digit form is still a value that is checked.
     again = Scripted([reply("There are 2 of them, so compare.", rung=1), reply("Look at the sets side by side. What do you see?", rung=1)])
     with use(again):
