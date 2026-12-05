@@ -194,7 +194,7 @@ class FakeModel:
         self.order_calls = 0
         self.order = order
 
-    async def plan(self, messages):
+    async def plan(self, messages, **slot):
         text = messages[-1].content
         ids = [line.split(" | ")[0] for line in text.splitlines() if line.startswith("S") and " | " in line]
         self.plan_calls.append(ids)

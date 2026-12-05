@@ -32,6 +32,7 @@ from app.services.llm.base import LLMError, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2, content_rng
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -252,13 +253,14 @@ Difficulty: {difficulty}. {guidance}
 {existing}{avoid}{format_concept_block(concepts, neighbours)}
 {style_block}{QUESTION_FORMAT_RULES}"""
 
-            result = await self.llm.generate_structured(
-                content_messages(topic['name'], topic.get('description') or '', chunks, instructions,
-                                 course_map=context.course_map),
-                QuestionSetV2,
-                max_tokens=output_cap("exam_questions"),
-                purpose="exam_questions",
-            )
+            with llm_slot("exam_questions", topic=topic["name"], mix=mix, attempt=2 if avoid else 1):
+                result = await self.llm.generate_structured(
+                    content_messages(topic['name'], topic.get('description') or '', chunks, instructions,
+                                     course_map=context.course_map),
+                    QuestionSetV2,
+                    max_tokens=output_cap("exam_questions"),
+                    purpose="exam_questions",
+                )
 
             # Keep up to the quota plus its spares, check them, then the caller trims each type back to the quota,
             # so a topic with a small quota is not emptied by one dropped question.

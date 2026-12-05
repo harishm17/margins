@@ -30,6 +30,7 @@ from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot
 
 
 logger = logging.getLogger(__name__)
@@ -267,12 +268,13 @@ Use only these question types, spread across them: {types_str}.
 {QUESTION_FORMAT_RULES}
 {closing}"""
 
-            result = await self.llm.generate_structured(
-                content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map),
-                QuestionSetV2,
-                max_tokens=output_cap("quiz"),
-                purpose="topic_quiz",
-            )
+            with llm_slot("topic_quiz", topic=topic_name, attempt=2 if avoid else 1):
+                result = await self.llm.generate_structured(
+                    content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map),
+                    QuestionSetV2,
+                    max_tokens=output_cap("quiz"),
+                    purpose="topic_quiz",
+                )
             usable = [q for q in result.usable() if q["question_type"] in allowed][:asked]
             for question in usable:
                 question["difficulty"] = difficulty_level  # the code knows it; the model is not asked

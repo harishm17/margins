@@ -51,6 +51,7 @@ from app.services.llm.base import (
     SchemaT,
     TurnEvent,
 )
+from app.services.llm.slot import require_slot
 from app.services.llm.usage import billing_sink, ledger_figures
 
 logger = logging.getLogger(__name__)
@@ -266,6 +267,7 @@ class BillingProvider(LLMProvider):
         return lambda: estimate_call_cost_usd(self.inner.model_for(purpose), _text_length(sent), max_tokens)
 
     async def generate_text(self, messages: List[LLMMessage], *, purpose: str, max_tokens: int = 16000) -> LLMResponse:
+        require_slot(f"text purpose={purpose}")
         begun = await _begin(self._estimate(messages, purpose, max_tokens))
         if begun is None:
             return await self.inner.generate_text(messages, purpose=purpose, max_tokens=max_tokens)
@@ -282,6 +284,7 @@ class BillingProvider(LLMProvider):
     async def generate_structured(
         self, messages: List[LLMMessage], schema: Type[SchemaT], *, purpose: str, max_tokens: int = 16000
     ) -> SchemaT:
+        require_slot(f"structured purpose={purpose}")
         begun = await _begin(self._estimate(messages, purpose, max_tokens))
         if begun is None:
             return await self.inner.generate_structured(messages, schema, purpose=purpose, max_tokens=max_tokens)
@@ -326,7 +329,9 @@ class BillingProvider(LLMProvider):
                 await _write(scope, call)
 
     def stream_cited_answer(self, **kwargs: Any) -> AsyncIterator[AnswerEvent]:
+        require_slot(f"cited_answer purpose={kwargs.get('purpose', 'chat')}")
         return self._stream(self.inner.stream_cited_answer(**kwargs), kwargs, kwargs.get("purpose", "chat"), 4000)
 
     def stream_turn(self, **kwargs: Any) -> AsyncIterator[TurnEvent]:
+        require_slot(f"turn purpose={kwargs.get('purpose', 'voice')}")
         return self._stream(self.inner.stream_turn(**kwargs), kwargs, kwargs.get("purpose", "voice"), 800)

@@ -20,6 +20,7 @@ from app.services.content_generator.context import NoSourceMaterialError, fetch_
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ConceptRequote, ExtractedClaim
+from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -122,16 +123,17 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
         plan.skipped = "no source material"
         return plan
 
-    raw = await LLMFactory.get_provider().generate_structured(
-        [
-            LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
-            LLMMessage(role="user", content=format_excerpts(context.topic, chunks, context.course_map, v2=False)),
-            LLMMessage(role="user", content=format_concepts(plan.concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
-        ],
-        ConceptRequote,
-        max_tokens=16000,
-        purpose="requote_concepts",
-    )
+    with llm_slot("requote_concepts", topic=context.topic["name"], concepts=set_digest(concept["name"] for concept in plan.concepts)):
+        raw = await LLMFactory.get_provider().generate_structured(
+            [
+                LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
+                LLMMessage(role="user", content=format_excerpts(context.topic, chunks, context.course_map, v2=False)),
+                LLMMessage(role="user", content=format_concepts(plan.concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
+            ],
+            ConceptRequote,
+            max_tokens=16000,
+            purpose="requote_concepts",
+        )
     plan.claims, plan.dropped_claims = validate_claims(
         raw.claims,
         {concept["id"] for concept in plan.concepts},

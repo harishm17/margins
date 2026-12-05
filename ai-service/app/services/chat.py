@@ -57,6 +57,7 @@ from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -467,15 +468,16 @@ async def _route_turn(
     if reviewed is not None:
         parts.append(ROUTER_REVIEWED_INSTRUCTIONS)
     try:
-        decision = await asyncio.wait_for(
-            LLMFactory.get_provider().generate_structured(
-                [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))],
-                RouteDecision,
-                max_tokens=output_cap("ask_router"),
-                purpose="router",
-            ),
-            ROUTER_TIMEOUT_S,
-        )
+        with llm_slot("ask_route", turn=len(history), said=digest(question)):
+            decision = await asyncio.wait_for(
+                LLMFactory.get_provider().generate_structured(
+                    [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))],
+                    RouteDecision,
+                    max_tokens=output_cap("ask_router"),
+                    purpose="router",
+                ),
+                ROUTER_TIMEOUT_S,
+            )
     except Exception as exc:
         logger.warning("event=ask_router_failed %s: %s", type(exc).__name__, exc)
         return RouteResult(degraded=True)
@@ -1002,24 +1004,25 @@ async def _judged_answer(
             else ""
         )
         yield {"type": "progress", "stage": "writing"}
-        events = [
-            event
-            async for event in translate_answer(
-                provider.stream_cited_answer(
-                    # The system stays byte-identical across the attempts; the notice rides in the user turn.
-                    system=FROZEN_SYSTEM_PROMPT,
-                    history=history,
-                    question=asked + notice,
-                    excerpts=excerpts,
-                    max_tokens=settings.CHAT_MAX_TOKENS,
-                    purpose="chat",
-                    cache_system=True,
-                ),
-                chunks,
-                # These replies carry no card; a block the model adds anyway is cut out of the text.
-                hold_check=True,
-            )
-        ]
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=attempt):
+            events = [
+                event
+                async for event in translate_answer(
+                    provider.stream_cited_answer(
+                        # The system stays byte-identical across the attempts; the notice rides in the user turn.
+                        system=FROZEN_SYSTEM_PROMPT,
+                        history=history,
+                        question=asked + notice,
+                        excerpts=excerpts,
+                        max_tokens=settings.CHAT_MAX_TOKENS,
+                        purpose="chat",
+                        cache_system=True,
+                    ),
+                    chunks,
+                    # These replies carry no card; a block the model adds anyway is cut out of the text.
+                    hold_check=True,
+                )
+            ]
         done = next((e for e in events if e["type"] == "done"), None)
         if done is None:
             for event in events:
@@ -1101,23 +1104,24 @@ async def _stream_answer(
             async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
                 yield event
             return
-        async for event in translate_answer(
-            provider.stream_cited_answer(
-                system=FROZEN_SYSTEM_PROMPT,
-                history=history,
-                question=asked,
-                excerpts=[to_excerpt(chunk) for chunk in chunks],
-                max_tokens=settings.CHAT_MAX_TOKENS,
-                purpose="chat",
-                # The system prompt is fixed, so every turn after the first reads it from the cache (R8).
-                cache_system=True,
-            ),
-            chunks,
-            hold_check=tutoring,
-            keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),
-            concept_names=route.concepts if route is not None else (),
-        ):
-            yield event
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=1):
+            async for event in translate_answer(
+                provider.stream_cited_answer(
+                    system=FROZEN_SYSTEM_PROMPT,
+                    history=history,
+                    question=asked,
+                    excerpts=[to_excerpt(chunk) for chunk in chunks],
+                    max_tokens=settings.CHAT_MAX_TOKENS,
+                    purpose="chat",
+                    # The system prompt is fixed, so every turn after the first reads it from the cache (R8).
+                    cache_system=True,
+                ),
+                chunks,
+                hold_check=tutoring,
+                keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),
+                concept_names=route.concepts if route is not None else (),
+            ):
+                yield event
     except LLMError as exc:
         logger.warning("Chat answer failed: %s", describe_exception(exc))
         yield {

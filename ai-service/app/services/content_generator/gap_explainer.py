@@ -25,6 +25,7 @@ from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import GapExplanationSetV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -191,12 +192,13 @@ async def generate_gap_explainer(attempt_id: str, user_id: str) -> Dict[str, Any
 
     chunks, index_of = _excerpts(gaps)
     wanted = {gap["id"]: gap for gap in gaps}
-    set_ = await LLMFactory.get_provider().generate_structured(
-        _messages(attempt["topic_name"], gaps, chunks, index_of),
-        GapExplanationSetV2,
-        max_tokens=output_cap("gap_explainer"),
-        purpose="gap_explainer",
-    )
+    with llm_slot("gap_explainer", topic=attempt["topic_name"], gaps=set_digest(gap["concept_name"] for gap in gaps)):
+        set_ = await LLMFactory.get_provider().generate_structured(
+            _messages(attempt["topic_name"], gaps, chunks, index_of),
+            GapExplanationSetV2,
+            max_tokens=output_cap("gap_explainer"),
+            purpose="gap_explainer",
+        )
 
     # One entry per gap asked for, whole: an explanation and a check with its answer.
     entries: Dict[str, Any] = {}

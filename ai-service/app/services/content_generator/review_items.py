@@ -40,6 +40,7 @@ from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ReviewItemSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -267,15 +268,16 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
                 concepts=format_concept_block(concepts, neighbours),
                 format_rules=REVIEW_CHOICE_RULES,
             )
-            result = await LLMFactory.get_provider().generate_structured(
-                content_messages(
-                    context.topic["name"], context.topic.get("description") or "", chunks, instructions + seen_text,
-                    cache_excerpts=cache_excerpts or several, course_map=context.course_map,
-                ),
-                ReviewItemSetV2,
-                max_tokens=output_cap("review_items"),
-                purpose="review_items",
-            )
+            with llm_slot("review_items", topic=context.topic["name"], batch=start // BATCH_SIZE, concepts=set_digest(concept["name"] for concept in concepts)):
+                result = await LLMFactory.get_provider().generate_structured(
+                    content_messages(
+                        context.topic["name"], context.topic.get("description") or "", chunks, instructions + seen_text,
+                        cache_excerpts=cache_excerpts or several, course_map=context.course_map,
+                    ),
+                    ReviewItemSetV2,
+                    max_tokens=output_cap("review_items"),
+                    purpose="review_items",
+                )
             asked = len(batch) * ITEMS_PER_CONCEPT + SPARE_ITEMS
             items = _asked_for(result.usable(), batch, partners)[:asked]
             kept, lost = await check_support(items, chunks)

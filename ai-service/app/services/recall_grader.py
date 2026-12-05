@@ -35,6 +35,7 @@ from app.services.llm.schemas import (
 from app.services.tutor.leak import blocks_alone, string_leak
 from app.services.tutor.practice import limit_reply
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -340,9 +341,10 @@ async def grade_recall(req: RecallGradeRequest) -> RecallGradeResult:
         logger.info("event=recall_abstained session=%s reason=unreadable", req.session_id)
         return _abstain(None, 0.0)
     schema = RecallGradeResultSpokenV2 if req.spoken else RecallGradeResultV2
-    out = await LLMFactory.get_provider().generate_structured(
-        build_messages(req), schema, max_tokens=output_cap("recall_grader"), purpose="recall_grading"
-    )
+    with llm_slot("recall_grading", prompt=digest(req.prompt), said=digest(req.answer), spoken=req.spoken, asked=len(req.asked)):
+        out = await LLMFactory.get_provider().generate_structured(
+            build_messages(req), schema, max_tokens=output_cap("recall_grader"), purpose="recall_grading"
+        )
     confidence = min(1.0, max(0.0, out.confidence))
     if confidence < MIN_CONFIDENCE:
         logger.info("event=recall_abstained session=%s reason=low_confidence confidence=%.2f", req.session_id, confidence)

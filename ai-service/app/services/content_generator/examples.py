@@ -29,6 +29,7 @@ from app.services.llm.schemas import (
     word_form_hints,
 )
 from app.services.tutor.leak import judge_leak
+from app.services.llm.slot import llm_slot
 
 
 # Prompt audit R5: an interactive example's time comes from its step count, not the model.
@@ -144,11 +145,12 @@ Difficulty: {difficulty_level}. {guidance}
         messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
         schema = SolvedExampleSetV2
         cap = output_cap("solved_examples")
-        result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
+        with llm_slot("solved_examples", topic=topic_name, attempt=1):
+            result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         if refill_wanted(len(examples), 1):
             examples = await self._refill(
-                messages, schema, cap, "solved_examples", examples, count, lambda e: e.stored()
+                messages, schema, cap, "solved_examples", examples, count, lambda e: e.stored(), topic_name
             )
         if not examples:
             raise LLMOutputError("No usable solved examples were generated")
@@ -156,10 +158,11 @@ Difficulty: {difficulty_level}. {guidance}
             example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
         return examples[:count]
 
-    async def _refill(self, messages, schema, max_tokens, purpose, examples, count, store) -> List[Dict]:
+    async def _refill(self, messages, schema, max_tokens, purpose, examples, count, store, topic_name: str = "") -> List[Dict]:
         """Finding 102: the first answer left nothing usable. Ask once more, with the same instructions, and keep what
         passes the same checks (the model call runs in the job's billing scope like the first)."""
-        result = await self.llm.generate_structured(messages, schema, max_tokens=max_tokens, purpose=purpose)
+        with llm_slot(purpose, topic=topic_name, attempt=2):
+            result = await self.llm.generate_structured(messages, schema, max_tokens=max_tokens, purpose=purpose)
         more = [stored for example in result.examples if (stored := store(example)) is not None]
         if purpose == "interactive_examples":
             more = await _clear_word_form_hints(more)
@@ -198,12 +201,13 @@ Difficulty: {difficulty_level}. {guidance}
         messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
         schema = InteractiveExampleSetV2
         cap = output_cap("interactive_examples")
-        result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
+        with llm_slot("interactive_examples", topic=topic_name, attempt=1):
+            result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         examples = await _clear_word_form_hints(examples)
         if refill_wanted(len(examples), 1):
             examples = await self._refill(
-                messages, schema, cap, "interactive_examples", examples, count, lambda e: e.stored()
+                messages, schema, cap, "interactive_examples", examples, count, lambda e: e.stored(), topic_name
             )
         if not examples:
             raise LLMOutputError("No usable practice problems were generated")

@@ -15,6 +15,7 @@ from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMBusyError, LLMError, LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ShortAnswerGrade
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -315,12 +316,13 @@ If the answer states a specific wrong idea, give it in misconception as the idea
         ]
 
         try:
-            grade = await self.llm.generate_structured(
-                messages,
-                ShortAnswerGrade,
-                max_tokens=2000,
-                purpose="grade_short_answer",
-            )
+            with llm_slot("grade_short_answer", question=digest(question["question_text"]), said=digest(student_answer, student_thinking or "")):
+                grade = await self.llm.generate_structured(
+                    messages,
+                    ShortAnswerGrade,
+                    max_tokens=2000,
+                    purpose="grade_short_answer",
+                )
         except DailyBudgetExceeded:
             raise  # the allowance is spent: not a bad answer
         except LLMError as e:

@@ -16,6 +16,7 @@ from app.services.llm import untrusted
 from app.services.concepts.validate import MIN_LINK_CONFIDENCE
 from app.services.llm.schemas import EDGE_TYPE_DEFINITIONS, ConceptLinks, ConceptLinksV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ async def link_unit(unit_id: str) -> int:
 
     A rerun replaces the unit's earlier cross-topic confusable proposals and adds the encompasses
     edges the model now sees; edges a student made or decided are never touched."""
-    unit = await execute_one("SELECT id, project_id FROM units WHERE id = $1", unit_id)
+    unit = await execute_one("SELECT id, project_id, title FROM units WHERE id = $1", unit_id)
     if unit is None:
         raise LookupError(f"Unit {unit_id} not found")
     topics, pairs, concepts, quotes = await _read_unit(unit_id)
@@ -163,12 +164,14 @@ async def link_unit(unit_id: str) -> int:
     if not pairs:
         return 0
 
-    raw = await LLMFactory.get_provider().generate_structured(
-        link_messages(concepts, {row["id"]: row["name"] for row in topics}, quotes, pairs),
-        ConceptLinksV2 if prompts_v2("ingest") else ConceptLinks,
-        max_tokens=output_cap("concept_links", 8000),
-        purpose="link_concepts",
-    )
+    topic_names = {row["id"]: row["name"] for row in topics}
+    with llm_slot("link_concepts", unit=unit["title"], topics=set_digest(row["name"] for row in topics), concepts=set_digest(f'{c["name"]}|{topic_names[c["topic_id"]]}' for c in concepts.values())):
+        raw = await LLMFactory.get_provider().generate_structured(
+            link_messages(concepts, topic_names, quotes, pairs),
+            ConceptLinksV2 if prompts_v2("ingest") else ConceptLinks,
+            max_tokens=output_cap("concept_links", 8000),
+            purpose="link_concepts",
+        )
     existing = await execute_query(
         """
         SELECT source_id, target_id FROM concept_edges

@@ -26,6 +26,7 @@ from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, Exam
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
 from app.services.file_order import MATERIALS_FILE_ORDER
+from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -148,16 +149,18 @@ async def extract_style_profile(exam_text: str, filename: str, material_id: str 
     answer's stems copy the exam. Stems that still copy are dropped. The filename goes to the model;
     the logs name the material by its id (a filename is the student's text)."""
     llm = LLMFactory.get_provider()
-    result = await llm.generate_structured(
-        _messages(exam_text, filename), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
-    )
+    with llm_slot("exam_style", filename=filename, attempt=1):
+        result = await llm.generate_structured(
+            _messages(exam_text, filename), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
+        )
     bad = copying_stems(result.example_stems, exam_text)
     if bad:
         logger.info("Style profile for material %s: %d stem(s) copy the exam, asking again", material_id, len(bad))
         try:
-            retry = await llm.generate_structured(
-                _messages(exam_text, filename, rejected=bad), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
-            )
+            with llm_slot("exam_style", filename=filename, attempt=2):
+                retry = await llm.generate_structured(
+                    _messages(exam_text, filename, rejected=bad), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
+                )
             result = retry
         except Exception as exc:  # the first answer is still usable without its stems
             logger.warning("Style profile retry for material %s failed: %s", material_id, exc)

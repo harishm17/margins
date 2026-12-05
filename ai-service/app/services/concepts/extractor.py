@@ -20,6 +20,7 @@ from app.services.llm import untrusted
 from app.services.llm.schemas import EDGE_TYPE_DEFINITIONS, ConceptExtraction, ConceptExtractionV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
+from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -235,12 +236,13 @@ async def extract_concepts(topic_id: str) -> ExtractionSummary:
     prior = await _prior_concepts(list(topic.get("prerequisite_ids") or []))
     order = await _course_order(topic["project_id"])
 
-    raw = await LLMFactory.get_provider().generate_structured(
-        extraction_messages(topic, chunks, context.course_map, objectives, prior),
-        ConceptExtractionV2 if v2 else ConceptExtraction,
-        max_tokens=output_cap("concept_extraction", 16000),
-        purpose="extract_concepts",
-    )
+    with llm_slot("extract_concepts", topic=topic["name"]):
+        raw = await LLMFactory.get_provider().generate_structured(
+            extraction_messages(topic, chunks, context.course_map, objectives, prior),
+            ConceptExtractionV2 if v2 else ConceptExtraction,
+            max_tokens=output_cap("concept_extraction", 16000),
+            purpose="extract_concepts",
+        )
     # More than the maximum: keep the first ones. Their claims and edges follow from validation.
     raw = raw.model_copy(update={"concepts": raw.concepts[:MAX_CONCEPTS]})
     graph: ValidatedGraph = validate_extraction(

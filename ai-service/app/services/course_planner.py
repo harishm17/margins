@@ -36,6 +36,7 @@ from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
 from app.services.file_order import FILE_ORDER, MATERIALS_FILE_ORDER
+from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -562,12 +563,14 @@ def _plan_messages_v2(
     return [LLMMessage(role="system", content=system), LLMMessage(role="user", content="\n\n".join(parts))]
 
 
-async def _plan_call(messages: List[LLMMessage]) -> CoursePlan:
+async def _plan_call(messages: List[LLMMessage], **slot_fields: Any) -> CoursePlan:
+    """One planning call. `slot_fields` say which plan it is (course, files, part): see llm/slot.py."""
     llm = LLMFactory.get_provider()
-    if prompts_v2("ingest"):
-        # The largest plans run to about 50 topics of roughly 250 tokens, and thinking counts toward the cap.
-        return await llm.generate_structured(messages, CoursePlanV2, max_tokens=output_cap("course_plan", 16000), purpose="extract_topics")
-    return await llm.generate_structured(messages, CoursePlan, max_tokens=16000, purpose="extract_topics")
+    with llm_slot("plan", **slot_fields):
+        if prompts_v2("ingest"):
+            # The largest plans run to about 50 topics of roughly 250 tokens, and thinking counts toward the cap.
+            return await llm.generate_structured(messages, CoursePlanV2, max_tokens=output_cap("course_plan", 16000), purpose="extract_topics")
+        return await llm.generate_structured(messages, CoursePlan, max_tokens=16000, purpose="extract_topics")
 
 
 def group_sections(
@@ -642,12 +645,13 @@ async def order_units(units: List[ValidUnit], syllabus_text: str) -> List[ValidU
     elif syllabus_text.strip():
         prompt = "Syllabus or schedule text:\n<syllabus>\n" + syllabus_text.strip() + "\n</syllabus>\n\nUnits:\n" + prompt
     llm = LLMFactory.get_provider()
-    result = await llm.generate_structured(
-        [LLMMessage(role="system", content=ORDER_SYSTEM), LLMMessage(role="user", content=prompt)],
-        UnitOrder,
-        max_tokens=output_cap("unit_order", 2000),
-        purpose="order_units",
-    )
+    with llm_slot("order_units", units=set_digest(unit.title for unit in units)):
+        result = await llm.generate_structured(
+            [LLMMessage(role="system", content=ORDER_SYSTEM), LLMMessage(role="user", content=prompt)],
+            UnitOrder,
+            max_tokens=output_cap("unit_order", 2000),
+            purpose="order_units",
+        )
     ordered: List[int] = []
     for number in result.order:
         if 1 <= number <= len(units) and number not in ordered:
@@ -675,7 +679,8 @@ async def plan_sections(
     if not too_big:
         plan = await _plan_call(
             plan_messages(course_name, sections, syllabus_text=syllabus_text, exam_names=exam_names,
-                          existing_context=existing_context)
+                          existing_context=existing_context),
+            course=course_name, files=set_digest(s.filename for s in sections), mode="add" if existing_context else "full",
         )
         valid = validate_plan(plan, sections, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
         logger.info("Course plan: %s sections, %s units, %s topics, %s", len(sections),
@@ -697,7 +702,9 @@ async def plan_sections(
         plan = await _plan_call(
             plan_messages(course_name, group, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context,
-                          **({"part": (number, len(groups))} if prompts_v2("ingest") else {}))
+                          **({"part": (number, len(groups))} if prompts_v2("ingest") else {})),
+            course=course_name, files=set_digest(s.filename for s in group), mode="add" if existing_context else "full",
+            part=number, parts=len(groups),
         )
         valid = validate_plan(plan, group, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
         # Keys are only unique inside one call: prefix them so groups can be joined.

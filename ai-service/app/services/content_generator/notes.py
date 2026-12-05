@@ -15,6 +15,7 @@ from app.services.content_generator.context import (
 )
 from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
+from app.services.llm.slot import llm_slot
 
 
 _DETAIL_LEVELS = {
@@ -229,11 +230,12 @@ Use exactly this structure:
 
 Return only the markdown."""
 
-        response = await self.llm.generate_text(
-            content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map, v2=False),
-            max_tokens=12000,
-            purpose="section_notes",
-        )
+        with llm_slot("section_notes", topic=topic_name):
+            response = await self.llm.generate_text(
+                content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map, v2=False),
+                max_tokens=12000,
+                purpose="section_notes",
+            )
         return response.content
 
     def _postprocess_notes_markdown(self, content: str) -> str:

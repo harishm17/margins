@@ -28,6 +28,7 @@ from app.services.document_processor.storage import local_copy
 
 from app.errors import VALIDATION_NOTES, describe_exception
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -214,12 +215,13 @@ Set kind to what the file is: content (lecture notes, slides, a textbook chapter
         if unavailable is not None:
             raise unavailable
         llm = LLMFactory.get_provider()
-        check = await llm.generate_structured(
-            [LLMMessage(role="user", content=prompt)],
-            schema,
-            max_tokens=output_cap("upload_check", 2000),
-            purpose="validate_material",
-        )
+        with llm_slot("validate_material", filename=filename):
+            check = await llm.generate_structured(
+                [LLMMessage(role="user", content=prompt)],
+                schema,
+                max_tokens=output_cap("upload_check", 2000),
+                purpose="validate_material",
+            )
         is_valid = check.is_valid
         notes = check.notes or "No validation notes provided"
         kind = check.kind

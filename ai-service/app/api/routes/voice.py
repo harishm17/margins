@@ -39,6 +39,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import DrillQuestionSet, DrillQuestionSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +161,20 @@ def _prompts_mismatch(sent: Optional[bool]) -> Optional[JSONResponse]:
     return _fail(409, "PROMPTS_MISMATCH", retryable=True)
 
 
+def _student_words(messages: List[Dict[str, Any]]) -> List[str]:
+    """What the student has said so far: the text of the user turns. Tool results are the app's words, not theirs."""
+    words: List[str] = []
+    for message in messages:
+        if message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            words.append(content)
+        elif isinstance(content, list):
+            words += [str(block.get("text", "")) for block in content if isinstance(block, dict) and block.get("type") == "text"]
+    return words
+
+
 async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) -> AsyncIterator[Dict[str, Any]]:
     """Events for one model call. Failures become an `error` event, never an exception.
 
@@ -169,29 +184,30 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
     started = time.perf_counter()
     first_token_ms: Optional[int] = None
     try:
-        async for event in provider.stream_turn(
-            system=payload.system,
-            messages=payload.messages,
-            tools=payload.tools,
-            max_tokens=settings.VOICE_MAX_TOKENS,
-            purpose="voice",
-        ):
-            if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
-                first_token_ms = round((time.perf_counter() - started) * 1000)
-            if isinstance(event, TurnText):
-                yield {"type": "text", "delta": event.text}
-            elif isinstance(event, TurnToolUse):
-                yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
-            elif isinstance(event, TurnDone):
-                timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
-                logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
-                yield {
-                    "type": "done",
-                    "stop_reason": event.stop_reason,
-                    "content": event.content,
-                    "usage": usage_payload(event.usage),
-                    "timing": timing,
-                }
+        with llm_slot("voice_turn", turn=len(payload.messages), said=digest(*_student_words(payload.messages)), tools=len(payload.tools)):
+            async for event in provider.stream_turn(
+                system=payload.system,
+                messages=payload.messages,
+                tools=payload.tools,
+                max_tokens=settings.VOICE_MAX_TOKENS,
+                purpose="voice",
+            ):
+                if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
+                    first_token_ms = round((time.perf_counter() - started) * 1000)
+                if isinstance(event, TurnText):
+                    yield {"type": "text", "delta": event.text}
+                elif isinstance(event, TurnToolUse):
+                    yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
+                elif isinstance(event, TurnDone):
+                    timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
+                    logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
+                    yield {
+                        "type": "done",
+                        "stop_reason": event.stop_reason,
+                        "content": event.content,
+                        "usage": usage_payload(event.usage),
+                        "timing": timing,
+                    }
     except LLMError as exc:
         logger.warning("Voice turn failed: %s", describe_exception(exc))
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": exc.retryable}
@@ -349,16 +365,17 @@ For each, give 2-4 key points a listener can check, a short sample answer, and t
     ]
 
     async with billed(payload.user_id, payload.project_id, "drill", payload.topic_id):
-        work = LLMFactory.get_provider().generate_structured(
-            messages,
-            schema,
-            max_tokens=output_cap("voice_drill", 8000),
-            purpose="voice_drill",
-        )
-        # A topic's set is kept below and reused by the next session, so it is finished even when the web app has given
-        # up waiting (its session-start wait, DRILL_WAIT_MS, can be shorter than a busy lane plus the generation); without a
-        # topic nothing is kept, and a caller that has gone cancels the call.
-        result = await (work if inputs_hash is not None else run_unless_disconnected(request, work))
+        with llm_slot("voice_drill", topic=topic_label, difficulty=payload.difficulty, count=payload.count):
+            work = LLMFactory.get_provider().generate_structured(
+                messages,
+                schema,
+                max_tokens=output_cap("voice_drill", 8000),
+                purpose="voice_drill",
+            )
+            # A topic's set is kept below and reused by the next session, so it is finished even when the web app has given
+            # up waiting (its session-start wait, DRILL_WAIT_MS, can be shorter than a busy lane plus the generation); without a
+            # topic nothing is kept, and a caller that has gone cancels the call.
+            result = await (work if inputs_hash is not None else run_unless_disconnected(request, work))
 
     cleaned: List[Dict[str, Any]] = []
     for q in result.questions:

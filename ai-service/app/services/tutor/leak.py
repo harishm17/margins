@@ -15,6 +15,7 @@ from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import LeakVerdict
+from app.services.llm.slot import digest, llm_slot
 
 # Numbers with thousands separators, decimals, a fraction (a/b) or a percent sign.
 _NUMBER = re.compile(r"(?<![\w.])([-−]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*/\s*(\d+)(\.\d+)?)?(\s*%)?")
@@ -317,12 +318,13 @@ async def judge_leak(
         + block("tutor_reply", reply)
         + f"{JUDGE_INSTRUCTIONS_NO_KEY if no_key else JUDGE_INSTRUCTIONS}"
     )
-    return await LLMFactory.get_provider().generate_structured(
-        [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)],
-        LeakVerdict,
-        max_tokens=output_cap("leak_judge"),
-        purpose="router",
-    )
+    with llm_slot("leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply)):
+        return await LLMFactory.get_provider().generate_structured(
+            [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)],
+            LeakVerdict,
+            max_tokens=output_cap("leak_judge"),
+            purpose="router",
+        )
 
 
 def reuses_problem_numbers(reply: str, problem: str, extra_text: str = "") -> List[float]:

@@ -30,6 +30,7 @@ from app.services.llm.base import LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import WarmupSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -104,15 +105,16 @@ async def generate_warmup(topic_id: str) -> Dict:
             count=count, topic=name_in_instructions(context.topic["name"]), mix=mix,
             concepts=format_concept_block(concepts, neighbours),
         )
-        result = await LLMFactory.get_provider().generate_structured(
-            content_messages(
-                context.topic["name"], context.topic.get("description") or "", chunks, instructions + avoid,
-                course_map=context.course_map,
-            ),
-            WarmupSetV2,
-            max_tokens=output_cap("warmup"),
-            purpose="warmup",
-        )
+        with llm_slot("warmup", topic=context.topic["name"], attempt=2 if avoid else 1):
+            result = await LLMFactory.get_provider().generate_structured(
+                content_messages(
+                    context.topic["name"], context.topic.get("description") or "", chunks, instructions + avoid,
+                    course_map=context.course_map,
+                ),
+                WarmupSetV2,
+                max_tokens=output_cap("warmup"),
+                purpose="warmup",
+            )
         return await check_support([q for q in result.usable() if q["question_type"] in WARMUP_TYPES], chunks)
 
     supported, dropped = await ask(WARMUP_QUESTIONS, WARMUP_MIX)
