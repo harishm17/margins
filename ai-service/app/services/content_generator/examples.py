@@ -20,7 +20,7 @@ from app.services.content_generator.context import (
 )
 from app.services.content_generator.quiz import OPTION_SIMILARITY_RULE
 from app.services.content_generator.refill import refill_figures, refill_wanted
-from app.services.llm.base import LLMOutputError
+from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.caps import output_cap
 from app.services.llm.schemas import (
@@ -118,6 +118,32 @@ class ExamplesGenerator:
             'generated_at': datetime.now(UTC).isoformat()
         }
 
+    @staticmethod
+    def solved_examples_messages(
+        topic_name: str,
+        topic_description: str,
+        chunks: List[Dict],
+        count: int,
+        difficulty_level: str,
+        focus: Optional[str] = None,
+        cache_excerpts: bool = False,
+        course_map: str = "",
+        concepts: str = "",
+    ) -> List[LLMMessage]:
+        """The request for the solved examples (one function, so the contract test builds the same one)."""
+        guidance = SOLVED_GUIDANCE.get(difficulty_level, SOLVED_GUIDANCE['medium'])
+        instructions = f"""Write {count} distinct solved example problems on "{name_in_instructions(topic_name)}" from the excerpts above.
+{focus_line(focus)}
+Difficulty: {difficulty_level}. {guidance}
+{concepts}
+- Make each problem realistic for this course and vary the problem types across the topic.
+- Give complete step-by-step solutions. Each step has a one-line description, the work (math or reasoning), and why the step is taken.
+- Name the key principle or formula used in each step.
+- Keep final_answer short: 2-5 markdown bullets.
+- List in source_excerpts the index of every excerpt an example is based on."""
+
+        return content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
+
     async def _generate_solved_examples(
         self,
         topic_name: str,
@@ -131,18 +157,7 @@ class ExamplesGenerator:
         concepts: str = "",
     ) -> List[Dict]:
         """Fully solved examples with step-by-step solutions."""
-        guidance = SOLVED_GUIDANCE.get(difficulty_level, SOLVED_GUIDANCE['medium'])
-        instructions = f"""Write {count} distinct solved example problems on "{name_in_instructions(topic_name)}" from the excerpts above.
-{focus_line(focus)}
-Difficulty: {difficulty_level}. {guidance}
-{concepts}
-- Make each problem realistic for this course and vary the problem types across the topic.
-- Give complete step-by-step solutions. Each step has a one-line description, the work (math or reasoning), and why the step is taken.
-- Name the key principle or formula used in each step.
-- Keep final_answer short: 2-5 markdown bullets.
-- List in source_excerpts the index of every excerpt an example is based on."""
-
-        messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
+        messages = self.solved_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = SolvedExampleSetV2
         cap = output_cap("solved_examples")
         with llm_slot("solved_examples", topic=topic_name, attempt=1):
@@ -169,8 +184,8 @@ Difficulty: {difficulty_level}. {guidance}
         self._refilled = len(more)
         return (examples + more)[:count]
 
-    async def _generate_interactive_examples(
-        self,
+    @staticmethod
+    def interactive_examples_messages(
         topic_name: str,
         topic_description: str,
         chunks: List[Dict],
@@ -180,8 +195,8 @@ Difficulty: {difficulty_level}. {guidance}
         cache_excerpts: bool = False,
         course_map: str = "",
         concepts: str = "",
-    ) -> List[Dict]:
-        """Problems the student solves one step at a time."""
+    ) -> List[LLMMessage]:
+        """The request for the interactive examples (one function, so the contract test builds the same one)."""
         guidance = INTERACTIVE_GUIDANCE.get(difficulty_level, INTERACTIVE_GUIDANCE['medium'])
         instructions = f"""Write {count} interactive practice problems on "{name_in_instructions(topic_name)}" from the excerpts above. The student solves each one step by step.
 {focus_line(focus)}
@@ -198,7 +213,22 @@ Difficulty: {difficulty_level}. {guidance}
 - In explanations and feedback, refer to options by their content, never by letter. The options are shuffled after you write them.
 - List in source_excerpts the index of every excerpt a problem is based on."""
 
-        messages = content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
+        return content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
+
+    async def _generate_interactive_examples(
+        self,
+        topic_name: str,
+        topic_description: str,
+        chunks: List[Dict],
+        count: int,
+        difficulty_level: str,
+        focus: Optional[str] = None,
+        cache_excerpts: bool = False,
+        course_map: str = "",
+        concepts: str = "",
+    ) -> List[Dict]:
+        """Problems the student solves one step at a time."""
+        messages = self.interactive_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = InteractiveExampleSetV2
         cap = output_cap("interactive_examples")
         with llm_slot("interactive_examples", topic=topic_name, attempt=1):

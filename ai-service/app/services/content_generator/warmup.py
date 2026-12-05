@@ -26,7 +26,7 @@ from app.services.content_generator.context import (
 from app.services.content_generator.quiz import CHOICE_RULES, RULE_IN_EXCERPTS, SOURCE_EXCERPTS_RULE, minimum_usable
 from app.services.content_generator.refill import refill_figures, refill_once, refill_wanted
 from app.services.content_generator.support_check import check_support
-from app.services.llm.base import LLMOutputError
+from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import WarmupSetV2
 from app.services.llm.caps import output_cap
@@ -87,6 +87,16 @@ def _usable_bank(questions: List[Dict]) -> List[Dict]:
     return chosen
 
 
+def warmup_messages(
+    topic_name: str, topic_description: str, chunks: List[Dict], count: int, mix: str, concept_block: str,
+    course_map: str = "", avoid: str = "",
+) -> List[LLMMessage]:
+    """The request that asks for `count` warm-up questions at the levels in `mix` (one function, so the contract test
+    builds the same one)."""
+    instructions = WARMUP_INSTRUCTIONS.format(count=count, topic=name_in_instructions(topic_name), mix=mix, concepts=concept_block)
+    return content_messages(topic_name, topic_description, chunks, instructions + avoid, course_map=course_map)
+
+
 async def generate_warmup(topic_id: str) -> Dict:
     """Generate the topic's warm-up bank and store it as `topic_quizzes kind='warmup'`.
 
@@ -101,15 +111,11 @@ async def generate_warmup(topic_id: str) -> Dict:
     neighbours = await fetch_confusable_neighbours(topic_id)
 
     async def ask(count: int, mix: str, avoid: str = "") -> tuple[List[Dict], int]:
-        instructions = WARMUP_INSTRUCTIONS.format(
-            count=count, topic=name_in_instructions(context.topic["name"]), mix=mix,
-            concepts=format_concept_block(concepts, neighbours),
-        )
         with llm_slot("warmup", topic=context.topic["name"], attempt=2 if avoid else 1):
             result = await LLMFactory.get_provider().generate_structured(
-                content_messages(
-                    context.topic["name"], context.topic.get("description") or "", chunks, instructions + avoid,
-                    course_map=context.course_map,
+                warmup_messages(
+                    context.topic["name"], context.topic.get("description") or "", chunks, count, mix,
+                    format_concept_block(concepts, neighbours), context.course_map, avoid,
                 ),
                 WarmupSetV2,
                 max_tokens=output_cap("warmup"),
