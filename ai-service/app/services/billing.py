@@ -225,7 +225,7 @@ async def _reserve(user_id: str, amount: float, background: bool) -> str:
 async def _release_when_reserved(task: "asyncio.Future[str]") -> None:
     try:
         reservation_id = await task
-    except Exception:  # refused or failed: nothing was reserved
+    except Exception:  # noqa: BLE001 (refused or failed: nothing was reserved)
         return
     await release_reservation(reservation_id)
 

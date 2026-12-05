@@ -348,7 +348,7 @@ async def test_a_reservation_is_removed_when_its_call_is_written(db, monkeypatch
     error = RuntimeError("boom") if outcome.startswith("fails") else None
     inner = InFlight(db, usage, error)
     provider = BillingProvider(inner)
-    reservations = lambda: db.fetchval("SELECT count(*) FROM llm_reservations")  # noqa: E731
+    reservations = lambda: db.fetchval("SELECT count(*) FROM llm_reservations")
     if outcome == "is cancelled while reserving":
         # The reservation is written but its id is not back yet when the caller is cancelled. Before the fix the row
         # stayed and held that room for LLM_RESERVATION_TTL_SECONDS (main's CI flaked on the cancel landing here).
