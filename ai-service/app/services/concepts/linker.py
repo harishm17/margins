@@ -7,7 +7,7 @@ encompass one another, checks the answer in code (validate.py) and writes the ed
 import logging
 from typing import Dict, List, Set, Tuple
 
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, get_db_pool
 from app.services.concepts.validate import validate_links
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
@@ -49,9 +49,12 @@ def _pair(a: str, b: str) -> Tuple[str, str]:
     return (a, b) if a < b else (b, a)
 
 
-async def _candidate_pairs(topic_ids: List[str]) -> Set[Tuple[str, str]]:
-    """Each concept's nearest neighbours among the concepts of the other topics, as (smaller id, larger id)."""
-    rows = await execute_query(
+async def _candidate_pairs(topic_ids: List[str], conn=None) -> Set[Tuple[str, str]]:
+    """Each concept's nearest neighbours among the concepts of the other topics, as (smaller id, larger id).
+    Ties in distance break by the concept's name and summary, not its random id, so the same course picks the same
+    neighbours on every run. Pass `conn` to read inside a transaction."""
+    fetch = conn.fetch if conn is not None else execute_query
+    rows = await fetch(
         """
         SELECT a.id AS a_id, n.id AS b_id
         FROM concepts a
@@ -59,7 +62,7 @@ async def _candidate_pairs(topic_ids: List[str]) -> Set[Tuple[str, str]]:
             SELECT b.id FROM concepts b
             WHERE b.topic_id = ANY($1::text[]) AND b.topic_id <> a.topic_id
               AND b.status = 'active' AND b.embedding IS NOT NULL
-            ORDER BY b.embedding <=> a.embedding, b.id
+            ORDER BY b.embedding <=> a.embedding, b.name, b.summary, b.id
             LIMIT $2
         ) n
         WHERE a.topic_id = ANY($1::text[]) AND a.status = 'active' AND a.embedding IS NOT NULL
@@ -72,7 +75,20 @@ async def _candidate_pairs(topic_ids: List[str]) -> Set[Tuple[str, str]]:
 def link_messages(
     concepts: Dict[str, dict], topic_names: Dict[str, str], quotes: Dict[str, List[str]], pairs: List[Tuple[str, str]]
 ) -> List[LLMMessage]:
-    shown = sorted({concept_id for pair in pairs for concept_id in pair})
+    # Concepts and pairs are listed by what they say, never by id: ids are random, so an id order would give the same
+    # course a different prompt on every run (the replay recordings could not match it, WF12, 2026-12-05).
+    def content_key(concept_id: str) -> Tuple[str, str, str, Tuple[str, ...]]:
+        concept = concepts[concept_id]
+        return (topic_names.get(concept["topic_id"], ""), concept["name"], concept["summary"], tuple(quotes.get(concept_id, [])))
+
+    def by_content(concept_id: str):
+        return (content_key(concept_id), concept_id)
+
+    shown = sorted({concept_id for pair in pairs for concept_id in pair}, key=by_content)
+    pairs = sorted(
+        (tuple(sorted(pair, key=by_content)) for pair in pairs),
+        key=lambda pair: (by_content(pair[0]), by_content(pair[1])),
+    )
     lines = []
     v2 = prompts_v2("ingest")
     for concept_id in shown:
@@ -100,6 +116,38 @@ def link_messages(
     ]
 
 
+async def _read_unit(unit_id: str):
+    """The unit's topics, candidate pairs, concepts and quotes, read in one snapshot. Extraction and re-quoting of a
+    topic hold only the topic's lock, not the unit's, so separate reads could show half of a topic's concepts to one
+    query and all of them to the next, and the prompt would depend on timing. A link that read a partial set is
+    redone by plan_relink_job."""
+    pool = await get_db_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            topics = await conn.fetch("SELECT id, name FROM topics WHERE unit_id = $1 ORDER BY order_index, id", unit_id)
+            topic_ids = [row["id"] for row in topics]
+            pairs = sorted(await _candidate_pairs(topic_ids, conn)) if len(topic_ids) > 1 else []
+            if not pairs:
+                return topics, [], {}, {}
+            rows = await conn.fetch(
+                "SELECT id, topic_id, name, summary FROM concepts WHERE topic_id = ANY($1::text[]) AND status = 'active'",
+                topic_ids,
+            )
+            concepts = {row["id"]: dict(row) for row in rows}
+            quote_rows = await conn.fetch(
+                """
+                SELECT concept_id, quote FROM concept_claims
+                WHERE concept_id = ANY($1::text[]) ORDER BY concept_id, order_index
+                """,
+                list(concepts),
+            )
+    quotes: Dict[str, List[str]] = {}
+    for row in quote_rows:
+        if len(quotes.setdefault(row["concept_id"], [])) < QUOTES_PER_CONCEPT:
+            quotes[row["concept_id"]].append(row["quote"])
+    return topics, pairs, concepts, quotes
+
+
 async def link_unit(unit_id: str) -> int:
     """Propose the unit's cross-topic `confusable` and `encompasses` edges and write them.
     Returns how many edges were written. Raises LookupError for an unknown unit. A unit with
@@ -110,28 +158,10 @@ async def link_unit(unit_id: str) -> int:
     unit = await execute_one("SELECT id, project_id FROM units WHERE id = $1", unit_id)
     if unit is None:
         raise LookupError(f"Unit {unit_id} not found")
-    topics = await execute_query("SELECT id, name FROM topics WHERE unit_id = $1 ORDER BY order_index, id", unit_id)
+    topics, pairs, concepts, quotes = await _read_unit(unit_id)
     topic_ids = [row["id"] for row in topics]
-    pairs = sorted(await _candidate_pairs(topic_ids)) if len(topic_ids) > 1 else []
     if not pairs:
         return 0
-
-    rows = await execute_query(
-        "SELECT id, topic_id, name, summary FROM concepts WHERE topic_id = ANY($1::text[]) AND status = 'active'",
-        topic_ids,
-    )
-    concepts = {row["id"]: dict(row) for row in rows}
-    quote_rows = await execute_query(
-        """
-        SELECT concept_id, quote FROM concept_claims
-        WHERE concept_id = ANY($1::text[]) ORDER BY concept_id, order_index
-        """,
-        list(concepts),
-    )
-    quotes: Dict[str, List[str]] = {}
-    for row in quote_rows:
-        if len(quotes.setdefault(row["concept_id"], [])) < QUOTES_PER_CONCEPT:
-            quotes[row["concept_id"]].append(row["quote"])
 
     raw = await LLMFactory.get_provider().generate_structured(
         link_messages(concepts, {row["id"]: row["name"] for row in topics}, quotes, pairs),

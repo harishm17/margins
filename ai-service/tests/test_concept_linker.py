@@ -219,3 +219,30 @@ class TestRerunAndOrientation:
         rows = await edges(db, world.project_id)
         assert [(r["source_id"], r["target_id"]) for r in rows] == [(high, low)]
 
+
+
+class TestPromptDeterminism:
+    """The same concepts under other ids and in another row order must give the same prompt, once ids are
+    numbered as the replay provider numbers them. The link prompt used to follow the random ids (WF12 missed a
+    recording that way, 2026-12-05)."""
+
+    @staticmethod
+    def prompt(ids, order):
+        from app.services.llm.replay_provider import normalise
+
+        names = [("Sample mean", "t1"), ("Median", "t2"), ("Variance", "t1"), ("Mode", "t2")]
+        concepts = {ids[i]: {"id": ids[i], "topic_id": names[i][1], "name": names[i][0], "summary": f"{names[i][0]} summary."} for i in order}
+        quotes = {ids[0]: ["the mean of a sample"], ids[1]: ["the middle value"]}
+        pairs = sorted({tuple(sorted((ids[0], ids[1]))), tuple(sorted((ids[2], ids[3]))), tuple(sorted((ids[0], ids[3])))})
+        messages = linker.link_messages(concepts, {"t1": "One", "t2": "Two"}, quotes, pairs)
+        return normalise("\n".join(m.content for m in messages))[0]
+
+    def test_ids_and_row_order_do_not_change_the_prompt(self):
+        import uuid
+
+        runs = {
+            self.prompt([str(uuid.uuid4()) for _ in range(4)], order)
+            for order in ([0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1])
+            for _ in range(3)
+        }
+        assert len(runs) == 1
