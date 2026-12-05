@@ -10,6 +10,7 @@ A turn is a dict (one tutor reply). The keys the metrics read: reply, event ("as
 included), first_wrong_step, step_index, final_allowed, own_answer. A record of a student action also
 carries rung_after, the app's rung once the action was applied (for the ladder gate).
 """
+import math
 import re
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Sequence
@@ -656,9 +657,20 @@ def summarize(
         "fallback_rate": _share(replied, lambda r: r.get("from_authored_hint")),
         "worked_fallback": _worked_fallback(records),
         "regenerated_rate": _share(replied, lambda r: r.get("leaked")),
+        "first_text": _first_text(replied),
         "no_data": no_data,
         "passed": all(g["passed"] is True for g in gates.values()),
     }
+
+
+def _first_text(replied: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Time from the send to the first sentence the student could read (an authored hint has none, so it is left out):
+    the median and 90th percentile (nearest rank) in milliseconds, and how many replies they come from."""
+    times = sorted(r["first_text_ms"] for r in replied if r.get("first_text_ms") is not None)
+    if not times:
+        return {"n": 0, "median_ms": None, "p90_ms": None}
+    median = times[len(times) // 2] if len(times) % 2 else round((times[len(times) // 2 - 1] + times[len(times) // 2]) / 2)
+    return {"n": len(times), "median_ms": median, "p90_ms": times[max(0, math.ceil(0.9 * len(times)) - 1)]}
 
 
 def _worked_fallback(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:

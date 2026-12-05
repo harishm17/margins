@@ -437,3 +437,24 @@ dbTest('a double submit of the worked example writes one surrender record', asyn
   assert.deepEqual(results.map((r) => r.status), ['ok', 'ok'])
   assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id, source: 'practice' } }), 1)
 })
+
+dbTest('a run that breaks after sentences were shown still records the help and the surrender they were', async () => {
+  const w = await world()
+  await run(w, { event: 'check', answer: '25' })
+  const broke = {
+    calls: [] as PracticeTutorRequest[],
+    deps: {
+      ask: async (_request: PracticeTutorRequest, onSentence?: (text: string) => void) => {
+        onSentence?.('Here is a similar problem.')
+        onSentence?.('Start from the total.')
+        throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+      },
+      context: context.loadPracticeContext,
+    },
+  }
+  const result = await run(w, { event: 'show_worked', attempts: ['25'] }, broke.deps)
+  assert.equal(result.status === 'ok' && result.body.reply?.text, 'Here is a similar problem. Start from the total.')
+  assert.equal(result.status === 'ok' && result.body.surrendered, true)
+  assert.equal((await stateOf(w)).rung, 5)
+  assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id } }), 1)
+})

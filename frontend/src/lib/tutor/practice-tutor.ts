@@ -10,7 +10,7 @@ import type { OwnedTopic } from '@/server/owned'
 import { prisma } from '@/lib/db/prisma'
 import { checkPracticeAnswer } from '@/features/topic/practice-check'
 import type { PracticeProblem, PracticeStep } from '@/features/topic/types'
-import { requestPracticeTutor, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
+import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
 import { recordEvidence } from '@/lib/learning/evidence'
 import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, WORKED_RUNG, buildSurrenderEvidence, practiceScopeKey } from '@/lib/learning/practice-evidence'
@@ -221,23 +221,43 @@ export async function runPracticeTutor(
     justSolvedWithHints: before.checkedCorrect && preview.maxRung >= 1 && event.type === 'request',
   })
   const context = await deps.context(userId, topic.projectId, step.conceptIds)
-  const answer = await deps.ask(
-    buildPracticeTutorRequest({
-      problem,
-      stepIndex: body.stepIndex,
-      working,
-      attempts,
-      hintsOpened: preview.hintsOpened,
-      rung: preview.rung,
-      move,
-      askWhatIsUnclear: preview.askWhatIsUnclear,
-      ownAnswer: before.checkedAnswer,
-      firstWrong: wrongAt,
-      context,
-      ids: { userId, projectId: topic.projectId, sessionId: scopeKey },
-    }),
-    options.onSentence
-  )
+  const shown: string[] = []
+  let answer: PracticeTutorAnswer
+  try {
+    answer = await deps.ask(
+      buildPracticeTutorRequest({
+        problem,
+        stepIndex: body.stepIndex,
+        working,
+        attempts,
+        hintsOpened: preview.hintsOpened,
+        rung: preview.rung,
+        move,
+        askWhatIsUnclear: preview.askWhatIsUnclear,
+        ownAnswer: before.checkedAnswer,
+        firstWrong: wrongAt,
+        context,
+        ids: { userId, projectId: topic.projectId, sessionId: scopeKey },
+      }),
+      (text) => {
+        shown.push(text)
+        options.onSentence?.(text)
+      }
+    )
+  } catch (error) {
+    // Sentences the student already read stay recorded: a run that broke after them is a reply of those sentences, with the
+    // most help the move allowed counted as given (a stopped clarify gives none) and no mistake located.
+    if (shown.length === 0) throw error
+    logServerError('Practice tutor stream broke after the reply started', error)
+    answer = {
+      reply: shown.join(' '),
+      rung_used: event.type === 'clarify' ? 0 : preview.rung,
+      mistake: { located: false, where: '', kind: null },
+      reveals_answer: false,
+      leaked: false,
+      from_authored_hint: false,
+    }
+  }
 
   // A worked example is a surrender only when it was delivered (spec 18.4, row 9). When the leak judge fell back to the
   // authored hint, the student got that hint and nothing more: it is recorded as the hint it is (its rung, not 5), and the

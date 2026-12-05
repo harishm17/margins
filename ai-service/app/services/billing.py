@@ -16,7 +16,8 @@
    shielded from cancellation, so a student who closes the tab or a job that is killed still pays for the calls
    already made. A stream that is cut off is billed for the usage it had reported so far (the input tokens at least),
    and a call cancelled before it returned (the student left, the job was killed) for an estimate of its input: the
-   request was sent, so it is paid for.
+   request was sent, so it is paid for. A call cancelled while it still waited for a model slot (limiter.llm_slot) was
+   never sent and is not billed: its reservation is released.
 
 `unbilled(reason)` is for evals, replay recording, scripts and tests: no check and no row. Production code under app/
 does not use it (tests/test_billing.py greps for it).
@@ -123,6 +124,8 @@ class _Call:
 
     usages: List[LLMUsage] = field(default_factory=list)
     seen: Optional[LLMUsage] = None
+    # Set when the provider is about to send the request (usage.note_request_sent), after any wait for a slot.
+    request_sent: bool = False
     # The call's reservation (budget.reserve_call), removed when its ledger row is written.
     reservation_id: Optional[str] = None
     # Renews the reservation while the call is in flight (_keep_reserved); stopped by _write.
@@ -133,6 +136,10 @@ class _Call:
 
     def partial(self, usage: LLMUsage) -> None:
         self.seen = usage
+        self.request_sent = True  # usage came back, so the request was sent
+
+    def sent(self) -> None:
+        self.request_sent = True
 
 
 def _text_length(value: Any) -> int:
@@ -254,10 +261,10 @@ class BillingProvider(LLMProvider):
         return self.inner.model_for(purpose)
 
     def _cut_off(self, call: _Call, sent: Any, purpose: str) -> None:
-        """A call cancelled (or a stream closed) before it reported usage: bill an estimate of the input it sent, about 4
+        """A call cancelled (or a stream closed) after its request was sent but before it reported usage: bill an estimate of the input it sent, about 4
         characters a token. An unknown model id is priced at the highest price (usage.estimate_cost_usd)."""
-        if call.usages or call.seen is not None:
-            return
+        if call.usages or call.seen is not None or not call.request_sent:
+            return  # reported already, or never left (cancelled while waiting for a slot): nothing to pay for
         chars = _text_length(sent)
         model = self.inner.model_for(purpose) or "unknown"
         call.partial(LLMUsage(model=model, purpose=purpose, input_tokens=max(1, chars // 4)))

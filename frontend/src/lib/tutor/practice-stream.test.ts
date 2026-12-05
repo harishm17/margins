@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { callSignal, withClientSignal } from '@/lib/ai-service/client-signal'
 import { streamAfterFirstSentence } from './practice-stream'
 
 const lines = async (stream: ReadableStream<Uint8Array>) => {
@@ -40,4 +41,25 @@ test('a failure after the first sentence ends the stream with an error event, no
   assert.equal(started.kind, 'stream')
   if (started.kind !== 'stream') return
   assert.deepEqual(await lines(started.stream), [{ type: 'sentence', text: 'One sentence.' }, { type: 'error', status: 503, code: 'LLM_UNAVAILABLE' }])
+})
+
+test('the first sentence lets the run finish after the browser leaves, so what was shown is still recorded', async () => {
+  const browser = new AbortController()
+  const request = new Request('http://localhost/x', { signal: browser.signal })
+  let call: AbortSignal | undefined
+  let finished = false
+  await withClientSignal(async (_request: Request) => {
+    const started = await streamAfterFirstSentence(async (onSentence) => {
+      call = callSignal(60_000) // the call into the AI service, made before any sentence
+      onSentence('One sentence.')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      finished = !call.aborted
+      return 'recorded'
+    }, finalOf)
+    assert.equal(started.kind, 'stream')
+    browser.abort() // the student navigates away with the first sentence on screen
+    if (started.kind === 'stream') await started.stream.cancel()
+  })(request)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(finished, true)
 })

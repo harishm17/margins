@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { applyChatEvent, createLineSplitter, INITIAL_ANSWER, parseChatEvent, type AnswerState } from './events'
+import { applyChatEvent, createLineSplitter, INITIAL_ANSWER, parseChatEvent, readNdjson, type AnswerState } from './events'
 import { chatErrorMessage } from './errors'
 
 const sourceJson = (marker: number, citedText = 'quote') => ({
@@ -140,5 +140,28 @@ describe('the tutoring events', () => {
     ])
     assert.deepEqual(state.check, { question: 'What is a bucket?', conceptName: 'Hash tables', grade: null })
     assert.equal(run([{ type: 'done', text: 'x', sources: [], marks: [] }]).check, null)
+  })
+})
+
+describe('readNdjson', () => {
+  const body = (...chunks: string[]) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk))
+        controller.close()
+      },
+    })
+  const parse = (line: string) => {
+    try {
+      return JSON.parse(line) as { n: number }
+    } catch {
+      return null
+    }
+  }
+
+  it('yields each event, joins a line split across chunks, skips a line that is not an event and reads a last line with no newline', async () => {
+    const seen: number[] = []
+    for await (const event of readNdjson(body('{"n":1}\n{"n"', ':2}\nnot json\n', '{"n":3}'), parse)) seen.push(event.n)
+    assert.deepEqual(seen, [1, 2, 3])
   })
 })

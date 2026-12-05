@@ -1,7 +1,7 @@
 import { logServerError } from '@/lib/ops/log'
 import { aiServiceHeaders } from '@/lib/ai-service/headers'
 import { callSignal } from '@/lib/ai-service/client-signal'
-import { createLineSplitter } from '@/lib/chat/events'
+import { readNdjson } from '@/lib/chat/events'
 import type { MissKind } from '@/lib/tutor/state'
 
 /** The body of POST /tutor/practice (ai-service PracticeTutorRequest). */
@@ -127,37 +127,23 @@ export async function requestPracticeTutor(request: PracticeTutorRequest, onSent
     logServerError('Tutor request returned an error', undefined, { status: response.status, code })
     throw new TutorUnavailableError(code, response.status)
   }
-  const reader = response.body.getReader()
-  const splitter = createLineSplitter()
-  const got: { answer: PracticeTutorAnswer | null } = { answer: null }
-  const handle = (lines: string[]) => {
-    for (const line of lines) {
-      const event = parsePracticeEvent(line)
-      if (!event) continue
+  let answer: PracticeTutorAnswer | null = null
+  try {
+    for await (const event of readNdjson(response.body, parsePracticeEvent)) {
       if (event.type === 'sentence') onSentence?.(event.text)
-      else if (event.type === 'done') got.answer = event.reply
+      else if (event.type === 'done') answer = event.reply
       else {
         logServerError('Tutor stream reported an error', undefined, { code: event.code ?? null })
         throw new TutorUnavailableError(event.code ?? null, 503)
       }
     }
-  }
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      handle(splitter.push(value))
-    }
-    handle(splitter.flush())
   } catch (error) {
     if (error instanceof TutorUnavailableError) throw error
     logServerError('Tutor stream broke', error)
     throw new TutorUnavailableError('AI_UNREACHABLE', 503)
-  } finally {
-    await reader.cancel().catch(() => undefined)
   }
-  if (!got.answer) throw new TutorUnavailableError('AI_UNREACHABLE', 503)
-  return got.answer
+  if (!answer) throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+  return answer
 }
 
 /** The body of POST /tutor/reader (ai-service ReaderTutorRequest). */

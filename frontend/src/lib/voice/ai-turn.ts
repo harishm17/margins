@@ -2,7 +2,7 @@
 import { aiServiceHeaders } from '@/lib/ai-service/headers'
 import { callSignal } from '@/lib/ai-service/client-signal'
 import { promptsV2 } from '@/lib/prompt-revision'
-import { createLineSplitter } from '@/lib/chat/events'
+import { readNdjson } from '@/lib/chat/events'
 import type { VoiceBlock, VoiceMessage } from '@/lib/voice/history'
 
 /** Most a single model call may take. A coach reply is short. */
@@ -123,23 +123,6 @@ export function parseModelEvent(line: string): ModelEvent | null {
 }
 
 /** The events of a model call, as they arrive. */
-export async function* readModelEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ModelEvent> {
-  const splitter = createLineSplitter()
-  const reader = body.getReader()
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      for (const line of splitter.push(value)) {
-        const event = parseModelEvent(line)
-        if (event) yield event
-      }
-    }
-    for (const line of splitter.flush()) {
-      const event = parseModelEvent(line)
-      if (event) yield event
-    }
-  } finally {
-    reader.releaseLock()
-  }
+export function readModelEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ModelEvent> {
+  return readNdjson(body, parseModelEvent)
 }

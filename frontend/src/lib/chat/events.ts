@@ -140,6 +140,32 @@ export function createLineSplitter() {
   }
 }
 
+/**
+ * The events of an NDJSON body, one `parse(line)` result at a time (a line `parse` returns null for is skipped, as a
+ * line that is not an event is in every stream here). A read that breaks throws; the body is cancelled when the reader
+ * stops early. Every client of a streamed answer reads it through this.
+ */
+export async function* readNdjson<T>(body: ReadableStream<Uint8Array>, parse: (line: string) => T | null): AsyncGenerator<T> {
+  const splitter = createLineSplitter()
+  const reader = body.getReader()
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      for (const line of splitter.push(value)) {
+        const event = parse(line)
+        if (event !== null) yield event
+      }
+    }
+    for (const line of splitter.flush()) {
+      const event = parse(line)
+      if (event !== null) yield event
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+}
+
 export type AnswerStatus = 'searching' | 'writing' | 'done' | 'error'
 
 export type AnswerState = {

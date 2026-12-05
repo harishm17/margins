@@ -20,6 +20,8 @@ class UsageSink(Protocol):
 
     def partial(self, usage: LLMUsage) -> None: ...
 
+    def sent(self) -> None: ...
+
 
 # Set by the billing provider around each call it makes.
 _billing_sink: ContextVar[Optional[UsageSink]] = ContextVar("llm_billing_sink", default=None)
@@ -56,6 +58,14 @@ def note_partial_usage(usage: LLMUsage) -> None:
     sink = _billing_sink.get()
     if sink is not None:
         sink.partial(usage)
+
+
+def note_request_sent() -> None:
+    """A provider calls this once the request is about to leave: it holds its slot (limiter.llm_slot does this for every
+    provider). A call cancelled before this (still waiting for a slot) cost nothing, so billing writes no estimate for it."""
+    sink = _billing_sink.get()
+    if sink is not None:
+        sink.sent()
 
 
 @contextmanager

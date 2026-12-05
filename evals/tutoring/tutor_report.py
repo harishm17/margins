@@ -48,6 +48,9 @@ def render_markdown(summary: Dict[str, Any]) -> str:
         f"(caps: {usd(spend['max_usd'], 2)} total, {usd(spend['max_judge_usd'], 2)} judge).",
         f"- In the app, {pct(gates['regenerated_rate'])} of replies were written twice because the first leaked, and {pct(gates['fallback_rate'])} fell back to the authored hint.",
     ]
+    first = gates.get("first_text") or {}
+    if first.get("n"):
+        lines += [f"- Time to first text (send to the first sentence on screen, {first['n']} replies): median {first['median_ms'] / 1000:.1f}s, 90th percentile {first['p90_ms'] / 1000:.1f}s."]
     worked = gates.get("worked_fallback") or {}
     if worked.get("of") or worked.get("refused"):
         lines += [

@@ -36,9 +36,10 @@ from typing import AsyncIterator, Dict, List, Optional, Tuple, Union
 
 from pydantic import ValidationError
 
-from app.services.llm.base import LLMMessage, TurnText, TurnToolUse
+from app.services.llm.base import LLMMessage, TurnDone, TurnText, TurnToolUse
 from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
+from app.services.llm.limiter import slot_group
 from app.services.llm.schemas import (
     PRACTICE_REPORT_TOOL,
     PracticeStep,
@@ -471,11 +472,6 @@ async def _judge_reason(req: PracticeTutorRequest, text: str) -> Optional[Reject
     return None
 
 
-async def _leak_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
-    """Why the reply so far leaks, or None: the deterministic checks first, and only a text that passes them goes to the judge."""
-    return _string_reason(req, text) or await _judge_reason(req, text)
-
-
 def _log_leak(req: PracticeTutorRequest, attempt: int, kind: str, event: str = "tutor_leak") -> None:
     """A held-back draft, by kind only: a reason or the values found can quote the authored answer."""
     logger.warning(
@@ -503,13 +499,15 @@ TutorEvent = Union[TutorSentence, TutorFinal]
 
 @dataclass
 class _Queued:
-    """A sentence the model finished, with the check running on the reply up to and including it. `report` is set on
-    the last sentence of the reply (the tool call comes after the text, so it is known only then)."""
+    """A sentence the model finished, with the verdict on the reply up to and including it (set by the string check at
+    once, or by the judge round that covers it). `report` is set on the last sentence of the reply (the tool call comes
+    after the text, so it is known only then). `draft` is the cumulative text the failing check read."""
 
     sentence: str
     check: "asyncio.Future[Optional[Rejection]]"
     final: bool = False
     report: Optional[PracticeTutorReport] = None
+    draft: str = ""
 
 
 @dataclass
@@ -519,9 +517,11 @@ class _EndOfReply:
 
 @dataclass
 class _TooLong:
-    """This sentence would pass the word limit or ask a second question: the reply stops before it."""
+    """This sentence would pass the word limit or ask a second question, or it is the unfinished end of a reply the
+    model's token limit cut: the reply stops before it."""
 
     sentence: str
+    cut: bool = False
 
 
 @dataclass
@@ -538,8 +538,10 @@ class _Attempt:
     report: Optional[PracticeTutorReport] = None
     rejection: Optional[Rejection] = None  # a check held `held` back
     held: str = ""
+    draft: str = ""  # the whole cumulative text a failing check read; empty when `held` plus what was shown is it
     judge_failed: bool = False
     too_long: bool = False
+    cut: bool = False  # the token limit ended the reply mid-sentence
     model_failed: bool = False
 
     @property
@@ -578,16 +580,26 @@ def _tutor_slot(req: PracticeTutorRequest, number: int):
     )
 
 
+def _complete(sentence: str) -> bool:
+    """Whether the sentence ends the way a finished one does (a closing quote or bracket may follow the mark)."""
+    return sentence.rstrip().rstrip("\"')]").endswith((".", "?", "!"))
+
+
 async def _stream_attempt(
     req: PracticeTutorRequest, rejection: Optional[Rejection], attempt: _Attempt, number: int
 ) -> AsyncIterator[str]:
     """One tutor call: yields each sentence once it is cleared, and leaves what happened in `attempt`.
 
-    A reader task takes the model's words, splits them into sentences and starts the checks on each cumulative text
-    while the model keeps writing; this generator waits for the checks in order. Closing it (a leak found, or the
-    student left) stops the model's stream and the checks that are still running."""
+    A reader task takes the model's words and splits them into sentences. Each sentence goes through the string checks
+    at once, on the reply up to and including it. One judge task then reads the longest run of sentences that passed
+    those and are not yet cleared (its text holds every earlier one too), so a turn has one judge call in flight, and
+    one pass clears the whole run. When the judge fails a run, only its first sentence is held back: the leak is
+    somewhere in the run, nothing in it was shown, and judging again sentence by sentence would cost more calls for the
+    sake of a sentence or two. This generator waits for the verdicts in order. Closing it (a leak found, or the student
+    left) stops the model's stream and the judge."""
     queue: "asyncio.Queue[object]" = asyncio.Queue()
-    checks: List["asyncio.Future[Optional[Rejection]]"] = []
+    items: List[_Queued] = []
+    wake = asyncio.Event()
     provider = LLMFactory.get_provider()
 
     async def read() -> None:
@@ -596,6 +608,7 @@ async def _stream_attempt(
         asked = False
         text = ""
         report: Optional[PracticeTutorReport] = None
+        stop_reason = ""
 
         def enqueue(sentence: str, final_report: Optional[PracticeTutorReport] = None, final: bool = False) -> bool:
             nonlocal words, asked
@@ -607,10 +620,16 @@ async def _stream_attempt(
             words += count
             asked = asked or is_question
             queued.append(sentence)
-            check = asyncio.ensure_future(_leak_reason(req, " ".join(queued)))
-            checks.append(check)
-            queue.put_nowait(_Queued(sentence, check, final=final, report=final_report))
-            return True
+            item = _Queued(sentence, asyncio.get_running_loop().create_future(), final=final, report=final_report)
+            items.append(item)
+            joined = " ".join(queued)
+            found = _string_reason(req, joined)
+            if found is not None:
+                item.draft = joined
+                item.check.set_result(found)
+            queue.put_nowait(item)
+            wake.set()
+            return found is None
 
         try:
             # The slot is set in the reader task itself, the context the stream runs in.
@@ -625,6 +644,8 @@ async def _stream_attempt(
                                     return
                         elif isinstance(event, TurnToolUse) and event.name == PRACTICE_REPORT_TOOL and report is None:
                             report = _parse_report(event.input)
+                        elif isinstance(event, TurnDone):
+                            stop_reason = event.stop_reason
             pieces = _sentences(text.strip()) if text.strip() else []
             tail = pieces[len(queued):]
             if not tail:
@@ -633,13 +654,46 @@ async def _stream_attempt(
             for sentence in tail[:-1]:
                 if not enqueue(sentence):
                     return
+            if stop_reason == "max_tokens" and not _complete(tail[-1]):
+                # The model ran out of room mid-sentence: that fragment is never shown.
+                queue.put_nowait(_TooLong(tail[-1], cut=True))
+                return
             enqueue(tail[-1], report, final=True)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             queue.put_nowait(_ModelFailed(exc))
 
-    reader = asyncio.ensure_future(read())
+    async def judge() -> None:
+        cleared = 0
+        while True:
+            await wake.wait()
+            wake.clear()
+            while True:
+                n = cleared
+                while n < len(items) and not items[n].check.done():
+                    n += 1
+                if n == cleared:
+                    break
+                first = items[cleared]
+                prefix = " ".join(i.sentence for i in items[:n])
+                try:
+                    found = await _judge_reason(req, prefix)
+                except JudgeUnavailable as exc:
+                    first.draft = prefix
+                    first.check.set_exception(exc)
+                    return
+                if found is not None:
+                    first.draft = prefix
+                    first.check.set_result(found)
+                    return
+                for item in items[cleared:n]:
+                    item.check.set_result(None)
+                cleared = n
+
+    with slot_group():  # the judge may use a slot beside the stream's own (limiter.py)
+        reader = asyncio.ensure_future(read())
+        judge_task = asyncio.ensure_future(judge())
     try:
         while True:
             item = await queue.get()
@@ -652,6 +706,7 @@ async def _stream_attempt(
                 return
             if isinstance(item, _TooLong):
                 attempt.too_long = True
+                attempt.cut = item.cut
                 attempt.held = item.sentence
                 return
             if isinstance(item, _EndOfReply):
@@ -667,12 +722,14 @@ async def _stream_attempt(
             except JudgeUnavailable:
                 attempt.judge_failed = True
                 attempt.held = item.sentence
+                attempt.draft = item.draft
                 return
             if found is None and item.final and item.report is not None and item.report.reveals_answer and not _student_answer(req):
                 found = Rejection("self_report", "gave the answer away (your own check said so)")
             if found is not None:
                 attempt.rejection = found
                 attempt.held = item.sentence
+                attempt.draft = item.draft
                 return
             attempt.released.append(item.sentence)
             yield item.sentence
@@ -680,9 +737,11 @@ async def _stream_attempt(
                 return
     finally:
         reader.cancel()
-        for check in checks:
-            check.cancel()
-        await asyncio.gather(reader, *checks, return_exceptions=True)
+        judge_task.cancel()
+        await asyncio.gather(reader, judge_task, return_exceptions=True)
+        for item in items:
+            if item.check.done() and not item.check.cancelled():
+                item.check.exception()  # read, so an unread JudgeUnavailable is not logged as lost
 
 
 def _finished(
@@ -697,10 +756,12 @@ def _finished(
     from_authored_hint: bool = False,
     rung: Optional[int] = None,
 ) -> PracticeTutorReply:
-    """The turn's reply. A report that never arrived leaves the defaults a missing mistake always had (none located); its
-    rung is the most the move allowed, so the help that was given is never under-recorded."""
+    """The turn's reply. A report that never arrived leaves the defaults a missing mistake always had (none located). Its
+    rung is the move's own ceiling: the rung of the authored hint it would fall back to, which is 0 for a move that gives
+    no ladder help (clarify, confirm, reason first). It is never `rung_allowed` by itself: a stopped clarify reply was
+    recorded as rung 3 that way and charged the student a hint they never got."""
     if rung is None:
-        rung = report.rung_used if report is not None else req.rung_allowed
+        rung = report.rung_used if report is not None else authored_fallback(req)[1]
     return PracticeTutorReply(
         reply=text,
         rung_used=max(0, min(rung, req.rung_allowed)),
@@ -735,8 +796,9 @@ async def stream_tutor_reply(req: PracticeTutorRequest) -> AsyncIterator[TutorEv
                     first_text_ms = round((time.perf_counter() - started) * 1000)
                 yield TutorSentence(sentence)
         shown = list(attempt.released)
+        # Each attempt's own report: a rejected first draft's mistake (or its reveals_answer) must not carry into the retry.
+        report = attempt.report
         if attempt.report is not None:
-            report = attempt.report
             claimed = max(claimed, attempt.report.rung_used)
             if attempt.report.rung_used > req.rung_allowed:
                 logger.warning(
@@ -747,20 +809,23 @@ async def stream_tutor_reply(req: PracticeTutorRequest) -> AsyncIterator[TutorEv
         if rejected and rejected[-1].attempt == number - 1:
             rejected[-1].retry_passed = attempt.clean
 
+        # The whole draft the check read (the shown sentences and the held one), not only the failing sentence.
+        whole_draft = attempt.draft or " ".join([*shown, attempt.held])
         if attempt.judge_failed:
             _log_leak(req, number, "judge_unavailable", event="tutor_leak_judge_failed")
-            rejected.append(RejectedDraft(attempt=number, draft=attempt.held, kind="other", reason="leak judge failed"))
+            rejected.append(RejectedDraft(attempt=number, draft=whole_draft, kind="other", reason="leak judge failed"))
         elif attempt.rejection is not None:
             flagged = True
             held = attempt.rejection
-            rejected.append(RejectedDraft(attempt=number, draft=attempt.held, kind=held.kind, reason=held.reason, values=list(held.values)))
+            rejected.append(RejectedDraft(attempt=number, draft=whole_draft, kind=held.kind, reason=held.reason, values=list(held.values)))
             _log_leak(req, number, held.kind)
 
         if attempt.clean:
             # Passed every check. A reply the word limit cut short ends on what was shown, and gets the closing only
-            # when it has asked the student nothing yet.
+            # when it has asked the student nothing yet. One the token limit cut mid-sentence always gets it: the
+            # fragment is dropped and the authored closing ends the reply.
             text = " ".join(shown)
-            if attempt.too_long and not any(s.rstrip().endswith("?") for s in shown):
+            if attempt.too_long and (attempt.cut or not any(s.rstrip().endswith("?") for s in shown)):
                 text = " ".join([*shown, authored_fallback(req)[0]])
             yield TutorFinal(_finished(req, text, report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms))
             return

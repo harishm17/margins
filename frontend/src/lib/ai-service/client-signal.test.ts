@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { callSignal, withClientSignal } from './client-signal'
+import { callSignal, finishAfterClientLeaves, withClientSignal } from './client-signal'
 
 const SRC = path.resolve(__dirname, '../..')
 
@@ -75,4 +75,17 @@ test('AI-service clients take their signal from callSignal', () => {
     if (fs.readFileSync(file, 'utf8').includes('AbortSignal.timeout(')) offenders.push(rel)
   }
   assert.deepEqual(offenders, [])
+})
+
+test('once a route lets go of the browser, leaving stops neither a running call nor a new one', async () => {
+  const browser = new AbortController()
+  const request = new Request('http://localhost/x', { signal: browser.signal })
+  const seen: AbortSignal[] = []
+  await withClientSignal(async (_request: Request) => {
+    seen.push(callSignal(60_000)) // already running when the first words go out
+    finishAfterClientLeaves()
+    seen.push(callSignal(60_000))
+  })(request)
+  browser.abort()
+  assert.deepEqual(seen.map((signal) => signal.aborted), [false, false])
 })

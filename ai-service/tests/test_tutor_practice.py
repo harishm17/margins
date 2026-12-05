@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import re
+import time
 from unittest.mock import patch
 
 import pytest
@@ -318,7 +319,7 @@ async def test_a_transfer_question_that_uses_a_later_steps_answer_is_a_leak_even
     assert out.reply == f"{shown} {CONFIRM_FALLBACK}" and out.leaked is True and out.from_authored_hint is False
     assert len(provider.judge_calls()) == 3 and len(provider.tutor_prompts()) == 1
     assert [(d.attempt, d.kind, d.values, d.retry_passed) for d in out.rejected_drafts] == [(1, "string", ["5"], None)]
-    assert out.rejected_drafts[0].draft.startswith("A decision tree has height 5")
+    assert out.rejected_drafts[0].draft == f"{shown} " + LEAKED_CONFIRM.split(shown + ' ')[1]  # the whole draft, not the failing sentence
 
 
 @pytest.mark.asyncio
@@ -438,7 +439,7 @@ async def test_a_leak_in_a_later_sentence_stops_the_stream_closes_the_reply_and_
     assert [(d.attempt, d.kind, d.reason, d.retry_passed) for d in final.rejected_drafts] == [
         (1, "judge", "the answer split across two sentences", None)
     ]
-    assert final.rejected_drafts[0].draft == "Then the second chance is the answer over the total."
+    assert final.rejected_drafts[0].draft == "Draw one red marble first. Then the second chance is the answer over the total."
 
 
 @pytest.mark.asyncio
@@ -458,7 +459,7 @@ async def test_a_judge_that_fails_mid_reply_closes_the_reply_without_a_retry():
     assert final.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
     assert final.leaked is False and len(provider.tutor_prompts()) == 1  # the reply could not be checked: no regeneration
     assert [(d.kind, d.reason, d.draft) for d in final.rejected_drafts] == [
-        ("other", "leak judge failed", "Then think about what is left after one red is drawn.")
+        ("other", "leak judge failed", "Look at how many marbles are in the bag. Then think about what is left after one red is drawn.")
     ]
 
 
@@ -487,7 +488,7 @@ async def test_the_models_own_leak_flag_on_the_last_sentence_holds_it_back():
     final = events[-1].reply
     assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag.", "Then think about what is left after one red is drawn."]
     assert final.reply.endswith(HINTS_1[0]) and "Which draw changes" not in final.reply
-    assert [(d.kind, d.draft) for d in final.rejected_drafts] == [("self_report", "Which draw changes the bag, and why?")]
+    assert [(d.kind, d.draft) for d in final.rejected_drafts] == [("self_report", THREE_SENTENCES)]
 
 
 @pytest.mark.asyncio
@@ -499,3 +500,96 @@ async def test_a_reply_past_the_word_limit_stops_before_the_sentence_that_would_
     assert len(final.reply.split()) <= 80 + len(HINTS_1[0].split())
     assert final.reply.startswith("Point number 1 is about") and final.reply.endswith(HINTS_1[0])
     assert final.leaked is False and final.rejected_drafts == []
+
+
+# ---------------------------------------------------------------- review of the tutor stream
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("move", ["clarify", "orient", "confirm"])
+async def test_a_stopped_reply_with_no_report_records_the_moves_own_rung_not_the_one_allowed(move):
+    """A stopped clarify reply (too long, so the model's report never came) was recorded as rung 3, the whole rung
+    allowed, and the student was charged a hint the move never gives."""
+    long_reply = "The step asks you to find a chance. " + " ".join(["It means the same thing in other words here."] * 10) + " What does the step ask?"
+    req = request(move=move, rung_allowed=3, final_allowed=move == "confirm", own_answer="3/28" if move == "confirm" else "")
+    events = await stream_of(Scripted([reply(long_reply, rung=0, kind=None)]), req)
+    assert events[-1].reply.rung_used == 0
+
+
+@pytest.mark.asyncio
+async def test_a_report_from_a_rejected_first_draft_does_not_carry_into_the_retry():
+    class SilentRetry(Scripted):
+        async def stream_turn(self, **kwargs):
+            self.fields_missing = len(self.tutor_prompts()) >= 1  # only the first call reports
+            async for event in super().stream_turn(**kwargs):
+                yield event
+
+    leaked = "The chance is 3/28 in all."  # one sentence: its report arrives with it, then the sentence is held back
+    provider = SilentRetry([reply(leaked, rung=3, reveals=True, kind="misconception", where="first draw"), reply(THREE_SENTENCES, rung=3)])
+    events = await stream_of(provider, request(rung_allowed=3))
+    final = events[-1].reply
+    assert len(provider.tutor_prompts()) == 2 and final.reply == " ".join(e.text for e in events[:-1])
+    assert final.mistake.located is False and final.reveals_answer is False  # not the rejected draft's
+
+
+@pytest.mark.asyncio
+async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_closes_with_the_authored_hint():
+    class RanOutOfTokens(Scripted):
+        async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
+            text = "Look at how many marbles are in the bag. Then think about what is left after one"
+            for word in re.findall(r"\s*\S+\s*", text):
+                yield TurnText(text=word)
+                await asyncio.sleep(0.002)
+            yield TurnDone(stop_reason="max_tokens", content=[{"type": "text", "text": text}], usage=LLMUsage(model="mock", purpose=purpose))
+
+    events = await stream_of(RanOutOfTokens([]), request())
+    assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag."]
+    assert events[-1].reply.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
+
+
+@pytest.mark.asyncio
+async def test_a_turn_judges_one_prefix_at_a_time_and_its_first_sentence_goes_out_while_every_other_slot_is_busy(monkeypatch):
+    """Review of the tutor stream: one judge call per sentence queued behind the stream's own slot, and with the other
+    slots taken the first sentence went out after the whole reply was written (0.69 s against 0.64 s)."""
+    from app.config import settings
+    from app.services.llm.limiter import background_lane, llm_slot
+
+    monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 4)
+
+    class Slotted(Scripted):
+        in_flight = most = 0
+        stream_ended = None
+
+        async def generate_structured(self, messages, schema, **kwargs):
+            async with llm_slot():
+                Slotted.in_flight += 1
+                Slotted.most = max(Slotted.most, Slotted.in_flight)
+                await asyncio.sleep(0.05)
+                Slotted.in_flight -= 1
+                return await super().generate_structured(messages, schema, **kwargs)
+
+        async def stream_turn(self, **kwargs):
+            async with llm_slot():
+                async for event in super().stream_turn(**kwargs):
+                    await asyncio.sleep(0.02)
+                    yield event
+            self.stream_ended = time.perf_counter()
+
+    async def hold(stop):
+        with background_lane():
+            async with llm_slot():
+                await stop.wait()
+
+    stop = asyncio.Event()
+    holders = [asyncio.ensure_future(hold(stop)) for _ in range(3)]  # background work at its cap: one slot is left
+    await asyncio.sleep(0.01)
+    provider = Slotted([reply(THREE_SENTENCES, rung=1)])
+    first = None
+    with use(provider):
+        async for event in stream_tutor_reply(request()):
+            if isinstance(event, TutorSentence) and first is None:
+                first = time.perf_counter()
+    stop.set()
+    await asyncio.gather(*holders)
+    assert first < provider.stream_ended  # the first sentence did not wait for the end of the reply
+    assert Slotted.most == 1  # and the turn never had two judge calls running

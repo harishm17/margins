@@ -12,6 +12,11 @@ waiting interactive call first. An interactive call that has waited LLM_INTERACT
 for a slot gives up with `LLMBusyError` rather than hanging the student's request; background
 calls wait for as long as it takes.
 
+A `slot_group()` is one piece of student-facing work that makes several calls at once: a tutor turn writes its reply
+while the leak judge reads what is written so far. While the group holds a slot (the reply stream), one more call of the
+group takes a companion slot without waiting, even when every slot is busy. Without it the judge queues behind its own
+stream and the first sentence waits for the end of the whole reply. A group never holds more than two slots.
+
 Topic locks (which used to live here) are Postgres advisory locks now: app/services/locks.py.
 """
 import asyncio
@@ -23,6 +28,7 @@ from typing import AsyncIterator, Deque, Iterator, Optional, Tuple
 
 from app.config import settings
 from app.services.llm.base import LLMBusyError
+from app.services.llm.usage import note_request_sent
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +46,28 @@ def background_lane() -> Iterator[None]:
         yield
     finally:
         _lane.reset(token)
+
+
+class _Group:
+    """The slots one `slot_group()` holds now."""
+
+    def __init__(self) -> None:
+        self.holding = 0
+        self.companion = False
+
+
+_group: ContextVar[Optional[_Group]] = ContextVar("llm_slot_group", default=None)
+
+
+@contextmanager
+def slot_group() -> Iterator[None]:
+    """Model calls made in tasks started inside this block share one group (see the module note). Start the tasks
+    inside the block; the block itself can end right after."""
+    token = _group.set(_Group())
+    try:
+        yield
+    finally:
+        _group.reset(token)
 
 
 class _Slots:
@@ -80,6 +108,10 @@ class _Slots:
         if lane == BACKGROUND:
             self.background_active -= 1
         self._grant()
+
+    def borrow(self) -> None:
+        """A companion slot: taken at once, over the limit if need be, and given back by `release`."""
+        self.active += 1
 
     async def acquire(self, lane: str, wait: Optional[float]) -> None:
         future: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
@@ -124,8 +156,22 @@ async def call_limit() -> AsyncIterator[None]:
     """Hold one of the LLM_MAX_CONCURRENCY slots for the length of a model call."""
     lane = _lane.get()
     slots = _current_slots()
-    await slots.acquire(lane, settings.LLM_INTERACTIVE_WAIT_SECONDS if lane == INTERACTIVE else None)
+    group = _group.get() if lane == INTERACTIVE else None
+    companion = group is not None and group.holding > 0 and not group.companion
+    if companion:
+        slots.borrow()
+        group.companion = True
+    else:
+        await slots.acquire(lane, settings.LLM_INTERACTIVE_WAIT_SECONDS if lane == INTERACTIVE else None)
+        if group is not None:
+            group.holding += 1
     try:
+        note_request_sent()  # past the wait: the request goes out now, so a cancel from here on is billed
         yield
     finally:
+        if group is not None:
+            if companion:
+                group.companion = False
+            else:
+                group.holding -= 1
         slots.release(lane)

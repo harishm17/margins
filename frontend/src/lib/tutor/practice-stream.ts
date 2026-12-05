@@ -8,6 +8,8 @@
  * events: `sentence` for each one as it arrives, then one final event that the caller makes from how the work ended.
  */
 
+import { finishAfterClientLeaves } from '@/lib/ai-service/client-signal'
+
 export type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown }
 
 export type SentenceEvent = { type: 'sentence'; text: string }
@@ -46,6 +48,8 @@ export async function streamAfterFirstSentence<T>(
     firstSentence = () => resolve('sentence')
   })
   const onSentence = (text: string) => {
+    // The student has now been shown tutor text, so the run is finished and recorded even if they leave (client-signal.ts).
+    finishAfterClientLeaves()
     if (streaming) return send({ type: 'sentence', text } satisfies SentenceEvent)
     buffered.push(text)
     firstSentence()
