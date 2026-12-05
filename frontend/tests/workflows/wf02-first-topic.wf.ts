@@ -1,5 +1,5 @@
 import { test, expect } from './harness/fixtures'
-import { openOnWarmup, readyCourse, startStudying, takeQuiz, takeWarmup } from './harness/course'
+import { nextChoiceStep, openChoiceStep, openOnWarmup, readyCourse, startStudying, takeQuiz, takeWarmup } from './harness/course'
 import { expectNone, ideaNames, textProblems, watchBusyButtons } from './harness/page-checks'
 import { disagreements, percentShown, readSurfaces } from './harness/surfaces'
 
@@ -105,18 +105,27 @@ test('WF2 first topic: warm-up, reading, recall, practice, quiz', async ({ page,
   await sameEverywhere('recall', { enoughEvidence: false })
 
   await test.step('practice: help, a wrong try, then a worked example', async () => {
-    await page.goto(`${topicUrl}?view=practice`)
-    const step = page.getByRole('listitem').filter({ has: page.getByRole('radiogroup', { name: 'Answer options' }) }).first()
-    await expect(step).toBeVisible({ timeout: 4 * 60_000 })
+    let step = await openChoiceStep(page, topicUrl)
     await look('practice')
     await checks.check('WF2.choice-check-reason', 'a Check waiting on a step with answer options asks to pick one, not to type (SW1)', () =>
-      expect(step.getByRole('button', { name: 'Check' })).toHaveAccessibleDescription('Pick an answer first.', { timeout: 1000 })
+      expect(step.getByRole('button', { name: 'Check', exact: true })).toHaveAccessibleDescription('Pick an answer first.', { timeout: 1000 })
     )
     await step.getByRole('button', { name: 'Get help' }).click()
     await step.getByRole('button', { name: /^Show where to look/ }).click()
     await look('practice hint')
-    await step.getByRole('radio').nth(1).click()
-    await step.getByRole('button', { name: 'Check' }).click()
+    // A wrong try. Which option is right is the model's choice, so a pick that turns out right moves on to the next step
+    // with options and picks again, another option.
+    for (let pick = 1; ; pick++) {
+      const options = step.getByRole('radio')
+      await options.nth(pick % (await options.count())).click()
+      await step.getByRole('button', { name: 'Check', exact: true }).click()
+      // A miss is a warning (role alert); a right answer is a status titled "Correct".
+      const right = step.getByRole('status').filter({ hasText: /^Correct/ })
+      await expect(step.getByRole('alert').or(right).first()).toBeVisible()
+      if (!(await right.count())) break
+      if (pick === 4) throw new Error('Four picks in a row were right: no wrong try to get help after')
+      step = await nextChoiceStep(page, topicUrl)
+    }
     await expect(step.getByRole('alert')).toContainText('Not quite')
     await step.getByRole('button', { name: /^Show me a worked example/ }).click()
     await expect(step.getByText('Worked example', { exact: true })).toBeVisible({ timeout: 2 * 60_000 })

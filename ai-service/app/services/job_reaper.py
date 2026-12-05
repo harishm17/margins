@@ -233,6 +233,92 @@ async def reap_expired_jobs() -> Dict[str, int]:
     return counts
 
 
+async def remove_stale_uploads() -> int:
+    """Remove uploads whose request was lost (the web process stopped mid-upload), with anything they stored.
+
+    The web app writes a material's row, as `uploading`, before it reads the file, so the course counts the file and
+    the planner waits for it (`_start_topic_extraction`). A request that ends in an error removes its own row; this
+    removes the rows no request is left to finish: a streaming upload touches `uploaded_at` every 30 seconds, so a row
+    untouched for UPLOAD_STALE_SECONDS has no request left. The queued path is the row's stored path; a bare key from
+    an older row is made into one by the deletion worker (`storage.to_stored_path`). The courses they held back are planned by `plan_settled_courses`.
+    """
+    removed = await execute_query(
+        f"""
+        WITH gone AS (
+            DELETE FROM materials
+            WHERE validation_status = 'uploading'
+              AND uploaded_at < {UTC_NOW} - make_interval(secs => $1::float8)
+            RETURNING gcs_path
+        )
+        INSERT INTO pending_file_deletions (path, reason)
+        SELECT gcs_path, 'upload_stale' FROM gone
+        RETURNING id
+        """,
+        settings.UPLOAD_STALE_SECONDS,
+    )
+    return len(removed)
+
+
+async def plan_settled_courses() -> int:
+    """Start the first plan of each course whose files have all settled and that was never planned.
+
+    A file finishing its reading starts the plan (`chunk_material_job`). When the last file the planner waited for
+    ends any other way (found not to be course material, unreadable, deleted, or an upload that never finished),
+    nothing else did, and the course sat unplanned until the student pressed Find topics. A course planned once is
+    left alone: a file that failed adds nothing to plan from, and a plan that failed is retried by the student.
+    """
+    if not settings.AUTO_EXTRACT_TOPICS_ON_CHUNK:
+        return 0
+    from app.api.routes.jobs import _start_topic_extraction
+
+    courses = await execute_query(
+        f"""
+        SELECT p.id AS project_id, p.user_id
+        FROM projects p
+        WHERE EXISTS (
+                SELECT 1 FROM material_chunks mc JOIN materials m ON m.id = mc.material_id
+                WHERE m.project_id = p.id
+            )
+          AND NOT EXISTS (SELECT 1 FROM topics t WHERE t.project_id = p.id)
+          AND NOT EXISTS (
+                SELECT 1 FROM processing_jobs j WHERE j.project_id = p.id AND j.job_type = 'extract_topics'
+            )
+          -- Only a course something settled in lately, so the first run after a deploy does not plan (and spend model
+          -- calls on) every old course that never had a plan. The files' last change is projects.files_changed_at, kept
+          -- by a trigger on materials: a file added, deleted (the one that blocked the plan, or a reaped upload) or given
+          -- another status all count, though a delete leaves no timestamp of its own and ends no job.
+          AND (
+                p.files_changed_at > {UTC_NOW} - make_interval(secs => $1::float8)
+                OR EXISTS (
+                    SELECT 1 FROM processing_jobs j
+                    WHERE j.project_id = p.id AND j.completed_at > {UTC_NOW} - make_interval(secs => $1::float8)
+                )
+            )
+          AND NOT EXISTS (
+                SELECT 1 FROM materials m
+                WHERE m.project_id = p.id AND m.validation_status IN ('uploading', 'pending')
+            )
+          AND NOT EXISTS (
+                SELECT 1 FROM processing_jobs j
+                WHERE j.project_id = p.id
+                  AND j.job_type IN ('validate_material', 'chunk_material')
+                  AND j.status IN ('pending', 'processing')
+            )
+        LIMIT 20
+        """,
+        settings.PLAN_SWEEP_WINDOW_SECONDS,
+    )
+    started = 0
+    for course in courses:
+        # One course failing to start must not hold back the courses after it on every run.
+        try:
+            await _start_topic_extraction(course["project_id"], course["user_id"])
+            started += 1
+        except Exception:
+            logger.exception("Could not start the plan of course %s", course["project_id"])
+    return started
+
+
 async def reaper_loop() -> None:
     """Run the reaper every JOB_REAPER_INTERVAL_SECONDS, and the watchdog every WATCHDOG_INTERVAL_SECONDS, until
     cancelled. The watchdog's first run is one interval after start."""
@@ -246,6 +332,14 @@ async def reaper_loop() -> None:
             await reap_expired_jobs()
         except Exception as exc:
             logger.exception("Job reaper run failed")
+            await ops.note("reaper_failed", describe_exception(exc))
+        try:
+            stale = await remove_stale_uploads()
+            planned = await plan_settled_courses()
+            if stale or planned:
+                logger.warning("Reaper: removed %d unfinished uploads, started %d first plans", stale, planned)
+        except Exception as exc:
+            logger.exception("Upload and plan sweep failed")
             await ops.note("reaper_failed", describe_exception(exc))
         try:
             await drain_pending_deletions()

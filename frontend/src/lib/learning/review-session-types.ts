@@ -66,8 +66,13 @@ export type SessionView = {
   /** Text for a failed session or a notice (a retest that could not be written). */
   message: string | null
   summary: SessionSummary | null
-  /** Misses so far that will come back once at the end in a fresh form and are not served yet ("Question 6 of 12 (+2 to retest)"). */
-  retestsToCome: number
+  /**
+   * Misses so far will come back once at the end in a fresh form, and those retests are not in `items` yet ("Question 6 of
+   * 12, retests at the end"). No count: which questions retest them, and how many, is known only when they are picked at
+   * the end (one question can cover several missed ideas, and one may have to be written), and a session states only the
+   * questions it holds (finding 97).
+   */
+  retestsComing: boolean
   /** A short session (the 10-minute session, spec 18.8). */
   short: boolean
   /** The session ends with a fresh retest of each miss: a review without a retest cap of zero. A drill has none. */

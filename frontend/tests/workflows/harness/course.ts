@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { expect, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { expect, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
 
 /**
  * A student and their course, built the way a student builds one: sign up, create the course, upload files,
@@ -86,7 +86,9 @@ export async function chooseFiles(page: Page, names: string[], category: Categor
   await openUploadArea(page)
   await page.getByRole('radio', { name: category, exact: true }).click()
   if (names.length > 1) await arriveInOrder(page, names.map((name) => path.basename(name)))
-  await page.getByLabel('Choose files to upload').setInputFiles(names.map((name) => (path.isAbsolute(name) ? name : courseFile(name))))
+  // In `main`: a streamed page that refreshes before its streamed part is swapped in keeps a dead, hidden copy of that part at
+  // the end of the body, and a label search (unlike a role search) also finds hidden elements.
+  await page.locator('main').getByLabel('Choose files to upload').setInputFiles(names.map((name) => (path.isAbsolute(name) ? name : courseFile(name))))
 }
 
 /**
@@ -198,6 +200,65 @@ export async function takeWarmup(page: Page, onQuestion: (question: number) => P
     await page.getByRole('button', { name: /Next question|See answers/ }).click()
   }
   await expect(page.getByRole('region', { name: 'Ready to read' })).toBeVisible()
+}
+
+/**
+ * Opens the topic's practice on a step with answer options that is waiting for an answer. Returns the open step, which
+ * stays that step after a check, until "Next step". A check that needs one says so here instead of hoping the first step has them: steps open one at a time, and which kind comes
+ * first is the model's choice (a recorded set opened on a number step, and the check waited 4 minutes for options that
+ * were one step on).
+ */
+export async function openChoiceStep(page: Page, topicUrl: string): Promise<Locator> {
+  await page.goto(`${topicUrl}?view=practice`)
+  // On a recording run the set is still being written; replayed, it is there at once.
+  await expect(page.locator('main li[aria-current="step"]')).toBeVisible({ timeout: 4 * 60_000 })
+  return nextChoiceStep(page, topicUrl)
+}
+
+/**
+ * From where practice is, the next step with answer options that is waiting for an answer (returned as the open step,
+ * like openChoiceStep). Looks at each problem's open
+ * step first, which changes nothing. Then, problem by problem, moves past steps: "Next step" after one that is done, or
+ * "I don't know" and "Show answer" on one that is waiting. None of these calls the model. It never finishes a problem
+ * (finishing one with nothing solved asks the tutor for help), and fails, saying why, when no step is left with options.
+ */
+export async function nextChoiceStep(page: Page, topicUrl: string): Promise<Locator> {
+  const main = page.locator('main')
+  const open = main.locator('li[aria-current="step"]')
+  const step = open
+    .filter({ has: page.getByRole('radiogroup', { name: /^(Answer options|True or false)$/ }) })
+    .filter({ has: page.getByRole('button', { name: 'Check', exact: true }) })
+  const problems = main.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: /^Problem \d+/ })
+  const count = Math.max(1, await problems.count())
+  const goTo = async (index: number) => {
+    if (count === 1) return
+    await problems.nth(index).click()
+    await expect(problems.nth(index)).toHaveAttribute('aria-current', 'true')
+    await expect(open).toBeVisible()
+  }
+  for (let index = 0; index < count; index++) {
+    await goTo(index)
+    if (await step.isVisible()) return open
+  }
+  for (let index = 0; index < count; index++) {
+    await goTo(index)
+    while (!(await step.isVisible())) {
+      const next = open.getByRole('button', { name: 'Next step' })
+      if (!(await next.isVisible())) {
+        // The last step of a problem shows Finish instead: nothing further in this problem.
+        if (await open.getByRole('button', { name: 'Finish' }).isVisible()) break
+        const dontKnow = open.getByRole('button', { name: "I don't know" })
+        if (await dontKnow.isVisible()) await dontKnow.click()
+        const reveal = open.getByRole('button', { name: 'Show answer' })
+        if (!(await reveal.isVisible())) await open.getByRole('button', { name: /^(More help|Get help)$/ }).click()
+        await reveal.click()
+        continue
+      }
+      await next.click()
+    }
+    if (await step.isVisible()) return open
+  }
+  throw new Error(`The practice set on ${topicUrl} has no step with answer options left in any of its ${count} problems`)
 }
 
 /**

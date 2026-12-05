@@ -1,5 +1,6 @@
 'use client'
 
+import { randomUUID } from '@/lib/random-uuid'
 import { materialsSummary, type MaterialsCounts } from './materials-summary'
 import * as React from 'react'
 import Link from 'next/link'
@@ -52,6 +53,7 @@ import { track as trackEvent } from '@/lib/analytics/track'
 import { estimateWords, readSecondsFor, secondsLeft, type ReadPace, type ReadTimeModel } from '@/lib/jobs/estimate'
 import { formatBytes, formatElapsed, pluralize } from '@/lib/format'
 import { isMaterialRole, MATERIAL_ROLES, ROLE_LABELS, roleBadgeLabel, roleForCategory, type MaterialRole } from '@/lib/materials/role'
+import { materialInProgress } from '@/lib/materials/status'
 import { UploadAbortedError, uploadMaterial } from '@/lib/uploads/upload-file'
 import { cn } from '@/lib/utils'
 import type { MaterialRow } from '@/server/queries/course'
@@ -105,6 +107,7 @@ type LocalUpload = {
   startedAt: number
   phase: 'uploading' | 'sent' | 'error'
   error?: string
+  /** Chosen here before the upload starts; the server writes the file's row under it before it reads the file. */
   materialId?: string
   /** Its place in the course's file order, sent with the upload (see `nextPosition`). */
   position: number
@@ -442,7 +445,14 @@ function ServerRow({
   const statusLabel = queued || waiting ? stageLabel(stage, 'queued', undefined, until) : imageRead ? stageLabel(stage) : undefined
 
   let status: React.ReactNode
-  if (row.status === 'processing') {
+  if (row.status === 'uploading') {
+    // Sent from another tab or window: this page sees the file arriving, not how far it is.
+    status = (
+      <div className="flex min-h-[38px] flex-col justify-center">
+        <StatusText icon={<Spinner className="text-accent" />}>Uploading</StatusText>
+      </div>
+    )
+  } else if (row.status === 'processing') {
     status = (
       <PipelineStatus
         index={pipelineIndex(stage, row.job?.jobType)}
@@ -535,12 +545,15 @@ function ServerRow({
         unused={unused}
         menu={
           <RowMenu filename={row.filename}>
-            <DropdownMenuItem
-              icon={<ArrowSquareOut />}
-              onSelect={() => window.open(`/api/materials/${row.id}/file`, '_blank', 'noopener')}
-            >
-              Open file
-            </DropdownMenuItem>
+            {/* A file still uploading has nothing whole to open yet. */}
+            {row.status === 'uploading' ? null : (
+              <DropdownMenuItem
+                icon={<ArrowSquareOut />}
+                onSelect={() => window.open(`/api/materials/${row.id}/file`, '_blank', 'noopener')}
+              >
+                Open file
+              </DropdownMenuItem>
+            )}
             {/* A refused or unread file is never used, whatever it is marked as, so its menu offers a replacement instead of a
                 role: changing the role of a file nothing reads only left "Marked as syllabus" with the file still refused. */}
             {unused ? (
@@ -657,10 +670,7 @@ function LocalRow({ upload, onDismiss }: { upload: LocalUpload; onDismiss: () =>
             label={upload.phase === 'uploading' ? `Cancel upload of ${upload.filename}` : `Dismiss ${upload.filename}`}
             icon={<X />}
             size="sm"
-            onClick={() => {
-              upload.abort?.abort()
-              onDismiss()
-            }}
+            onClick={onDismiss}
           />
         )
       }
@@ -736,6 +746,25 @@ export function MaterialsManager({
     setUploads((current) => current.filter((item) => item.materialId !== materialId))
   }, [])
 
+  /**
+   * Stops a file this browser is sending, or dismisses one that failed. The row is removed on the server as well: it was
+   * written when the upload began, and the last bytes may already have landed. Stopping removes it whatever it has become.
+   * Dismissing a failure removes it only while it is still an upload in progress, decided by the server under the row's
+   * lock: a connection that dropped after the server committed the file (a phone changing networks at 100%) leaves a real
+   * file, which stays. A row left uploading by a lost request is cleared by the reaper anyway. When the server has dropped
+   * the row already (an upload whose request ends is removed there), the delete finds nothing, which is fine. A sent file is
+   * a real file: never removed here.
+   */
+  function cancelUpload(upload: LocalUpload) {
+    upload.abort?.abort()
+    removeUpload(upload.key)
+    if (upload.phase === 'sent' || !upload.materialId) return
+    const onlyIfUploading = upload.phase === 'error' ? '?onlyIfUploading=1' : ''
+    void apiFetch(`/api/materials/${upload.materialId}${onlyIfUploading}`, { method: 'DELETE' })
+      .catch(() => undefined)
+      .finally(() => router.refresh())
+  }
+
   // Files that match one already in the course wait here for the student's choice (cancel, replace, keep both).
   const [duplicates, setDuplicates] = React.useState<{ file: File; matches: KnownFile[] }[] | null>(null)
   const [removeFailedOpen, setRemoveFailedOpen] = React.useState(false)
@@ -757,8 +786,9 @@ export function MaterialsManager({
       return Promise.resolve(false)
     }
     const abort = new AbortController()
+    const materialId = randomUUID()
     setUploads((current) => [
-      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position },
+      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position, materialId },
       ...current,
     ])
     return uploadMaterial({
@@ -766,12 +796,13 @@ export function MaterialsManager({
       category,
       file,
       position,
+      id: materialId,
       maxUploadMb,
       signal: abort.signal,
       onProgress: (percent) => patchUpload(key, { percent }),
     })
-      .then((result) => {
-        patchUpload(key, { phase: 'sent', percent: 100, materialId: result.material.id })
+      .then(() => {
+        patchUpload(key, { phase: 'sent', percent: 100 })
         router.refresh()
         return true
       })
@@ -802,10 +833,13 @@ export function MaterialsManager({
 
   /** Everything the course has or is about to have, for noticing a file added twice. */
   function knownFiles(): KnownFile[] {
-    const local = uploads
-      .filter((item) => item.phase !== 'error' && !(item.materialId && serverIds.has(item.materialId)))
+    const local = visibleUploads
+      .filter((item) => item.phase !== 'error')
       .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
-    return [...materials.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
+    // `shownRows` already leaves out the server row of an upload this browser is still showing (live, or failed and not yet
+    // dismissed), so that file is counted once. A finished upload's row is a file the course has, and a row another tab or
+    // device is uploading is a file it is about to have: both warn.
+    return [...shownRows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
   }
 
   /**
@@ -847,7 +881,7 @@ export function MaterialsManager({
       },
       // A file that was used keeps its kind in the new copy. One that was refused or unread was never used, so the new file
       // takes the kind chosen above the drop area (it may be a different kind of file altogether).
-      target.status === 'ready' || target.status === 'processing' ? (isCategory(target.category) ? target.category : undefined) : undefined
+      target.status === 'ready' || materialInProgress(target.status) ? (isCategory(target.category) ? target.category : undefined) : undefined
     )
   }
 
@@ -880,9 +914,8 @@ export function MaterialsManager({
 
   async function removeKnown(id: string) {
     if (id.startsWith(LOCAL_PREFIX)) {
-      const key = id.slice(LOCAL_PREFIX.length)
-      uploads.find((item) => item.key === key)?.abort?.abort()
-      removeUpload(key)
+      const upload = uploads.find((item) => item.key === id.slice(LOCAL_PREFIX.length))
+      if (upload) cancelUpload(upload)
       return
     }
     try {
@@ -894,37 +927,39 @@ export function MaterialsManager({
     }
   }
 
-  const serverIds = new Set(materials.map((row) => row.id))
-  const visibleUploads = uploads.filter((item) => !(item.materialId && serverIds.has(item.materialId)))
+  // The server writes a file's row as the upload starts, under the id this browser chose. While its bytes are still arriving the
+  // browser's own row stands for it (it knows the progress); once they have landed the server's row takes over.
+  const byId = new Map(materials.map((row) => [row.id, row]))
+  const takenOver = (upload: LocalUpload) => {
+    const row = upload.materialId ? byId.get(upload.materialId) : undefined
+    return row !== undefined && row.status !== 'uploading'
+  }
+  const visibleUploads = uploads.filter((item) => !takenOver(item))
+  const shadowed = new Set(visibleUploads.flatMap((item) => (item.materialId ? [item.materialId] : [])))
+  const shownRows = materials.filter((row) => !shadowed.has(row.id))
   // A file keeps its place in the list when the server's row takes over from the one this browser
   // was showing: rows never swap places while a batch finishes, which would shift everything under them.
-  const orderedRows = React.useMemo(() => {
-    const byId = new Map(materials.map((row) => [row.id, row]))
-    const used = new Set<string>()
-    const rows: ({ kind: 'local'; upload: LocalUpload } | { kind: 'server'; row: MaterialRow })[] = []
-    for (const upload of uploads) {
-      const row = upload.materialId ? byId.get(upload.materialId) : undefined
-      if (row) {
-        used.add(row.id)
-        rows.push({ kind: 'server', row })
-      } else rows.push({ kind: 'local', upload })
-    }
-    for (const row of materials) if (!used.has(row.id)) rows.push({ kind: 'server', row })
-    return rows
-  }, [uploads, materials])
-  const empty = materials.length === 0 && visibleUploads.length === 0
-  // Every row the list shows is counted once: a row the server has taken over is a server row, so the
-  // browser's copy of it is not counted twice.
+  const orderedRows: ({ kind: 'local'; upload: LocalUpload } | { kind: 'server'; row: MaterialRow })[] = []
+  const placed = new Set<string>()
+  for (const upload of uploads) {
+    const row = upload.materialId ? byId.get(upload.materialId) : undefined
+    if (row) placed.add(row.id)
+    if (row && takenOver(upload)) orderedRows.push({ kind: 'server', row })
+    else orderedRows.push({ kind: 'local', upload })
+  }
+  for (const row of materials) if (!placed.has(row.id)) orderedRows.push({ kind: 'server', row })
+  const empty = orderedRows.length === 0
+  // Every row the list shows is counted once: a file this browser is sending is its local row, not also the server's.
   const counts: MaterialsCounts = {
-    ready: materials.filter((row) => row.status === 'ready').length,
+    ready: shownRows.filter((row) => row.status === 'ready').length,
     working:
-      visibleUploads.filter((item) => item.phase !== 'error').length + materials.filter((row) => row.status === 'processing').length,
+      visibleUploads.filter((item) => item.phase !== 'error').length + shownRows.filter((row) => materialInProgress(row.status)).length,
     needsAttention:
       visibleUploads.filter((item) => item.phase === 'error').length +
-      materials.filter((row) => row.status !== 'ready' && row.status !== 'processing').length,
+      shownRows.filter((row) => row.status !== 'ready' && !materialInProgress(row.status)).length,
   }
   const inline = variant === 'inline'
-  const failedRows = materials.filter((row) => row.status !== 'ready' && row.status !== 'processing')
+  const failedRows = shownRows.filter((row) => row.status !== 'ready' && !materialInProgress(row.status))
   const failedUploads = visibleUploads.filter((item) => item.phase === 'error')
 
   // A refused or broken upload in this browser was never stored, so clearing it only dismisses it; "Remove" is for files that are on
@@ -1066,7 +1101,7 @@ export function MaterialsManager({
             <tbody className="max-md:block [&>tr+tr]:border-t [&>tr+tr]:border-border">
               {orderedRows.map((item) =>
                 item.kind === 'local' ? (
-                  <LocalRow key={item.upload.key} upload={item.upload} onDismiss={() => removeUpload(item.upload.key)} />
+                  <LocalRow key={item.upload.key} upload={item.upload} onDismiss={() => cancelUpload(item.upload)} />
                 ) : (
                   <ServerRow
                     key={item.row.id}

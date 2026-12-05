@@ -292,7 +292,6 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   useFocusWhen(focusHeading, headingRef)
   const right = state.items.filter((item) => item.correct).length
-  const toFocus = state.items.length - right
   const focus = state.focusCount ?? 0
   // The questions to focus on come first: they are why the reading marks passages Focus. The ones answered right follow.
   const ordered = [...state.items].sort((a, b) => Number(a.correct) - Number(b.correct) || a.position - b.position)
@@ -302,8 +301,10 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
         Ready to read
       </h2>
       <p className="mt-2 text-body text-fg-2">
-        {toFocus > 0 ? `${plural(toFocus, 'idea')} to focus on. ` : 'You answered every question right. '}
-        You got {right} of {plural(state.items.length, 'question')} right. Open a question below to see its answer and where to find it.
+        {/* One count only: a count of "ideas to focus on" here counted wrong answers, while the Focus line below counts
+            passages for the ideas missed or guessed, and side by side they read as a mismatch (walk 2026-12-03). */}
+        {right === state.items.length ? 'You answered every question right. ' : `You got ${right} of ${plural(state.items.length, 'question')} right. `}
+        Open a question below to see its answer and where to find it.
       </p>
       {right < state.items.length ? (
         <div aria-live="polite" className="mt-2">

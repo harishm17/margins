@@ -22,7 +22,8 @@ import { deriveSetupStep, filesStepDone, type CourseSetup, type TopicListState }
 import { getCourseShell, type CourseShell, type ShellTopic, type ShellUnit } from '@/server/queries/courses'
 import { getPlanData } from '@/server/queries/plan'
 import { withTopicActivity } from '@/server/queries/topic-activity'
-import { jobMaterialId, materialStatusOf, type MaterialStatus } from '@/server/queries/material-status'
+import { jobMaterialId, materialStatusOf } from '@/server/queries/material-status'
+import { materialInProgress, type MaterialStatus } from '@/lib/materials/status'
 import { backfillIfDue } from '@/lib/learning/backfill'
 import { startPrepareConceptsForCourse } from '@/lib/learning/prepare-concepts'
 import { deriveExamStyleState, examProfileTarget, materialIdFromProfileTarget } from '@/lib/exams/style-state'
@@ -299,7 +300,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
     maxUploadMb: maxUploadMb(),
     materials: rows,
     readyCount: rows.filter((row) => row.status === 'ready').length,
-    processingCount: rows.filter((row) => row.status === 'processing').length,
+    processingCount: rows.filter((row) => materialInProgress(row.status)).length,
     extractJob: activeExtract ? toJobRef(activeExtract) : null,
     extractFailure:
       !activeExtract && latestExtract?.status === 'failed'

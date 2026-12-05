@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { test, expect } from './harness/fixtures'
 import { daysPass } from './harness/clock'
 import { holdJobs } from './harness/hold'
-import { openOnWarmup, readyCourse, signIn, startStudying, takeQuiz, takeWarmup, ZONE } from './harness/course'
+import { openChoiceStep, openOnWarmup, readyCourse, signIn, startStudying, takeQuiz, takeWarmup, ZONE } from './harness/course'
 import { buttonLikeActions, ESTIMATE, expectNone } from './harness/page-checks'
 import { notStartedTopics } from './harness/surfaces'
 
@@ -116,10 +116,12 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     release = await holdJobs('generate_review_items')
     await page.getByRole('link', { name: "Start today's review" }).click()
     const heading = sessionScreen(page).heading
-    let announced = 0
+    // What the header promised about retests: that some come at the end, and, after they are picked, how many questions
+    // the session holds ("of N"). A count stated before the retests are picked is a promise the session cannot know (finding 97).
+    let announced = false
     let resumeChecked = false
-    await answerSession('review', async (at, of) => {
-      announced = Math.max(announced, Number((await heading.innerText()).match(/\(\+(\d+) to retest\)/)?.[1] ?? 0))
+    const sizes = await answerSession('review', async (at, of) => {
+      announced ||= /retests at the end/.test(await heading.innerText())
       if (resumeChecked || at < 2 || at === of) return
       resumeChecked = true
       await page.reload()
@@ -139,7 +141,10 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     expect(resumeChecked, 'the review had a miss to come back to').toBe(true)
 
     const served = Number((await main.innerText()).match(/of (\d+) fresh retests? right/)?.[1] ?? 0)
-    await checks.check('WF3.retests-as-announced', 'the retests the header announces are the retests that come (S4)', () => expect(served).toBe(announced))
+    await checks.check('WF3.retests-as-announced', 'the retests the header announces are the retests that come (S4)', () => {
+      expect(served > 0, 'retests came exactly when the header said they would').toBe(announced)
+      expect(sizes.at(-1), 'the last question count the header gave is the number of questions served').toBe(sizes.length)
+    })
     const actions = await buttonLikeActions(main)
     await checks.check('WF3.review-end-one-action', 'the review end screen has one main action; the rest are links (R1)', () =>
       expect(actions).toEqual({ filled: [expect.any(String)], outlined: [] })
@@ -174,10 +179,9 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
   })
 
   await test.step('practice: a step with answer options', async () => {
-    await page.goto(`${topicUrl}?view=practice`)
-    await expect(main.getByRole('radiogroup', { name: /^(Answer options|True or false)$/ }).first()).toBeVisible({ timeout: 4 * 60_000 })
+    const step = await openChoiceStep(page, topicUrl)
     await checks.check('WF3.practice-confidence', 'a practice step with answer options offers "How sure are you?" (Q3)', () =>
-      expect(main.getByRole('radiogroup', { name: /How sure are you/ }).first()).toBeVisible({ timeout: 1000 })
+      expect(step.getByRole('radiogroup', { name: /How sure are you/ })).toBeVisible({ timeout: 1000 })
     )
   })
 })

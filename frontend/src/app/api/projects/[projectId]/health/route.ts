@@ -55,7 +55,8 @@ export async function GET(
       total: project.materials.length,
       valid: project.materials.filter((material) => material.validationStatus === 'valid').length,
       invalid: project.materials.filter((material) => material.validationStatus === 'invalid').length,
-      pending: project.materials.filter((material) => material.validationStatus === 'pending').length,
+      // Not checked yet, including a file still uploading, so valid + invalid + pending is the total.
+      pending: project.materials.filter((material) => ['uploading', 'pending'].includes(material.validationStatus)).length,
     }
 
     // New topics waiting for review are not part of readiness: only confirmed topics count.

@@ -31,7 +31,8 @@ export async function GET(
 
   const { materialId } = await params
   const material = await prisma.material.findFirst({
-    where: { id: materialId, project: { userId: session.user.id } },
+    // A file still uploading has no whole file to send yet (its row is written before its bytes; materials route).
+    where: { id: materialId, project: { userId: session.user.id }, validationStatus: { not: 'uploading' } },
     select: { filename: true, gcsPath: true },
   })
   if (!material?.gcsPath) {

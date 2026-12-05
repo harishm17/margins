@@ -190,8 +190,10 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
 async def _start_topic_extraction(project_id: str, user_id: str) -> None:
     """Start topic extraction once the project's uploads have all been processed.
 
-    Called after a chunk job completes. It waits while any material is still being validated
-    or has a validate/chunk job in flight; a valid material with no chunks does not block it.
+    Called after a chunk job completes, and by the reaper for a course never planned (`plan_settled_courses`). It
+    waits while any material is still uploading or being validated, or has a validate/chunk job in flight; a valid
+    material with no chunks does not block it. A file still uploading counts: a plan made without it was made again
+    when it landed, replacing the list the student was checking.
     Two chunk jobs finishing together may both get here: the unique target key lets only one
     extraction job exist.
     """
@@ -200,7 +202,7 @@ async def _start_topic_extraction(project_id: str, user_id: str) -> None:
         SELECT
             NOT EXISTS (
                 SELECT 1 FROM materials
-                WHERE project_id = $1 AND validation_status = 'pending'
+                WHERE project_id = $1 AND validation_status IN ('uploading', 'pending')
             ) AS all_validated,
             NOT EXISTS (
                 SELECT 1 FROM processing_jobs

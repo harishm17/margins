@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from app.api.routes import jobs
 from app.config import settings
 from app.models.jobs import JobPayload
+from app.services import file_deletions, job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
 from app.services.document_processor.validator import material_role, validate_material
 from app.services.llm import LLMFactory
@@ -472,30 +473,90 @@ class TestAutoTopicExtraction:
     async def extraction_jobs(db):
         return await db.fetch("SELECT * FROM processing_jobs WHERE job_type = 'extract_topics'")
 
-    async def test_extraction_waits_for_uploads_still_being_validated(
-        self, db, local_uploads, dispatched
+    @pytest.mark.parametrize("other", ["uploading", "pending", "deleted"])
+    async def test_extraction_waits_for_other_files_then_the_reaper_plans_once_they_settle(
+        self, db, local_uploads, dispatched, other
     ):
+        """A file still uploading held no row, so the course was planned without it and planned again when it landed,
+        replacing the list the student was checking. And when the last file waited for ended any way but being read
+        (an upload that never finished, a file found not to be course material), nothing started the plan."""
         path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
         a = await Setup.create(db, "chunk_material", path, "doc.pdf", status="valid")
-        b_material = await seed_material(db, a.project_id, path, "doc.pdf", "pending")
+        # An upload row of an older version held the bare key until its file landed; the file may be on disk.
+        bare_key = "u/p/materials/b/b.pdf"
+        (local_uploads / "u/p/materials/b").mkdir(parents=True)
+        (local_uploads / bare_key).write_bytes(b"%PDF-1.4")
+        b_material = await seed_material(db, a.project_id, bare_key, "b.pdf", "pending" if other == "deleted" else other)
 
         await jobs.chunk_material_job(a.payload)
+        # Days pass: the course is old by the time the blocking file goes (the sweep windows on what changed lately).
+        old = "(now() AT TIME ZONE 'UTC') - interval '3 days'"
+        await db.execute(f"UPDATE projects SET files_changed_at = {old}")
+        await db.execute(f"UPDATE materials SET uploaded_at = {old}, validated_at = {old} WHERE validation_status <> 'uploading'")
+        await db.execute(f"UPDATE processing_jobs SET completed_at = {old}")
         assert await self.extraction_jobs(db) == []
+        assert await job_reaper.remove_stale_uploads() == 0
+        assert await job_reaper.plan_settled_courses() == 0
 
-        # Once the other file is validated (invalid here) and nothing is in flight, the next
-        # chunk job to finish starts extraction.
-        await db.execute("UPDATE materials SET validation_status = 'invalid' WHERE id = $1", b_material)
-        second = await seed_job(
-            db, a.user_id, "chunk_material", project_id=a.project_id,
-            input_data={"materialId": a.material_id},
-        )
-        await jobs.chunk_material_job(
-            JobPayload(jobId=second, jobType="", data={"materialId": a.material_id})
-        )
+        if other == "uploading":
+            # The web process stopped mid-upload: the reaper removes the row and queues what it may have stored.
+            await db.execute("UPDATE materials SET uploaded_at = (now() AT TIME ZONE 'UTC') - interval '2 hours' WHERE id = $1", b_material)
+            assert await job_reaper.remove_stale_uploads() == 1
+            assert await db.fetchval("SELECT path FROM pending_file_deletions") == bare_key
+            # The queue really removes it (a bare key used to fail for ever: "Not a stored path").
+            assert await file_deletions.drain_pending_deletions() == {"done": 1, "failed": 0}
+            assert not (local_uploads / bare_key).exists()
+        elif other == "deleted":
+            # A validation that kept failing left the file pending; the student deletes it. No job ends and no timestamp
+            # is left on the course by the delete itself.
+            await db.execute("DELETE FROM materials WHERE id = $1", b_material)
+        else:
+            await db.execute("UPDATE materials SET validation_status = 'invalid' WHERE id = $1", b_material)
+        assert await job_reaper.plan_settled_courses() == 1
 
         (extraction,) = await self.extraction_jobs(db)
         assert extraction["target_key"] == f"extract:{a.project_id}"
         assert dispatched == [(extraction["id"], a.project_id)]
+        # A course planned once is left to the student.
+        assert await job_reaper.plan_settled_courses() == 0
+
+    async def test_the_sweep_leaves_old_courses_with_no_plan_alone(self, db, local_uploads, dispatched):
+        """The first run after a deploy must not plan (and pay for) every old course that never had a plan."""
+        path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
+        a = await Setup.create(db, "chunk_material", path, "doc.pdf", status="valid")
+        await jobs.chunk_material_job(a.payload)
+        await db.execute("DELETE FROM processing_jobs WHERE job_type = 'extract_topics'")
+        old = "(now() AT TIME ZONE 'UTC') - interval '2 days'"
+        await db.execute(f"UPDATE projects SET files_changed_at = {old}")
+        await db.execute(f"UPDATE processing_jobs SET completed_at = {old}")
+        assert await job_reaper.plan_settled_courses() == 0
+        await db.execute("UPDATE processing_jobs SET completed_at = now() AT TIME ZONE 'UTC'")
+        assert await job_reaper.plan_settled_courses() == 1
+
+    async def test_a_course_that_fails_to_start_does_not_hold_back_the_courses_after_it(
+        self, db, local_uploads, dispatched, monkeypatch
+    ):
+        """The sweep runs every minute over the same first courses: one that always threw stopped it for the rest."""
+        path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
+        courses = []
+        for _ in range(2):
+            c = await Setup.create(db, "chunk_material", path, "doc.pdf", status="valid")
+            await jobs.chunk_material_job(c.payload)
+            courses.append(c)
+        await db.execute("DELETE FROM processing_jobs WHERE job_type = 'extract_topics'")
+        dispatched.clear()
+        real = jobs._start_topic_extraction
+        failing = {courses[0].project_id, courses[1].project_id}
+
+        async def start(project_id, user_id):
+            if project_id == min(failing):
+                raise RuntimeError("cannot start")
+            return await real(project_id, user_id)
+
+        monkeypatch.setattr(jobs, "_start_topic_extraction", start)
+
+        assert await job_reaper.plan_settled_courses() == 1
+        assert len(await self.extraction_jobs(db)) == 1
 
     async def test_a_file_with_nothing_to_plan_from_does_not_plan_the_course_again(self, db, local_uploads, dispatched):
         """Production walk, 2026-12-03: a past exam read after the plan made the whole topic list again while the

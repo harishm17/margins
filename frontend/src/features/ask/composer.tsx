@@ -1,5 +1,6 @@
 'use client'
 
+import { randomUUID } from '@/lib/random-uuid'
 import * as React from 'react'
 import { ArrowUp, Stop } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
@@ -225,7 +226,7 @@ export function Composer({
 
   const submit = () => {
     if (!canSend) return
-    const requestId = crypto.randomUUID()
+    const requestId = randomUUID()
     // The marker goes into the draft first: a reload before the server answers finds out whether it got this question.
     if (draftAt) draft.set({ text: trimmed, sending: requestId, sentAt: Date.now() })
     onSend(trimmed, requestId)

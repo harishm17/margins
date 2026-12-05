@@ -259,7 +259,7 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="tabular text-body-strong text-fg">
           Question {position + 1} of {total}
-          {session.retestsToCome > 0 ? <span className="font-normal text-fg-2"> (+{session.retestsToCome} to retest)</span> : null}
+          {session.retestsComing ? <span className="font-normal text-fg-2">, retests at the end</span> : null}
         </h1>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-fg-2">
           {PHASE_LABEL[item.phase] ? (

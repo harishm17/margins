@@ -91,6 +91,9 @@ model Project {
   // keeps one copy of each sample per student.
   sampleKey    String? @map("sample_key")
   sampleCredit Json?   @map("sample_credit")
+  // When the course's files last changed (a file added, removed or given another status). Kept by a trigger on materials
+  // (migrations/20261218000000_course_files_changed_at), so every writer counts; the AI service's planning sweep reads it.
+  filesChangedAt DateTime @default(now()) @map("files_changed_at")
 
   // Relations
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -128,7 +131,7 @@ model Material {
   filename         String
   gcsPath          String    @map("gcs_path")
   sizeBytes        BigInt    @map("size_bytes")
-  validationStatus String    @default("pending") @map("validation_status") // pending|valid|invalid
+  validationStatus String    @default("pending") @map("validation_status") // uploading (row written before the bytes; materials route)|pending|valid|invalid
   validationNotes  String?   @map("validation_notes")
   metadata         Json?
   uploadedAt       DateTime  @default(now()) @map("uploaded_at")

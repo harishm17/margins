@@ -1,5 +1,6 @@
 'use client'
 
+import { randomUUID } from '@/lib/random-uuid'
 import * as React from 'react'
 import { toast } from '@/components/ui/toaster'
 import { useAiStatus } from '@/features/ai/ai-status'
@@ -182,7 +183,7 @@ export function useAskChat({
       const question = rawQuestion.trim()
       if (!question || controllerRef.current) return
       // One id per send. A retry of a failed question carries the failed send's id, so a question the server did keep is not stored twice.
-      const clientRequestId = requestId ?? crypto.randomUUID()
+      const clientRequestId = requestId ?? randomUUID()
 
       const controller = new AbortController()
       controllerRef.current = controller

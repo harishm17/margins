@@ -244,7 +244,7 @@ async def check_storage_orphans(now: datetime) -> list[Finding]:
 
     The deletion queue is what removes files in normal operation; this catches what slipped past it (an upload that
     died after the file was stored, a bug). It is built not to do harm: files younger than an hour are never touched
-    (an upload stores the file before its row exists), it refuses and alerts when the orphans are more than
+    (an upload's row names the file from its first byte, so the age is a second guard), it refuses and alerts when the orphans are more than
     STORAGE_SWEEP_MAX_SHARE of the bucket or more than STORAGE_SWEEP_MAX_FILES files (a wrong listing or an empty
     materials table would otherwise delete everything), and while STORAGE_SWEEP_DRY_RUN is on it only reports.
     """

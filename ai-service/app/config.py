@@ -195,6 +195,15 @@ class Settings(BaseSettings):
     # takes over jobs whose lease ran out. 0 turns the periodic reaper off (POST /jobs/reap
     # still works).
     JOB_REAPER_INTERVAL_SECONDS: float = 60.0
+    # An upload's row is written before its bytes are read (frontend materials route), and the route touches the row's
+    # uploaded_at about every 30 seconds while it streams (UPLOAD_HEARTBEAT_MS there). A row not touched for this long
+    # lost its request (the web process stopped mid-upload); the reaper removes it and anything it stored. Keep it well
+    # above the heartbeat.
+    UPLOAD_STALE_SECONDS: float = 180.0
+    # The reaper's planning sweep only plans a course whose files changed (projects.files_changed_at) or whose job ended
+    # within this long: it rescues a course whose last file just settled, and must not plan old courses that never had a
+    # plan. A day, so a sweep that was down for hours still finds what settled meanwhile.
+    PLAN_SWEEP_WINDOW_SECONDS: float = 86400.0
     # A job still pending (never claimed) this long after creation is dispatched again, then
     # again after twice, three times this long, and so on. After JOB_MAX_REDISPATCHES
     # re-dispatches it is failed with JOB_DISPATCH_FAILED.

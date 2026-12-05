@@ -326,3 +326,37 @@ test('answers must come in order and a finished session takes no more', async (t
   assert.equal(stranger.status, 'not_found')
   assert.equal(await session.sessionView('someone-else', id, ZONE), null)
 })
+
+test('a session that started with questions keeps its size when its opener jobs finish, and "retests at the end" is not promised while the AI is blocked', async (t) => {
+  if (!available) return t.skip('no migrated test database')
+  const w = await world('nogrowth')
+  const [a, b, c] = [await w.concept(w.topicA.id, 'Hashing', 0), await w.concept(w.topicA.id, 'Probing', 1), await w.concept(w.topicB.id, 'Quicksort', 0)]
+  for (const concept of [a, b]) await overdue(w.user.id, w.project.id, w.topicA.id, concept.id)
+  // Medium questions only: each idea has one, and an easier opener is asked for the weakest (a job that only fills the bank).
+  await prisma.topicQuiz.create({ data: { topicId: w.topicA.id, questions: items([{ conceptId: a.id }, { conceptId: b.id }]) } })
+  const id = ((await start(w)) as { sessionId: string }).sessionId
+  let view = await reachable(id, w.user.id)
+  assert.equal(view.items.length, 2)
+  const jobs = await prisma.processingJob.findMany({ where: { userId: w.user.id, jobType: 'generate_review_items' } })
+  assert.ok(jobs.length > 0)
+
+  // The misses promise retests at the end, unless the AI is blocked then.
+  const missed = await session.answerItem({ userId: w.user.id, sessionId: id, index: 0, answer: { answer: 'false' }, timeZone: ZONE })
+  assert.equal((missed as { view: typeof view }).view.retestsComing, true)
+  aiAvailable = false
+  const { clearAiStatusCache } = await import('@/server/ai-status')
+  try {
+    clearAiStatusCache()
+    assert.equal((await reachable(id, w.user.id)).retestsComing, false)
+  } finally {
+    aiAvailable = true
+    clearAiStatusCache()
+  }
+
+  // Another idea falls due with a question while the jobs run: it is not added to a session already showing questions.
+  await overdue(w.user.id, w.project.id, w.topicB.id, c.id)
+  await prisma.topicQuiz.create({ data: { topicId: w.topicB.id, questions: items([{ conceptId: c.id }]) } })
+  await prisma.processingJob.updateMany({ where: { id: { in: jobs.map((job) => job.id) } }, data: { status: 'completed', completedAt: new Date() } })
+  view = await reachable(id, w.user.id)
+  assert.equal(view.items.filter((item) => item.phase !== 'retest').length, 2)
+})

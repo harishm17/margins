@@ -166,6 +166,16 @@ export function storedFolderPath(folder: string): string {
   return s3Configured() ? `s3://${s3Bucket()}/${normalized}` : `${LOCAL_PREFIX}${normalized}`
 }
 
+/**
+ * The stored-path form (`s3://bucket/key` or `local://key`) of a key under the uploads root, as `uploadStream` returns it
+ * for that key. A material's row holds it from the moment the row is made, so the path never changes and anything that
+ * queues it for deletion (the delete route, the reaper) names the real file. The AI service's `to_stored_path` does the
+ * same for a bare key an older row may still hold.
+ */
+export function storedPath(key: string): string {
+  return s3Configured() ? `s3://${s3Bucket()}/${key}` : `${LOCAL_PREFIX}${key}`
+}
+
 /** Delete everything under a folder path made by `storedFolderPath`. Missing folders count as deleted. */
 export async function deleteStoredFolder(storagePath: string): Promise<void> {
   const s3Path = parseS3Path(storagePath)
