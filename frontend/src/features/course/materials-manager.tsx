@@ -836,12 +836,10 @@ export function MaterialsManager({
     const local = visibleUploads
       .filter((item) => item.phase !== 'error')
       .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
-    // The server's row of an upload this browser started is the same file as its entry in `local` (live, or a failed one the
-    // student has not dismissed: its row may linger until the reaper clears it), so it is not counted a second time. A row
-    // another tab or device is uploading is a file the course is about to have, and warns.
-    const ownRows = new Set(uploads.flatMap((item) => item.materialId ?? []))
-    const rows = shownRows.filter((row) => !ownRows.has(row.id))
-    return [...rows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
+    // `shownRows` already leaves out the server row of an upload this browser is still showing (live, or failed and not yet
+    // dismissed), so that file is counted once. A finished upload's row is a file the course has, and a row another tab or
+    // device is uploading is a file it is about to have: both warn.
+    return [...shownRows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
   }
 
   /**
