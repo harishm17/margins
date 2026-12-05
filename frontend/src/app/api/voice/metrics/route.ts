@@ -16,6 +16,10 @@ const metricEntrySchema = z.object({
   toolLatencyMs: z.number().finite().nonnegative().max(600000).optional(),
   toolFailures: z.number().int().nonnegative().max(100).optional(),
   interrupts: z.number().int().nonnegative().max(50).optional(),
+  endpointWaitMs: z.number().finite().nonnegative().max(60000).optional(),
+  endOfSpeechToSoundMs: z.number().finite().nonnegative().max(600000).optional(),
+  cutOff: z.boolean().optional(),
+  interruptTrigger: z.object({ words: z.string().max(80), overlapped: z.boolean() }).strict().optional(),
   lastDetectedLanguage: z.string().max(8).regex(/^[a-z]{2,8}$/i).optional(),
 }).strict()
 

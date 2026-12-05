@@ -12,13 +12,13 @@
 import { isApiError, type ApiError } from '@/lib/api/client'
 import { createSentenceChunker, readVoiceEvents, type SentenceChunker } from '@/lib/voice/turn-client'
 import { speakable } from '@/lib/voice/speakable'
-import { TURN_BUSY_WAIT_MS, TURN_STREAM_QUIET_MS, type ListenFor, type VoiceTurnExtras } from '@/lib/voice/turn-contract'
+import { END_OF_TURN_CAP_MS, TURN_BUSY_WAIT_MS, TURN_STREAM_QUIET_MS, type ListenFor, type VoiceTurnExtras } from '@/lib/voice/turn-contract'
 import { describeTurnFailure, type LobbyAlert, type TurnFailure } from './errors'
 import { defaultListenFor, endOfTurnWaitMs } from './end-of-turn'
 import { isBackchannel } from './backchannel'
 import { fillerWaitMs, pickFiller } from './filler'
 import { gentleLine } from './gentle'
-import { buildMetrics, buildTiming, emptyClock, type TurnClock } from './turn-timing'
+import { TRIGGER_WORDS_MAX, buildMetrics, buildTiming, emptyClock, type TurnClock } from './turn-timing'
 import { cleanTerms, enableOnDevice, onDeviceEnvFromWindow, onDeviceReady } from './on-device'
 import { createHeardTracker, type HeardTracker } from './heard'
 import { createMicMeter, type MicMeter } from './mic-meter'
@@ -29,6 +29,8 @@ import {
   createUtteranceCollector,
   idleAction,
   isEcho,
+  isInterruption,
+  sharesWords,
   type SpeechResult,
   type UtteranceCollector,
 } from './silence'
@@ -255,6 +257,8 @@ type Ctx = {
   lastFiller: string | null
   /** The filler said this turn: part of what the microphone may hear back, not part of the reply. */
   echoExtra: string
+  /** The reply sentence that played last this turn (to tell whether a barge-in repeated the coach's words). */
+  currentSentence: string
   /** When the answer that opens the next turn was sent. */
   turnEndedAt: number
   config: StartConfig | null
@@ -318,6 +322,7 @@ function freshCtx(generation: number): Ctx {
     fillerTimer: null,
     lastFiller: null,
     echoExtra: '',
+    currentSentence: '',
     turnEndedAt: 0,
     config: null,
   }
@@ -336,7 +341,8 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       Math.max(0, endOfTurnWaitMs({ listenFor: ctx.listenFor, text }) - (interim ? 0 : ctx.waitCredit)),
     onCommit: (text, info) => {
       if (ctx.ended || ctx.inputMode !== 'voice' || ctx.micPaused) return
-      submit(text, { countInterrupt: false, via: 'voice', waitedMs: info.waitedMs })
+      // A cloud segment closes after some quiet has passed already (waitCredit): the last word was heard that long before too.
+      submit(text, { countInterrupt: false, via: 'voice', waitedMs: info.waitedMs + (info.early ? 0 : ctx.waitCredit) })
     },
     onInterim: (text) => dispatch({ type: 'interim', text }),
     onHold: (on) => dispatch({ type: 'holding', on }),
@@ -498,7 +504,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   const pendingWords = () => {
     const words = collector.peek(ctx.lastResults)
     // A nod heard while the coach was talking was not the start of an answer.
-    return (ctx.speakingNow || ctx.turnActive) && isBackchannel(words) ? '' : words
+    return (ctx.speakingNow || ctx.turnActive) && !isInterruption(words, coachWords()) ? '' : words
   }
 
   /** iOS: let go of the recognizer when the coach starts to speak (abort before, new one after). */
@@ -668,6 +674,22 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     }, 250)
   }
 
+  /** All the coach has said or been given to say this turn: what the microphone may hear back. */
+  const coachWords = () => `${ctx.spokenText} ${speakable(ctx.spokenText)} ${ctx.echoExtra}`
+
+  /**
+   * Words from the student after the turn went out and before the coach's first sound mean the turn was sent too early.
+   * The window is the longest end-of-turn wait: a student who speaks again later than that was answering the silence,
+   * not finishing the thought. A nod or a cough is not more of the answer.
+   */
+  function noteLateWords(heard: string) {
+    const clock = ctx.timing
+    if (!ctx.turnActive || clock.start === 0 || clock.lastWordAt === null || clock.firstSpeak !== null) return
+    if (performance.now() - clock.start > END_OF_TURN_CAP_MS) return
+    if (heard.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || isBackchannel(heard)) return
+    clock.cutOff = true
+  }
+
   function onResult(results: SpeechResult[]) {
     // The quiet the recognizer already waited out before closing this segment (cloud only), for this update's wait.
     ctx.waitCredit = ctx.segmentSilence ?? 0
@@ -684,22 +706,19 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.networkErrors = 0
 
     const echoWindow = ctx.speakingNow || Date.now() - ctx.speechEndedAt < ECHO_GRACE_MS
-    if (echoWindow && isEcho(heard, `${ctx.spokenText} ${speakable(ctx.spokenText)} ${ctx.echoExtra}`)) {
+    if (echoWindow && isEcho(heard, coachWords())) {
       collector.skip(all)
       return
     }
+    noteLateWords(heard)
     if (ctx.turnActive || ctx.speakingNow) {
-      // Too little to be a person talking (a click, a cough): ignore it.
-      if (heard.replace(/[^\p{L}\p{N}]/gu, '').length < 3) {
-        collector.skip(all)
-        return
-      }
-      // A nod ("yeah", "mm-hm") is not an interruption. A final one is forgotten; an interim one waits, since it may grow into a sentence.
-      if (isBackchannel(heard)) {
+      // The one barge-in rule (also reached by the cloud recognizer, which feeds this same function): two recognised
+      // words the coach did not say, not a nod. Anything less is forgotten when final; an interim one waits, since it may grow.
+      if (!isInterruption(heard, coachWords())) {
         if (all[all.length - 1]?.isFinal) collector.skip(all)
         return
       }
-      bargeIn(true)
+      bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlapped: sharesWords(heard, ctx.currentSentence) })
     }
     collector.update(all)
   }
@@ -727,6 +746,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
         if (event.item.display === undefined) return
         if (event.type === 'start') {
           ctx.heard.start(event.item.display, event.item.speech)
+          ctx.currentSentence = event.item.display
           ctx.speakStartedAt = performance.now()
         } else if (event.type === 'boundary') {
           ctx.heard.boundary(event.charIndex)
@@ -917,6 +937,8 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       start: startedAt,
       turnEnd: ctx.turnEndedAt || startedAt,
       endpointWaitMs: ctx.endpointWaitMs,
+      // The last word was heard that long before the answer was handed over (null when typed).
+      lastWordAt: ctx.endpointWaitMs !== null && ctx.turnEndedAt > 0 ? ctx.turnEndedAt - ctx.endpointWaitMs : null,
       recognizer: ctx.lastRecognizer,
     }
     ctx.lastRecognizer = undefined
@@ -925,6 +947,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.turnEndedAt = 0
     ctx.fillerDone = false
     ctx.echoExtra = ''
+    ctx.currentSentence = ''
     clearFiller()
     stopIdle()
     dispatch({ type: 'turn-started' })
@@ -1076,12 +1099,14 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.pending = { ...ctx.pending, ...(heard ? { interruptedHeard: heard } : {}) }
   }
 
-  function bargeIn(countInterrupt: boolean) {
+  /** `trigger`: the recognised words that caused it (none for the button). */
+  function bargeIn(countInterrupt: boolean, trigger?: { words: string; overlapped: boolean }) {
     if (ctx.turnActive || ctx.speakingNow) {
       rememberInterruption()
       // The turn being cut off still reports: its timing goes with the next request, its metrics now.
       const clock = ctx.timing
       clock.interrupted = true
+      if (trigger) clock.interruptTrigger = trigger
       closeSpeechSpan()
       if (!clock.filed) fileTiming(clock)
       else if (ctx.pending.timing) ctx.pending = { ...ctx.pending, timing: { ...ctx.pending.timing, interrupted: true } }

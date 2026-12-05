@@ -112,11 +112,21 @@ export type TurnMetrics = {
   toolLatencyMs?: number
   /** 1 when the student cut this turn off. */
   interrupts?: number
+  /** Voiced turns only: the quiet after the last words before the turn was sent. */
+  endpointWaitMs?: number
+  /** Voiced turns only: from the last recognised word to the first reply audio (a filler line does not count). Missing when no reply audio played. */
+  endOfSpeechToSoundMs?: number
+  /** Voiced turns only: the student kept talking after the turn was sent, before the coach's first sound. */
+  cutOff?: boolean
+  /** The recognised words that made a barge-in (at most 80 characters) and whether they were in the coach's current sentence. Missing for the button. */
+  interruptTrigger?: { words: string; overlapped: boolean }
 }
 
 export function postVoiceMetrics(sessionId: string, entry: TurnMetrics): void {
   const clean = Object.fromEntries(
-    Object.entries(entry).filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+    Object.entries(entry).filter(([, value]) =>
+      typeof value === 'number' ? Number.isFinite(value) && value >= 0 : typeof value === 'boolean' || (typeof value === 'object' && value !== null)
+    )
   )
   if (Object.keys(clean).length === 0) return
   void fetch('/api/voice/metrics', {

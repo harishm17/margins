@@ -36,4 +36,23 @@ describe('buildMetrics', () => {
     assert.deepEqual(metrics, { ttftMs: 900, ttfaMs: 1400, responseMs: 2100, speechMs: 4200, toolLatencyMs: 700, interrupts: 1 })
   })
 
+  it('measures a spoken turn from the last word to the first reply audio, and flags a cut-off and what triggered an interruption', () => {
+    const metrics = buildMetrics(
+      clock({ lastWordAt: 200, endpointWaitMs: 1200.2, firstSpeak: 2000, cutOff: true, interruptTrigger: { words: 'wait no', overlapped: false }, interrupted: true })
+    )
+    assert.deepEqual(metrics, {
+      ttfaMs: 1000,
+      interrupts: 1,
+      endpointWaitMs: 1200,
+      cutOff: true,
+      endOfSpeechToSoundMs: 1800,
+      interruptTrigger: { words: 'wait no', overlapped: false },
+    })
+  })
+
+  it('leaves the spoken-turn fields out for a typed turn, and the sound time out when no reply audio played', () => {
+    assert.deepEqual(buildMetrics(clock({ firstSpeak: 1500 })), { ttfaMs: 500 })
+    assert.deepEqual(buildMetrics(clock({ lastWordAt: 200, endpointWaitMs: 1000 })), { endpointWaitMs: 1000, cutOff: false })
+  })
+
 })

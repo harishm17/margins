@@ -2,7 +2,8 @@
  * What the browser measures for each turn (spec 19.10). Pure arithmetic over `performance.now()`
  * readings, so it is tested in node. Two reports come out of the same clock:
  * - `timing`, sent with the next turn request (the contract's fields), and
- * - the per-turn metrics entry, posted to /api/voice/metrics (ttft, ttfa, response, speech, tool, interrupts).
+ * - the per-turn metrics entry, posted to /api/voice/metrics (ttft, ttfa, response, speech, tool, interrupts, and the
+ *   numbers the phone test gates read: end of speech to first sound, what triggered an interruption, cut-offs).
  */
 import type { VoiceTurnExtras } from '@/lib/voice/turn-contract'
 import type { TurnMetrics } from './voice-api'
@@ -12,6 +13,16 @@ export type TurnClock = {
   start: number
   /** Quiet after the last words of the answer that opened this turn (null when typed or not measured). */
   endpointWaitMs: number | null
+  /**
+   * When the student's last recognised word was heard, on the same `performance.now()` clock as `start` (null when typed).
+   * It is the commit moment minus the quiet that followed the word, so the end-of-turn wait and any queue delay before
+   * the request both sit inside `endOfSpeechToSoundMs`.
+   */
+  lastWordAt: number | null
+  /** The student's words arrived after this turn was sent and before the coach's first sound: the turn went out too early. */
+  cutOff: boolean
+  /** The words that made the student's barge-in, and whether they were words of the coach's current sentence (null: the button, or no barge-in). */
+  interruptTrigger: { words: string; overlapped: boolean } | null
   firstEvent: number | null
   firstText: number | null
   firstSentence: number | null
@@ -30,6 +41,9 @@ export type TurnClock = {
 export const emptyClock = (): TurnClock => ({
   start: 0,
   endpointWaitMs: null,
+  lastWordAt: null,
+  cutOff: false,
+  interruptTrigger: null,
   firstEvent: null,
   firstText: null,
   firstSentence: null,
@@ -64,7 +78,13 @@ export function buildTiming(clock: TurnClock): NonNullable<VoiceTurnExtras['timi
   return timing
 }
 
-/** The metrics entry for the turn. Fields with no value are left out. */
+/** The most characters of recognised text kept with an interruption (the metrics route accepts the same). */
+export const TRIGGER_WORDS_MAX = 80
+
+/**
+ * The metrics entry for the turn. Fields with no value are left out. A spoken turn carries `endpointWaitMs` and
+ * `cutOff` (false when it was not), so voiced turns can be counted from the entry; a typed turn carries neither.
+ */
 export function buildMetrics(clock: TurnClock): TurnMetrics {
   const metrics: TurnMetrics = {}
   const ttft = between(clock.start, clock.firstText)
@@ -77,5 +97,20 @@ export function buildMetrics(clock: TurnClock): TurnMetrics {
   if (clock.speechMs > 0) metrics.speechMs = Math.round(clock.speechMs)
   if (tool !== undefined) metrics.toolLatencyMs = tool
   if (clock.interrupted) metrics.interrupts = 1
+  if (clock.lastWordAt !== null) {
+    if (clock.endpointWaitMs !== null && Number.isFinite(clock.endpointWaitMs) && clock.endpointWaitMs >= 0) {
+      metrics.endpointWaitMs = Math.round(clock.endpointWaitMs)
+    }
+    metrics.cutOff = clock.cutOff
+    // The sound is the reply's first audio, not a filler line: a filler would hide the wait the gate is about.
+    const toSound = between(clock.lastWordAt, clock.firstSpeak)
+    if (toSound !== undefined) metrics.endOfSpeechToSoundMs = toSound
+  }
+  if (clock.interruptTrigger) {
+    metrics.interruptTrigger = {
+      words: clock.interruptTrigger.words.slice(0, TRIGGER_WORDS_MAX),
+      overlapped: clock.interruptTrigger.overlapped,
+    }
+  }
   return metrics
 }

@@ -9,6 +9,7 @@
  * (some browsers never finalise the last phrase) `staleInterimMs` commits it anyway.
  */
 import { END_OF_TURN_CAP_MS, END_OF_TURN_WAIT_MS } from '@/lib/voice/turn-contract'
+import { isBackchannel } from './backchannel'
 
 export type SpeechResult = { transcript: string; isFinal: boolean }
 
@@ -190,6 +191,29 @@ export function isEcho(heard: string, spoken: string): boolean {
   const spokenSet = new Set(spokenWords)
   const matching = heardWords.filter((word) => spokenSet.has(word)).length
   return matching / heardWords.length >= 0.8
+}
+
+/**
+ * Barge-in needs two recognised words that the coach did not say in this turn. One misheard word of the coach's own
+ * speech is common on a phone speaker, and a single new word is as likely to be a cough or a nod as a person; two new
+ * words in a row are not. The button (`interrupt()`) is the way to stop the coach with no words.
+ */
+export const BARGE_IN_NEW_WORDS = 2
+
+/**
+ * True when `heard` is a real interruption of the coach: not a backchannel, and at least two of its words are not in
+ * `spoken` (the coach's text so far this turn, with what the speech engine was given and any filler line).
+ */
+export function isInterruption(heard: string, spoken: string): boolean {
+  if (isBackchannel(heard)) return false
+  const spokenSet = new Set(words(spoken))
+  return words(heard).filter((word) => !spokenSet.has(word)).length >= BARGE_IN_NEW_WORDS
+}
+
+/** True when any word of `heard` is a word of `sentence` (kept with each interruption, so a person can judge a self-trigger afterwards). */
+export function sharesWords(heard: string, sentence: string): boolean {
+  const sentenceSet = new Set(words(sentence))
+  return words(heard).some((word) => sentenceSet.has(word))
 }
 
 // ---- Idle --------------------------------------------------------------------------------

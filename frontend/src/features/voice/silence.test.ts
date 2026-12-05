@@ -5,6 +5,8 @@ import {
   createUtteranceCollector,
   idleAction,
   isEcho,
+  isInterruption,
+  sharesWords,
   type SpeechResult,
   type Timers,
 } from './silence'
@@ -178,6 +180,27 @@ describe('isEcho', () => {
     assert.equal(isEcho('stop', spoken), false)
   })
 
+})
+
+describe('isInterruption', () => {
+  const coach = 'A hash table maps keys to buckets, so lookups take constant time on average.'
+
+  it('ignores the misfires a phone speaker causes: one echoed word, a nod, an echoed word plus one new word', () => {
+    for (const heard of ['buckets', 'yeah okay', 'constant lookups', 'buckets please', 'hmm']) {
+      assert.equal(isInterruption(heard, coach), false, heard)
+    }
+  })
+
+  it('lets a person through with two words the coach did not say', () => {
+    for (const heard of ['wait, no', 'sorry what', 'can you repeat that', 'yeah okay but why']) {
+      assert.equal(isInterruption(heard, coach), true, heard)
+    }
+  })
+
+  it('says whether the words came from the coach sentence', () => {
+    assert.equal(sharesWords('buckets please', coach), true)
+    assert.equal(sharesWords('wait, no', coach), false)
+  })
 })
 
 describe('idleAction', () => {
