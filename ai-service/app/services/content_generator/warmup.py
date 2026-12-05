@@ -30,7 +30,7 @@ from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import WarmupSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import llm_slot
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,10 @@ async def generate_warmup(topic_id: str) -> Dict:
     neighbours = await fetch_confusable_neighbours(topic_id)
 
     async def ask(count: int, mix: str, avoid: str = "") -> tuple[List[Dict], int]:
-        with llm_slot("warmup", topic=context.topic["name"], attempt=2 if avoid else 1):
+        with llm_slot(
+            "warmup", topic=context.topic["name"], files=source_digest(chunks), count=count, mix=mix,
+            map=digest(context.course_map), concepts=digest(format_concept_block(concepts, neighbours)), attempt=2 if avoid else 1,
+        ):
             result = await LLMFactory.get_provider().generate_structured(
                 warmup_messages(
                     context.topic["name"], context.topic.get("description") or "", chunks, count, mix,

@@ -57,7 +57,7 @@ from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.llm.slot import digest, llm_slot
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -476,7 +476,10 @@ async def _route_turn(
     question: str, history: Sequence[LLMMessage], names: List[str], reviewed: Optional[ReviewedItem] = None
 ) -> RouteResult:
     try:
-        with llm_slot("ask_route", turn=len(history), said=digest(question)):
+        with llm_slot(
+            "ask_route", turn=len(history), said=digest(question), names=set_digest(names),
+            reviewed=digest(reviewed.question) if reviewed else "",
+        ):
             decision = await asyncio.wait_for(
                 LLMFactory.get_provider().generate_structured(
                     router_messages(question, history, names, reviewed),
@@ -1039,7 +1042,7 @@ async def _judged_answer(
     for attempt in (1, 2):
         notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=attempt):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), files=source_digest(chunks), attempt=attempt):
             events = [
                 event
                 async for event in translate_answer(
@@ -1129,7 +1132,7 @@ async def _stream_answer(
             async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
                 yield event
             return
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), attempt=1):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), files=source_digest(chunks), attempt=1):
             async for event in translate_answer(
                 provider.stream_cited_answer(**answer_request(asked, history, chunks)),
                 chunks,

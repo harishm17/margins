@@ -20,7 +20,7 @@ from app.services.content_generator.context import NoSourceMaterialError, fetch_
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ConceptRequote, ExtractedClaim
-from app.services.llm.slot import llm_slot, set_digest
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,10 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
         plan.skipped = "no source material"
         return plan
 
-    with llm_slot("requote_concepts", topic=context.topic["name"], concepts=set_digest(concept["name"] for concept in plan.concepts)):
+    with llm_slot(
+        "requote_concepts", topic=context.topic["name"], files=source_digest(chunks), map=digest(context.course_map),
+        concepts=set_digest(concept["name"] for concept in plan.concepts),
+    ):
         raw = await LLMFactory.get_provider().generate_structured(
             requote_messages(context.topic, chunks, context.course_map, plan.concepts),
             ConceptRequote,

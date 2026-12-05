@@ -1,6 +1,7 @@
 """The audited (v2) prompts of the ingest area: upload check, course planner, concept extractor and
 linker. With PROMPTS_V2 empty every request is the v1 text; with "ingest" it is the v2 text. No database."""
 import contextlib
+import tempfile
 from typing import Dict, List, Optional
 
 import pytest
@@ -58,7 +59,10 @@ async def run_validator(monkeypatch, category="lecture_notes") -> Capture:
 
     @contextlib.asynccontextmanager
     async def fake_copy(path):
-        yield path
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as handle:
+            handle.write(b"%PDF-1.4 a file")
+            handle.flush()
+            yield handle.name
 
     async def available():
         return ai_status.AiStatus(True)

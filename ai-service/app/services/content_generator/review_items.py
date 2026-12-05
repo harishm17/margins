@@ -40,7 +40,7 @@ from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ReviewItemSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import llm_slot, set_digest
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +286,11 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
         several = len(requests) > BATCH_SIZE
         for start in range(0, len(requests), BATCH_SIZE):
             batch = requests[start:start + BATCH_SIZE]
-            with llm_slot("review_items", topic=context.topic["name"], batch=start // BATCH_SIZE, concepts=set_digest(concept["name"] for concept in concepts)):
+            with llm_slot(
+                "review_items", topic=context.topic["name"], files=source_digest(chunks), batch=start // BATCH_SIZE,
+                asked=digest(*(f'{known[r["concept_id"]]["name"]}|{r["mode"]}|{r["difficulty"]}|{r.get("count")}' for r in batch)),
+                map=digest(context.course_map), seen=digest(seen_text), concepts=set_digest(concept["name"] for concept in concepts),
+            ):
                 result = await LLMFactory.get_provider().generate_structured(
                     review_messages(
                         context.topic["name"], context.topic.get("description") or "", chunks, batch, known, partners,

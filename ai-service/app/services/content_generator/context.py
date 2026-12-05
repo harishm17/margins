@@ -31,7 +31,7 @@ from app.services.embeddings.topic_mapping import ensure_topic_mappings
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
-from app.services.file_order import FILE_ORDER
+from app.services.file_order import FILE_ID, FILE_ORDER
 
 logger = logging.getLogger(__name__)
 
@@ -100,9 +100,10 @@ class TopicContext:
     dropped_sections: int = field(default=0)
 
 
-_CHUNK_SQL = """
+_CHUNK_SQL = f"""
     SELECT mc.id, mc.chunk_text, mc.section_hierarchy, mc.page_start, mc.page_end, mc.chunk_index,
-           mc.token_count, m.id AS material_id, m.filename, m.category
+           mc.token_count, m.id AS material_id, m.filename, m.category,
+           {FILE_ID} AS file_id
     FROM material_chunks mc
     JOIN materials m ON m.id = mc.material_id
 """
@@ -214,7 +215,8 @@ async def _mapped_chunks(topic_id: str, limit: int) -> List[Dict[str, Any]]:
     rows = await execute_query(
         f"""
         SELECT mc.id, mc.chunk_text, mc.section_hierarchy, mc.page_start, mc.page_end, mc.chunk_index,
-               mc.token_count, m.id AS material_id, m.filename, m.category, tcm.relevance_score
+               mc.token_count, m.id AS material_id, m.filename, m.category, tcm.relevance_score,
+               {FILE_ID} AS file_id
         FROM topic_chunk_mappings tcm
         JOIN material_chunks mc ON tcm.chunk_id = mc.id
         JOIN materials m ON mc.material_id = m.id

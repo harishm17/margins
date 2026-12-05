@@ -3,7 +3,7 @@ Examples generator service.
 Creates solved and interactive examples from material chunks.
 """
 
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 from datetime import UTC, datetime
 from enum import Enum
 
@@ -29,7 +29,7 @@ from app.services.llm.schemas import (
     word_form_hints,
 )
 from app.services.tutor.leak import judge_leak
-from app.services.llm.slot import llm_slot
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 
 # Prompt audit R5: an interactive example's time comes from its step count, not the model.
@@ -160,12 +160,13 @@ Difficulty: {difficulty_level}. {guidance}
         messages = self.solved_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = SolvedExampleSetV2
         cap = output_cap("solved_examples")
-        with llm_slot("solved_examples", topic=topic_name, attempt=1):
+        fields = dict(topic=topic_name, files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=digest(course_map), concepts=digest(concepts))
+        with llm_slot("solved_examples", **fields, attempt=1):
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         if refill_wanted(len(examples), 1):
             examples = await self._refill(
-                messages, schema, cap, "solved_examples", examples, count, lambda e: e.stored(), topic_name
+                messages, schema, cap, "solved_examples", examples, count, lambda e: e.stored(), fields
             )
         if not examples:
             raise LLMOutputError("No usable solved examples were generated")
@@ -173,10 +174,10 @@ Difficulty: {difficulty_level}. {guidance}
             example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
         return examples[:count]
 
-    async def _refill(self, messages, schema, max_tokens, purpose, examples, count, store, topic_name: str = "") -> List[Dict]:
+    async def _refill(self, messages, schema, max_tokens, purpose, examples, count, store, fields: Dict[str, Any]) -> List[Dict]:
         """Finding 102: the first answer left nothing usable. Ask once more, with the same instructions, and keep what
         passes the same checks (the model call runs in the job's billing scope like the first)."""
-        with llm_slot(purpose, topic=topic_name, attempt=2):
+        with llm_slot(purpose, **fields, attempt=2):
             result = await self.llm.generate_structured(messages, schema, max_tokens=max_tokens, purpose=purpose)
         more = [stored for example in result.examples if (stored := store(example)) is not None]
         if purpose == "interactive_examples":
@@ -231,13 +232,14 @@ Difficulty: {difficulty_level}. {guidance}
         messages = self.interactive_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = InteractiveExampleSetV2
         cap = output_cap("interactive_examples")
-        with llm_slot("interactive_examples", topic=topic_name, attempt=1):
+        fields = dict(topic=topic_name, files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=digest(course_map), concepts=digest(concepts))
+        with llm_slot("interactive_examples", **fields, attempt=1):
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         examples = await _clear_word_form_hints(examples)
         if refill_wanted(len(examples), 1):
             examples = await self._refill(
-                messages, schema, cap, "interactive_examples", examples, count, lambda e: e.stored(), topic_name
+                messages, schema, cap, "interactive_examples", examples, count, lambda e: e.stored(), fields
             )
         if not examples:
             raise LLMOutputError("No usable practice problems were generated")

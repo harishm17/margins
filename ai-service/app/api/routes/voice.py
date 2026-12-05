@@ -161,6 +161,20 @@ def _prompts_mismatch(sent: Optional[bool]) -> Optional[JSONResponse]:
     return _fail(409, "PROMPTS_MISMATCH", retryable=True)
 
 
+def _tool_results(messages: List[Dict[str, Any]]) -> List[str]:
+    """What the app has told the coach so far: the text of its tool results (the question being asked). The ids that
+    pair a result with its call change every run, so only the content counts."""
+    found: List[str] = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    result = block.get("content")
+                    found.append(result if isinstance(result, str) else json.dumps(result, sort_keys=True))
+    return found
+
+
 def _student_words(messages: List[Dict[str, Any]]) -> List[str]:
     """What the student has said so far: the text of the user turns. Tool results are the app's words, not theirs."""
     words: List[str] = []
@@ -196,7 +210,10 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
     started = time.perf_counter()
     first_token_ms: Optional[int] = None
     try:
-        with llm_slot("voice_turn", turn=len(payload.messages), said=digest(*_student_words(payload.messages)), tools=len(payload.tools)):
+        with llm_slot(
+            "voice_turn", turn=len(payload.messages), said=digest(*_student_words(payload.messages)),
+            asked=digest(*_tool_results(payload.messages)), tools=len(payload.tools),
+        ):
             async for event in provider.stream_turn(**turn_request(payload)):
                 if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
                     first_token_ms = round((time.perf_counter() - started) * 1000)

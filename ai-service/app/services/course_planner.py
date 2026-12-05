@@ -35,7 +35,7 @@ from app.services.llm import untrusted
 from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
-from app.services.file_order import FILE_ORDER, MATERIALS_FILE_ORDER
+from app.services.file_order import FILE_ID, FILE_ORDER, MATERIALS_FILE_ORDER
 from app.services.llm.slot import llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,7 @@ class Section:
     snippet: str
     chunk_ids: List[str] = field(default_factory=list)
     position: int = 0  # place in the whole outline
+    file_id: str = ""  # the file's identity for the plan slot (file_order.FILE_ID); empty when unknown
 
 
 def _heading_path(hierarchy: Optional[str]) -> Tuple[str, ...]:
@@ -148,6 +149,7 @@ def build_outline(chunks: Sequence[Dict[str, Any]]) -> List[Section]:
                 snippet=_snippet(model_text(first.get("chunk_text") or "")),
                 chunk_ids=[str(c["id"]) for c in material_chunks if c.get("id") is not None],
                 position=len(sections),
+                file_id=str(first.get("file_id") or ""),
             )
         )
 
@@ -685,7 +687,7 @@ async def plan_sections(
         plan = await _plan_call(
             plan_messages(course_name, sections, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context),
-            course=course_name, files=set_digest(s.filename for s in sections), mode="add" if existing_context else "full",
+            course=course_name, files=set_digest(s.file_id or s.filename for s in sections), mode="add" if existing_context else "full",
         )
         valid = validate_plan(plan, sections, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
         logger.info("Course plan: %s sections, %s units, %s topics, %s", len(sections),
@@ -708,7 +710,7 @@ async def plan_sections(
             plan_messages(course_name, group, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context,
                           **({"part": (number, len(groups))} if prompts_v2("ingest") else {})),
-            course=course_name, files=set_digest(s.filename for s in group), mode="add" if existing_context else "full",
+            course=course_name, files=set_digest(s.file_id or s.filename for s in group), mode="add" if existing_context else "full",
             part=number, parts=len(groups),
         )
         valid = validate_plan(plan, group, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
@@ -883,7 +885,7 @@ async def plan_course(project_id: str) -> PlanJob:
 
     chunk_rows = await execute_query(
         f"""
-        SELECT mc.id, mc.material_id, m.filename, mc.chunk_index, mc.section_hierarchy,
+        SELECT mc.id, mc.material_id, m.filename, {FILE_ID} AS file_id, mc.chunk_index, mc.section_hierarchy,
                mc.page_start, mc.page_end, mc.token_count, left(mc.chunk_text, 1500) AS chunk_text
         FROM material_chunks mc
         JOIN materials m ON m.id = mc.material_id

@@ -4,8 +4,9 @@ Only the file's content can make a material invalid. A storage, download or netw
 raises instead (`StorageError` and friends), so the caller fails the job as retryable and
 leaves the material's validation status alone.
 """
+import hashlib
 import logging
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 from pydantic import BaseModel
 from app.services import ai_status
 from app.services.budget import DailyBudgetExceeded
@@ -49,6 +50,18 @@ class ValidationResult(BaseModel):
     has_text: bool = False
     # What the file is, from the validator's reading of it: content|syllabus|exam|other.
     kind: str = "content"
+    # sha256 of the file's bytes (None when the file was not read). Stored in the material's metadata: the model slots
+    # tell files apart by it (file_order.FILE_ID).
+    file_sha256: Optional[str] = None
+
+
+def hash_file(path: Any) -> str:
+    """sha256 of a file's bytes, read in blocks."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
 
 
 def material_role(category: str, kind: Optional[str]) -> str:
@@ -173,21 +186,24 @@ async def validate_material(
         )
 
     async with local_copy(storage_path) as local_path:
+        sha = hash_file(local_path)
         try:
             extracted = await parse_document(local_path, filename, markdown=False)
         except (UnreadableDocumentError, ParseRefused) as exc:
             logger.info("Material %s is unreadable: %s", material_id, type(exc).__name__)
-            return ValidationResult(status="invalid", notes=refusal_note(exc))
+            return ValidationResult(file_sha256=sha, status="invalid", notes=refusal_note(exc))
     page_count = extracted.page_count
     image_pages = min(sum(1 for page in extracted.pages if page.image_reason), settings.VISION_MAX_PAGES)
     if page_count <= 0:
         return ValidationResult(
+            file_sha256=sha,
             status="invalid", notes="Document has no readable pages/slides", page_count=0
         )
 
     reject_reason, page_note = _scan_check(extracted, extension)
     if reject_reason:
         return ValidationResult(
+            file_sha256=sha,
             status="invalid", notes=reject_reason, page_count=page_count, has_text=False
         )
 
@@ -197,6 +213,7 @@ async def validate_material(
         # A scan has no text to judge yet: its pages are read from their images when the file is chunked, and a file
         # that turns out to hold nothing readable is marked unreadable there.
         return ValidationResult(
+            file_sha256=sha,
             status="valid",
             notes="This file is scanned, so Margins will read its pages from their images." + page_note,
             page_count=page_count,
@@ -206,6 +223,7 @@ async def validate_material(
         )
     if not has_text:
         return ValidationResult(
+            file_sha256=sha,
             status="invalid",
             notes="Document appears empty or text could not be extracted",
             page_count=page_count,
@@ -222,7 +240,7 @@ async def validate_material(
         if unavailable is not None:
             raise unavailable
         llm = LLMFactory.get_provider()
-        with llm_slot("validate_material", filename=filename):
+        with llm_slot("validate_material", filename=filename, file=sha):
             check = await llm.generate_structured(
                 messages,
                 schema,
@@ -245,6 +263,7 @@ async def validate_material(
         notes = VALIDATION_NOTES["llm_unavailable"]
 
     return ValidationResult(
+            file_sha256=sha,
         status="valid" if is_valid else "invalid",
         notes=notes + page_note,
         page_count=page_count,

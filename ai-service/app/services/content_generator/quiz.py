@@ -30,7 +30,7 @@ from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import llm_slot
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 
 logger = logging.getLogger(__name__)
@@ -285,7 +285,11 @@ Use only these question types, spread across them: {types_str}.
         allowed = {qt.value for qt in question_types}
 
         async def ask(asked: int, review: str, avoid: str = "") -> tuple[List[Dict], int]:
-            with llm_slot("topic_quiz", topic=topic_name, attempt=2 if avoid else 1):
+            with llm_slot(
+                "topic_quiz", topic=topic_name, files=source_digest(chunks), count=asked, difficulty=difficulty_level,
+                focus=digest(focus or ""), seen=digest(already_seen), map=digest(course_map), concepts=digest(concepts),
+                review=digest(review), attempt=2 if avoid else 1,
+            ):
                 result = await self.llm.generate_structured(
                     self.quiz_messages(
                         asked, topic_name, topic_description, chunks, question_types, difficulty_level, focus,

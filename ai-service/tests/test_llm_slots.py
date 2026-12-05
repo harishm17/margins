@@ -70,3 +70,68 @@ class TestSlot:
             require_slot("text purpose=x")
         with llm_slot("t"):
             assert require_slot("text purpose=x") == {"task": "t"}
+
+
+class TestSlotsNameTheirInputs:
+    """Conflicts found when seeding a logical folder: one topic title prepared from other files, or asked for another
+    count, difficulty or focus, took the same slot. A slot carries what the answer depends on."""
+
+    @staticmethod
+    async def _quiz_slot(chunks, **kwargs):
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from app.services.content_generator.quiz import QuizGenerator
+        from app.services.llm.schemas import QuestionSet
+        from app.services.llm.slot import current_slot
+        from tests.context_stub import stub_topic_context
+
+        seen = []
+        llm = MagicMock()
+
+        async def structured(*args, **kw):
+            seen.append(dict(current_slot() or {}))
+            return QuestionSet(questions=[])
+
+        llm.generate_structured = AsyncMock(side_effect=structured)
+        with stub_topic_context(chunks), patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
+            try:
+                await QuizGenerator().generate_quiz("t1", "Problems", "desc", **kwargs)
+            except Exception:  # no usable question: the slot is all this reads
+                pass
+        return seen[0]
+
+    @staticmethod
+    def _chunk(file_id, filename, text="Merge sort halves the list."):
+        return {"id": f"c-{file_id}", "chunk_text": text, "section_hierarchy": "1", "page_start": 1, "page_end": 1,
+                "filename": filename, "file_id": file_id, "category": "lecture_notes", "relevance_score": 0.9}
+
+    @pytest.mark.asyncio
+    async def test_the_same_topic_from_two_file_sets_has_two_slots(self):
+        course_a = [self._chunk("sha-a", "lecture-1.pdf")]
+        course_b = [self._chunk("sha-b", "lecture-2.pdf"), self._chunk("sha-a", "lecture-1.pdf")]
+        assert (await self._quiz_slot(course_a))["files"] != (await self._quiz_slot(course_b))["files"]
+        # a replaced file (same name, other bytes) is another file
+        assert (await self._quiz_slot([self._chunk("sha-a2", "lecture-1.pdf")]))["files"] != (await self._quiz_slot(course_a))["files"]
+
+    @pytest.mark.asyncio
+    async def test_files_in_another_order_and_a_changed_extraction_keep_the_slot(self):
+        one, two = self._chunk("sha-a", "a.pdf"), self._chunk("sha-b", "b.pdf")
+        fixed = [self._chunk("sha-b", "b.pdf", "Merge sort halves the list (text fixed)."), self._chunk("sha-a", "a.pdf", "Fixed too.")]
+        assert await self._quiz_slot([one, two]) == await self._quiz_slot([two, one]) == await self._quiz_slot(fixed)
+
+    @pytest.mark.asyncio
+    async def test_another_count_difficulty_or_focus_is_another_slot(self):
+        chunks = [self._chunk("sha-a", "a.pdf")]
+        base = await self._quiz_slot(chunks, question_count=12, difficulty_level="medium")
+        for other in ({"question_count": 8}, {"difficulty_level": "hard"}, {"focus": "Concepts you missed: relations"}):
+            assert await self._quiz_slot(chunks, **{"question_count": 12, "difficulty_level": "medium", **other}) != base
+
+    def test_a_voice_turn_is_told_by_the_question_it_answers_not_by_the_call_id(self):
+        from app.api.routes.voice import _tool_results
+
+        def turn(question, call_id):
+            return [{"role": "user", "content": "hi"}, {"role": "assistant", "content": [{"type": "tool_use", "id": call_id, "name": "get_next_question", "input": {}}]},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call_id, "content": question}]}]
+
+        assert _tool_results(turn("duplicate ID problem", "toolu_1")) == _tool_results(turn("duplicate ID problem", "toolu_2"))
+        assert _tool_results(turn("duplicate ID problem", "toolu_1")) != _tool_results(turn("largest entry problem", "toolu_1"))

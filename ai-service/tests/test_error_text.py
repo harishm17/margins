@@ -238,12 +238,15 @@ class TestStreamErrors:
 
 
 class TestValidatorNote:
-    async def test_an_llm_error_in_the_check_leaves_a_fixed_note(self, log, monkeypatch):
+    async def test_an_llm_error_in_the_check_leaves_a_fixed_note(self, log, monkeypatch, tmp_path):
         from contextlib import asynccontextmanager
+
+        stored = tmp_path / "x.pdf"
+        stored.write_bytes(b"%PDF-1.4 a file")
 
         @asynccontextmanager
         async def local_copy(path):
-            yield "unused"
+            yield str(stored)
 
         async def parse(path, filename, markdown=False):
             return ExtractedDocument(pages=[ExtractedPage(number=1, text="word " * 200)], extension=".pdf", page_count=1)

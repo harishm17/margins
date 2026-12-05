@@ -14,6 +14,9 @@ A slot is a small dict of strings, numbers and booleans. Rules for what goes in 
   order things arrived in.
 - The student's own words (a message, an answer, spoken text) go in as `said=digest(text)`, so another answer never
   replays this one's grade.
+- A call that is given excerpts carries `files=source_digest(chunks)`, the byte hashes of the files they come from,
+  and every parameter of the request (count, difficulty, focus, the earlier questions to avoid, the course's topic
+  list). A slot with only the topic would serve one course's quiz to another, or a 12-question quiz for an 8.
 - A call whose answer depends on a set that can be partial (the concepts of a unit while topics are still being
   extracted) carries a digest of that set's identity (names, not text), so a partial set is a different call.
 - A call that can repeat for the same input (a leak retry, a regenerate, a job retry) carries `attempt`.
@@ -96,6 +99,13 @@ def digest(*parts: Any) -> str:
 def set_digest(names: Iterable[Any]) -> str:
     """The identity of a set by its members' names, whatever order they arrive in."""
     return digest(*sorted(str(name) for name in names))
+
+
+def source_digest(chunks: Iterable[Any]) -> str:
+    """The identity of the files whose excerpts went into a prompt: the set of their byte hashes (`file_id` of each
+    chunk row, see file_order.FILE_ID), not the excerpt text and not the order the files arrived in. A fixed text
+    extraction changes the excerpts and not this; another file, a replaced file or another course changes it."""
+    return set_digest({str(chunk.get("file_id") or chunk.get("filename") or "") for chunk in chunks})
 
 
 def slot_key(found: Slot) -> str:
