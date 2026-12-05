@@ -35,6 +35,7 @@ import { explainerCheckKey, parseExplainerCheckDraft, type ExplainerCheckDraft }
 import { createSlugger } from '@/lib/markdown-outline'
 import { rehypeBindMathPunctuation } from '@/lib/markdown/bind-math'
 import { remarkInlineHtml } from '@/lib/markdown/inline-html'
+import { joinBrokenLists } from '@/lib/markdown/join-broken-lists'
 import { safeComponents } from '@/lib/markdown/safe-components'
 import { figureComponents, figureUrlTransform } from '@/lib/markdown/figure-components'
 import { parseCheckBlock } from '@/lib/markdown/check-block'
@@ -338,7 +339,7 @@ type MarkdownProps = {
 }
 
 export function Markdown({ children, variant = 'reading', learning, renderCitation, figureBase, className }: MarkdownProps) {
-  const source = protectMathText(learning ? formatLearningMarkdown(children) : children)
+  const source = protectMathText(joinBrokenLists(learning ? formatLearningMarkdown(children) : children))
   const components = React.useMemo(() => buildComponents(renderCitation, false, figureBase), [renderCitation, figureBase])
   const urlTransform = React.useMemo(() => figureUrlTransform(figureBase), [figureBase])
   const ref = React.useRef<HTMLDivElement>(null)
