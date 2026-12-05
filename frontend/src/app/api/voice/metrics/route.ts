@@ -19,6 +19,9 @@ const metricEntrySchema = z.object({
   endpointWaitMs: z.number().finite().nonnegative().max(60000).optional(),
   endOfSpeechToSoundMs: z.number().finite().nonnegative().max(600000).optional(),
   cutOff: z.boolean().optional(),
+  recognizer: z.enum(['cloud', 'device', 'browser']).optional(),
+  echoShare: z.number().min(0).max(1).optional(),
+  noSoundAfterMs: z.number().finite().nonnegative().max(600000).optional(),
   interruptTrigger: z.object({ words: z.string().max(80), overlap: z.number().min(0).max(1) }).strict().optional(),
   lastDetectedLanguage: z.string().max(8).regex(/^[a-z]{2,8}$/i).optional(),
 }).strict()

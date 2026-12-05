@@ -118,16 +118,43 @@ export type TurnMetrics = {
   endOfSpeechToSoundMs?: number
   /** Voiced turns only: the student kept talking after the turn was sent, before the coach's first sound. */
   cutOff?: boolean
-  /** The recognised words that made a barge-in (at most 80 characters) and the share of them (0 to 1) found in the coach's current sentence. Missing for the button. */
+  /** The recognised words that made a barge-in (at most 80 characters) and the share of them (0 to 1) found in what the coach had voiced. Missing for the button. */
   interruptTrigger?: { words: string; overlap: number }
+  /** Voiced turns only: what heard the answer. */
+  recognizer?: 'cloud' | 'device' | 'browser'
+  /** Voiced turns only: the share (0 to 1) of the answer's words found in what the coach had voiced just before it. */
+  echoShare?: number
+  /** Voiced turns with no reply audio: the wait from the last word to the interruption, failure or end. The sound would have come no sooner. */
+  noSoundAfterMs?: number
+}
+
+/**
+ * One field at a time: a bad value drops that field, never the whole entry (the route is strict and refuses all of it).
+ * Numbers must be finite and not negative; the trigger and the enums must have the shape the route accepts.
+ */
+export function cleanMetrics(entry: TurnMetrics): Record<string, unknown> {
+  const clean: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(entry)) {
+    if (key === 'interruptTrigger') {
+      const trigger = value as Partial<NonNullable<TurnMetrics['interruptTrigger']>> | null | undefined
+      if (trigger && typeof trigger.words === 'string' && typeof trigger.overlap === 'number' && Number.isFinite(trigger.overlap)) {
+        clean.interruptTrigger = { words: trigger.words.slice(0, 80), overlap: Math.min(1, Math.max(0, trigger.overlap)) }
+      }
+    } else if (key === 'recognizer') {
+      if (value === 'cloud' || value === 'device' || value === 'browser') clean.recognizer = value
+    } else if (key === 'cutOff') {
+      if (typeof value === 'boolean') clean.cutOff = value
+    } else if (key === 'echoShare') {
+      if (typeof value === 'number' && Number.isFinite(value)) clean.echoShare = Math.min(1, Math.max(0, value))
+    } else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      clean[key] = value
+    }
+  }
+  return clean
 }
 
 export function postVoiceMetrics(sessionId: string, entry: TurnMetrics): void {
-  const clean = Object.fromEntries(
-    Object.entries(entry).filter(([, value]) =>
-      typeof value === 'number' ? Number.isFinite(value) && value >= 0 : typeof value === 'boolean' || (typeof value === 'object' && value !== null)
-    )
-  )
+  const clean = cleanMetrics(entry)
   if (Object.keys(clean).length === 0) return
   void fetch('/api/voice/metrics', {
     method: 'POST',

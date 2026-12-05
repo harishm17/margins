@@ -47,12 +47,21 @@ export function isSpeakable(text: string, minChars = MIN_UTTERANCE_CHARS): boole
 /** What the collector knows when it picks the wait: the words so far and whether the last one is still interim. */
 export type WaitInfo = { text: string; interim: boolean }
 
-/** How a finished utterance ended: `waitedMs` of quiet after the last words, or the student pressed Done. */
+/**
+ * How a finished utterance ended. `waitedMs` is the quiet since the waiting text last changed (a new word, not a repeat
+ * of the same words), plus the quiet the recognizer had already waited out when it handed that text over. `early`: the
+ * student pressed Done.
+ */
 export type CommitInfo = { waitedMs: number; early: boolean }
 
 export type UtteranceCollectorOptions = {
   /** The wait after the last words for these words; default is the short-answer wait. */
   waitMs?: (info: WaitInfo) => number
+  /**
+   * Quiet already past when the recognizer handed over the words just given to `update` (cloud segments close after
+   * some silence). Read once per change of the text and kept with it: it is taken off the wait and added to `waitedMs`.
+   */
+  credit?: () => number
   staleInterimMs?: number
   holdAfterMs?: number
   minChars?: number
@@ -94,7 +103,9 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
   let timer: unknown = null
   let holdTimer: unknown = null
   let holding = false
-  let lastResultAt = 0
+  let lastText = ''
+  /** When the last new word of the waiting text was heard: the one value every commit (timer or Done) reads. */
+  let lastWordAt = 0
 
   const setHolding = (next: boolean) => {
     if (holding === next) return
@@ -114,7 +125,8 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
 
   const commit = (early: boolean) => {
     clearTimer()
-    const waitedMs = Math.max(0, now() - lastResultAt)
+    const waitedMs = Math.max(0, now() - lastWordAt)
+    lastText = ''
     const text = joinTranscripts(pending.map((result) => result.transcript))
     consumed = lastLength
     pending = []
@@ -129,11 +141,24 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
       clearTimer()
       const text = joinTranscripts(pending.map((result) => result.transcript))
       options.onInterim?.(text)
-      if (!text) return
-      lastResultAt = now()
+      if (!text) {
+        lastText = ''
+        return
+      }
       const interim = pending.some((result) => !result.isFinal)
+      // A cloud segment closes after some quiet: the quiet already past comes with the final result.
+      const credit = interim ? 0 : Math.max(0, options.credit?.() ?? 0)
+      // The same words again (a final flag, a noise hold that sent no new word) are not a later last word: the wait
+      // restarts (the noise is meant to hold the turn), but the time of the last word stays, and a credit that arrives
+      // with the final of the same words moves it earlier, never later.
+      if (text !== lastText) {
+        lastText = text
+        lastWordAt = now() - credit
+      } else if (credit > 0) {
+        lastWordAt = Math.min(lastWordAt, now() - credit)
+      }
       const base = waitMs({ text, interim })
-      const wait = Math.min(END_OF_TURN_CAP_MS, interim ? Math.max(base, staleInterimMs) : base)
+      const wait = Math.min(END_OF_TURN_CAP_MS, interim ? Math.max(base, staleInterimMs) : Math.max(0, base - credit))
       timer = timers.set(() => commit(false), wait)
       if (wait > holdAfterMs) holdTimer = timers.set(() => setHolding(true), holdAfterMs)
     },
@@ -143,6 +168,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
     skip(results) {
       clearTimer()
       consumed = results.length
+      lastText = ''
       lastLength = results.length
       pending = []
       options.onInterim?.('')
@@ -154,6 +180,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
     reset() {
       clearTimer()
       consumed = 0
+      lastText = ''
       lastLength = 0
       pending = []
       options.onInterim?.('')
@@ -179,8 +206,8 @@ const words = (text: string): string[] =>
  * the speakers, so it must not count as the student talking over the coach.
  */
 export function isEcho(heard: string, spoken: string): boolean {
-  const heardWords = words(heard)
-  const spokenWords = words(spoken)
+  const heardWords = words(heard).map(stem)
+  const spokenWords = words(spoken).map(stem)
   if (heardWords.length === 0 || spokenWords.length === 0) return false
 
   const heardJoined = ` ${heardWords.join(' ')} `
@@ -193,33 +220,72 @@ export function isEcho(heard: string, spoken: string): boolean {
   return matching / heardWords.length >= 0.8
 }
 
-/**
- * Barge-in needs two recognised words that the coach did not say in this turn. One misheard word of the coach's own
- * speech is common on a phone speaker, and a single new word is as likely to be a cough or a nod as a person; two new
- * words in a row are not. The button (`interrupt()`) is the way to stop the coach with no words.
- */
-export const BARGE_IN_NEW_WORDS = 2
+// ---- What the coach has voiced -------------------------------------------------------------
+// One definition, used by barge-in, the words carried over a recognizer restart, the cut-off check and the overlap
+// evidence: the caller passes the text the coach has actually played lately (never text that is still to come).
 
 /**
- * True when `heard` is a real interruption of the coach: not a backchannel, and at least two of its words are not in
- * `spoken` (the coach's text so far this turn, with what the speech engine was given and any filler line).
+ * Words that carry no evidence either way: a heard "the" matching the coach's "the" does not make an echo, and it does
+ * not make a new word either. Question and command words ("what", "that", "again", "can", "wait", "no") are not here: a
+ * person interrupting says exactly those.
  */
-export function isInterruption(heard: string, spoken: string): boolean {
-  if (isBackchannel(heard)) return false
-  const spokenSet = new Set(words(spoken))
-  return words(heard).filter((word) => !spokenSet.has(word)).length >= BARGE_IN_NEW_WORDS
+const FUNCTION_WORDS = new Set(
+  ('the a an of to in on at for and or but so it its is are was were be been am this these those with as by from if then than ' +
+    'there here has have had do does did will would i you he she we they me my your our them his her').split(' ')
+)
+
+/** Plural, -ed and -ing endings folded, so a misheard "bucket" is the coach's "buckets". */
+function stem(word: string): string {
+  for (const ending of ['ing', 'ed', 'es', 's']) {
+    if (word.length - ending.length >= 3 && word.endsWith(ending) && !(ending === 's' && word.endsWith('ss'))) {
+      return word.slice(0, -ending.length)
+    }
+  }
+  return word
+}
+
+/** The words of `text` that count as evidence: lower case, endings folded, function words and stray letters left out. */
+export function contentWords(text: string): string[] {
+  return words(text)
+    .filter((word) => (word.length > 1 || /\d/.test(word)) && !FUNCTION_WORDS.has(word))
+    .map(stem)
+}
+
+/** How many of the heard words are not words the coach voiced. */
+export function newWordCount(heard: string, voiced: string): number {
+  const voicedSet = new Set(contentWords(voiced))
+  return contentWords(heard).filter((word) => !voicedSet.has(word)).length
 }
 
 /**
- * The share (0 to 1, two decimals) of the heard words that are words of the coach's current sentence. It is kept with
- * each interruption as evidence: an echo of the coach is mostly the coach's words, while a person's "wait, what is that"
- * shares a common word or two at most.
+ * Barge-in needs two recognised words that the coach did not voice. One misheard word of the coach's own speech is
+ * common on a phone speaker, and a single new word is as likely to be a cough or a nod as a person; two new words in a
+ * row are not. The button (`interrupt()`) is the way to stop the coach with no words.
  */
-export function overlapShare(heard: string, sentence: string): number {
-  const heardWords = words(heard)
+export const BARGE_IN_NEW_WORDS = 2
+
+/** True when `heard` is a real interruption of the coach: not a backchannel, and at least two words the coach did not voice. */
+export function isInterruption(heard: string, voiced: string): boolean {
+  return !isBackchannel(heard) && newWordCount(heard, voiced) >= BARGE_IN_NEW_WORDS
+}
+
+/**
+ * True when `heard` is the student going on with an answer that was just sent: not a nod, and at least one word the
+ * coach did not voice. One word is enough here: nothing is being stopped, and this only marks the turn as sent too early.
+ */
+export function continuesAnswer(heard: string, voiced: string): boolean {
+  return !isBackchannel(heard) && newWordCount(heard, voiced) >= 1
+}
+
+/**
+ * The share (0 to 1, two decimals) of the heard words that the coach voiced. It is kept as evidence: an echo of the
+ * coach is mostly the coach's words, while a person's "wait, what is that" shares a word or two at most.
+ */
+export function overlapShare(heard: string, voiced: string): number {
+  const heardWords = contentWords(heard)
   if (heardWords.length === 0) return 0
-  const sentenceSet = new Set(words(sentence))
-  const shared = heardWords.filter((word) => sentenceSet.has(word)).length
+  const voicedSet = new Set(contentWords(voiced))
+  const shared = heardWords.filter((word) => voicedSet.has(word)).length
   return Math.round((shared / heardWords.length) * 100) / 100
 }
 

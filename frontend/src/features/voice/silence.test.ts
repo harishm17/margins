@@ -4,6 +4,7 @@ import { endOfTurnWaitMs } from './end-of-turn'
 import {
   createUtteranceCollector,
   idleAction,
+  continuesAnswer,
   isEcho,
   isInterruption,
   overlapShare,
@@ -28,6 +29,7 @@ function fakeTimers() {
   }
   return {
     timers,
+    now: () => now,
     pending: () => scheduled.size,
     advance(ms: number) {
       const target = now + ms
@@ -46,16 +48,22 @@ function fakeTimers() {
 const final = (transcript: string): SpeechResult => ({ transcript, isFinal: true })
 const interim = (transcript: string): SpeechResult => ({ transcript, isFinal: false })
 
-function setup() {
+function setup(creditRef: { ms: number } = { ms: 0 }) {
   const clock = fakeTimers()
   const commits: string[] = []
+  const waits: number[] = []
   const interims: string[] = []
   const collector = createUtteranceCollector({
     timers: clock.timers,
-    onCommit: (text) => commits.push(text),
+    now: clock.now,
+    credit: () => creditRef.ms,
+    onCommit: (text, info) => {
+      commits.push(text)
+      waits.push(info.waitedMs)
+    },
     onInterim: (text) => interims.push(text),
   })
-  return { clock, commits, interims, collector }
+  return { clock, commits, waits, interims, collector }
 }
 
 describe('createUtteranceCollector', () => {
@@ -107,6 +115,32 @@ describe('createUtteranceCollector', () => {
     collector.update([final('first answer'), final('second answer')])
     clock.advance(1200)
     assert.deepEqual(commits, ['first answer', 'second answer'])
+  })
+})
+
+describe('the time of the last word', () => {
+  it('is not moved by an update that brings no new word (a noise hold), so a commit reports the whole quiet', () => {
+    const { clock, waits, collector } = setup()
+    collector.update([final('a hash function maps keys')])
+    clock.advance(500)
+    collector.update([final('a hash function maps keys')])
+    clock.advance(1200)
+    assert.deepEqual(waits, [1700])
+  })
+
+  it('keeps the quiet a cloud segment had already passed, on the timer and on Done', () => {
+    const credit = { ms: 0 }
+    const { clock, waits, collector } = setup(credit)
+    // The segment closed after 800 ms of quiet and its final words arrive now.
+    credit.ms = 800
+    collector.update([final('a hash function maps keys')])
+    // The noise hold sends the same words again with no credit: the wait restarts but the last word stays.
+    clock.advance(100)
+    credit.ms = 0
+    collector.update([final('a hash function maps keys')])
+    clock.advance(50)
+    collector.flush()
+    assert.deepEqual(waits, [950])
   })
 })
 
@@ -182,25 +216,36 @@ describe('isEcho', () => {
 
 })
 
-describe('isInterruption', () => {
+describe('what the coach has voiced', () => {
   const coach = 'A hash table maps keys to buckets, so lookups take constant time on average.'
 
-  it('ignores the misfires a phone speaker causes: one echoed word, a nod, an echoed word plus one new word', () => {
-    for (const heard of ['buckets', 'yeah okay', 'constant lookups', 'buckets please', 'hmm']) {
+  it('ignores the misfires a phone speaker causes: one echoed word, a nod, a misheard ending, an echoed word plus one new word', () => {
+    for (const heard of ['buckets', 'yeah okay', 'constant lookups', 'buckets please', 'hmm', 'bucket lookup time', 'the hash table']) {
       assert.equal(isInterruption(heard, coach), false, heard)
     }
   })
 
-  it('lets a person through with two words the coach did not say', () => {
-    for (const heard of ['wait, no', 'sorry what', 'can you repeat that', 'yeah okay but why']) {
+  it('lets a person through with two words the coach did not voice, including the short questions people really say', () => {
+    for (const heard of ['wait, no', 'sorry what', 'can you repeat that', 'wait what', 'say that again', 'yeah okay but why']) {
       assert.equal(isInterruption(heard, coach), true, heard)
     }
   })
 
-  it('gives the share of the heard words that are the coach sentence words', () => {
+  it('counts only what has been voiced: words still to come are not echo', () => {
+    assert.equal(isInterruption('lookups constant', 'A hash table maps keys to buckets.'), true)
+  })
+
+  it('marks a continuation of the answer by one new word, and never the coach echoing the previous reply', () => {
+    const previous = 'Good. Now explain how a hash table handles collisions.'
+    assert.equal(continuesAnswer('and also resizing', previous), true)
+    assert.equal(continuesAnswer('hash table collisions', previous), false)
+    assert.equal(continuesAnswer('yeah', previous), false)
+  })
+
+  it('gives the share of the heard words that the coach voiced', () => {
     assert.equal(overlapShare('buckets please', coach), 0.5)
-    assert.equal(overlapShare('wait, so what is that', coach), 0.2)
-    assert.equal(overlapShare('wait, no', coach), 0)
+    assert.equal(overlapShare('wait, so what is that', coach), 0)
+    assert.equal(overlapShare('bucket lookup', coach), 1)
     assert.equal(overlapShare('', coach), 0)
   })
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { buildMetrics, buildTiming, emptyClock, type TurnClock } from './turn-timing'
+import { cleanMetrics } from './voice-api'
 
 const clock = (patch: Partial<TurnClock>): TurnClock => ({ ...emptyClock(), start: 1000, ...patch })
 
@@ -55,4 +56,22 @@ describe('buildMetrics', () => {
     assert.deepEqual(buildMetrics(clock({ lastWordAt: 200, endpointWaitMs: 1000 })), { endpointWaitMs: 1000, cutOff: false })
   })
 
+  it('keeps how long a turn waited when no reply audio played, which recognizer heard it, and the echo evidence', () => {
+    const metrics = buildMetrics(clock({ lastWordAt: 200, endpointWaitMs: 1000, endedAt: 5200, recognizer: 'browser', echoShare: 0.4 }))
+    assert.deepEqual(metrics, { endpointWaitMs: 1000, cutOff: false, noSoundAfterMs: 5000, echoShare: 0.4, recognizer: 'browser' })
+  })
+})
+
+describe('cleanMetrics', () => {
+  it('drops a bad field and keeps the rest of the entry, since the route refuses a whole entry for one bad field', () => {
+    const entry = {
+      ttfaMs: 900,
+      speechMs: Number.NaN,
+      cutOff: true,
+      recognizer: 'cloud',
+      interruptTrigger: { words: 'wait no', overlap: 'lots' },
+    } as unknown as Parameters<typeof cleanMetrics>[0]
+    assert.deepEqual(cleanMetrics(entry), { ttfaMs: 900, cutOff: true, recognizer: 'cloud' })
+    assert.deepEqual(cleanMetrics({ interruptTrigger: { words: 'x'.repeat(100), overlap: 0.5 } }), { interruptTrigger: { words: 'x'.repeat(80), overlap: 0.5 } })
+  })
 })

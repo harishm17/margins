@@ -28,6 +28,7 @@ import type { EndReason, InputMode, MicNotice, SessionAction } from './session-s
 import {
   createUtteranceCollector,
   idleAction,
+  continuesAnswer,
   isEcho,
   isInterruption,
   overlapShare,
@@ -173,8 +174,6 @@ function lobbyAlertFor(error: unknown): LobbyAlert {
 /** The turn's clock, plus when the student's turn ended (the filler counts from there) and what has been reported. */
 type Timing = TurnClock & {
   turnEnd: number
-  /** What heard the answer that opened this turn (none when it was typed). */
-  recognizer?: 'cloud' | 'device' | 'browser'
   /** The `timing` for the next request was made from this clock. */
   filed: boolean
   /** The metrics entry was posted. */
@@ -226,6 +225,8 @@ type Ctx = {
   segmentSilence: number | null
   /** What heard the last voice answer, for its turn's timing. */
   lastRecognizer: 'cloud' | 'device' | 'browser' | undefined
+  /** The words just sent, as a share found in what the coach had voiced: evidence for or against the coach opening a turn by itself. */
+  echoShare: number | null
   /** Cloud providers whose stream refused this session; a refusal means the next one is tried before the browser's. */
   refusedProviders: string[]
   retryCloud: boolean
@@ -259,6 +260,8 @@ type Ctx = {
   echoExtra: string
   /** The reply sentence that played last this turn (to tell whether a barge-in repeated the coach's words). */
   currentSentence: string
+  /** What the previous turn's reply voiced, kept while its sound may still come back through the microphone. */
+  previousVoiced: string
   /** When the answer that opens the next turn was sent. */
   turnEndedAt: number
   config: StartConfig | null
@@ -301,6 +304,7 @@ function freshCtx(generation: number): Ctx {
     waitCredit: 0,
     segmentSilence: null,
     lastRecognizer: undefined,
+    echoShare: null,
     refusedProviders: [],
     retryCloud: false,
     suspended: false,
@@ -323,6 +327,7 @@ function freshCtx(generation: number): Ctx {
     lastFiller: null,
     echoExtra: '',
     currentSentence: '',
+    previousVoiced: '',
     turnEndedAt: 0,
     config: null,
   }
@@ -336,13 +341,13 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   let unsubscribePrefs: (() => void) | null = null
 
   const collector: UtteranceCollector = createUtteranceCollector({
-    // With cloud recognition a finished segment arrives after some quiet has already passed: only the rest is waited.
-    waitMs: ({ text, interim }) =>
-      Math.max(0, endOfTurnWaitMs({ listenFor: ctx.listenFor, text }) - (interim ? 0 : ctx.waitCredit)),
+    waitMs: ({ text }) => endOfTurnWaitMs({ listenFor: ctx.listenFor, text }),
+    // With cloud recognition a finished segment arrives after some quiet has already passed: the collector takes it off
+    // the wait and counts it into the time since the last word, for the timer and for Done alike.
+    credit: () => ctx.waitCredit,
     onCommit: (text, info) => {
       if (ctx.ended || ctx.inputMode !== 'voice' || ctx.micPaused) return
-      // A cloud segment closes after some quiet has passed already (waitCredit): the last word was heard that long before too.
-      submit(text, { countInterrupt: false, via: 'voice', waitedMs: info.waitedMs + (info.early ? 0 : ctx.waitCredit) })
+      submit(text, { countInterrupt: false, via: 'voice', waitedMs: info.waitedMs })
     },
     onInterim: (text) => dispatch({ type: 'interim', text }),
     onHold: (on) => dispatch({ type: 'holding', on }),
@@ -503,8 +508,8 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   /** What was heard and not yet sent, to lead the next run. */
   const pendingWords = () => {
     const words = collector.peek(ctx.lastResults)
-    // A nod heard while the coach was talking was not the start of an answer.
-    return (ctx.speakingNow || ctx.turnActive) && !isInterruption(words, coachWords()) ? '' : words
+    // What did not count as an interruption while the coach was talking (a nod, an echo) was not the start of an answer.
+    return (ctx.speakingNow || ctx.turnActive) && !isInterruption(words, coachVoiced()) ? '' : words
   }
 
   /** iOS: let go of the recognizer when the coach starts to speak (abort before, new one after). */
@@ -674,19 +679,28 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     }, 250)
   }
 
-  /** All the coach has said or been given to say this turn: what the microphone may hear back. */
-  const coachWords = () => `${ctx.spokenText} ${speakable(ctx.spokenText)} ${ctx.echoExtra}`
+  /**
+   * What the coach has voiced lately, the one definition every echo and barge-in decision reads: the sentences that
+   * played (the one cut off at the point the voice reached, and the whole sentence now playing, since the microphone may
+   * hear it a moment ahead), the filler line, and the previous turn's voiced text while its sound may still be coming
+   * back. Text that streamed in but is not yet spoken is not voiced: the microphone cannot hear it.
+   */
+  function coachVoiced(): string {
+    const now = ctx.speakingNow || Date.now() - ctx.speechEndedAt < ECHO_GRACE_MS ? ctx.previousVoiced : ''
+    const current = `${ctx.heard.text()} ${ctx.currentSentence} ${ctx.echoExtra}`
+    return `${now} ${current} ${speakable(current)}`
+  }
 
   /**
    * Words from the student after the turn went out and before the coach's first sound mean the turn was sent too early.
-   * The window is the longest end-of-turn wait: a student who speaks again later than that was answering the silence,
-   * not finishing the thought. A nod or a cough is not more of the answer.
+   * The window runs from the last word to the longest end-of-turn wait after it: a student who speaks again later was
+   * answering the silence, not finishing the thought. A nod, a cough or the coach's own voice is not more of the answer.
    */
   function noteLateWords(heard: string) {
     const clock = ctx.timing
     if (!ctx.turnActive || clock.start === 0 || clock.lastWordAt === null || clock.firstSpeak !== null) return
-    if (performance.now() - clock.start > END_OF_TURN_CAP_MS) return
-    if (heard.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || isBackchannel(heard)) return
+    if (performance.now() > clock.lastWordAt + END_OF_TURN_CAP_MS) return
+    if (!continuesAnswer(heard, coachVoiced())) return
     clock.cutOff = true
   }
 
@@ -706,19 +720,20 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.networkErrors = 0
 
     const echoWindow = ctx.speakingNow || Date.now() - ctx.speechEndedAt < ECHO_GRACE_MS
-    if (echoWindow && isEcho(heard, coachWords())) {
+    if (echoWindow && isEcho(heard, coachVoiced())) {
       collector.skip(all)
       return
     }
     noteLateWords(heard)
     if (ctx.turnActive || ctx.speakingNow) {
       // The one barge-in rule (also reached by the cloud recognizer, which feeds this same function): two recognised
-      // words the coach did not say, not a nod. Anything less is forgotten when final; an interim one waits, since it may grow.
-      if (!isInterruption(heard, coachWords())) {
+      // words the coach did not voice, not a nod. Anything less is forgotten when final; an interim one waits, since it may grow.
+      const voiced = coachVoiced()
+      if (!isInterruption(heard, voiced)) {
         if (all[all.length - 1]?.isFinal) collector.skip(all)
         return
       }
-      bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlap: overlapShare(heard, ctx.currentSentence) })
+      bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlap: overlapShare(heard, voiced) })
     }
     collector.update(all)
   }
@@ -887,6 +902,11 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   function failTurn(failure: TurnFailure, utterance: string) {
     const view = describeTurnFailure(failure)
     clearFiller()
+    // A turn that failed before any reply audio still reports: how long the student waited is a lower bound for the sound.
+    if (ctx.sessionId && ctx.timing.start !== 0 && !ctx.timing.posted) {
+      if (ctx.timing.firstSpeak === null) ctx.timing.endedAt = performance.now()
+      postTurnMetrics(ctx.sessionId, ctx.timing)
+    }
     ctx.turnActive = false
     resumeAfterSpeech()
 
@@ -928,6 +948,8 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.listenSeen = false
     ctx.gentleShown = false
     ctx.spokenText = ''
+    // What this reply voiced stays for the echo guard while its sound may still come back, as the next turn starts.
+    ctx.previousVoiced = coachVoiced()
     ctx.heard.reset()
     ctx.lastUtterance = utterance
     ctx.chunker = createSentenceChunker({ minChars: 12 })
@@ -940,8 +962,10 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       // The last word was heard that long before the answer was handed over (null when typed).
       lastWordAt: ctx.endpointWaitMs !== null && ctx.turnEndedAt > 0 ? ctx.turnEndedAt - ctx.endpointWaitMs : null,
       recognizer: ctx.lastRecognizer,
+      echoShare: ctx.echoShare,
     }
     ctx.lastRecognizer = undefined
+    ctx.echoShare = null
     ctx.endpointWaitMs = null
     ctx.speakStartedAt = null
     ctx.turnEndedAt = 0
@@ -1069,6 +1093,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
             resumeAfterSpeech()
             const clock = ctx.timing
             clock.doneAt = performance.now()
+            if (clock.firstSpeak === null) clock.endedAt = clock.doneAt
             fileTiming(clock)
             // The metrics entry waits for the reply audio to finish, so it can say how long the coach spoke.
             void (ctx.speaker ? ctx.speaker.whenIdle() : Promise.resolve()).then(() => postTurnMetrics(sessionId, clock))
@@ -1106,6 +1131,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
       // The turn being cut off still reports: its timing goes with the next request, its metrics now.
       const clock = ctx.timing
       clock.interrupted = true
+      if (clock.firstSpeak === null) clock.endedAt = performance.now()
       if (trigger) clock.interruptTrigger = trigger
       closeSpeechSpan()
       if (!clock.filed) fileTiming(clock)
@@ -1138,6 +1164,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     // New words: a retry mark left by a "try again" that never reached the server does not apply to them.
     if (ctx.pending.retry) ctx.pending = { ...ctx.pending, retry: undefined }
     ctx.lastRecognizer = options.via === 'voice' ? (ctx.cloud ? 'cloud' : ctx.onDevice ? 'device' : 'browser') : undefined
+    ctx.echoShare = options.via === 'voice' ? overlapShare(clean, coachVoiced()) : null
     ctx.endpointWaitMs = options.waitedMs ?? null
     ctx.turnEndedAt = performance.now()
     dispatch({ type: 'student-said', text: clean, via: options.via })
@@ -1307,7 +1334,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
 
     previewVoice() {
       if (ctx.ended || !ctx.speaker || !getVoicePrefs().speak || ctx.speaker.busy || ctx.turnActive) return
-      ctx.spokenText += ` ${VOICE_SAMPLE}`
+      ctx.echoExtra = `${ctx.echoExtra} ${VOICE_SAMPLE}`
       ctx.speaker.enqueue(VOICE_SAMPLE)
     },
 

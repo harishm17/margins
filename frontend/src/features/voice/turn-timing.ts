@@ -23,6 +23,12 @@ export type TurnClock = {
   cutOff: boolean
   /** The words that made the student's barge-in, and the share of them found in the coach's current sentence (null: the button, or no barge-in). */
   interruptTrigger: { words: string; overlap: number } | null
+  /** What heard the answer that opened this turn (undefined when it was typed). */
+  recognizer?: 'cloud' | 'device' | 'browser'
+  /** The share of the answer's words found in what the coach had voiced just before: evidence of the coach opening the turn by itself (null when typed). */
+  echoShare: number | null
+  /** When the turn ended with no reply audio played (interrupted, failed, or a muted coach): a lower bound for the first sound. */
+  endedAt: number | null
   firstEvent: number | null
   firstText: number | null
   firstSentence: number | null
@@ -44,6 +50,8 @@ export const emptyClock = (): TurnClock => ({
   lastWordAt: null,
   cutOff: false,
   interruptTrigger: null,
+  echoShare: null,
+  endedAt: null,
   firstEvent: null,
   firstText: null,
   firstSentence: null,
@@ -105,6 +113,12 @@ export function buildMetrics(clock: TurnClock): TurnMetrics {
     // The sound is the reply's first audio, not a filler line: a filler would hide the wait the gate is about.
     const toSound = between(clock.lastWordAt, clock.firstSpeak)
     if (toSound !== undefined) metrics.endOfSpeechToSoundMs = toSound
+    // No audio: the wait up to the interruption, failure or end is the least the student waited. Without it the slowest
+    // turns would be missing from the median.
+    const noSound = clock.firstSpeak === null ? between(clock.lastWordAt, clock.endedAt) : undefined
+    if (noSound !== undefined) metrics.noSoundAfterMs = noSound
+    if (clock.echoShare !== null && Number.isFinite(clock.echoShare)) metrics.echoShare = Math.min(1, Math.max(0, clock.echoShare))
+    if (clock.recognizer) metrics.recognizer = clock.recognizer
   }
   if (clock.interruptTrigger) {
     metrics.interruptTrigger = {
