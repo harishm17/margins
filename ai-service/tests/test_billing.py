@@ -266,8 +266,8 @@ async def test_nothing_under_app_opens_an_unbilled_scope():
 class InFlight(LLMProvider):
     """Holds each call open for a moment, reports the usage it was given, and counts the reservations it saw while open."""
 
-    def __init__(self, db, usage=None, error=None):
-        self.db, self.usage, self.error = db, usage, error
+    def __init__(self, db, usage=None, error=None, hold=0.15):
+        self.db, self.usage, self.error, self.hold = db, usage, error, hold
         self.started = 0
         self.open = self.most_open = 0
         self.reserved_while_open = []
@@ -276,7 +276,7 @@ class InFlight(LLMProvider):
         self.started += 1
         self.open += 1
         self.most_open = max(self.most_open, self.open)
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(self.hold)
         self.open -= 1
         self.reserved_while_open.append(await self.db.fetchval(
             "SELECT COALESCE(SUM(amount_usd), 0)::float8 FROM llm_reservations WHERE expires_at > (NOW() AT TIME ZONE 'UTC')"))
@@ -304,13 +304,14 @@ async def test_jobs_started_together_on_the_last_cent(db, monkeypatch, first_cal
     # the allowance spent while it was not.
     monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
     monkeypatch.setattr(settings, "LLM_HELD_RECHECK_SECONDS", 0.02)
-    # Shorter than a call: the reservation of a call still running is kept alive, not left to lapse.
-    monkeypatch.setattr(settings, "LLM_RESERVATION_TTL_SECONDS", 0.1)
+    # Shorter than a call (`hold` below): the reservation of a call still running is kept alive, not left to lapse.
+    # Renewed every TTL/3, so the margin is wide enough for a busy runner: 0.1 s lapsed on one stall in CI (PR 107).
+    monkeypatch.setattr(settings, "LLM_RESERVATION_TTL_SECONDS", 0.6)
     user_id = await seed_user(db)
     room = budget_module.estimate_call_cost_usd(None, 2, 16000) / 2  # less than one call's reservation
     await seed_usage(db, user_id, 1.0 - room)
     big = first_call == "spends the rest"
-    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10))  # costs more than the room left
+    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10), hold=1.0)  # costs more than the room left
     provider = BillingProvider(inner)
 
     async def call():
