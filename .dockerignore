@@ -1,0 +1,57 @@
+# Every image is built from the repository root (frontend/, ai-service/ and backup/ each hold a Dockerfile; see
+# docs/deployment/RAILWAY.md). Each Dockerfile copies only its own folder; this keeps the build context small and
+# keeps local files out of it.
+
+# Not part of any image
+.git
+.github
+.railway
+docs
+evals
+scripts
+test-results
+node_modules
+*.md
+
+# Secrets and local settings, wherever they are
+**/.env
+**/.env*.local
+**/.env.development
+**/.env.test
+
+# Dependencies, build output and caches
+**/node_modules
+**/.next
+**/out
+**/dist
+**/build
+**/coverage
+**/.nyc_output
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.venv
+**/venv
+**/.pytest_cache
+**/.coverage
+**/htmlcov
+**/.hypothesis
+**/*.log
+
+# Local test output
+frontend/playwright-report
+frontend/test-results
+.e2e
+
+# Editors and OS files
+**/.vscode
+**/.idea
+**/*.swp
+**/*.swo
+**/.DS_Store
+
+# Each service's own docs
+frontend/*.md
+frontend/docs
+ai-service/*.md
+ai-service/docs

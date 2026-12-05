@@ -211,7 +211,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t margins-frontend frontend
+      - run: docker build -f frontend/Dockerfile -t margins-frontend .
       - name: Image runs as a non-root user and serves the sign-in page
         run: |
           test "$(docker run --rm --entrypoint id margins-frontend -u)" != "0"
@@ -258,7 +258,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t margins-ai ai-service
+      - run: docker build -f ai-service/Dockerfile -t margins-ai .
       - name: Image runs as a non-root user
         run: |
           uid="$(docker run --rm --entrypoint id margins-ai -u)"
@@ -306,7 +306,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: shellcheck backup/backup.sh
-      - run: docker build -t margins-backup backup
+      - run: docker build -f backup/Dockerfile -t margins-backup .
       - name: pg_dump matches production's Postgres 18, rclone is there, the job runs as a non-root user
         run: |
           docker run --rm --entrypoint sh margins-backup -c \
