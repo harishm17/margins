@@ -477,7 +477,7 @@ async def _route_turn(
 ) -> RouteResult:
     try:
         with llm_slot(
-            "ask_route", turn=len(history), said=digest(question), names=set_digest(names),
+            "ask_route", turn=len(history), said=digest(question), earlier=_earlier(history), names=set_digest(names),
             reviewed=digest(reviewed.question) if reviewed else "",
         ):
             decision = await asyncio.wait_for(
@@ -991,6 +991,11 @@ def _fallback_events(route: RouteResult, usage: Dict[str, Any], retrieved: int) 
     ]
 
 
+def _earlier(history: Sequence[LLMMessage]) -> str:
+    """What was said before this turn, for the slot: the same words after another conversation are another call."""
+    return digest(*(f"{message.role}: {message.content}" for message in history))
+
+
 def asked_text(question: str, route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem] = None) -> str:
     """The user message of an answer: the student's words, then the turn's situation (lookup and logistics have one too)."""
     if route is None:
@@ -1042,7 +1047,7 @@ async def _judged_answer(
     for attempt in (1, 2):
         notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), files=source_digest(chunks), attempt=attempt):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=digest(asked), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
             events = [
                 event
                 async for event in translate_answer(
@@ -1132,7 +1137,7 @@ async def _stream_answer(
             async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
                 yield event
             return
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), files=source_digest(chunks), attempt=1):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=digest(asked), earlier=_earlier(history), files=source_digest(chunks), attempt=1):
             async for event in translate_answer(
                 provider.stream_cited_answer(**answer_request(asked, history, chunks)),
                 chunks,

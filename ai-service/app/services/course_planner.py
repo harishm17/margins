@@ -36,7 +36,7 @@ from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
 from app.services.file_order import FILE_ID, FILE_ORDER, MATERIALS_FILE_ORDER
-from app.services.llm.slot import llm_slot, set_digest
+from app.services.llm.slot import digest, llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -676,8 +676,13 @@ async def plan_sections(
     existing_context: str = "",
     existing_topic_keys: Sequence[str] = (),
     existing_unit_keys: Sequence[str] = (),
+    existing_identity: str = "",
 ) -> ValidPlan:
-    """Plan `sections`: one call, or one per group of files when the outline is too big."""
+    """Plan `sections`: one call, or one per group of files when the outline is too big.
+
+    `existing_identity` (see `existing_identity_of`) says which plan the sections are added to: it is part of the slot,
+    since the same new files placed into another existing plan are another answer."""
+    state = dict(exams=set_digest(exam_names), syllabus=bool(syllabus_text.strip()), existing=existing_identity)
     too_big = (
         len(sections) > settings.PLANNER_MAX_SECTIONS_PER_CALL
         or sum(section.tokens for section in sections) > settings.PLANNER_MAX_SOURCE_TOKENS_PER_CALL
@@ -687,7 +692,7 @@ async def plan_sections(
         plan = await _plan_call(
             plan_messages(course_name, sections, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context),
-            course=course_name, files=set_digest(s.file_id or s.filename for s in sections), mode="add" if existing_context else "full",
+            course=course_name, files=set_digest(s.file_id or s.filename for s in sections), mode="add" if existing_context else "full", **state,
         )
         valid = validate_plan(plan, sections, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
         logger.info("Course plan: %s sections, %s units, %s topics, %s", len(sections),
@@ -710,7 +715,7 @@ async def plan_sections(
             plan_messages(course_name, group, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context,
                           **({"part": (number, len(groups))} if prompts_v2("ingest") else {})),
-            course=course_name, files=set_digest(s.file_id or s.filename for s in group), mode="add" if existing_context else "full",
+            course=course_name, files=set_digest(s.file_id or s.filename for s in group), mode="add" if existing_context else "full", **state,
             part=number, parts=len(groups),
         )
         valid = validate_plan(plan, group, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
@@ -802,6 +807,16 @@ def _spans_text(sources: Sequence[Dict[str, Any]]) -> str:
         ends = [r["page_end"] for r in rows if r["page_end"] is not None]
         parts.append(f"{filename} pp. {min(starts)}-{max(ends)}" if starts and ends else filename)
     return "; ".join(parts)
+
+
+def existing_identity_of(topics: Sequence[ExistingTopic], units: Sequence[ExistingUnit]) -> str:
+    """The identity of the plan being added to: its units and topics by title and position (not their ids, and not
+    where each is taught from, which follows the text extraction)."""
+    parts = [f"U|{unit.order_index}|{unit.week_label or ''}|{unit.title}" for unit in units]
+    for topic in topics:
+        unit = next((u.title for u in units if u.id == topic.unit_id), "")
+        parts.append(f"T|{topic.order_index}|{unit}|{topic.name}|{'; '.join(topic.objectives[:3])}")
+    return digest(*parts)
 
 
 def existing_context_text(topics: Sequence[ExistingTopic], units: Sequence[ExistingUnit]) -> str:
@@ -971,6 +986,7 @@ async def plan_course(project_id: str) -> PlanJob:
         existing_context=existing_context_text(topics, context_units),
         existing_topic_keys=[t.key for t in topics],
         existing_unit_keys=[u.key for u in context_units],
+        existing_identity=existing_identity_of(topics, context_units),
     )
     return PlanJob(project_id, "incremental", plan, new_sections, topics, context_units, inputs)
 

@@ -39,7 +39,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import DrillQuestionSet, DrillQuestionSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import digest, llm_slot
+from app.services.llm.slot import digest, llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +212,7 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
     try:
         with llm_slot(
             "voice_turn", turn=len(payload.messages), said=digest(*_student_words(payload.messages)),
-            asked=digest(*_tool_results(payload.messages)), tools=len(payload.tools),
+            asked=digest(*_tool_results(payload.messages)), system=digest(payload.system), tools=len(payload.tools),
         ):
             async for event in provider.stream_turn(**turn_request(payload)):
                 if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
@@ -395,7 +395,10 @@ async def generate_concept_drill(
     messages, schema = drill_request(topic_label, payload.difficulty, payload.count, payload.notes, concepts)
 
     async with billed(payload.user_id, payload.project_id, "drill", payload.topic_id):
-        with llm_slot("voice_drill", topic=topic_label, difficulty=payload.difficulty, count=payload.count):
+        with llm_slot(
+            "voice_drill", topic=topic_label, difficulty=payload.difficulty, count=payload.count,
+            notes=digest(payload.notes), concepts=set_digest(concept["name"] for concept in concepts),
+        ):
             work = LLMFactory.get_provider().generate_structured(
                 messages,
                 schema,

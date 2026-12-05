@@ -199,13 +199,18 @@ def _copied(maps: Dict[str, List[Dict[str, Any]]], files: Sequence[Dict[str, Any
     return sorted(found)
 
 
+def _topics_id(topics: Sequence[Dict[str, Any]]) -> str:
+    """The topics the exam is mapped onto, by name and objectives (not ids): they are in the prompt."""
+    return set_digest(f'{t["name"]}|{"; ".join(t.get("objectives") or [])}' for t in topics)
+
+
 async def classify_questions(
     topics: Sequence[Dict[str, Any]], files: Sequence[Dict[str, Any]]
 ) -> Dict[str, List[Dict[str, Any]]]:
     """One model call (two if a summary copies the exam): the question maps per exam file id.
     Summaries that still copy after the retry are blanked, so none is ever stored."""
     llm = LLMFactory.get_provider()
-    with llm_slot("exam_relevance", topics=set_digest(t["name"] for t in topics), files=set_digest(f["filename"] for f in files), attempt=1):
+    with llm_slot("exam_relevance", topics=_topics_id(topics), files=set_digest(f["filename"] for f in files), attempt=1):
         result = await llm.generate_structured(_messages(topics, files), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style")
     maps = build_maps(result, topics, files)
     copied = _copied(maps, files)
@@ -213,7 +218,7 @@ async def classify_questions(
         logger.info("Exam topic map: %d summary(ies) copy the exam, asking again", len(copied))
         labels = [maps[file_id][position]["label"] or f"#{position + 1}" for file_id, position in copied]
         try:
-            with llm_slot("exam_relevance", topics=set_digest(t["name"] for t in topics), files=set_digest(f["filename"] for f in files), attempt=2):
+            with llm_slot("exam_relevance", topics=_topics_id(topics), files=set_digest(f["filename"] for f in files), attempt=2):
                 retry = await llm.generate_structured(
                     _messages(topics, files, rejected=labels), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style"
                 )

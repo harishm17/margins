@@ -341,7 +341,10 @@ async def grade_recall(req: RecallGradeRequest) -> RecallGradeResult:
         logger.info("event=recall_abstained session=%s reason=unreadable", req.session_id)
         return _abstain(None, 0.0)
     schema = RecallGradeResultSpokenV2 if req.spoken else RecallGradeResultV2
-    with llm_slot("recall_grading", prompt=digest(req.prompt), said=digest(req.answer), spoken=req.spoken, asked=len(req.asked)):
+    with llm_slot(
+        "recall_grading", prompt=digest(req.prompt), said=digest(req.answer), spoken=req.spoken,
+        claims=digest(*(claim.text for claim in req.claims)), asked=digest(*(f"{a.claim_id}|{a.question}" for a in req.asked)),
+    ):
         out = await LLMFactory.get_provider().generate_structured(
             build_messages(req), schema, max_tokens=output_cap("recall_grader"), purpose="recall_grading"
         )
