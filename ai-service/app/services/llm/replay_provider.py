@@ -16,8 +16,12 @@ with the new request's values on replay, so an answer that names a topic id name
   recording in both modes. Retrieval breaks score ties by random chunk ids, so the same excerpts can
   come back in a different order from run to run; the content is the same, so is the answer.
 - With LLM_REPLAY_MISS=error, a request with no exact recording replays the nearest recording of the
-  same call (same method, purpose and schema) when they share at least half their word triples, and
-  otherwise fails with LLMReplayMissError. With LLM_REPLAY_MISS=record, it calls the real model and
+  same call (same method, purpose and schema) with the same data when they share at least half their
+  word triples, and otherwise fails with LLMReplayMissError. The data is everything but the
+  instructions: the messages other than the system prompt (the conversation, the question, the
+  excerpts, the tools) and the tagged blocks inside the system prompt (`<notes>...</notes>`). A near
+  match stands in for a reworded prompt, never for another student's answer or another question: one
+  that did made the coach read out a question that was not on the board (WF10, 2026-12-03). With LLM_REPLAY_MISS=record, it calls the real model and
   stores the answer.
 - Replayed calls report the recorded token usage, so the allowance and the cost ledger behave as they
   did when recorded.
@@ -132,6 +136,25 @@ def _content(text: str) -> Tuple[str, ...]:
     return tuple(sorted(_EXCERPT_NUMBER.sub("index", text).replace("\\n", "\n").splitlines()))
 
 
+_TAGGED = re.compile(r"<([a-z_]+)(?: [^>]*)?>(.*?)</\1>", re.DOTALL)
+
+
+def _data(text: str) -> str:
+    """What a normalised request is about, without its instructions (see the module docstring)."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return text
+    system = [str(body.get("system") or "")]
+    rest = {key: value for key, value in body.items() if key != "system"}
+    if isinstance(body.get("messages"), list):
+        messages = body["messages"]
+        system += [str(m.get("content")) for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+        rest["messages"] = [m for m in messages if not (isinstance(m, dict) and m.get("role") == "system")]
+    rest["system_data"] = sorted(_TAGGED.findall("\n".join(system)))
+    return json.dumps(rest, sort_keys=True, ensure_ascii=False)
+
+
 def _shingles(text: str) -> set:
     words = re.findall(r"\w+|[^\w\s]", text.lower())
     return {" ".join(words[i : i + 3]) for i in range(max(len(words) - 2, 1))}
@@ -161,6 +184,7 @@ class _Entry:
         self.data = data
         self._shingles: Optional[set] = None
         self._content: Optional[Tuple[str, ...]] = None
+        self._data: Optional[str] = None
 
     @property
     def group(self) -> Tuple[str, str, str]:
@@ -177,6 +201,12 @@ class _Entry:
         if self._content is None:
             self._content = _content(self.data["request"])
         return self._content
+
+    @property
+    def request_data(self) -> str:
+        if self._data is None:
+            self._data = _data(self.data["request"])
+        return self._data
 
 
 class ReplayProvider(LLMProvider):
@@ -222,10 +252,11 @@ class ReplayProvider(LLMProvider):
     # -- lookup and storage -------------------------------------------------------------------
 
     def _nearest(self, request: _Request) -> Tuple[Optional[_Entry], float]:
-        wanted = _shingles(request.text)
+        """The closest recording of the same call with the same data, and how close it is."""
+        wanted, data = _shingles(request.text), _data(request.text)
         best, best_score = None, 0.0
         for entry in self._entries.values():
-            if entry.group != request.group:
+            if entry.group != request.group or entry.request_data != data:
                 continue
             union = len(wanted | entry.shingles)
             score = len(wanted & entry.shingles) / union if union else 0.0
@@ -258,7 +289,9 @@ class ReplayProvider(LLMProvider):
         if near is not None and score >= NEAR_MATCH_MIN:
             logger.info("replay near match %s key=%s score=%.2f -> %s", request.describe(), request.key[:12], score, near.path.name)
             return near, near.data["response"]
-        detail = f"; nearest shares {score:.2f}" if near is not None else ""
+        detail = f"; nearest with the same data shares {score:.2f}" if near is not None else "; every recording of it has other data"
+        if not any(entry.group == request.group for entry in self._entries.values()):
+            detail = ""
         raise LLMReplayMissError(f"No recording for {request.describe()} (key {request.key[:12]}{detail})")
 
     def _store(self, request: _Request, answer: Dict[str, Any]) -> None:

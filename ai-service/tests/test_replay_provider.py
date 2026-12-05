@@ -150,11 +150,20 @@ class TestStructured:
         assert raised.value.code == "LLM_REPLAY_MISS"
         assert raised.value.retryable is False
 
-    async def test_a_slightly_changed_prompt_replays_the_nearest_recording(self, tmp_path):
+    @pytest.mark.parametrize("change, replays", [("instructions", True), ("data", False)])
+    async def test_a_near_match_replays_only_when_the_data_is_the_same(self, tmp_path, change, replays):
+        """WF10 (2026-12-03): a changed voice prompt near-matched a recording about another question, and the coach read
+        out a question that was not on the board. A near match stands in for a reworded prompt, never for other data."""
         await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-        changed = _messages(NEW_A, NEW_B, extra="The student opened the reader. ")
-        replayed = await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
-        assert replayed.topic_id == NEW_A
+        changed = _messages(NEW_A, NEW_B, extra="The student opened the reader. " if change == "data" else "")
+        if change == "instructions":
+            changed[0] = LLMMessage(role="system", content="You link ideas to topics, closest first.")
+        if replays:
+            replayed = await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
+            assert replayed.topic_id == NEW_A
+        else:
+            with pytest.raises(LLMReplayMissError, match="other data"):
+                await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
 
 class TestStreams:
     async def test_a_cited_answer_replays_its_events_with_the_new_excerpt_refs(self, tmp_path):
