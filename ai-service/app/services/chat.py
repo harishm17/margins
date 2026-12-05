@@ -706,6 +706,8 @@ async def retrieve(
             key = str(chunk["id"])
             scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
             chunks.setdefault(key, chunk)
+    # A tie keeps the order the chunks were first met in (the question's own list before the follow-up's), which is the
+    # intended preference and is stable because each list is already in a fixed order (search.py breaks its ties by course place).
     return [chunks[key] for key in sorted(chunks, key=lambda key: -scores[key])][: settings.CHAT_TOP_K]
 
 
