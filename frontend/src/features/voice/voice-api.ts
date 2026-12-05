@@ -112,12 +112,57 @@ export type TurnMetrics = {
   toolLatencyMs?: number
   /** 1 when the student cut this turn off. */
   interrupts?: number
+  /** Voiced turns only: the quiet after the last words before the turn was sent. */
+  endpointWaitMs?: number
+  /** Voiced turns only: from the last recognised word to the first reply audio (a filler line does not count). Missing when no reply audio played. */
+  endOfSpeechToSoundMs?: number
+  /** Voiced turns only: the student kept talking after the turn was sent, before the coach's first sound. */
+  cutOff?: boolean
+  /** The recognised words that made a barge-in (at most 80 characters) and the share of them (0 to 1) found in what the coach had voiced. Missing for the button. */
+  interruptTrigger?: { words: string; overlap: number }
+  /** Voiced turns only: what heard the answer. */
+  recognizer?: 'cloud' | 'device' | 'browser'
+  /** Voiced turns only: the first word of the answer came while the coach's sound was playing. */
+  startedDuringSound?: boolean
+  /** Voiced turns only: the first word came this long after the coach's sound ended (missing when it came during the sound or there was none). */
+  msSinceSound?: number
+  /** Answers that began during the coach's sound or within the echo grace after it: their first 80 characters, for judging by ear. */
+  startText?: string
+  /** The same answers: the share (0 to 1) of their words that the coach's last voiced text contains. */
+  startOverlap?: number
+  /** Voiced turns with no reply audio: the wait from the last word to the interruption, failure or end. The sound would have come no sooner. */
+  noSoundAfterMs?: number
+}
+
+/**
+ * One field at a time: a bad value drops that field, never the whole entry (the route is strict and refuses all of it).
+ * Numbers must be finite and not negative; the trigger and the enums must have the shape the route accepts.
+ */
+export function cleanMetrics(entry: TurnMetrics): Record<string, unknown> {
+  const clean: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(entry)) {
+    if (key === 'interruptTrigger') {
+      const trigger = value as Partial<NonNullable<TurnMetrics['interruptTrigger']>> | null | undefined
+      if (trigger && typeof trigger.words === 'string' && typeof trigger.overlap === 'number' && Number.isFinite(trigger.overlap)) {
+        clean.interruptTrigger = { words: trigger.words.slice(0, 80), overlap: Math.min(1, Math.max(0, trigger.overlap)) }
+      }
+    } else if (key === 'recognizer') {
+      if (value === 'cloud' || value === 'device' || value === 'browser') clean.recognizer = value
+    } else if (key === 'startText') {
+      if (typeof value === 'string') clean.startText = value.slice(0, 80)
+    } else if (key === 'startOverlap') {
+      if (typeof value === 'number' && Number.isFinite(value)) clean.startOverlap = Math.min(1, Math.max(0, value))
+    } else if (key === 'cutOff' || key === 'startedDuringSound') {
+      if (typeof value === 'boolean') clean[key] = value
+    } else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      clean[key] = value
+    }
+  }
+  return clean
 }
 
 export function postVoiceMetrics(sessionId: string, entry: TurnMetrics): void {
-  const clean = Object.fromEntries(
-    Object.entries(entry).filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
-  )
+  const clean = cleanMetrics(entry)
   if (Object.keys(clean).length === 0) return
   void fetch('/api/voice/metrics', {
     method: 'POST',
