@@ -191,11 +191,15 @@ class FakeModel:
 
     def __init__(self, order: Optional[List[int]] = None):
         self.plan_calls: List[List[str]] = []
+        self.slots: List[Dict] = []
+        self.texts: List[str] = []
         self.order_calls = 0
         self.order = order
 
     async def plan(self, messages, **slot):
         text = messages[-1].content
+        self.slots.append(slot)
+        self.texts.append(text)
         ids = [line.split(" | ")[0] for line in text.splitlines() if line.startswith("S") and " | " in line]
         self.plan_calls.append(ids)
         # Every group reuses the keys t1, t2...: the planner has to keep them apart.
@@ -214,6 +218,16 @@ def fake_model(monkeypatch):
 
     monkeypatch.setattr(planner, "order_units", reorder)
     return model
+
+
+class TestPlanSlot:
+    async def test_the_same_files_arriving_in_another_order_are_the_same_call(self, fake_model):
+        """The outline is numbered in upload order, so its text changes with the order files arrive in; the call's
+        slot (what replay finds a recording by) does not."""
+        await planner.plan_sections("C", outline({"a": 2, "b": 2}))
+        await planner.plan_sections("C", outline({"b": 2, "a": 2}))
+        assert fake_model.texts[0] != fake_model.texts[1]
+        assert fake_model.slots[0] == fake_model.slots[1] and fake_model.slots[0]["files"]
 
 
 class TestLargeOutline:
