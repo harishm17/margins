@@ -80,6 +80,12 @@ export class Checks {
     return error === undefined
   }
 
+  /** Records a check that could not look, without running it: a step before it found nothing to check (NotExercised). */
+  skipped(id: string, what: string, why: string): void {
+    if (!id.startsWith(`${this.workflow}.`)) throw new Error(`check ${id} does not belong to ${this.workflow}`)
+    this.results.push({ id, what, outcome: 'not-exercised', error: why })
+  }
+
   /** Checks that fail the workflow: new failures, and listed failures that now pass. */
   problems(): CheckResult[] {
     return this.results.filter(

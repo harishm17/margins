@@ -82,3 +82,13 @@ describe('checks the model gave nothing to look at', () => {
     assert.deepEqual(unlisted.problems().map((r) => [r.id, r.outcome]), [['WF9.cites', 'not-exercised']])
   })
 })
+
+describe('a check skipped because an earlier step found nothing', () => {
+  it('is recorded as not exercised with the reason, and counts against the allow-list like a thrown one', () => {
+    const checks = new Checks('WF9', {}, {})
+    checks.skipped('WF9.flow', 'a flow', 'no step with options')
+    assert.deepEqual(checks.counts()['not-exercised'], 1)
+    assert.deepEqual(checks.problems().map((r) => r.id), ['WF9.flow'])
+    assert.throws(() => checks.skipped('WF8.other', 'x', 'y'), /does not belong/)
+  })
+})
