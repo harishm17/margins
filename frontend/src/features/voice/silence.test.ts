@@ -5,6 +5,7 @@ import {
   createUtteranceCollector,
   idleAction,
   continuesAnswer,
+  classifyHeard,
   isEcho,
   isInterruption,
   overlapShare,
@@ -269,6 +270,18 @@ describe('what the coach has voiced', () => {
 
   it('does not take the coach saying the same thing in other word forms for a person (the probe: nodes store values)', () => {
     assert.equal(isInterruption('nodes store values', 'Each node stores a value and a pointer to the next node.'), false)
+  })
+
+  it('never lets the coach hand itself up: its own sentences heard back are echo, and a real "wait" still interrupts (the bug: a phrase skipped the echo check)', () => {
+    const state = { echoWindow: true, coachActive: true }
+    const cases: [string, string][] = [
+      ['Sorry, I meant the left child.', 'Sorry, I meant the left child, not the right one.'],
+      ['No, no, the hash is computed first.', 'No, no, the hash is computed first, then the bucket is chosen.'],
+      ['wait', 'Wait until the loop finishes before reading the result.'],
+    ]
+    for (const [heard, coachSaid] of cases) assert.equal(classifyHeard(heard, coachSaid, state), 'echo', heard)
+    assert.equal(classifyHeard('wait', 'Each level is one step further from the start.', state), 'interruption')
+    assert.equal(classifyHeard('wait', 'Each level is one step further.', { echoWindow: true, coachActive: false }), 'other')
   })
 
   it('counts distinct new words: one new word said twice is still one', () => {

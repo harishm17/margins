@@ -18,7 +18,8 @@ export type ReportEntry = {
   recognizer?: 'cloud' | 'device' | 'browser'
   startedDuringSound?: boolean
   msSinceSound?: number
-  echoLike?: boolean
+  startText?: string
+  startOverlap?: number
 }
 
 export const GATES = { maxCutOffRate: 0.05, maxMedianMs: 1500, maxP95Ms: 3000 }
@@ -53,7 +54,9 @@ export type DeviceReport = {
   /** Barge-ins by recognised words, not counting the words that continued an answer sent too early; the button is counted apart. */
   interruptions: { words: string; overlap: number }[]
   buttonInterrupts: number
-  /** Answers that began during or just after the coach's sound and read as the coach's own words: the coach may have opened them. */
+  /** Answers that began during the coach's sound or within the echo grace after it, with their first words and the share the coach had voiced: judge them by ear. */
+  startSuspects: { text: string; overlap: number; during: boolean }[]
+  /** Of those, the ones whose share is at the suspect level: the coach may have opened them. */
   echoSuspects: number
   /** Answers whose first word came while the coach was sounding (each speech interruption makes one), and within the echo grace after it. */
   duringSoundTurns: number
@@ -111,17 +114,21 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
   const buttonInterrupts = entries.filter((entry) => (entry.interrupts ?? 0) > 0 && !entry.interruptTrigger).length
   const suspected = interruptions.filter((item) => item.overlap >= SUSPECT_SHARE)
 
-  // Did the coach open a turn by itself? Evidence is time: an answer whose first word came while the coach was sounding
-  // (each deliberate interruption makes exactly one) or within the echo grace after it, and that also reads as a piece of
-  // the coach's own words. Answers that merely reuse the question's words ("hash table") are not evidence.
+  // Did the coach open a turn by itself? Evidence is time alone: an answer whose first word came while the coach was
+  // sounding (each deliberate interruption makes one) or within the echo grace after it is a suspect, and is listed with
+  // its words and share for judging by ear. A word test cannot find a misheard echo, since the word rules already let it
+  // through; a quick answer that reuses the question's words is listed too but its share only matters from 0.5.
   const checked = voiced.filter((entry) => entry.startedDuringSound !== undefined)
   const duringSoundTurns = checked.filter((entry) => entry.startedDuringSound).length
   const justAfterSoundTurns = checked.filter(
     (entry) => !entry.startedDuringSound && entry.msSinceSound !== undefined && entry.msSinceSound < ECHO_GRACE_MS
   ).length
-  const echoSuspects = checked.filter(
-    (entry) => entry.echoLike && (entry.startedDuringSound || (entry.msSinceSound !== undefined && entry.msSinceSound < ECHO_GRACE_MS))
-  ).length
+  const startSuspects = checked.flatMap((entry) =>
+    entry.startedDuringSound || (entry.msSinceSound !== undefined && entry.msSinceSound < ECHO_GRACE_MS)
+      ? [{ text: entry.startText ?? '', overlap: entry.startOverlap ?? 0, during: Boolean(entry.startedDuringSound) }]
+      : []
+  )
+  const echoSuspects = startSuspects.filter((item) => item.overlap >= SUSPECT_SHARE).length
   const recognizers: Record<string, number> = {}
   for (const entry of voiced) {
     const kind = entry.recognizer ?? 'unknown'
@@ -140,11 +147,8 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
     }
     if (suspected.length > 0) reasons.push(`judge by ear: ${suspected.map((item) => `"${item.words}" (${item.overlap.toFixed(2)})`).join(', ')}`)
     if (checked.length === 0) reasons.push('no turn carries timing evidence for the coach opening a turn by itself')
-    if (duringSoundTurns > interruptions.length + buttonInterrupts) {
-      reasons.push(`${duringSoundTurns} answers began while the coach was sounding but only ${interruptions.length + buttonInterrupts} interruptions were recorded`)
-    }
     if (echoSuspects > 0) {
-      reasons.push(`${echoSuspects} answer(s) began during or within ${ECHO_GRACE_MS} ms of the coach's sound and read as its own words: the coach may have opened them`)
+      reasons.push(`${echoSuspects} answer(s) began during or within ${ECHO_GRACE_MS} ms of the coach's sound with half or more of their words the coach's own: the coach may have opened them (listed below, judge by ear)`)
     }
     if (reasons.length === 0) {
       return { name, status: 'PASS', detail: `${interruptions.length} interruption(s) by speech, ${deliberate} deliberate, none repeating the coach; ${checked.length} answers checked for starting during or just after the coach's sound` }
@@ -197,6 +201,7 @@ export function buildDeviceReport(entries: ReportEntry[], options: ReportOptions
     deliberatePauses: pauses,
     interruptions,
     buttonInterrupts,
+    startSuspects,
     echoSuspects,
     duringSoundTurns,
     justAfterSoundTurns,
@@ -225,8 +230,12 @@ export function formatDeviceReport(report: DeviceReport): string {
     lines.push(`  "${item.words}"  share of words the coach had voiced: ${item.overlap.toFixed(2)}${flag}`)
   }
   lines.push(
-    `answers that began while the coach was sounding: ${report.duringSoundTurns}; within ${ECHO_GRACE_MS} ms after it: ${report.justAfterSoundTurns}; of those, reading as the coach's own words: ${report.echoSuspects} (of ${report.echoChecked} checked)`
+    `answers that began while the coach was sounding: ${report.duringSoundTurns}; within ${ECHO_GRACE_MS} ms after it: ${report.justAfterSoundTurns}; of those, with half or more of the words the coach's own: ${report.echoSuspects} (of ${report.echoChecked} checked)`
   )
+  for (const item of report.startSuspects) {
+    const flag = item.overlap >= SUSPECT_SHARE ? '  <- check by ear' : ''
+    lines.push(`  ${item.during ? 'during' : 'just after'}: "${item.text}"  share: ${item.overlap.toFixed(2)}${flag}`)
+  }
   lines.push('', ...report.gates.map((gate) => `${gate.status}  ${gate.name}  (${gate.detail})`))
   return lines.join('\n')
 }

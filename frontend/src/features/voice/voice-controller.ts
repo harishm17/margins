@@ -30,9 +30,7 @@ import {
   idleAction,
   continuesAnswer,
   ECHO_GRACE_MS,
-  isEcho,
-  isInterruption,
-  leadsWithInterruptionPhrase,
+  classifyHeard,
   overlapShare,
   type SpeechResult,
   type UtteranceCollector,
@@ -231,6 +229,10 @@ type Ctx = {
   answerStart: TurnClock['answerStart']
   /** When the coach's sound last started (Date.now); with `speechEndedAt` it says when the coach was sounding. */
   speechStartedAt: number
+  /** The coach was asked to speak but no audio has started yet: not yet sounding. */
+  soundPending: boolean
+  /** When the words now waiting were first heard (Date.now), taken before the barge-in decision; 0 when none. */
+  firstHeardAt: number
   /** Cloud providers whose stream refused this session; a refusal means the next one is tried before the browser's. */
   refusedProviders: string[]
   retryCloud: boolean
@@ -311,6 +313,8 @@ function freshCtx(generation: number): Ctx {
     lastRecognizer: undefined,
     answerStart: null,
     speechStartedAt: 0,
+    soundPending: false,
+    firstHeardAt: 0,
     refusedProviders: [],
     retryCloud: false,
     suspended: false,
@@ -391,6 +395,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.wantListening = false
     ctx.suspended = false
     collector.reset()
+    ctx.firstHeardAt = 0
     ctx.lastResults = []
     ctx.runPrefix = []
   }
@@ -478,6 +483,7 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.runPrefix = carry ? [{ transcript: carry, isFinal: true }] : []
     ctx.lastResults = ctx.runPrefix
     collector.reset()
+    ctx.firstHeardAt = 0
     if (carry) collector.update(ctx.runPrefix)
     // iOS hears nothing while the coach speaks, so a recognizer made now would be deaf: wait for the voice to finish.
     // The cloud recognizer listens through the page's own capture, which keeps hearing.
@@ -516,7 +522,9 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
   const pendingWords = () => {
     const words = collector.peek(ctx.lastResults)
     // What did not count as an interruption while the coach was talking (a nod, an echo) was not the start of an answer.
-    return (ctx.speakingNow || ctx.turnActive) && !isInterruption(words, coachVoiced()) ? '' : words
+    const coachActive = ctx.speakingNow || ctx.turnActive
+    const echoWindow = ctx.speakingNow || Date.now() - ctx.speechEndedAt < ECHO_GRACE_MS
+    return coachActive && classifyHeard(words, coachVoiced(), { echoWindow, coachActive }) !== 'interruption' ? '' : words
   }
 
   /** iOS: let go of the recognizer when the coach starts to speak (abort before, new one after). */
@@ -705,13 +713,22 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
 
   /**
    * How an answer began against the coach's sound, the evidence for whether the coach opened the turn by itself: the
-   * first word came while the coach was sounding, or this long after its sound ended; and whether the answer reads as a
-   * piece of what the coach had voiced, in order.
+   * first word came while the coach was sounding, or this long after its sound ended. Timing alone marks a suspect: an
+   * answer that began during the sound or within the echo grace after it keeps its first words and their overlap with the
+   * coach's last voiced text, for the report to list for judging by ear (a misheard echo passes every word test).
    */
   function describeAnswerStart(answer: string, firstWordAt: number): NonNullable<TurnClock['answerStart']> {
-    const during = ctx.speechStartedAt > 0 && firstWordAt >= ctx.speechStartedAt && (ctx.speakingNow || firstWordAt <= ctx.speechEndedAt)
+    const sounding = !ctx.soundPending && ctx.speakingNow
+    const during = ctx.speechStartedAt > 0 && firstWordAt >= ctx.speechStartedAt && (sounding || firstWordAt <= ctx.speechEndedAt)
     const after = !during && ctx.speechEndedAt > 0 && firstWordAt > ctx.speechEndedAt ? Math.round(firstWordAt - ctx.speechEndedAt) : null
-    return { duringSound: during, msSinceSound: after, echoLike: isEcho(answer, coachVoiced()) }
+    const start: NonNullable<TurnClock['answerStart']> = { duringSound: during, msSinceSound: after }
+    if (during || (after !== null && after < ECHO_GRACE_MS)) {
+      // The coach's last reply: what is voiced now, or the one before it when this turn's reply has not begun.
+      const last = currentVoiced().trim() ? currentVoiced() : ctx.previousVoiced
+      start.text = answer.slice(0, TRIGGER_WORDS_MAX)
+      start.overlap = overlapShare(answer, last)
+    }
+    return start
   }
 
   /**
@@ -743,24 +760,34 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
     ctx.networkErrors = 0
 
     const echoWindow = ctx.speakingNow || Date.now() - ctx.speechEndedAt < ECHO_GRACE_MS
-    // A hand-up phrase ("stop", "hold on") stops the coach even when the coach said the same words: no echo skip for it.
-    const handUp = (ctx.turnActive || ctx.speakingNow) && leadsWithInterruptionPhrase(heard)
-    if (echoWindow && !handUp && isEcho(heard, coachVoiced())) {
+    // When these words were first heard: taken before any decision, since a barge-in stops the sound and the collector
+    // would otherwise start its clock after that.
+    if (ctx.firstHeardAt === 0) ctx.firstHeardAt = Date.now()
+    const voiced = coachVoiced()
+    const coachActive = ctx.turnActive || ctx.speakingNow
+    // The echo check comes first, always: the coach's own "Sorry, I meant..." or "Wait until..." heard back is not a hand-up.
+    const kind = classifyHeard(heard, voiced, { echoWindow, coachActive })
+    if (kind === 'echo') {
       collector.skip(all)
+      ctx.firstHeardAt = 0
       return
     }
     noteLateWords(heard)
-    if (ctx.turnActive || ctx.speakingNow) {
-      // The one barge-in rule (also reached by the cloud recognizer, which feeds this same function): two recognised
-      // words the coach did not voice, not a nod. Anything less is forgotten when final; an interim one waits, since it may grow.
-      const voiced = coachVoiced()
-      if (!isInterruption(heard, voiced)) {
-        if (all[all.length - 1]?.isFinal) collector.skip(all)
+    if (coachActive) {
+      // The one barge-in rule (also reached by the cloud recognizer, which feeds this same function): an interruption
+      // phrase, or two recognised words the coach did not voice, not a nod. Anything less is forgotten when final; an
+      // interim one waits, since it may grow.
+      if (kind !== 'interruption') {
+        if (all[all.length - 1]?.isFinal) {
+          collector.skip(all)
+          ctx.firstHeardAt = 0
+        }
         return
       }
       bargeIn(true, { words: heard.slice(0, TRIGGER_WORDS_MAX), overlap: overlapShare(heard, voiced) })
     }
-    collector.update(all)
+    collector.update(all, Date.now() - ctx.firstHeardAt)
+    ctx.firstHeardAt = 0
   }
 
   // ---- Speech output ---------------------------------------------------------------------
@@ -776,11 +803,20 @@ export function createVoiceController(deps: VoiceControllerDeps): VoiceControlle
         ctx.speakingNow = speaking
         if (speaking) suspendForSpeech()
         else resumeAfterSpeech()
-        if (speaking && !wasSpeaking) ctx.speechStartedAt = Date.now()
-        if (!speaking) ctx.speechEndedAt = Date.now()
+        // The sound starts at the speaker's first audio (onStart), not when a sentence is queued.
+        if (speaking && !wasSpeaking) ctx.soundPending = true
+        if (!speaking) {
+          // A speaking episode that never reached audio (cancelled first) made no sound: it ends nothing.
+          if (!ctx.soundPending) ctx.speechEndedAt = Date.now()
+          ctx.soundPending = false
+        }
         dispatch({ type: 'speaking', on: speaking })
       },
       onStart: (item) => {
+        if (ctx.soundPending) {
+          ctx.soundPending = false
+          ctx.speechStartedAt = Date.now()
+        }
         // The first audio of the reply, not a filler line or a sample.
         if (item.display !== undefined && ctx.timing.firstSpeak === null) ctx.timing.firstSpeak = performance.now()
       },

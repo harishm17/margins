@@ -9,7 +9,6 @@ const spoken = (ms: number, extra: Partial<ReportEntry> = {}): ReportEntry => ({
   recognizer: 'cloud',
   startedDuringSound: false,
   msSinceSound: 4000,
-  echoLike: false,
   ...extra,
 })
 const interruption = (words: string, overlap: number): ReportEntry => ({
@@ -20,7 +19,6 @@ const interruption = (words: string, overlap: number): ReportEntry => ({
   interruptTrigger: { words, overlap },
   recognizer: 'cloud',
   startedDuringSound: true,
-  echoLike: false,
 })
 const timings = (count: number) => Array.from({ length: count }, (_, i) => spoken(1000 + (i % 5) * 100))
 const gateStatuses = (report: { gates: { status: string }[] }) => report.gates.map((gate) => gate.status)
@@ -50,17 +48,21 @@ describe('buildDeviceReport', () => {
     assert.equal(buildDeviceReport([...base, interruption('wait no', 0), interruption('why is that', 0.25), interruption('one more thing', 0)], { deliberate: 3 }).gates[0].status, 'PASS')
   })
 
-  it('checks answers that began in or just after the coach sound and read as its words, not quick honest answers, and a session with no timing evidence', () => {
+  it('lists answers that began in or just after the coach sound by timing alone, and checks the ones that are mostly its words', () => {
     const pair = [interruption('wait no', 0), interruption('why is that', 0.25)]
-    const echoed = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, echoLike: true }), ...pair])
+    // A misheard echo passes every word rule, so only the time picks it: it began 300 ms after the coach's sound.
+    const echoed = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, startText: 'the hash maps keys', startOverlap: 0.8 }), ...pair])
     assert.equal(echoed.gates[0].status, 'CHECK')
     assert.equal(echoed.echoSuspects, 1)
-    // A quick answer that reuses the question's words is not evidence (the bug: "hash table" scored 1.0 against the question).
-    const quick = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, echoLike: false }), ...pair])
+    assert.match(formatDeviceReport(echoed), /just after: "the hash maps keys"  share: 0\.80  <- check by ear/)
+    // A quick answer that reuses a word or two of the question is listed, but a low share does not fail the gate.
+    const quick = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 300, startText: 'hash table', startOverlap: 0.2 }), ...pair])
     assert.equal(quick.gates[0].status, 'PASS')
-    // More answers began during the sound than interruptions were recorded: something other than a person began them.
-    const stray = buildDeviceReport([...timings(40), spoken(1200, { startedDuringSound: true }), ...pair])
-    assert.equal(stray.gates[0].status, 'CHECK')
+    assert.equal(quick.startSuspects.length, 3)
+    // An answer well after the grace is not a suspect, whatever it says.
+    const late = buildDeviceReport([...timings(40), spoken(1200, { msSinceSound: 2500, startText: 'the hash maps keys', startOverlap: 1 }), ...pair])
+    assert.equal(late.gates[0].status, 'PASS')
+    // A session with no timing evidence at all cannot pass.
     const strip = (entry: ReportEntry): ReportEntry => ({ ...entry, startedDuringSound: undefined })
     assert.match(buildDeviceReport([...timings(40).map(strip), ...pair.map(strip)]).gates[0].detail, /no turn carries timing evidence/)
   })
@@ -81,7 +83,7 @@ describe('buildDeviceReport', () => {
   })
 
   it('does not let turns with no reply audio drop out of the latency gates (the slowest turns are the ones with none)', () => {
-    const silent = (waited?: number): ReportEntry => ({ endpointWaitMs: 1200, cutOff: false, recognizer: 'cloud', startedDuringSound: false, echoLike: false, noSoundAfterMs: waited })
+    const silent = (waited?: number): ReportEntry => ({ endpointWaitMs: 1200, cutOff: false, recognizer: 'cloud', startedDuringSound: false, noSoundAfterMs: waited })
     const slowButMissing = buildDeviceReport([...timings(37), silent(6000), silent(7000), silent(8000)])
     // The timed turns are fast, but three turns waited at least 6 s: the 95th percentile cannot pass.
     assert.equal(slowButMissing.gates[3].status, 'FAIL')

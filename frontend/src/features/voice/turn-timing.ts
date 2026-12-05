@@ -26,7 +26,7 @@ export type TurnClock = {
   /** What heard the answer that opened this turn (undefined when it was typed). */
   recognizer?: 'cloud' | 'device' | 'browser'
   /** How the answer began against the coach's sound: the first word came while it sounded, or msSinceSound after it ended (null when it did not follow a sound), and whether the answer reads as a piece of what the coach had voiced. Null when typed. */
-  answerStart: { duringSound: boolean; msSinceSound: number | null; echoLike: boolean } | null
+  answerStart: { duringSound: boolean; msSinceSound: number | null; text?: string; overlap?: number } | null
   /** When the turn ended with no reply audio played (interrupted, failed, or a muted coach): a lower bound for the first sound. */
   endedAt: number | null
   firstEvent: number | null
@@ -120,7 +120,8 @@ export function buildMetrics(clock: TurnClock): TurnMetrics {
     if (clock.answerStart) {
       metrics.startedDuringSound = clock.answerStart.duringSound
       if (clock.answerStart.msSinceSound !== null) metrics.msSinceSound = Math.max(0, Math.round(clock.answerStart.msSinceSound))
-      metrics.echoLike = clock.answerStart.echoLike
+      if (clock.answerStart.text !== undefined) metrics.startText = clock.answerStart.text.slice(0, TRIGGER_WORDS_MAX)
+      if (clock.answerStart.overlap !== undefined) metrics.startOverlap = clock.answerStart.overlap
     }
     if (clock.recognizer) metrics.recognizer = clock.recognizer
   }

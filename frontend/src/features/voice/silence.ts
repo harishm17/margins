@@ -84,8 +84,8 @@ export type UtteranceCollectorOptions = {
 }
 
 export type UtteranceCollector = {
-  /** Feed the full result list of the current recognition run. */
-  update: (results: SpeechResult[]) => void
+  /** Feed the full result list of the current recognition run. `firstHeardAgoMs`: when the words were first heard, if the caller saw them before deciding to pass them on. */
+  update: (results: SpeechResult[], firstHeardAgoMs?: number) => void
   /** The text of `results` that has not been committed or skipped yet. */
   peek: (results: SpeechResult[]) => string
   /** Forget everything heard so far (echo of the coach, or the mic was paused). */
@@ -144,7 +144,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
   }
 
   return {
-    update(results) {
+    update(results, firstHeardAgoMs = 0) {
       lastLength = results.length
       pending = pendingOf(results)
       clearTimer()
@@ -163,7 +163,7 @@ export function createUtteranceCollector(options: UtteranceCollectorOptions): Ut
       // Compared as words: a final that only adds punctuation or changes case is not a later word.
       const sameWords = lastText !== '' && words(text).join(' ') === words(lastText).join(' ')
       if (!sameWords) {
-        if (lastText === '') firstWordAt = now()
+        if (lastText === '') firstWordAt = now() - Math.max(0, firstHeardAgoMs)
         lastText = text
         lastWordAt = now() - credit
       } else if (credit > 0) {
@@ -319,6 +319,18 @@ export function overlapShare(heard: string, voiced: string): number {
   const voicedSet = new Set(contentWords(voiced))
   const shared = heardWords.filter((word) => voicedSet.has(word)).length
   return Math.round((shared / heardWords.length) * 100) / 100
+}
+
+/**
+ * What to make of words the recognizer just heard. The echo check always comes first: while the coach sounds (or just
+ * after), its own "Sorry, I meant the left child" or "Wait until the loop finishes" coming back through the microphone
+ * must not hand-up the coach. The phrase list and the two-new-words rule apply only to text that is not an echo. The
+ * cost is a student repeating the coach word for word; the interrupt button covers that.
+ */
+export function classifyHeard(heard: string, voiced: string, state: { echoWindow: boolean; coachActive: boolean }): 'echo' | 'interruption' | 'other' {
+  if (state.echoWindow && isEcho(heard, voiced)) return 'echo'
+  if (state.coachActive && isInterruption(heard, voiced)) return 'interruption'
+  return 'other'
 }
 
 // ---- Idle --------------------------------------------------------------------------------

@@ -126,8 +126,10 @@ export type TurnMetrics = {
   startedDuringSound?: boolean
   /** Voiced turns only: the first word came this long after the coach's sound ended (missing when it came during the sound or there was none). */
   msSinceSound?: number
-  /** Voiced turns only: the answer reads as a piece of what the coach had voiced, in order. */
-  echoLike?: boolean
+  /** Answers that began during the coach's sound or within the echo grace after it: their first 80 characters, for judging by ear. */
+  startText?: string
+  /** The same answers: the share (0 to 1) of their words that the coach's last voiced text contains. */
+  startOverlap?: number
   /** Voiced turns with no reply audio: the wait from the last word to the interruption, failure or end. The sound would have come no sooner. */
   noSoundAfterMs?: number
 }
@@ -146,7 +148,11 @@ export function cleanMetrics(entry: TurnMetrics): Record<string, unknown> {
       }
     } else if (key === 'recognizer') {
       if (value === 'cloud' || value === 'device' || value === 'browser') clean.recognizer = value
-    } else if (key === 'cutOff' || key === 'startedDuringSound' || key === 'echoLike') {
+    } else if (key === 'startText') {
+      if (typeof value === 'string') clean.startText = value.slice(0, 80)
+    } else if (key === 'startOverlap') {
+      if (typeof value === 'number' && Number.isFinite(value)) clean.startOverlap = Math.min(1, Math.max(0, value))
+    } else if (key === 'cutOff' || key === 'startedDuringSound') {
       if (typeof value === 'boolean') clean[key] = value
     } else if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       clean[key] = value
