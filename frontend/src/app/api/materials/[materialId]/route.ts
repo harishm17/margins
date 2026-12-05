@@ -125,7 +125,11 @@ export async function DELETE(
     // The rules for everything that points at the file are in lib/materials/references.ts: the row and its queued file go
     // in one transaction (either both happen or neither; the AI service's reaper removes queued files and retries failures),
     // the student's notes on it stay, the claims taken from it go.
-    const queued = await prisma.$transaction((tx) => deleteMaterial(tx, material));
+    // ?onlyIfUploading=1 (a dismissed failed upload): the row goes only if it is still uploading, decided under the row's lock.
+    const queued = await prisma.$transaction((tx) =>
+      req.nextUrl.searchParams.get('onlyIfUploading') === '1' ? deleteMaterial(tx, material, { onlyIfUploading: true }) : deleteMaterial(tx, material)
+    );
+    if (queued === null) return NextResponse.json({ success: true, kept: true });
     await deleteQueuedFilesNow(queued);
 
     // Ideas left with no claim are looked for again in the topic's other files. The delete stands whatever happens here.

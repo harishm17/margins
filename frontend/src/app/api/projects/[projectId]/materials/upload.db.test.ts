@@ -157,3 +157,27 @@ test('a file removed while it uploads stays removed when its last bytes land', a
   assert.equal(await openStoredFile(path), null)
   assert.equal(await prisma.pendingFileDeletion.count({ where: { path } }), 0)
 })
+
+test('dismissing a failed upload (only if still uploading) never removes a file the server kept', async (t) => {
+  if (!available) return t.skip('no database')
+  const { deleteMaterial } = await import('@/lib/materials/references')
+  const dismiss = (id: string, gcsPath: string) =>
+    prisma.$transaction((tx) => deleteMaterial(tx, { id, projectId, gcsPath }, { onlyIfUploading: true }))
+  // The connection dropped after the last byte landed: the browser shows an error, the server holds a real file.
+  const kept = startUpload()
+  await until(async () => (await rowOf(kept.id)) !== null)
+  kept.finish()
+  assert.equal((await kept.response).status, 200)
+  const row = (await rowOf(kept.id))!
+  assert.equal(await dismiss(kept.id, row.gcsPath), null)
+  assert.equal((await rowOf(kept.id))?.validationStatus, 'pending')
+  assert.notEqual(await openStoredFile(row.gcsPath), null)
+  // A row still uploading goes, with its file queued.
+  const ghost = startUpload()
+  await until(async () => (await rowOf(ghost.id)) !== null)
+  const ghostPath = (await rowOf(ghost.id))!.gcsPath
+  assert.deepEqual(await dismiss(ghost.id, ghostPath), [ghostPath])
+  ghost.endShort()
+  await ghost.response
+  await prisma.pendingFileDeletion.deleteMany({ where: { path: ghostPath } })
+})

@@ -283,15 +283,12 @@ async def plan_settled_courses() -> int:
           AND NOT EXISTS (
                 SELECT 1 FROM processing_jobs j WHERE j.project_id = p.id AND j.job_type = 'extract_topics'
             )
-          -- Only a course something settled in lately: materials have no updated_at, so the latest change is a file
-          -- that arrived or was validated, or a job that ended, inside the window. Without this the first run after
-          -- a deploy would plan (and spend model calls on) every old course that never had a plan.
+          -- Only a course something settled in lately, so the first run after a deploy does not plan (and spend model
+          -- calls on) every old course that never had a plan. The files' last change is projects.files_changed_at, kept
+          -- by a trigger on materials: a file added, deleted (the one that blocked the plan, or a reaped upload) or given
+          -- another status all count, though a delete leaves no timestamp of its own and ends no job.
           AND (
-                EXISTS (
-                    SELECT 1 FROM materials m
-                    WHERE m.project_id = p.id
-                      AND GREATEST(m.uploaded_at, COALESCE(m.validated_at, m.uploaded_at)) > {UTC_NOW} - make_interval(secs => $1::float8)
-                )
+                p.files_changed_at > {UTC_NOW} - make_interval(secs => $1::float8)
                 OR EXISTS (
                     SELECT 1 FROM processing_jobs j
                     WHERE j.project_id = p.id AND j.completed_at > {UTC_NOW} - make_interval(secs => $1::float8)

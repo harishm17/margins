@@ -747,16 +747,20 @@ export function MaterialsManager({
   }, [])
 
   /**
-   * Stops a file this browser is sending, or dismisses one that failed. The file is removed on the server as well, in both
-   * cases: its row was written when the upload began, its last bytes may already have landed, and a failure that cut the
-   * connection (a restart, a network drop) can leave the row behind. When the server has dropped it already (an upload
-   * whose request ends is removed there), the delete finds nothing, which is fine. A sent file is a real file: never removed here.
+   * Stops a file this browser is sending, or dismisses one that failed. The row is removed on the server as well: it was
+   * written when the upload began, and the last bytes may already have landed. Stopping removes it whatever it has become.
+   * Dismissing a failure removes it only while it is still an upload in progress, decided by the server under the row's
+   * lock: a connection that dropped after the server committed the file (a phone changing networks at 100%) leaves a real
+   * file, which stays. A row left uploading by a lost request is cleared by the reaper anyway. When the server has dropped
+   * the row already (an upload whose request ends is removed there), the delete finds nothing, which is fine. A sent file is
+   * a real file: never removed here.
    */
   function cancelUpload(upload: LocalUpload) {
     upload.abort?.abort()
     removeUpload(upload.key)
     if (upload.phase === 'sent' || !upload.materialId) return
-    void apiFetch(`/api/materials/${upload.materialId}`, { method: 'DELETE' })
+    const onlyIfUploading = upload.phase === 'error' ? '?onlyIfUploading=1' : ''
+    void apiFetch(`/api/materials/${upload.materialId}${onlyIfUploading}`, { method: 'DELETE' })
       .catch(() => undefined)
       .finally(() => router.refresh())
   }
@@ -832,10 +836,10 @@ export function MaterialsManager({
     const local = visibleUploads
       .filter((item) => item.phase !== 'error')
       .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
-    // A row still uploading is this browser's own upload (already in `local`), or a ghost of one that was lost (the reaper
-    // removes it soon): neither is a second copy of the file the student is choosing again.
-    const rows = shownRows.filter((row) => row.status !== 'uploading')
-    return [...rows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
+    // `shownRows` already leaves out the server row of an upload this browser is still showing (live, or failed and not yet
+    // dismissed), so that file is counted once. A finished upload's row is a file the course has, and a row another tab or
+    // device is uploading is a file it is about to have: both warn.
+    return [...shownRows.map((row) => ({ id: row.id, filename: row.filename, sizeBytes: row.sizeBytes })), ...local]
   }
 
   /**

@@ -49,6 +49,12 @@ describe('joinBrokenLists', () => {
     { name: 'a setext underline before the item', text: '1. One.\n2. Two\n===\n3. Three.' },
     { name: 'a block that ends right on the item', text: '1. One.\n2. Two.\n```text\ncode\n```\n3. Three.', expected: '1. One.\n2. Two.\n   ```text\n   code\n   ```\n3. Three.' },
     { name: 'a one-line maths block opens nothing', text: '1. One.\n2. Two $$x^2$$\nand more.\n3. Three.' },
+    { name: 'a one-line maths block with text after it opens nothing', text: '1. One.\n2. Two.\n$$a$$ so\nand more.\n3. Three.' },
+    {
+      name: 'a one-line maths block with a full stop after it does not hide a later broken list',
+      text: '$$x^2$$.\n\n1. One.\n2. Two.\n```text\ncode\n```\nIs it?\n3. Three.',
+      expected: '$$x^2$$.\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
+    },
     {
       name: 'a one-line maths block earlier does not hide a later broken list',
       text: '$$x^2$$\n\n1. One.\n2. Two.\n```text\ncode\n```\nIs it?\n3. Three.',
