@@ -149,7 +149,7 @@ export async function runPracticeTutor(
   userId: string,
   topic: OwnedTopic,
   body: PracticeTutorBody,
-  options: { timeZone: string; admit?: Admit },
+  options: { timeZone: string; admit?: Admit; /** Each sentence of the reply as the service releases it (it is the tutor's words, already leak-checked). */ onSentence?: (text: string) => void },
   deps: PracticeTutorDeps = defaultDeps
 ): Promise<PracticeTutorResult> {
   const practice = await currentPractice(topic)
@@ -235,7 +235,8 @@ export async function runPracticeTutor(
       firstWrong: wrongAt,
       context,
       ids: { userId, projectId: topic.projectId, sessionId: scopeKey },
-    })
+    }),
+    options.onSentence
   )
 
   // A worked example is a surrender only when it was delivered (spec 18.4, row 9). When the leak judge fell back to the

@@ -1,6 +1,7 @@
 import { logServerError } from '@/lib/ops/log'
 import { aiServiceHeaders } from '@/lib/ai-service/headers'
 import { callSignal } from '@/lib/ai-service/client-signal'
+import { createLineSplitter } from '@/lib/chat/events'
 import type { MissKind } from '@/lib/tutor/state'
 
 /** The body of POST /tutor/practice (ai-service PracticeTutorRequest). */
@@ -48,7 +49,8 @@ export class TutorUnavailableError extends Error {
   }
 }
 
-// A reply can take a second model call to clear the leak check, and a third to regenerate. Recall grading is one call.
+// A reply can take a second model call to clear the leak check, and a third to regenerate; a streamed reply is read to its end
+// inside this. Recall grading is one call.
 const TUTOR_TIMEOUT_MS = 60_000
 
 async function errorCode(response: Response): Promise<string | null> {
@@ -82,7 +84,81 @@ export async function postTutor<T>(path: string, request: unknown): Promise<T> {
   return (await response.json()) as T
 }
 
-export const requestPracticeTutor = (request: PracticeTutorRequest): Promise<PracticeTutorAnswer> => postTutor('/tutor/practice', request)
+/** One line of the service's practice stream (ai-service /tutor/practice/stream). */
+type PracticeStreamEvent =
+  | { type: 'sentence'; text: string }
+  | { type: 'done'; reply: PracticeTutorAnswer }
+  | { type: 'error'; code?: string }
+
+function parsePracticeEvent(line: string): PracticeStreamEvent | null {
+  try {
+    const event = JSON.parse(line) as { type?: unknown; text?: unknown; reply?: unknown; code?: unknown }
+    if (event.type === 'sentence' && typeof event.text === 'string') return { type: 'sentence', text: event.text }
+    if (event.type === 'done' && event.reply && typeof event.reply === 'object') return { type: 'done', reply: event.reply as PracticeTutorAnswer }
+    if (event.type === 'error') return { type: 'error', code: typeof event.code === 'string' ? event.code : undefined }
+  } catch {
+    // A line that is not an event is skipped, as in the chat stream.
+  }
+  return null
+}
+
+/**
+ * One practice tutor reply. Each sentence the service releases (it has passed every leak check, together with the sentences
+ * before it) goes to `onSentence` as it arrives; the answer is the final event, with the reply's fields. A failure before the
+ * first byte is an HTTP error and one after it an `error` event: both are a TutorUnavailableError, and a stream that ends
+ * without its final event is the same, so a half reply is never taken for a whole one.
+ */
+export async function requestPracticeTutor(request: PracticeTutorRequest, onSentence?: (text: string) => void): Promise<PracticeTutorAnswer> {
+  const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000'
+  let response: Response
+  try {
+    response = await fetch(`${aiServiceUrl}/tutor/practice/stream`, {
+      method: 'POST',
+      headers: aiServiceHeaders(),
+      body: JSON.stringify(request),
+      signal: callSignal(TUTOR_TIMEOUT_MS),
+    })
+  } catch (error) {
+    logServerError('Tutor request failed', error)
+    throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+  }
+  if (!response.ok || !response.body) {
+    const code = await errorCode(response)
+    logServerError('Tutor request returned an error', undefined, { status: response.status, code })
+    throw new TutorUnavailableError(code, response.status)
+  }
+  const reader = response.body.getReader()
+  const splitter = createLineSplitter()
+  const got: { answer: PracticeTutorAnswer | null } = { answer: null }
+  const handle = (lines: string[]) => {
+    for (const line of lines) {
+      const event = parsePracticeEvent(line)
+      if (!event) continue
+      if (event.type === 'sentence') onSentence?.(event.text)
+      else if (event.type === 'done') got.answer = event.reply
+      else {
+        logServerError('Tutor stream reported an error', undefined, { code: event.code ?? null })
+        throw new TutorUnavailableError(event.code ?? null, 503)
+      }
+    }
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      handle(splitter.push(value))
+    }
+    handle(splitter.flush())
+  } catch (error) {
+    if (error instanceof TutorUnavailableError) throw error
+    logServerError('Tutor stream broke', error)
+    throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+  if (!got.answer) throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+  return got.answer
+}
 
 /** The body of POST /tutor/reader (ai-service ReaderTutorRequest). */
 export type ReaderTutorRequest = {

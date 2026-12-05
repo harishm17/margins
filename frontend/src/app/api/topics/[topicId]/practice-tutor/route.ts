@@ -7,6 +7,8 @@
  *   service (20 a minute per user). Connect, Structure, the worked example and Show answer need one attempt on the step:
  *   without it the answer is 409 ATTEMPT_FIRST (spec 18.4). When the tutor cannot answer, the state is left as it was and
  *   the body says why (error.details.code). A miss comes back with what to read next (`help`).
+ *   A request that accepts application/x-ndjson gets the tutor's reply sentence by sentence once the first one is ready: `sentence`
+ *   events, then `done` with the JSON body above or `error` with its status and code. Before the first sentence it is the JSON answer.
  */
 
 import { logServerError } from '@/lib/ops/log'
@@ -19,7 +21,8 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { prisma } from '@/lib/db/prisma'
 import { TutorUnavailableError } from '@/lib/ai-service/tutor'
 import { studentTimeZone } from '@/lib/learning/student-time-zone'
-import { readPracticeTutorState, runPracticeTutor } from '@/lib/tutor/practice-tutor'
+import { readPracticeTutorState, runPracticeTutor, type PracticeTutorResult } from '@/lib/tutor/practice-tutor'
+import { streamAfterFirstSentence } from '@/lib/tutor/practice-stream'
 import { createRateLimiter } from '@/lib/api/rate-limit'
 import { tutorFailure } from '@/lib/api/tutor-failure'
 import {
@@ -71,33 +74,66 @@ async function handlePOST(request: NextRequest, { params }: { params: Promise<{ 
           return limit.ok ? ({ ok: true } as const) : ({ ok: false, retryAfterSeconds: limit.retryAfterSeconds } as const)
         }
       : undefined
-    const result = await runPracticeTutor(userId, topic, parsed.data, { timeZone: await studentTimeZone(), admit })
-    if (result.status === 'stale') {
-      return apiError(ApiErrorCode.CONFLICT, 'That problem is no longer in this practice.', { code: 'STALE_PRACTICE' }, 409)
-    }
-    if (result.status === 'attempt_first') {
-      return apiError(ApiErrorCode.CONFLICT, 'Check an answer first, or say you don\'t know.', { code: 'ATTEMPT_FIRST' }, 409)
-    }
-    if (result.status === 'not_allowed') {
-      return apiError(ApiErrorCode.CONFLICT, 'Check an answer first.', { code: 'NOT_ALLOWED' }, 409)
-    }
-    if (result.status === 'rate_limited') {
-      const response = apiError(
-        ApiErrorCode.RATE_LIMITED,
-        'You are asking quickly. Wait a moment, then try again.',
-        { code: 'RATE_LIMITED', retryable: true },
-        429
-      )
-      response.headers.set('Retry-After', String(result.retryAfterSeconds))
-      return response
-    }
-    return NextResponse.json(result.body)
+    const timeZone = await studentTimeZone()
+    const run = (onSentence?: (text: string) => void) => runPracticeTutor(userId, topic, parsed.data, { timeZone, admit, onSentence })
+    if (!(request.headers.get('accept') ?? '').includes('application/x-ndjson')) return resultResponse(await run())
+
+    // The tutor's reply is sent as it is released: sentence events, then the same body the JSON answer has. A request that ends
+    // before the first sentence is answered exactly as above, with its status code.
+    const started = await streamAfterFirstSentence(run, async (settled) => {
+      const response = settled.ok ? resultResponse(settled.value) : failureResponse(settled.error)
+      const payload = (await response.json().catch(() => null)) as { error?: { message?: unknown; details?: { code?: unknown; retryable?: unknown } } } | null
+      if (response.ok) return { type: 'done', body: payload }
+      const details = payload?.error?.details
+      return {
+        type: 'error',
+        status: response.status,
+        code: typeof details?.code === 'string' ? details.code : null,
+        retryable: details?.retryable === true,
+      }
+    })
+    if (started.kind === 'settled') return started.settled.ok ? resultResponse(started.settled.value) : failureResponse(started.settled.error)
+    return new NextResponse(started.stream, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
+    })
   } catch (error) {
     if (isUnauthorizedError(error)) return apiUnauthorized()
-    if (error instanceof TutorUnavailableError) return tutorFailure(error)
-    logServerError('Practice tutor error', error)
-    return apiInternal('The tutor could not answer')
+    return failureResponse(error)
   }
+}
+
+/** How a run that ended is answered: the body, or why the step could not take the request. */
+function resultResponse(result: PracticeTutorResult): NextResponse {
+  if (result.status === 'stale') {
+    return apiError(ApiErrorCode.CONFLICT, 'That problem is no longer in this practice.', { code: 'STALE_PRACTICE' }, 409)
+  }
+  if (result.status === 'attempt_first') {
+    return apiError(ApiErrorCode.CONFLICT, 'Check an answer first, or say you don\'t know.', { code: 'ATTEMPT_FIRST' }, 409)
+  }
+  if (result.status === 'not_allowed') {
+    return apiError(ApiErrorCode.CONFLICT, 'Check an answer first.', { code: 'NOT_ALLOWED' }, 409)
+  }
+  if (result.status === 'rate_limited') {
+    const response = apiError(
+      ApiErrorCode.RATE_LIMITED,
+      'You are asking quickly. Wait a moment, then try again.',
+      { code: 'RATE_LIMITED', retryable: true },
+      429
+    )
+    response.headers.set('Retry-After', String(result.retryAfterSeconds))
+    return response
+  }
+  return NextResponse.json(result.body)
+}
+
+function failureResponse(error: unknown): NextResponse {
+  if (error instanceof TutorUnavailableError) return tutorFailure(error)
+  logServerError('Practice tutor error', error)
+  return apiInternal('The tutor could not answer')
 }
 
 const stateQuery = z.object({
