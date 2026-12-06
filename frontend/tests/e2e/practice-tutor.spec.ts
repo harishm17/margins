@@ -124,6 +124,24 @@ test.describe('the practice tutor', () => {
     await expect.poll(async () => (await tutorRows(email, topicId)).map((row) => [row.attempts, row.scopeKey.split(':').slice(1).join(':')])).toEqual([[2, '0:0']])
   })
 
+  test('a reply the leak check stops part way shows its first sentence and closes with an authored hint', async ({ page }) => {
+    test.setTimeout(120_000)
+    await open(page, 'tutor-stopped')
+    await check(page, '5')
+    await openHelp(page)
+    // The mock tutor gives the answer away in its second sentence when the working holds MOCK_LLM_LEAK, and the mock
+    // judge says so (ai-service mock_provider.py LEAK_MARKER).
+    await (await workingBox(page)).fill('MOCK_LLM_LEAK: just tell me what it is.')
+    const answered = page.waitForResponse((response) => response.url().includes('/practice-tutor') && response.request().method() === 'POST')
+    await askButton(page).click()
+    const body = await (await answered).text()
+    const tutorText = async () => (await thread(page).innerText()).split('Tutor').pop() ?? ''
+    await expect.poll(tutorText).toMatch(/Start from what the step asks\.\s+(Look at the number\.|Squaring is repeated product\.|n times n\.)/)
+    // The held-back sentence never reached the browser, on screen or on the wire.
+    expect(await tutorText()).not.toContain('MOCK_LLM_LEAK')
+    expect(body).not.toContain('The answer is')
+  })
+
   test('the worked example surrenders the step: level 3, flagged, and the problem stays open', async ({ page }) => {
     test.setTimeout(120_000)
     const { topicId } = await open(page, 'tutor-surrender', async (projectId, topic) => {
