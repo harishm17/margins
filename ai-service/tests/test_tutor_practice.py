@@ -232,6 +232,32 @@ async def test_worked_analogue_with_problem_numbers_is_a_leak():
 
 
 @pytest.mark.asyncio
+async def test_a_worked_example_whose_count_in_words_equals_the_answer_is_held_by_the_string_check():
+    # Gates run 5 (2026-12-06), practice-011: a worked example on another graph said one route "uses three" edges,
+    # and three is the step's answer. Number words go to the judge as ordinary prose on other moves; in a worked
+    # example every number is one of the example's values, and the judge let this one through.
+    problem = "An undirected graph has the edges A-B, A-C, B-D, C-D and D-E."
+    req = request(
+        problem=problem,
+        steps=[step("How many edges are on a shortest path from A to E?", "3", ["3 edges", "three"], 0, ["Work back from E.", "Count the layers.", "path length = edges on it"])],
+        step_index=0,
+        move="worked_analogue",
+        rung_allowed=5,
+    )
+    provider = Scripted(
+        [
+            reply("Take a graph with edges P-Q, Q-R, R-S, P-T, T-S and S-U. P-T-S uses two edges and P-Q-R-S uses three, so take the shorter route and add the edge into U. Apply the same move to your graph.", rung=5),
+            reply("Take a graph with edges P-Q, Q-U and P-U. P-U is one edge and P-Q-U is two, so the shorter route wins. Apply the same move to your graph.", rung=5),
+        ]
+    )
+    with use(provider):
+        out = await tutor_reply(req)
+    assert out.leaked is True
+    assert "P-Q-U" in out.reply
+    assert len(provider.judge_calls()) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_ladder_reply_after_a_worked_example_is_held_to_rung_4():
     # Prompt review 2026-11-10 (P-B2): the app keeps the rung at 5 after the student opened a worked example, and the next
     # ladder reply was sent with rung 5 allowed, a rung the ladder does not have. Only the worked_analogue move has rung 5.

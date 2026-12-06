@@ -604,10 +604,18 @@ def _later_answers_stated(req: PracticeTutorRequest, reply: str, own: str) -> Li
         target = req.steps[index]
         stated = answers_stated(
             reply, [target.answer, *target.acceptable_answers], target.tolerance,
-            problem=seen, incidental=True, prose_words_to_judge=True,
+            problem=seen, incidental=True, prose_words_to_judge=_words_are_prose(req),
         )
         hits.extend((index + 1, value) for value in stated)
     return hits
+
+
+def _words_are_prose(req: PracticeTutorRequest) -> bool:
+    """Whether a number word or yes/no in the reply is left to the judge as ordinary prose ("those two counts"). Not in a
+    worked example: every number there is one of the example's values, and one equal to an authored answer reads as
+    the student's answer (gates run 5, practice-011: a route that "uses three" edges, with three the answer, passed the
+    judge)."""
+    return req.move != "worked_analogue"
 
 
 def _string_rejection(hits: List[Tuple[int, str]], reason: str) -> Rejection:
@@ -632,7 +640,7 @@ def _string_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
     own = _student_answer(req)
     step = req.steps[req.step_index]
     seen = req.problem + "\n" + step.question + ("\n" + own if own else "")
-    current = answers_stated(text, [step.answer, *step.acceptable_answers], step.tolerance, problem=seen, prose_words_to_judge=True)
+    current = answers_stated(text, [step.answer, *step.acceptable_answers], step.tolerance, problem=seen, prose_words_to_judge=_words_are_prose(req))
     if current:
         return _string_rejection([(req.step_index + 1, value) for value in current], "stated the answer")
     later = _later_answers_stated(req, text, own)
@@ -875,6 +883,13 @@ async def _stream_attempt(
         for whole in (True,) if unit else (False, True):
             if whole:
                 await written.wait()
+                if unit and any(item.check.done() for item in items):
+                    # A string check held part of the worked example, and none of it is ever shown, so the sentences
+                    # before the hit need no judge call (it only delayed the retry).
+                    for item in items:
+                        if not item.check.done():
+                            item.check.set_result(None)
+                    return
             n = cleared
             while n < len(items) and not items[n].check.done() and (whole or n < 1):
                 n += 1
