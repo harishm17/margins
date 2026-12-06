@@ -1,5 +1,6 @@
 import { CONFIDENCE_WORDS, type ConfidenceId } from '@/lib/learning/calibration'
 import { daysBetween } from '@/lib/learning/plan'
+import { formatScore } from '@/lib/format'
 import type { FocusReason, Progress } from '@/server/queries/progress'
 
 /** Words for the progress panel (spec §10). Plain figures; nothing here praises or scolds. */
@@ -12,7 +13,7 @@ export function weekLabel(week: string): string {
   return `${MONTHS[month - 1]} ${day}`
 }
 
-export const percent = (share: number) => `${Math.round(share * 100)}%`
+export const percent = (share: number) => formatScore(share * 100)
 
 export const CONFIDENCE_NAMES = CONFIDENCE_WORDS
 

@@ -10,6 +10,7 @@ import { MathText } from '@/components/ui/math-text'
 import { ProgressRing } from '@/components/ui/progress-ring'
 import { linkForLabel } from '@/lib/voice/page-refs'
 import type { VoiceAlert } from './errors'
+import { formatScore } from '@/lib/format'
 import { sessionLine } from './format'
 import type { EndReason, SessionSummary } from './session-state'
 import type { VoiceStyle } from './voice-api'
@@ -69,8 +70,8 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
             <ProgressRing
               size={96}
               value={summary.score}
-              label={summary.score === null ? undefined : `${Math.round(summary.score * 100)}%`}
-              aria-label={summary.score === null ? 'Not graded' : `${Math.round(summary.score * 100)} percent correct`}
+              label={summary.score === null ? undefined : formatScore(summary.score * 100)}
+              aria-label={summary.score === null ? 'Not graded' : `${formatScore(summary.score * 100).slice(0, -1)} percent correct`}
             />
             <dl className="flex flex-wrap gap-x-8 gap-y-3">
               <Stat label={style === 'guided_reading' ? 'Checks answered' : 'Questions answered'} value={summary.answered} testId="voice-stat-answered" />
@@ -176,7 +177,7 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
                     ) : null}
                     {question.answer ? (
                       <details className="group">
-                        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+                        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
                           Show the answer
                           <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
                         </summary>

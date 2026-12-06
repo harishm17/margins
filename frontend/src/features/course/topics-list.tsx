@@ -13,7 +13,7 @@ import { ProgressRing } from '@/components/ui/progress-ring'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { MathText } from '@/components/ui/math-text'
 import { MasteryIndicator } from '@/components/ui/mastery-indicator'
-import { pluralize } from '@/lib/format'
+import { formatScore, pluralize } from '@/lib/format'
 import { PROGRESS_MEASURE } from '@/lib/learning/progress-words'
 import { masteryLabel, masteryLevel, masteryPercent, masteryTone } from '@/lib/mastery'
 import { groupTopicsByUnit, unitMastery, type UnitGroup as UnitGroupOf } from '@/lib/topics/units'
@@ -61,7 +61,7 @@ function PathStatus({ path, percent }: { path: ListTopic['path']; percent: numbe
       </span>
       <span className="tabular">
         {done} of {path.glyphs.length} steps done
-        {path.quizScore !== null ? `, ${PROGRESS_MEASURE.quiz.toLowerCase()} ${Math.round(path.quizScore)}%` : ''}
+        {path.quizScore !== null ? `, ${PROGRESS_MEASURE.quiz.toLowerCase()} ${formatScore(path.quizScore)}` : ''}
         {percent !== null ? `, ${PROGRESS_MEASURE.topic.toLowerCase()} ${percent}%` : ''}
       </span>
     </span>
@@ -97,10 +97,10 @@ function TopicRowItem({ courseId, topic }: { courseId: string; topic: ListTopic 
           />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-body-strong text-fg">
-              <span className="min-w-0 max-sm:line-clamp-2 sm:truncate">{topic.name}</span>
+              <span className="min-w-0">{topic.name}</span>
               {topic.examRelevant ? <Badge tone="accent" className="max-sm:hidden">On past exams</Badge> : null}
             </p>
-            <p className="text-small text-fg-2 sm:truncate">{path.nextWords}</p>
+            <p className="text-small text-fg-2">{path.nextWords}</p>
           </div>
           <div className="flex shrink-0 flex-col items-end text-right max-sm:col-start-2 max-sm:flex-row max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:text-left">
             <span className="sr-only">{PROGRESS_MEASURE.topic}: </span>

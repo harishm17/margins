@@ -3,7 +3,7 @@ import { Exam } from '@phosphor-icons/react/dist/ssr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatScore } from '@/lib/format'
 import type { ExamListItem } from '@/server/queries/mock-exams'
 import { splitExamTitle } from '@/lib/exams/display'
 import { examSummary } from './exam-options'
@@ -25,7 +25,7 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
           <li key={exam.id} className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-4">
             <div className="min-w-0 flex-1 basis-64">
               <h2 className="text-subheading text-fg">
-                <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+                <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
                   {name}
                 </Link>
               </h2>
@@ -43,7 +43,7 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
                 <Badge tone="warning">In progress</Badge>
               ) : exam.bestScore !== null ? (
                 <span className="text-small text-fg-2">
-                  Best score <span className="tabular text-body-strong text-fg">{`${Math.round(exam.bestScore)}%`}</span>
+                  Best score <span className="tabular text-body-strong text-fg">{formatScore(exam.bestScore)}</span>
                   {exam.lastTakenAt ? (
                     <span className="block text-caption font-normal text-fg-3 sm:text-right">
                       {exam.attemptCount} {exam.attemptCount === 1 ? 'attempt' : 'attempts'} · last taken {formatDate(exam.lastTakenAt)}

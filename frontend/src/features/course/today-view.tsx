@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/card'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ProgressRing } from '@/components/ui/progress-ring'
-import { pluralize } from '@/lib/format'
+import { formatScore, pluralize } from '@/lib/format'
 import { DueLabel, RelativeTime } from '@/components/ui/relative-time'
 import {
   MASTERY_LABELS,
@@ -49,7 +49,7 @@ function UpNext({ courseId, next }: { courseId: string; next: TodayData['next'] 
           </h2>
           <Link
             href={planHref}
-            className="inline-flex min-h-6 items-center rounded-chip text-small text-fg-2 underline-offset-[3px] hover:text-fg hover:underline max-lg:min-h-11"
+            className="inline-flex min-h-6 items-center rounded-chip text-small text-fg-2 underline-offset-[3px] hover:text-fg hover:underline pointer-coarse:min-h-11"
           >
             See the plan
           </Link>
@@ -117,7 +117,7 @@ function UpNext({ courseId, next }: { courseId: string; next: TodayData['next'] 
                   href={action.href}
                   className="flex min-h-11 items-center gap-3 rounded-control px-2 py-2 transition-colors duration-120 hover:bg-surface-2"
                 >
-                  <span className="min-w-0 flex-1 truncate text-body text-fg">{action.title}</span>
+                  <span className="min-w-0 flex-1 break-words text-body text-fg">{action.title}</span>
                   <span className="shrink-0 text-caption font-normal text-fg-3">{action.etaLabel}</span>
                   <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
                 </Link>
@@ -206,7 +206,7 @@ function TopicTile({ courseId, topic }: { courseId: string; topic: TodayTopic })
           />
           <span className="text-small tabular text-fg-2">{percent === null ? '--' : `${percent}%`}</span>
         </div>
-        <p className="line-clamp-2 min-h-10 text-body-strong text-fg">{topic.name}</p>
+        <p className="min-h-10 text-body-strong text-fg">{topic.name}</p>
         {topic.due && topic.dueAt ? (
           <DueLabel dueAt={topic.dueAt} className="text-caption font-normal max-sm:text-small" />
         ) : (
@@ -222,7 +222,7 @@ function ScoreBadge({ score }: { score: number | null }) {
   const tone = score >= 80 ? 'accent' : score < 50 ? 'warning' : 'neutral'
   return (
     <Badge tone={tone} className="tabular">
-      {Math.round(score)}%
+      {formatScore(score)}
     </Badge>
   )
 }
@@ -240,7 +240,7 @@ function RecentExams({ courseId, exams }: { courseId: string; exams: TodayData['
           {exams.map((exam) => (
             <li key={exam.submissionId} className="flex min-h-12 items-center gap-3 py-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-body-strong text-fg">{exam.name}</p>
+                <p className="break-words text-body-strong text-fg">{exam.name}</p>
                 <p className="text-caption font-normal text-fg-3">
                   Taken <RelativeTime date={exam.submittedAt} />
                 </p>

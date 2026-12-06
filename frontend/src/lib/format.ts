@@ -137,10 +137,20 @@ export function initials(name: string | null | undefined, email?: string | null)
 }
 
 /**
- * A 0..100 score as "72%", with at most one decimal ("8.7%", never "9%"). The one rule for every
- * score a student sees (lobby, results, lists, rings, badges), so a figure reads the same everywhere.
+ * A 0..100 score as a whole percent ("72%"). The one rule for every score a student sees (results, lobby,
+ * lists, overview, rings, badges), so a figure reads the same everywhere. Anything short of full marks never
+ * reads as 100%.
  */
 export function formatScore(score: number): string {
-  const rounded = Math.round(score * 10) / 10
-  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`
+  const whole = Math.round(score)
+  return `${score < 100 ? Math.min(whole, 99) : whole}%`
+}
+
+/**
+ * An idea's name set as a title inside a sentence: “Bayes' rule”, not a noun to drop in after "about" or "missed".
+ * An idea's name is written as an ability or a topic of its own ("Compute a sample mean"), so it reads wrong as
+ * part of a sentence. Every template that puts an idea's name in a sentence goes through this.
+ */
+export function asTitle(name: string): string {
+  return `“${name.trim().replace(/[.?!:]+$/, '')}”`
 }
