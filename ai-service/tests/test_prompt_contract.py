@@ -46,7 +46,7 @@ from app.services.llm.replay_provider import normalise
 from app.services.page_reader.reader import build_messages as page_messages
 from app.services.recall_grader import build_messages as recall_messages
 from app.services.tutor.leak import judge_messages
-from app.services.tutor.practice import Rejection, closing_messages as practice_closing, turn_instructions, turn_request as practice_turn
+from app.services.tutor.practice import Rejection, closing_messages as practice_closing, allowed_help, turn_request as practice_turn
 from app.services.tutor.reader import build_messages as reader_messages
 from tests.test_prompts_v2_tutor import check_request, practice_request, reader_request, recall_request
 
@@ -154,7 +154,7 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, ""),
     "leak_judge worked example, after cleared text": lambda: judge_messages(
         "Then the red beads over all is 4 over 10.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "",
-        allows="\n\n".join(turn_instructions(practice_request(move="worked_analogue", rung_allowed=5))),
+        allows=allowed_help(practice_request(move="worked_analogue", rung_allowed=5)),
         cleared="Take a jar of 10 beads with 4 red.",
     ),
     "ask_route": lambda: chat.router_messages(
@@ -188,8 +188,8 @@ EXPECTED: Dict[str, str] = {
     "gap_explainer": "2d0f2dd6fba76038",
     "grade_short_answer": "4bb71fb3c18d070e",
     "interactive_examples": "bbe53e24f818f3f1",
-    "leak_judge": "4078d9a2e329962a",
-    "leak_judge worked example, after cleared text": "2c7a653d830fb318",
+    "leak_judge": "ba23e762482a8a7b",
+    "leak_judge worked example, after cleared text": "7af875f44c7df563",
     "link_concepts": "d3ecd221c1bf66f2",
     "order_units": "ea1b4c68d52eee44",
     "plan": "824a530a4e1960c3",

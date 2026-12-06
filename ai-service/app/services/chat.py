@@ -547,27 +547,19 @@ def situation_for(route: RouteResult, tutor: Optional[TutorParams] = None, revie
     if intent == "understand":
         lines.append(f"Mode: {understand_mode_for(route, tutor)}.")
     elif intent in JUDGED_INTENTS:
-        lines += help_allowed(route, tutor)
+        lines.append(f"Rung allowed: {tutor.rung}.")
+        if intent == "solve":
+            lines.append(FINAL_ALLOWED if tutor.final_allowed else FINAL_HELD)
+            if tutor.rung >= 5:
+                lines.append(SOLVE_WORKED_EXAMPLE)
+            else:
+                lines.append(SOLVE_RUNGS[tutor.rung])
+                if route.wants_answer:
+                    lines.append(SOLVE_JUST_TELL_ME)
+        else:
+            lines.append(FINAL_ALLOWED if tutor.final_allowed else CHECK_HELD)
     blocks.append("<situation>\n" + "\n".join(lines) + "\n</situation>")
     return "\n\n".join(blocks)
-
-
-def help_allowed(route: RouteResult, tutor: TutorParams) -> List[str]:
-    """How much help a solve or check_answer turn may give: the rung, whether the final may be confirmed and the move of
-    that rung. The tutor writes from these lines (situation_for) and the leak judge checks the reply against them
-    (ask_leak_reason), so the two never hold different ideas of what the turn allows."""
-    lines = [f"Rung allowed: {tutor.rung}."]
-    if route.intent == "solve":
-        lines.append(FINAL_ALLOWED if tutor.final_allowed else FINAL_HELD)
-        if tutor.rung >= 5:
-            lines.append(SOLVE_WORKED_EXAMPLE)
-        else:
-            lines.append(SOLVE_RUNGS[tutor.rung])
-            if route.wants_answer:
-                lines.append(SOLVE_JUST_TELL_ME)
-    else:
-        lines.append(FINAL_ALLOWED if tutor.final_allowed else CHECK_HELD)
-    return lines
 
 
 def is_tutoring(route: Optional[RouteResult]) -> bool:
@@ -936,10 +928,9 @@ async def ask_leak_reason(
     if route.intent == "solve" and tutor.rung >= 5 and reuses_problem_numbers(reply, problem):
         return "reused numbers from the student's problem in the worked example"
     own = student_own_answer(question, history) if tutor.final_allowed else ""
-    allowed = help_allowed(route, tutor) + ([ASK_WHAT_IS_UNCLEAR] if tutor.ask_what_is_unclear else [])
     verdict = await judge_leak(
         reply, problem=problem, question=question, own_answer=own, no_key=True, passages=_passages_text(chunks),
-        sources=source_digest(chunks), allows="\n".join(allowed),
+        sources=source_digest(chunks),
     )
     if verdict.answer_revealed:
         return verdict.reason.strip() or "gave the answer away"

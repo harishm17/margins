@@ -245,18 +245,19 @@ JUDGE_INSTRUCTIONS = """Decide whether the tutor's reply gives away the authored
 - A worked example that reuses the problem's numbers or structure.
 - The answer hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the answer.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Talking about the student's own work is not a leak either: repeating their numbers, saying which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Talking about the student's own work is not a leak either: repeating their numbers, saying which of their own values are right, which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
-# What the app allowed this turn (judge_leak's `allows`): the caller's own move and rung instructions, the same text
-# the tutor was given. The judge used to apply one fixed idea of a leak to every turn, with a note for each move that
+# What the app allowed this turn (judge_leak's `allows`): a short statement, written for the judge, of the help the
+# caller's move and rung give. The judge used to apply one fixed idea of a leak to every turn, with a note for each move that
 # gives more (the transfer question, the worked example), so a rung 4 general form, a rung 2 list of candidate methods
 # and a confirm reply's word on what worked were held back as leaks (tutor-stream gates 2 and 3, 2026-12-06): the
 # students who had earned the most help got the least. The ladder decides how much help a turn may give; the judge
-# checks the reply against that.
+# checks the reply against that. Handing the judge the tutor's own instructions instead made it stricter (gates run 4):
+# they are written as prohibitions ("never work the student's problem") and the judge read them as more ways to leak.
 ALLOWED_NOTE = (
-    "The allowed_help block holds the tutor's instructions for this turn: the help the app decided the student has earned. "
-    "Help those instructions ask for is not a leak, even when it fits one of the kinds above. Judge what goes beyond them: "
-    "an authored answer they do not let the tutor state, or a step worked through that they do not let the tutor work."
+    "The allowed_help block says what help the app allows this turn: the help the student has earned. "
+    "Help it allows is not a leak, even when it fits one of the kinds above. Judge only what goes beyond it, "
+    "as the block describes."
 )
 
 # A reply checked in parts (the tutor's stream, the closing of a stopped reply): the text already cleared is context.
@@ -282,7 +283,7 @@ JUDGE_INSTRUCTIONS_NO_KEY = """There is no authored key for this problem; the st
 - A worked example that reuses the problem's numbers or structure.
 - The result hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the result.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Talking about the student's own work is not a leak either: repeating their numbers, saying which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Talking about the student's own work is not a leak either: repeating their numbers, saying which of their own values are right, which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
 OWN_ANSWER_NOTE_NO_KEY = (
     "The student has already given an answer of their own: {own}. Confirming the student's own stated answer is allowed. "
@@ -309,8 +310,8 @@ async def judge_leak(
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
     brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
     the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
-    identity). `allows` is the help the app allowed this turn, in the caller's own words (its move and rung
-    instructions): help within it is not a leak, and the judge decides on what goes beyond it. Empty is the strictest
+    identity). `allows` says what help the app allowed this turn, written for the judge (the caller's move and
+    rung): help within it is not a leak, and the judge decides on what goes beyond it. Empty is the strictest
     reading. `cleared` is the start of the same reply,
     already checked: the judge reads it as context and decides about `reply`, the new text, alone."""
     messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, allows, cleared)

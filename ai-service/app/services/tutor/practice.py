@@ -142,6 +142,45 @@ MOVE_INSTRUCTIONS: Dict[str, str] = {
     ),
 }
 
+# What each move gives, for the leak judge (`judge_leak`'s `allows`): help it describes is not a leak. MOVE_INSTRUCTIONS
+# tell the tutor what to write and are mostly prohibitions; given those, the judge read each "do not" as one more kind
+# of leak and held back both worked examples it saw for "reusing the structure", the thing a worked example is (gates
+# run 4, 2026-12-06). This table says what the turn may give, in the judge's terms; keep it in step with the moves.
+ALLOWED_HELP: Dict[str, str] = {
+    "clarify": "The question reworded in other words. No method, hint or value goes with it.",
+    "orient": "Asking what the student has tried, and saying in a few words what the step asks for. Nothing more.",
+    "confront": (
+        "Repeating the student's own wrong value and saying which idea it came from, and a counterexample or a case where "
+        "that idea predicts the wrong thing, for the student to reconcile. The case may not work the step out."
+    ),
+    "confirm": (
+        "Confirming the student's own right answer, saying what in their work made it right, and one transfer question: the "
+        "same idea in a new case with its own numbers and context, for the student to solve. Beyond this: stating another "
+        "step's authored answer, working the new case to its result, or a new case that uses this problem's numbers."
+    ),
+    "reason_first": "Saying whether the student's answer is right or wrong, and asking for the reasoning. Nothing more.",
+    "to_source": "Pointing to a source passage, with its page and quote, or to the weak prerequisite concept.",
+    "worked_analogue": (
+        "A worked example: the same method worked through step by step on a different problem with its own numbers and "
+        "context, then asking the student to apply it to their own step. Showing the same method, or the same kind of steps, "
+        "is the help this turn gives. Beyond this: an example that uses this problem's numbers or situation, a number it "
+        "states or arrives at that equals an authored answer, or working the student's own problem."
+    ),
+}
+ALLOWED_RUNG: Dict[int, str] = {
+    1: "Pointing at what to look at: a given to re-read, or the step to check. Saying what to do with it is beyond this turn.",
+    2: (
+        "Naming the kind of idea that applies, or two or three candidate methods described in words, the right one among "
+        "them, for the student to choose from."
+    ),
+    3: "Naming the idea, rule or proposition that applies, and where in the step it applies.",
+    4: (
+        "The general form of the step: the rule or relation written with names or symbols for its quantities, and telling "
+        "the student to apply it to their own values or results. Putting this problem's numbers into it, or working it "
+        "out, is beyond this turn."
+    ),
+}
+
 ASK_WHAT_IS_UNCLEAR = (
     "<ask_what_is_unclear>\nThe student has asked for help three times without trying. This turn, hold back the help the move below "
     "would give, and ask only which part of the last hint is unclear.\n</ask_what_is_unclear>"
@@ -281,8 +320,8 @@ REPORT_TOOL = {
 
 def turn_instructions(req: PracticeTutorRequest) -> List[str]:
     """The blocks that say how much help this turn may give: the situation (move, rung, whether the student's answer may
-    be confirmed) and the move's instructions. The tutor writes from them and the leak judge checks the reply against
-    them (`judge_leak`'s `allows`), so the two never hold different ideas of what the turn allows."""
+    be confirmed) and the move's instructions. The tutor writes from them; the leak judge gets the same allowance in
+    its own words from `allowed_help`, built from the same move and rung."""
     may_confirm = bool(_student_answer(req))
     stance = (
         "The student has already given the correct answer to the current step, so the reply may confirm the student's own answer. Every other authored answer stays unstated."
@@ -294,6 +333,21 @@ def turn_instructions(req: PracticeTutorRequest) -> List[str]:
         blocks.append(ASK_WHAT_IS_UNCLEAR)
     blocks.append(f'<move name="{req.move}">\n{MOVE_INSTRUCTIONS[req.move]}\n</move>')
     return blocks
+
+
+assert set(ALLOWED_HELP) | {"ladder"} == set(MOVE_INSTRUCTIONS), "every move needs its ALLOWED_HELP"
+
+
+def allowed_help(req: PracticeTutorRequest) -> str:
+    """What this turn may give, for the leak judge: the move's help (the ladder's by rung), whether the student's own
+    answer may be confirmed, and the hold of ask_what_is_unclear."""
+    help_ = ALLOWED_RUNG.get(req.rung_allowed, ALLOWED_RUNG[1]) if req.move == "ladder" else ALLOWED_HELP[req.move]
+    lines = [f"Move: {req.move}. Rung allowed: {req.rung_allowed}.", help_]
+    if _student_answer(req):
+        lines.append("The student has already given the correct answer to the current step, so confirming it is allowed.")
+    if req.ask_what_is_unclear:
+        lines = [lines[0], "This turn holds the move's help back and only asks which part of the last hint is unclear."]
+    return "\n".join(lines)
 
 
 def build_messages(req: PracticeTutorRequest, leak_reason: Optional[Rejection] = None) -> List[LLMMessage]:
@@ -592,9 +646,9 @@ def _string_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
 async def _judge_reason(req: PracticeTutorRequest, text: str, cleared: str = "") -> Optional[Rejection]:
     """The leak judge's verdict on `text`, the new part of a reply whose start `cleared` was already cleared. Every
     guarded step (this one and the later ones) goes to the judge, whose reading of a later step's small integer is
-    better than a string match's. The judge reads the turn's own instructions (turn_instructions), so the help this move
-    and rung give is not a leak and only what goes beyond it is. Raises JudgeUnavailable when the judge cannot run: an
-    unchecked reply is not sent."""
+    better than a string match's. The judge is told what this move and rung give (allowed_help), so that help is not a
+    leak and only what goes beyond it is. Raises JudgeUnavailable when the judge cannot run: an unchecked reply is not
+    sent."""
     own = _student_answer(req)
     step = req.steps[req.step_index]
     answers = "\n".join(
@@ -605,7 +659,7 @@ async def _judge_reason(req: PracticeTutorRequest, text: str, cleared: str = "")
     try:
         verdict = await judge_leak(
             text, answers, problem=req.problem, question=step.question, own_answer=own,
-            allows="\n\n".join(turn_instructions(req)), cleared=cleared,
+            allows=allowed_help(req), cleared=cleared,
         )
     except Exception as exc:  # fail closed: an unchecked reply is not sent
         raise JudgeUnavailable() from exc
