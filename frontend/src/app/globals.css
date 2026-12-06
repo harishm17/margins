@@ -610,3 +610,20 @@ main:has([data-tabs] [data-tab-pending]) [data-tab-panel] {
     animation-iteration-count: infinite !important;
   }
 }
+
+/* Touch sizes follow the pointer, not the width: under a coarse pointer (a phone, an iPad held at any width) every control
+   that is a box of its own is a 44px target. Unlayered, so it wins over a component's own smaller height. A link inside a
+   sentence is inline and so unaffected; the underlined `link` button variant widens its hit area with a pseudo-element
+   instead; a checkbox or switch is sized by its label. */
+@media (pointer: coarse) {
+  :where(a[href], button, summary, select, [role='tab'], [role='radio'], [role='menuitem'], [role='option']):not(
+      .underline,
+      .sr-only,
+      [role='checkbox'],
+      [role='switch'],
+      [aria-hidden='true']
+    ) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

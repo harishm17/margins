@@ -23,12 +23,12 @@ export function ContinueCard({ data }: { data: ContinueAction }) {
           <span className="font-medium text-accent-soft-fg">Up next</span>
           <Link
             href={`/courses/${course.id}`}
-            className="inline-flex min-h-6 items-center truncate rounded-chip hover:text-fg hover:underline max-lg:min-h-11"
+            className="inline-flex min-h-6 items-center break-words rounded-chip hover:text-fg hover:underline pointer-coarse:min-h-11"
           >
             {course.name}
           </Link>
         </h2>
-        <p className="mt-1.5 text-heading text-fg sm:truncate">{step.title}</p>
+        <p className="mt-1.5 text-heading text-fg">{step.title}</p>
         <p className="mt-1 text-small text-fg-2">
           {step.reason}
           {step.etaLabel && step.kind !== 'clear' ? ` ${step.etaLabel}.` : ''}

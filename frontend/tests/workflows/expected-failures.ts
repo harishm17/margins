@@ -8,7 +8,6 @@ import type { Expected } from './harness/checks'
  */
 export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   // WF1, a new course
-  'WF1.upload-status-not-cut-off': { fixedBy: 'step 4', finding: '43' }, // "Getting your pages ready for study and search, step 3 of 3" ends in an ellipsis
   'WF1.one-rename-pattern': { fixedBy: 'step 10', finding: '44' }, // a "Rename" button under every topic
   // WF2, the first topic
   'WF2.warm-up.no-percent-yet': { fixedBy: 'step 5', finding: '49' }, // "Learning 0%" on the header, sidebar and overview after three warm-up answers
@@ -20,9 +19,6 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF2.quiz.same-next-step': { fixedBy: 'step 5', finding: '10' }, // after the quiz: list "Next: Read that part again", path "Recall (next up) 2/5"
   // WF2.maths-renders (SW2, finding 93): a code or maths block at the margin under a numbered item no longer ends the list
   // (lib/markdown/join-broken-lists.ts, 2026-12-05).
-  'WF2.concept-sentences': { fixedBy: 'step 4', finding: '2' }, // "Re-read <idea>" under a worked example, "missed <idea>" on Examples
-  'WF2.choice-check-reason': { fixedBy: 'step 4', finding: '95' }, // "Type an answer first." beside radio buttons
-  'WF2.no-blank-busy-button': { fixedBy: 'step 4', finding: '6' }, // sign-in, create course, confirm topics, start, warm-up next, show the source, save note
   // WF3, review and drill
   'WF3.weakest-are-studied': { fixedBy: 'step 5', finding: '83' }, // voice practice's three weakest topics are all topics the student never opened
   // WF3.focus-mix-ups-once (G7, finding 82) passes on the recording of 2026-11-10: no answer's mix-up falls under several ideas of the focus. G7 (step 5) is not built.
@@ -45,14 +41,10 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF4.exam-order': { fixedBy: 'step 10', finding: '28' }, // topics interleaved and out of course order, a choice question after a written one
   'WF4.flag-second-browser': { fixedBy: 'step 7', finding: '30' }, // flags live in the first browser's session storage
   'WF4.position-second-browser': { fixedBy: 'step 7', finding: '31' }, // a second browser opens the exam on question 1
-  'WF4.unstudied-folded': { fixedBy: 'step 4', finding: '36' }, // one "Not answered" row per never-opened topic
   'WF4.jump-to-missed': { fixedBy: 'step 10', finding: '37' }, // no "Next missed" or "Next not answered"
   // WF4.results-rendered (SW2, finding 32) passes on the recording of 2026-11-10: no question preview of this exam has maths in it. SW2 (step 4) is not built.
-  'WF4.one-score-format': { fixedBy: 'step 4', finding: '18, 21' }, // 7.1% on the results and the lobby, 7% on the exam list and the overview
   'WF4.one-exam-name': { fixedBy: 'step 10', finding: '22, 39' }, // the tab titles say "Mock exam", "Taking a mock exam", "Mock exam results"
   // WF5, Ask
-  'WF5.tagline-guides': { fixedBy: 'step 4', finding: '9' }, // "Answers come only from your files, with sources."
-  'WF5.concept-sentences': { fixedBy: 'step 4', finding: '2, 48' }, // "about <idea>" in the intro, "explain <idea>" and "about <idea>" in the suggestions
   // WF6, voice
   // WF6.next-button (finding 68): since A5 a "next" after a graded answer fetches the next question before the coach speaks.
   'WF6.round-can-start': { fixedBy: 'step 5', finding: '83' }, // the round's weakest topics are never-opened ones with no quiz, so Start is disabled
@@ -75,12 +67,7 @@ export const EXPECTED_FAILURES: Readonly<Record<string, Expected>> = {
   'WF9.prepare-all-says-share': { fixedBy: 'step 9', finding: '77' }, // the dialog says neither how long nor its share of today
   'WF9.same-allowance-state': { fixedBy: 'step 9', finding: '77' }, // the regenerate dialog only disables its button; Settings says "Today's allowance used"; topic finding gives no reset time
   // WF10, devices
-  'WF10.touch-targets-ipad': { fixedBy: 'step 4', finding: '41' }, // the menu button 34x34, the course's action links 34 px tall, radio chips 30 px: touch sizes are keyed to phone width
-  'WF10.cut-off-text-ipad': { fixedBy: 'step 4', finding: '20, 43, 87' }, // topic names clamped on the course page, plan items cut with an ellipsis
-  'WF10.cut-off-text-phone': { fixedBy: 'step 4', finding: '20, 43' }, // the same, and "and 1 more task" plan rows
 
   // WF12, deletion
   'WF12.course-references-cleared': { fixedBy: 'step 8', finding: '101' }, // the course's Ask and practice tutor states stay: TutorState has no course key
-  'WF12.course-dialog-once': { fixedBy: 'step 4', finding: '76' }, // "Type the name exactly to confirm" is the field's label and, again, the confirm button's reason
-  'WF12.account-dialog-once': { fixedBy: 'step 4', finding: '76' }, // "Enter DELETE to confirm" in the description, the field's hint and the confirm button's reason
 }

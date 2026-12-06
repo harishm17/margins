@@ -29,7 +29,7 @@ export function CourseSwitcher({ rail }: { rail?: boolean }) {
         type="button"
         aria-label={`Course: ${label}. Switch course`}
         className={cn(
-          'flex h-9 max-lg:min-h-11 w-full items-center gap-2 rounded-control border border-border-strong bg-surface px-2.5 text-left text-body-strong text-fg',
+          'flex h-9 pointer-coarse:min-h-11 w-full items-center gap-2 rounded-control border border-border-strong bg-surface px-2.5 text-left text-body-strong text-fg',
           'transition-colors duration-120 hover:bg-surface-2 data-[state=open]:bg-surface-2',
           'rail:justify-center rail:px-0'
         )}
@@ -37,7 +37,7 @@ export function CourseSwitcher({ rail }: { rail?: boolean }) {
         <span aria-hidden="true" className="inline-flex text-fg-3 [&>svg]:size-[18px]">
           {current ? <BookOpenText /> : <SquaresFour />}
         </span>
-        <span className="min-w-0 flex-1 truncate rail:hidden">{label}</span>
+        <span className="min-w-0 flex-1 break-words rail:hidden">{label}</span>
         <CaretUpDown aria-hidden="true" className="size-4 shrink-0 text-fg-3 rail:hidden" />
       </button>
     </DropdownMenuTrigger>

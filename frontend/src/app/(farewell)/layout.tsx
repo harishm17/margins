@@ -17,7 +17,7 @@ export default function FarewellLayout({ children }: { children: React.ReactNode
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
       <header className="mx-auto flex h-16 w-full max-w-[1280px] items-center justify-between px-4 md:px-8">
-        <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip max-sm:min-h-11 max-sm:items-center">
+        <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip pointer-coarse:min-h-11 max-sm:items-center">
           <Brand />
         </Link>
         <ThemeSwitch />

@@ -267,7 +267,7 @@ export function Composer({
             onStop()
           }
         }}
-        className="block max-h-48 w-full resize-none max-sm:min-h-11 bg-transparent px-2 py-1 text-[15px] max-sm:text-[16px] leading-6 text-fg outline-none placeholder:text-fg-3 disabled:cursor-not-allowed"
+        className="block max-h-48 w-full resize-none pointer-coarse:min-h-11 bg-transparent px-2 py-1 text-[15px] max-sm:text-[16px] leading-6 text-fg outline-none placeholder:text-fg-3 disabled:cursor-not-allowed"
         style={{ height: LINE + 8 }}
       />
       {checking ? (
@@ -284,8 +284,8 @@ export function Composer({
         {/* The scope says what the question is about, not a filter on the conversation: the words are on screen, not only in the name. */}
         {fixedScope || (scopeOptions && onScopeChange) ? <span className="shrink-0 text-small text-fg-2">Ask about</span> : null}
         {fixedScope ? (
-          <span className="inline-flex h-7 min-w-0 max-w-[60%] items-center truncate rounded-control bg-surface-2 px-2.5 text-small text-fg-2">
-            <span className="truncate">{fixedScope}</span>
+          <span className="inline-flex h-7 min-w-0 max-w-[60%] items-center break-words rounded-control bg-surface-2 px-2.5 text-small text-fg-2">
+            <span className="break-words">{fixedScope}</span>
           </span>
         ) : scopeOptions && onScopeChange ? (
           <Select

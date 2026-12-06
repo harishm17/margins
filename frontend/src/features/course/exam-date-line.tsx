@@ -56,7 +56,7 @@ export function ExamDateLine({ courseId, className }: { courseId: string; classN
       <p className="flex flex-wrap items-center gap-x-2 text-small text-fg-2">
         <span>No exam date.</span>
         {open ? null : (
-          <Button type="button" variant="link" className="h-auto px-0 text-small max-sm:min-h-11" onClick={() => setOpen(true)}>
+          <Button type="button" variant="link" className="h-auto px-0 text-small pointer-coarse:min-h-11" onClick={() => setOpen(true)}>
             Set exam date
           </Button>
         )}

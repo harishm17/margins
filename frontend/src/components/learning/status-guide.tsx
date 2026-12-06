@@ -29,7 +29,7 @@ export function StatusGuide({ parts = ALL_PARTS, id = 'status-guide', className 
     <details className={cn('group text-small text-fg-2', className)} data-testid="status-guide">
       <summary
         id={id}
-        className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden"
+        className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden"
       >
         What these mean
         <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />

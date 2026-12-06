@@ -64,7 +64,7 @@ function ReaderNote({ focusCount, hasPdf, dismissed }: { focusCount: number; has
         ) : null}
         {hasPdf ? 'Text from a PDF can lose its layout and maths: each page links to the original.' : null}
       </p>
-      <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="shrink-0 max-sm:size-11" onClick={close} />
+      <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="shrink-0 pointer-coarse:size-11" onClick={close} />
     </section>
   )
 }
@@ -151,7 +151,7 @@ function PageDivider({ file, page }: { file: ReaderFile; page: number }) {
           href={originalHref(file, page)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+          className="inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
         >
           Open the original at p. {page}
           <ArrowSquareOut aria-hidden="true" className="size-3.5" />
@@ -285,7 +285,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
                       event.preventDefault()
                       jumpTo(passageDomId(item.chunkId as string))
                     }}
-                    className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+                    className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center"
                   >
                     <MathText>{item.question}</MathText>
                     <span className="sr-only"> (go to the passage)</span>
@@ -312,7 +312,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
               href={originalHref(file, null)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+              className="inline-flex items-center gap-1 rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
             >
               Open the original
               <ArrowSquareOut aria-hidden="true" className="size-3.5" />

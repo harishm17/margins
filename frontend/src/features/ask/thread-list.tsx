@@ -60,7 +60,7 @@ export function ThreadList({ threads, activeId, now, hrefFor, onSelect, onNew, o
                           onSelect(thread.id)
                         }}
                         className={cn(
-                          'block line-clamp-2 break-words rounded-control py-1.5 pl-2.5 pr-9 text-[13.5px] leading-5 text-fg-2',
+                          'block break-words rounded-control py-1.5 pl-2.5 pr-9 text-[13.5px] leading-5 text-fg-2',
                           'transition-colors duration-120 hover:bg-surface-2 hover:text-fg',
                           active && 'bg-surface-2 text-fg'
                         )}
@@ -118,10 +118,10 @@ export function ThreadPicker({
             type="button"
             // The name starts with the visible title (WCAG 2.5.3) and then says what the button opens.
             aria-label={`${shown}, conversations`}
-            className="flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-control border border-control bg-surface px-3 text-body-strong text-fg transition-colors duration-120 hover:bg-surface-2 max-sm:h-11"
+            className="flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-control border border-control bg-surface px-3 text-body-strong text-fg transition-colors duration-120 hover:bg-surface-2 pointer-coarse:h-11"
           >
             <ChatCircleText aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
-            <span className="min-w-0 flex-1 truncate text-left">{shown}</span>
+            <span className="min-w-0 flex-1 break-words text-left">{shown}</span>
             <CaretUpDown aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
           </button>
         </DropdownMenuTrigger>

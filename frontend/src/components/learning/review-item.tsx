@@ -207,7 +207,7 @@ export function ReviewItem({
                     !questionOpen &&
                     // Two whole lines, never a sliver of the third: plain text is clamped by line; a question with blocks
                     // (a list, a formula) is cut by height and fades out over its last line instead.
-                    (blocks ? 'max-h-[3.25rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]' : 'line-clamp-2')
+                    (blocks ? 'max-h-[3.25rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]' : '')
                 )}
               >
                 {blocks ? <QuestionText compact>{questionText}</QuestionText> : <MathText>{questionText}</MathText>}
@@ -218,7 +218,7 @@ export function ReviewItem({
                   aria-expanded={questionOpen}
                   aria-controls={questionId}
                   onClick={() => setQuestionOpen((open) => !open)}
-                  className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline max-sm:min-h-11"
+                  className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline pointer-coarse:min-h-11"
                 >
                   {questionOpen ? 'Hide full question' : 'Show full question'}
                 </button>

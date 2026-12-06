@@ -191,7 +191,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
           ) : (
             <>
               <Textarea
-                className="mt-2 max-sm:min-h-11"
+                className="mt-2 pointer-coarse:min-h-11"
                 rows={1}
                 maxRows={5}
                 value={answer}

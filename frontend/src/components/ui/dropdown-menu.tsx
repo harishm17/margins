@@ -54,7 +54,7 @@ export function DropdownMenuItem({ className, icon, kbd, trailing, destructive, 
       {...props}
     >
       {icon ? <span className="inline-flex [&>svg]:size-4 [&>svg]:text-fg-3">{icon}</span> : null}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 break-words">{children}</span>
       {trailing}
       {kbd ? <span className={cn('ml-4 text-caption font-normal text-fg-3', KEY_HINT_HIDDEN)}>{kbd}</span> : null}
     </MenuPrimitive.Item>
@@ -68,7 +68,7 @@ export function DropdownMenuRadioItem({
 }: React.ComponentProps<typeof MenuPrimitive.RadioItem>) {
   return (
     <MenuPrimitive.RadioItem className={cn(menuItem, 'pr-8', className)} {...props}>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 break-words">{children}</span>
       <MenuPrimitive.ItemIndicator className="absolute right-2.5 inline-flex">
         <Check weight="bold" className="size-4 text-accent" />
       </MenuPrimitive.ItemIndicator>
@@ -88,7 +88,7 @@ export function DropdownMenuSubTrigger({
       {...props}
     >
       {icon ? <span className="inline-flex [&>svg]:size-4 [&>svg]:text-fg-3">{icon}</span> : null}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="min-w-0 flex-1 break-words">{children}</span>
       <CaretRight className="size-3.5 text-fg-3" />
     </MenuPrimitive.SubTrigger>
   )

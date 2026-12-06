@@ -53,7 +53,7 @@ function NavLink({ item, rail }: { item: NavItem; rail: boolean }) {
       aria-current={item.active ? 'page' : undefined}
       aria-label={rail ? item.label : undefined}
       className={cn(
-        'group flex h-[34px] max-lg:h-11 items-center gap-2.5 rounded-control px-2.5 text-body-strong text-fg-2',
+        'group flex h-[34px] pointer-coarse:h-11 items-center gap-2.5 rounded-control px-2.5 text-body-strong text-fg-2',
         'transition-colors duration-120 hover:bg-surface-2 hover:text-fg',
         'rail:justify-center rail:px-0',
         item.active && 'relative bg-surface-2 text-fg before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
@@ -64,7 +64,7 @@ function NavLink({ item, rail }: { item: NavItem; rail: boolean }) {
         weight={item.active ? 'fill' : 'regular'}
         className={cn('size-[18px] shrink-0', item.active ? 'text-accent' : 'text-fg-3')}
       />
-      <span className="min-w-0 flex-1 truncate rail:hidden">{item.label}</span>
+      <span className="min-w-0 flex-1 break-words rail:hidden">{item.label}</span>
       {item.badge ? <span className="rail:hidden">{item.badge}</span> : null}
     </Link>
   )
@@ -84,13 +84,13 @@ function TopicLink({ courseId, topic, active }: { courseId: string; topic: NavTo
         href={`/courses/${courseId}/topics/${topic.id}`}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex h-8 max-lg:h-11 items-center gap-2.5 rounded-control px-2.5 text-[13.5px] text-fg-2',
+          'flex h-8 pointer-coarse:h-11 items-center gap-2.5 rounded-control px-2.5 text-[13.5px] text-fg-2',
           'transition-colors duration-120 hover:bg-surface-2 hover:text-fg',
           active && 'relative bg-surface-2 text-fg before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
         )}
       >
         <MasteryIndicator mastery={topic.mastery} variant="ring" />
-        <span className="min-w-0 flex-1 truncate">{topic.name}</span>
+        <span className="min-w-0 flex-1 break-words">{topic.name}</span>
       </Link>
     </li>
   )
@@ -162,7 +162,7 @@ function TopicList({ course, activeTopicId }: { course: NavCourse; activeTopicId
               }}
               title={unit.weekLabel ? `${unit.weekLabel}: ${unit.title}` : unit.title}
               className={cn(
-                'flex h-8 w-full max-lg:h-11 items-center gap-2 rounded-control px-2.5 text-left text-[13.5px] font-medium text-fg',
+                'flex h-8 w-full pointer-coarse:h-11 items-center gap-2 rounded-control px-2.5 text-left text-[13.5px] font-medium text-fg',
                 'transition-colors duration-120 hover:bg-surface-2'
               )}
             >
@@ -171,7 +171,7 @@ function TopicList({ course, activeTopicId }: { course: NavCourse; activeTopicId
                 weight="bold"
                 className={cn('size-3 shrink-0 text-fg-3 transition-transform duration-180', !open && '-rotate-90')}
               />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 break-words">
                 {unit.weekLabel ? <span className="sr-only">{unit.weekLabel}: </span> : null}
                 {unit.title}
               </span>
@@ -286,13 +286,13 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
       onClick={() => setPaletteOpen(true)}
       aria-label={rail ? 'Search' : undefined}
       className={cn(
-        'flex h-[34px] max-lg:min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 text-body-strong text-fg-2',
+        'flex h-[34px] pointer-coarse:min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 text-body-strong text-fg-2',
         'transition-colors duration-120 hover:bg-surface-2 hover:text-fg',
         'rail:justify-center rail:px-0'
       )}
     >
       <MagnifyingGlass aria-hidden="true" className="size-[18px] shrink-0 text-fg-3" />
-      <span className="min-w-0 flex-1 truncate text-left rail:hidden">Search</span>
+      <span className="min-w-0 flex-1 break-words text-left rail:hidden">Search</span>
       <KeyHint className="flex gap-1 rail:hidden" aria-hidden="true">
         <Kbd>{isMac ? 'Cmd' : 'Ctrl'}</Kbd>
         <Kbd>K</Kbd>
@@ -303,7 +303,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center px-4 rail:justify-center rail:px-0">
-        <Link href="/home" aria-label="Margins home" className="rounded-chip max-lg:inline-flex max-lg:min-h-11 max-lg:items-center">
+        <Link href="/home" aria-label="Margins home" className="rounded-chip max-lg:inline-flex pointer-coarse:min-h-11 max-lg:items-center">
           <Brand wordmarkClassName="rail:hidden" />
         </Link>
       </div>

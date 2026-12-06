@@ -112,7 +112,7 @@ export function SessionView({ state, orb, controller, courseId, title, hasQuesti
     >
       <div className="flex w-full max-w-[720px] flex-col px-4 max-md:h-full max-md:min-h-[28rem] md:px-0">
         <header className="flex items-center justify-between gap-4 border-b border-border max-md:h-14 max-md:shrink-0 md:border-b-0 md:pb-2">
-          <p className="tabular min-w-0 truncate text-small text-fg-2" data-testid="voice-progress">
+          <p className="tabular min-w-0 break-words text-small text-fg-2" data-testid="voice-progress">
             {question ? `Question ${question.index} of ${question.total}` : title}
           </p>
           <Button variant="secondary" size="sm" onClick={() => controller.end()}>
@@ -129,7 +129,7 @@ export function SessionView({ state, orb, controller, courseId, title, hasQuesti
 
           {/* The status and the turn's one control: stacked and centred on a wide screen, one row on the phone sheet. */}
           {/* The 44 px row is for the orb and its control; typed practice keeps only the status line's height. */}
-          <div className={`flex flex-col items-center gap-3 max-md:shrink-0 max-md:flex-row max-md:justify-between${showOrb ? ' max-md:min-h-11' : ''}`}>
+          <div className={`flex flex-col items-center gap-3 max-md:shrink-0 max-md:flex-row max-md:justify-between${showOrb ? ' pointer-coarse:min-h-11' : ''}`}>
           {!showOrb ? (
             <p role="status" aria-live="polite" className="h-6 text-body-strong text-fg-2" data-testid="voice-text-status">
               {orb === 'thinking' || orb === 'speaking' ? ORB_LABEL[orb] : ''}
@@ -140,7 +140,7 @@ export function SessionView({ state, orb, controller, courseId, title, hasQuesti
 
           {/* Under the orb, in a slot that keeps its height: Interrupt while the coach speaks, Done while the student's words wait to be sent. */}
           {!textOnly && (!textMode || speech === 'on') ? (
-            <div className="flex h-9 items-center justify-center max-md:h-11" data-testid="voice-turn-control">
+            <div className="flex h-9 items-center justify-center pointer-coarse:h-11" data-testid="voice-turn-control">
               {state.speaking && speech === 'on' ? (
                 <Button variant="secondary" size="sm" icon={<HandPalm />} onClick={() => controller.interrupt()} data-testid="voice-interrupt">
                   Interrupt

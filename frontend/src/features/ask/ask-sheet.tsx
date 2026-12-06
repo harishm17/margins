@@ -43,7 +43,7 @@ function AskSheetBody({ courseId, topicId, topicName, open, onOpenChange }: AskS
       >
         <SheetHeader>
           <SheetTitle>Ask about this topic</SheetTitle>
-          <SheetDescription className="truncate">{topicName}</SheetDescription>
+          <SheetDescription className="break-words">{topicName}</SheetDescription>
           <Link
             href={fullPage}
             className="mt-1 inline-flex w-fit items-center gap-1 rounded-chip text-small text-accent hover:underline"

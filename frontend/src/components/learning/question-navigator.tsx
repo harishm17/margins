@@ -50,7 +50,7 @@ export function QuestionNavigator({ total, current, answered, flagged = NONE, on
         aria-label={`Question ${index + 1}${isAnswered ? ', answered' : ', not answered'}${isFlagged ? ', flagged' : ''}`}
         className={cn(
           'relative inline-flex shrink-0 items-center justify-center gap-0.5 rounded-chip border text-small tabular transition-colors duration-120',
-          layout === 'grid' ? 'h-10 w-full max-sm:h-11' : 'size-8 max-sm:size-11',
+          layout === 'grid' ? 'h-10 w-full pointer-coarse:h-11' : 'size-8 pointer-coarse:size-11',
           isCurrent
             ? 'border-2 border-accent bg-accent-soft font-medium text-accent-soft-fg after:absolute after:inset-x-1.5 after:bottom-0.5 after:h-0.5 after:rounded-full after:bg-accent'
             : isAnswered

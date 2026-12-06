@@ -108,7 +108,7 @@ function SaveStatus({ state }: { state: { pending: number; saved: boolean; faile
     content = (
       <span className="flex flex-wrap items-center gap-x-2 text-danger-soft-fg">
         {state.failed.label}.
-        <Button type="button" size="sm" variant="link" className="h-auto p-0 text-small max-sm:min-h-11" onClick={state.failed.retry}>
+        <Button type="button" size="sm" variant="link" className="h-auto p-0 text-small pointer-coarse:min-h-11" onClick={state.failed.retry}>
           Retry
         </Button>
       </span>
@@ -848,7 +848,7 @@ export function TopicEditor({
             .filter((item) => item.state === 'adding')
             .map((item) => (
               <li key={item.key} className="flex items-center gap-3 py-3 text-small text-fg-3">
-                <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                <span className="min-w-0 flex-1 break-words">{item.name}</span>
                 <span className="shrink-0">Adding</span>
               </li>
             ))}

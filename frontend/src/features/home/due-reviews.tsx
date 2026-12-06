@@ -23,11 +23,11 @@ export function DueReviews({ items, total }: { items: DueReview[]; total: number
               <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
                 <Link
                   href={`/courses/${item.courseId}/review#review-${item.topicId}`}
-                  className="min-w-0 truncate rounded-chip text-body-strong text-fg hover:underline sm:w-64 sm:flex-none"
+                  className="min-w-0 break-words rounded-chip text-body-strong text-fg hover:underline sm:w-64 sm:flex-none"
                 >
                   {item.topicName}
                 </Link>
-                <span className="min-w-0 flex-1 truncate text-small text-fg-3">{item.courseName}</span>
+                <span className="min-w-0 flex-1 break-words text-small text-fg-3">{item.courseName}</span>
                 <DueLabel dueAt={item.dueAt} className="text-small" />
               </div>
               <Button asChild size="sm" variant="secondary">

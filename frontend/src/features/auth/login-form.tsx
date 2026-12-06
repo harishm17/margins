@@ -58,7 +58,7 @@ export function LoginForm({ googleEnabled, testLoginEnabled, next, initialError 
 
         {/* Only a few students have an old password account: the note is there when asked for, below the one action everyone takes. */}
         <details className="group text-small text-fg-2" data-testid="legacy-password-note">
-          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             Used a password before?
             <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
           </summary>

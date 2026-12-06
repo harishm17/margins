@@ -82,7 +82,7 @@ export function OnboardingCard({ userId }: { userId: string }) {
                 aria-controls={textId}
                 aria-label={open ? 'Show less' : 'Show more'}
                 onClick={() => setOpen((current) => !current)}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-chip text-fg-3 hover:text-fg max-sm:-my-1 max-sm:size-11"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-chip text-fg-3 hover:text-fg max-sm:-my-1 pointer-coarse:size-11"
               >
                 <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', open && 'rotate-180')} />
               </button>

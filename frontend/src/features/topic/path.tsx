@@ -168,7 +168,7 @@ export function NextActivityCard({ next }: { next: { kind: ActivityKind; reason:
     <section aria-label="Next on this topic" className="mt-2 flex flex-col items-start gap-y-0.5 text-small text-fg-2 sm:mt-3 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-3">
       <p className="flex min-w-0 items-baseline gap-2">
         <span className="shrink-0 rounded-chip bg-accent-soft px-1.5 text-caption text-accent-soft-fg">{next.kind === 'done_for_now' ? 'For now' : 'Next'}</span>
-        <span className="min-w-0 max-sm:line-clamp-2">{next.reason}</span>
+        <span className="min-w-0">{next.reason}</span>
       </p>
       <Button asChild variant="link" size="sm" className="shrink-0">
         <Link href={next.href}>
@@ -209,7 +209,7 @@ export function PhonePath({ steps, view, className }: { steps: PhoneStep[]; view
         data-testid="phone-path"
         className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control text-left text-body-strong text-fg"
       >
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0 break-words">{label}</span>
         <span className="inline-flex shrink-0 items-center gap-1 text-small font-normal text-fg-2">
           Steps
           <CaretDown aria-hidden="true" className="size-3.5" />
@@ -233,7 +233,7 @@ export function PhonePath({ steps, view, className }: { steps: PhoneStep[]; view
                       className="flex min-h-12 items-center gap-3 rounded-control px-2 text-body text-fg hover:bg-surface-2 aria-[current=page]:bg-surface-2 aria-[current=page]:font-medium"
                     >
                       <StepMarker number={index + 1} done={step.done} next={step.next} lowScore={step.lowScore} />
-                      <span className="min-w-0 flex-1 truncate">{VIEW_LABELS[step.id]}</span>
+                      <span className="min-w-0 flex-1 break-words">{VIEW_LABELS[step.id]}</span>
                       {step.status ? <span className="shrink-0 text-small text-fg-2 tabular">{step.status}</span> : null}
                       {step.next ? <NextTag /> : null}
                     </Link>

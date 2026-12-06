@@ -17,8 +17,8 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
       {/* Phones: the page name with the course (and unit) above it, each cut only at its end. */}
       <div className="flex min-w-0 flex-col justify-center sm:hidden">
-        {mobile.context ? <p className="truncate text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
-        <p aria-current="page" className="truncate text-body-strong text-fg">
+        {mobile.context ? <p className="break-words text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
+        <p aria-current="page" className="break-words text-body-strong text-fg">
           {mobile.title}
         </p>
       </div>
@@ -30,12 +30,12 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
               {crumb.href && !last ? (
                 <Link
                   href={crumb.href}
-                  className="inline-flex min-h-6 items-center truncate rounded-chip text-fg-3 transition-colors duration-120 hover:text-fg"
+                  className="inline-flex min-h-6 items-center break-words rounded-chip text-fg-3 transition-colors duration-120 hover:text-fg"
                 >
                   {crumb.label}
                 </Link>
               ) : (
-                <span aria-current={last ? 'page' : undefined} className={cn('truncate', last ? 'text-body-strong text-fg' : 'text-fg-3')}>
+                <span aria-current={last ? 'page' : undefined} className={cn('break-words', last ? 'text-body-strong text-fg' : 'text-fg-3')}>
                   {crumb.label}
                 </span>
               )}

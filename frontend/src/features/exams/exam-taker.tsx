@@ -67,7 +67,7 @@ function SaveState({ status, text, onRetry }: { status: SaveStatus; text: string
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-chip px-1.5 font-medium underline underline-offset-2 max-sm:min-h-11 max-sm:px-2"
+          className="rounded-chip px-1.5 font-medium underline underline-offset-2 pointer-coarse:min-h-11 max-sm:px-2"
         >
           Retry
         </button>

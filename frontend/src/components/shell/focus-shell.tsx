@@ -46,7 +46,7 @@ function FocusFrame({ children }: { children: React.ReactNode }) {
             Exit
           </Link>
         </Button>
-        <SlotTarget name="title" className="min-w-0 flex-1 truncate text-body-strong text-fg" />
+        <SlotTarget name="title" className="min-w-0 flex-1 break-words text-body-strong text-fg" />
         <SlotTarget name="status" className="flex shrink-0 items-center gap-3 text-small text-fg-2" />
         <SlotTarget name="actions" className="flex shrink-0 items-center gap-2" />
       </header>

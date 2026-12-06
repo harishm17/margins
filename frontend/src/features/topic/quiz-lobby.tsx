@@ -288,7 +288,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
                 aria-expanded={guessOpen}
                 aria-controls={predictedPanelId}
                 onClick={() => setGuessOpen((current) => !current)}
-                className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg max-sm:min-h-11"
+                className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
               >
                 Guess your score (optional)
                 <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', guessOpen && 'rotate-180')} />

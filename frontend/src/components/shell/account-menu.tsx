@@ -52,7 +52,7 @@ export function AccountMenu({ rail }: { rail?: boolean }) {
         )}
       >
         <Avatar name={user.name} email={user.email} />
-        <span className="min-w-0 flex-1 truncate rail:hidden">{label}</span>
+        <span className="min-w-0 flex-1 break-words rail:hidden">{label}</span>
         <CaretUpDown aria-hidden="true" className="size-4 shrink-0 text-fg-3 rail:hidden" />
       </button>
     </DropdownMenuTrigger>
@@ -69,7 +69,7 @@ export function AccountMenu({ rail }: { rail?: boolean }) {
       )}
       <DropdownMenuContent side="top" align="start" className="min-w-[232px] max-w-[calc(100vw-1.5rem)]">
         {/* The address is what tells two accounts apart, so it wraps (to two lines, then is cut) instead of losing its end. */}
-        <DropdownMenuLabel className="line-clamp-2 whitespace-normal wrap-anywhere" title={user.email}>
+        <DropdownMenuLabel className="whitespace-normal wrap-anywhere" title={user.email}>
           {user.email}
         </DropdownMenuLabel>
         <DropdownMenuItem icon={<GearSix />} onSelect={() => router.push('/settings')}>
