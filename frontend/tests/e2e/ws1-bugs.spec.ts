@@ -1,7 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
-import { streamedPartsArrived } from './helpers/settle'
 
 // UX review fixes, workstream 1: bugs that lose work or break a flow (items 1, 2, 5, 6, 7 and 14 of the review).
 test.use({ timezoneId: ZONE })
@@ -29,7 +28,6 @@ test.describe('unsent text survives a reload', () => {
     await addContent(topicId, { solved_examples: [example('Alpha'), example('Beta')] })
     const url = `/courses/${course.courseId}/topics/${topicId}?view=examples`
     await page.goto(url)
-    await streamedPartsArrived(page)
 
     const whys = page.getByRole('group', { name: 'Why this step? Write your guess' })
     await whys.nth(0).getByLabel('Your guess').fill('Because the bucket was taken.')
@@ -41,7 +39,6 @@ test.describe('unsent text survives a reload', () => {
     await expect(page.getByTestId('examples-draft-status')).toHaveText('Saved', { timeout: 15_000 })
 
     await page.reload()
-    await streamedPartsArrived(page)
     await expect(page.getByText('Reason Alpha 1.')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('status').filter({ hasText: /(Saved|Noted, not counted): Got it/ })).toBeVisible()
     await expect(page.getByRole('group', { name: 'Why this step? Write your guess' }).first().getByLabel('Your guess')).toHaveValue('Because of the load factor.')

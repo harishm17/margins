@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations } from './helpers/axe'
 import { animationsSettled } from './helpers/settle'
 import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'

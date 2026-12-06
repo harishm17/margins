@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { FIXTURE_PDF } from './helpers/seed-demo'
 import { createCourse, signUpAndIn, ZONE } from './helpers/loop'

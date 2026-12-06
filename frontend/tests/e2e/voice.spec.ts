@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { signIn as signInAs } from './helpers/auth'
 import { clearVoiceSessions, ensureVoiceFixture, makeLoadFactorStrong, VOICE_TEST_EMAIL, type VoiceFixture } from './helpers/voice-fixture'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'

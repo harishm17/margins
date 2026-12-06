@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 
 // Sign-in is Google only. A test cannot finish a Google sign-in, so these check the page, the

@@ -32,6 +32,26 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Specs and workflows take `test` from tests/e2e/helpers/page-loads.ts, whose page loads wait until the streamed
+    // parts are in place (until then a hidden copy of each is in the document and locators find it twice).
+    files: ['tests/**/*.ts'],
+    ignores: ['tests/e2e/helpers/page-loads.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@playwright/test',
+              importNames: ['test'],
+              message: "Import test from tests/e2e/helpers/page-loads (or the workflows' harness/fixtures), not @playwright/test.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   globalIgnores([
     '.next/**',
     'out/**',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, request, test, type Page } from '@playwright/test'
+import { expect, request, test, type Page } from './helpers/page-loads'
 import { signIn, signInApi } from './helpers/auth'
 import { withPrisma } from './helpers/db'
 import { failRequests, reloadNow, swallowResponses } from './helpers/interrupt'

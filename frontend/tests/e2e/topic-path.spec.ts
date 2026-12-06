@@ -1,11 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
 import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addContent, createCourse, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
-import { streamedPartsArrived } from './helpers/settle'
 import { chooseConfidence } from './helpers/confidence'
 import { signIn } from './helpers/auth'
 import { FIXTURE_PDF } from './helpers/seed-demo'
@@ -261,8 +260,6 @@ async function answerWarmup(page: Page, choice: number, confidence: string | nul
 /** Opens the reader and waits for the passages' text (the markdown loads as its own chunk, behind a skeleton). */
 async function openReader(page: Page, url: string) {
   await page.goto(url)
-  // Until the streamed parts have arrived a hidden copy of each waits in the document, and the passages count twice.
-  await streamedPartsArrived(page)
   await expect(page.locator('[data-passage]').first()).toBeVisible()
   await expect(page.locator('[data-passage] .md').first()).toBeVisible()
   const passages = await page.locator('[data-passage]').count()

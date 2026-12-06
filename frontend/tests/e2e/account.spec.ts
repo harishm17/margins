@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { signIn } from './helpers/loop'
 import { FIXTURE_PDF } from './helpers/seed-demo'

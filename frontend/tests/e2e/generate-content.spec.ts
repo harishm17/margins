@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { addContent, createCourse as createLoopCourse, signUpAndIn } from './helpers/loop'
 

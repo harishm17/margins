@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/page-loads'
 import { signIn, submitTestLogin } from './helpers/auth'
 
 // One account per run, so the spec can run again against the same database.

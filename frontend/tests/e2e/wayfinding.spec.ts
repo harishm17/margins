@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { addContent, createCourse, createEmptyCourse, addMaterial, makeDue, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // Wayfinding: the next step is one thing everywhere, a course has its own navigation on a phone, the

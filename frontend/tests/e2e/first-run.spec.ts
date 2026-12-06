@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { createCourse, dayIn, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // What a brand-new student meets. A signed-in student never sees the landing page, so the app explains
