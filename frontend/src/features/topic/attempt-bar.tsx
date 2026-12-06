@@ -27,7 +27,7 @@ export function AttemptBar({ courseId, name }: { courseId: string; name: string 
           <Link href={attempt.exitHref ?? `/courses/${courseId}/topics`}>Exit</Link>
         </Button>
       )}
-      <h1 className="min-w-0 flex-1 truncate text-body-strong text-fg">
+      <h1 className="min-w-0 flex-1 break-words text-body-strong text-fg">
         <MathText>{name}</MathText>
       </h1>
     </div>

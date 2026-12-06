@@ -1,5 +1,7 @@
 'use client'
 
+import { cn } from '@/lib/utils'
+import { touchStandaloneLink } from '@/components/ui/styles'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -54,7 +56,7 @@ export function QuickPass({ courseId, unplaced, quick }: { courseId: string; unp
       <ul className="mt-3 flex flex-col divide-y divide-border">
         {offered.map((topic) => (
           <li key={topic.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0">
-            <Link href={`/courses/${courseId}/topics/${topic.id}`} className="min-w-0 text-small text-fg hover:underline max-sm:min-h-11 max-sm:leading-[2.75rem]">
+            <Link href={`/courses/${courseId}/topics/${topic.id}`} className="min-w-0 text-small text-fg hover:underline pointer-coarse:min-h-11 max-sm:leading-[2.75rem]">
               {topic.name}
             </Link>
             <Button size="sm" variant="secondary" loading={busy === topic.id} disabled={busy !== null} onClick={() => void choose(topic.id, true)} aria-label={`${QUICK_PASS_LABEL} for ${topic.name}`}>
@@ -65,7 +67,7 @@ export function QuickPass({ courseId, unplaced, quick }: { courseId: string; unp
         {quick.map((topic) => (
           <li key={topic.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0">
             <span className="min-w-0 text-small text-fg">
-              <Link href={`/courses/${courseId}/topics/${topic.id}`} className="hover:underline">
+              <Link href={`/courses/${courseId}/topics/${topic.id}`} className={cn('hover:underline', touchStandaloneLink)}>
                 {topic.name}
               </Link>
               <span className="ml-2 rounded-chip bg-accent-soft px-1.5 text-caption text-accent-soft-fg">Quick pass</span>

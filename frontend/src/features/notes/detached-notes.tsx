@@ -59,7 +59,7 @@ export function DetachedNotes({ heading, description, notes, onDelete, idPrefix 
         {shown.map((note) => (
           <li key={note.id} className="rounded-card border border-border bg-surface-2 px-4 py-3">
             {note.quote ? (
-              <blockquote className="line-clamp-4 border-l-2 border-border-strong pl-3 text-small text-fg-3">
+              <blockquote className="border-l-2 border-border-strong pl-3 text-small text-fg-3">
                 <MathText>{note.quote}</MathText>
               </blockquote>
             ) : null}

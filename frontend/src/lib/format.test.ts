@@ -7,6 +7,7 @@ import {
   formatDate,
   formatDueLabel,
   formatElapsed,
+  formatScore,
   homeGreeting,
   homeIntro,
 } from './format'
@@ -59,4 +60,13 @@ test('Home never welcomes back an account that has not studied yet', () => {
   assert.equal(homeGreeting({ name: null, hour: null, firstVisit: false }), 'Welcome back')
   assert.equal(homeIntro(true), 'Start with the step below.')
   assert.equal(homeIntro(false), "Here's where you left off.")
+})
+
+test('formatScore: whole percent, never 0 above zero or 100 short of full marks', () => {
+  assert.equal(formatScore(0), '0%')
+  assert.equal(formatScore(7.1), '7%')
+  assert.equal(formatScore(31.8), '32%')
+  assert.equal(formatScore(99.6), '99%')
+  assert.equal(formatScore(0.4), '1%')
+  assert.equal(formatScore(100), '100%')
 })

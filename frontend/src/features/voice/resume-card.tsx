@@ -51,13 +51,13 @@ export function ResumeCard({ courseId, scope, starting, onContinue }: Props) {
       </div>
       {lastCoach ? (
         // The coach's words as written, maths included; three lines at most, cut by the box rather than inside a formula.
-        <p className="line-clamp-3 text-small text-fg" data-testid="voice-resume-question">
+        <p className="text-small text-fg" data-testid="voice-resume-question">
           <span className="text-fg-2">Last question: </span>
           <MathText>{lastCoach}</MathText>
         </p>
       ) : null}
       {draft.trim() ? (
-        <p className="line-clamp-3 break-words text-small text-fg" data-testid="voice-resume-draft">
+        <p className="break-words text-small text-fg" data-testid="voice-resume-draft">
           <span className="text-fg-2">You had typed, not sent: </span>
           {draft.trim()}
         </p>
@@ -65,7 +65,7 @@ export function ResumeCard({ courseId, scope, starting, onContinue }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
-          disabled={starting}
+          loading={starting}
           onClick={() => {
             startResume(snapshot)
             setSnapshot(null)

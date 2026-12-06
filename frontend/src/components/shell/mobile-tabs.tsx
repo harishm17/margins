@@ -47,7 +47,7 @@ function TabLink({ tab }: { tab: Tab }) {
           </span>
         ) : null}
       </span>
-      <span className="max-w-full truncate">{tab.label}</span>
+      <span className="max-w-full break-words">{tab.label}</span>
     </Link>
   )
 }
@@ -67,7 +67,7 @@ function MoreRow({
     <SheetClose asChild>
       <Link href={href} className="flex min-h-12 items-center gap-3 rounded-control px-3 text-body-strong text-fg hover:bg-surface-2">
         <Icon aria-hidden="true" className="size-5 text-fg-3" />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="min-w-0 flex-1 break-words">{label}</span>
         {badge ? (
           <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-chip bg-warning-soft px-1.5 text-caption text-warning-soft-fg tabular">
             <span className="sr-only">{badge} due for review</span>
@@ -186,7 +186,7 @@ export function MobileTabs() {
               className="flex min-h-12 items-center gap-3 rounded-control px-3 text-left text-body-strong text-fg hover:bg-surface-2"
             >
               <ArrowsLeftRight aria-hidden="true" className="size-5 text-fg-3" />
-              <span className="min-w-0 flex-1 truncate">Switch course</span>
+              <span className="min-w-0 flex-1 break-words">Switch course</span>
             </button>
           </div>
         </SheetContent>

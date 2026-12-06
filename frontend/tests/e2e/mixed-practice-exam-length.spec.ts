@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { signIn } from './helpers/auth'
 import { addContent, createCourse, dayIn, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'

@@ -1,9 +1,11 @@
 'use client'
 
+import { asTitle } from '@/lib/format'
 import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, ArrowsClockwise, BookOpen, CaretDown, CheckCircle } from '@phosphor-icons/react/dist/ssr'
+import { CheckAnswerButton, isPickedQuestion } from '@/components/learning/check-answer-button'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { InlineAlert } from '@/components/ui/inline-alert'
@@ -403,7 +405,7 @@ function RightNote({ courseId, session, position }: { courseId: string; session:
               <CheckCircle aria-hidden="true" weight="fill" className="size-4" />
               Correct.
             </span>
-            <button type="button" aria-expanded={open === shown} onClick={() => setOpen(open === shown ? null : shown)} className="min-h-6 rounded-chip underline underline-offset-2 max-sm:min-h-11">
+            <button type="button" aria-expanded={open === shown} onClick={() => setOpen(open === shown ? null : shown)} className="min-h-6 rounded-chip underline underline-offset-2 pointer-coarse:min-h-11">
               {open === shown ? 'Hide the feedback' : 'See the feedback'}
             </button>
           </p>
@@ -592,9 +594,9 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, can
             <Button variant="ghost" className="text-fg-2" onClick={() => void send('idk')} loading={submitting === 'idk'} disabled={!!submitting}>
               I don&apos;t know
             </Button>
-            <Button variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting}>
+            <CheckAnswerButton variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting} picked={isPickedQuestion(item.question.question_type)} disabledReason={submitting ? '' : undefined}>
               Check answer
-            </Button>
+            </CheckAnswerButton>
           </div>
         </div>
       </div>
@@ -698,7 +700,7 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
       <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-border pt-5">
         {lead ? (
           <Button asChild variant="primary" icon={<BookOpen />}>
-            <Link href={lead.href}>Read about {lead.conceptName}</Link>
+            <Link href={lead.href}>Read about {asTitle(lead.conceptName)}</Link>
           </Button>
         ) : topic ? (
           <Button asChild variant="primary">

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { CaretDown } from '@phosphor-icons/react/dist/ssr'
-import { phoneInlineHit } from '@/components/ui/styles'
+import { touchInlineHit } from '@/components/ui/styles'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { BRAND_NAME } from '@/config/brand'
 import { GoogleButton } from './google-button'
@@ -28,7 +28,7 @@ export function LoginForm({ googleEnabled, testLoginEnabled, next, initialError 
       <p className="mt-1.5 text-body text-fg lg:hidden">Upload your course files and get a plan to your exam date.</p>
       <p className="mt-1.5 text-body text-fg-2">
         New and returning students both continue with Google. Free to use, with a{' '}
-        <SectionLink section="faq" className={`${phoneInlineHit} rounded-chip underline underline-offset-2 hover:text-fg`}>
+        <SectionLink section="faq" className={`${touchInlineHit} rounded-chip underline underline-offset-2 hover:text-fg`}>
           daily AI allowance
         </SectionLink>
         .
@@ -46,11 +46,11 @@ export function LoginForm({ googleEnabled, testLoginEnabled, next, initialError 
         {/* One sentence at every width; on a phone each link keeps its place in the line and gets a 44px hit strip. */}
         <p className="text-small font-normal text-fg-2">
           By continuing you agree to the{' '}
-          <Link href="/terms" className={`${phoneInlineHit} underline underline-offset-2 hover:text-fg`}>
+          <Link href="/terms" className={`${touchInlineHit} underline underline-offset-2 hover:text-fg`}>
             Terms
           </Link>{' '}
           and{' '}
-          <Link href="/privacy" className={`${phoneInlineHit} underline underline-offset-2 hover:text-fg`}>
+          <Link href="/privacy" className={`${touchInlineHit} underline underline-offset-2 hover:text-fg`}>
             Privacy Policy
           </Link>
           .
@@ -58,7 +58,7 @@ export function LoginForm({ googleEnabled, testLoginEnabled, next, initialError 
 
         {/* Only a few students have an old password account: the note is there when asked for, below the one action everyone takes. */}
         <details className="group text-small text-fg-2" data-testid="legacy-password-note">
-          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             Used a password before?
             <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
           </summary>

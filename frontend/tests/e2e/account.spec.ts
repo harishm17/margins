@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { signIn } from './helpers/loop'
 import { FIXTURE_PDF } from './helpers/seed-demo'
@@ -72,12 +72,12 @@ test('settings shows the account and allowance; deleting the account removes its
   await expect(dialog).toContainText(email)
   const confirm = dialog.getByRole('button', { name: 'Delete account' })
   await expect(confirm).toBeDisabled()
-  await dialog.getByLabel('Confirmation').fill('delet')
+  await dialog.getByLabel('Enter DELETE to confirm').fill('delet')
   await expect(confirm).toBeDisabled()
   // Capitals do not matter (a phone's keyboard starts in lower case).
-  await dialog.getByLabel('Confirmation').fill('delete')
+  await dialog.getByLabel('Enter DELETE to confirm').fill('delete')
   await expect(confirm).toBeEnabled()
-  await dialog.getByLabel('Confirmation').fill('DELETE')
+  await dialog.getByLabel('Enter DELETE to confirm').fill('DELETE')
   await confirm.click()
   await expect(page).toHaveURL(/\/account-deleted$/, { timeout: 60_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Your account is deleted' })).toBeVisible()

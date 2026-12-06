@@ -198,7 +198,7 @@ export function TopicHeader({
           {/* A standalone link: 44px high on a phone, pulled back by the margin so the header does not grow by that much. */}
           <Link
             href={`/courses/${courseId}/topics`}
-            className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+            className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
           >
             {unitLabel(structure.unit)}
           </Link>
@@ -243,7 +243,7 @@ export function TopicHeader({
           aria-expanded={aboutOpen}
           aria-controls={description ? `${descriptionId} ${aboutId}` : aboutId}
           onClick={() => setAboutOpen((current) => !current)}
-          className={cn('inline-flex min-h-8 items-center gap-1.5 rounded-chip text-small text-fg-2 hover:text-fg max-sm:-order-1 max-sm:min-h-11', !hasAbout && 'sm:hidden')}
+          className={cn('inline-flex min-h-8 items-center gap-1.5 rounded-chip text-small text-fg-2 hover:text-fg max-sm:-order-1 pointer-coarse:min-h-11', !hasAbout && 'sm:hidden')}
         >
           {wrong > 0 ? <WarningCircle aria-hidden="true" weight="fill" className="size-4 text-warning" /> : null}
           Details
@@ -261,7 +261,7 @@ export function TopicHeader({
           <p className="mt-2 text-small">
             <Link
               href={mapHref(courseId, { unitId: structure.unit?.id ?? null, topicId })}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-chip text-fg-2 underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-chip text-fg-2 underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
             >
               <TreeStructure aria-hidden="true" className="size-4 text-fg-3" />
               Show on the map

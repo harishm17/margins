@@ -218,7 +218,7 @@ export function ReviewItem({
                   aria-expanded={questionOpen}
                   aria-controls={questionId}
                   onClick={() => setQuestionOpen((open) => !open)}
-                  className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline max-sm:min-h-11"
+                  className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline pointer-coarse:min-h-11"
                 >
                   {questionOpen ? 'Hide full question' : 'Show full question'}
                 </button>

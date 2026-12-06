@@ -392,13 +392,13 @@ export function TutorActions({
             aria-describedby={askNoteId}
             disabled={!working.trim() || busy}
             disabledReason={busy ? undefined : 'Write your working first.'}
-            className="max-sm:min-h-11"
+            className="pointer-coarse:min-h-11"
             onClick={() => void tutor.ask(working).then((ok) => ok && onSent())}
           >
             Ask about my working
           </Button>
         ) : null}
-        <Button variant="secondary" size="sm" icon={<Question />} disabled={busy} className="max-sm:min-h-11" onClick={() => void tutor.clarify(working)}>
+        <Button variant="secondary" size="sm" icon={<Question />} disabled={busy} className="pointer-coarse:min-h-11" onClick={() => void tutor.clarify(working)}>
           What is this asking?
         </Button>
         {tutor.workedAllowed ? (
@@ -407,7 +407,7 @@ export function TutorActions({
             size="sm"
             icon={<BookOpenText />}
             disabled={busy}
-            className="h-auto max-w-full shrink items-start py-1.5 text-left max-sm:h-auto max-sm:min-h-11"
+            className="h-auto max-w-full shrink items-start py-1.5 text-left max-sm:h-auto pointer-coarse:min-h-11"
             onClick={() => void tutor.showWorked(working)}
           >
             <span className="flex flex-col whitespace-normal">

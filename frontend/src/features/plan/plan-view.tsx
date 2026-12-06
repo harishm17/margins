@@ -67,7 +67,7 @@ function ItemRow({ item, next }: { item: DescribedPlanItem; /** The first task s
         <Link
           href={item.href}
           className={cn(
-            'inline-flex min-h-6 items-center rounded-chip text-body-strong after:absolute after:inset-0 hover:underline max-sm:min-h-11',
+            'inline-flex min-h-6 items-center rounded-chip text-body-strong after:absolute after:inset-0 hover:underline pointer-coarse:min-h-11',
             item.done ? 'text-fg-3' : 'text-fg'
           )}
         >
@@ -179,7 +179,7 @@ function DayLine({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
             <span className="tabular text-caption font-normal text-fg-3 max-sm:text-small">{minutes} min</span>
             <CaretDown aria-hidden="true" className="size-4 text-fg-3 transition-transform duration-180 group-open:rotate-180" />
           </span>
-          <span className="min-w-0 flex-1 truncate text-small text-fg-2 max-sm:order-last max-sm:basis-full">
+          <span className="min-w-0 flex-1 break-words text-small text-fg-2 max-sm:order-last max-sm:basis-full">
             {daySummary(items.map((item) => item.title))}
           </span>
         </summary>
@@ -223,7 +223,7 @@ function EmptyRun({ days, rest, mode, settingsHref }: { days: PlanDay[]; rest: s
         {mode === 'rolling' ? (
           <Link
             href={settingsHref}
-            className="inline-flex min-h-6 items-center rounded-chip text-small text-accent hover:underline max-sm:min-h-11"
+            className="inline-flex min-h-6 items-center rounded-chip text-small text-accent hover:underline pointer-coarse:min-h-11"
           >
             Set an exam date
           </Link>
@@ -414,7 +414,7 @@ export function PlanView({
         <li key={topic.id}>
           <Link
             href={`${base}/topics/${topic.id}`}
-            className="inline-flex min-h-7 items-center rounded-chip bg-surface-2 px-2 text-small text-fg-2 hover:text-fg max-sm:min-h-11"
+            className="inline-flex min-h-7 items-center rounded-chip bg-surface-2 px-2 text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
           >
             {topic.name}
           </Link>

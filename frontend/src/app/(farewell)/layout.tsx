@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Brand } from '@/components/shell/brand'
 import { SkipLink } from '@/components/shell/skip-link'
 import { ThemeSwitch } from '@/components/ui/theme-switch'
-import { phoneRow } from '@/components/ui/styles'
+import { touchRow } from '@/components/ui/styles'
 import { BRAND_NAME } from '@/config/brand'
 import { CONTACT_EMAIL } from '@/config/site'
 
@@ -12,12 +12,12 @@ import { CONTACT_EMAIL } from '@/config/site'
  * are the only things on the page (a "Sign in" link under "your account is deleted" pulls the eye away).
  */
 export default function FarewellLayout({ children }: { children: React.ReactNode }) {
-  const link = `${phoneRow} rounded-chip underline underline-offset-2 transition-colors duration-120 hover:text-fg`
+  const link = `${touchRow} rounded-chip underline underline-offset-2 transition-colors duration-120 hover:text-fg`
   return (
     <div className="flex min-h-dvh flex-col">
       <SkipLink />
       <header className="mx-auto flex h-16 w-full max-w-[1280px] items-center justify-between px-4 md:px-8">
-        <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip max-sm:min-h-11 max-sm:items-center">
+        <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip pointer-coarse:min-h-11 pointer-coarse:items-center">
           <Brand />
         </Link>
         <ThemeSwitch />

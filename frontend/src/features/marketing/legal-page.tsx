@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { phoneRow } from '@/components/ui/styles'
+import { touchRow } from '@/components/ui/styles'
 
 /** A legal page: a 680px reading column, the last updated date, then h2 sections. */
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
@@ -33,7 +33,7 @@ export function LegalContents({ sections }: { sections: { id: string; heading: s
           <li key={section.id}>
             <a
               href={`#${section.id}`}
-              className={`${phoneRow} rounded-chip text-accent underline underline-offset-4 hover:text-accent-hover`}
+              className={`${touchRow} rounded-chip text-accent underline underline-offset-4 hover:text-accent-hover`}
             >
               {section.heading}
             </a>

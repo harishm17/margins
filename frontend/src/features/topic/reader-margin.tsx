@@ -55,7 +55,7 @@ function Verdict({ verdict }: { verdict: CheckVerdict }) {
 export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRemove }: Props) {
   const [mode, setMode] = React.useState<Mode>('idle')
   const [text, setText] = React.useState('')
-  const [busy, setBusy] = React.useState<'note' | 'explain' | 'answer' | 'delete' | null>(null)
+  const [busy, setBusy] = React.useState<'note' | 'explain' | 'explain_unparsed' | 'answer' | 'answer_unknown' | 'delete' | null>(null)
   const [answer, setAnswer] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
   const fieldRef = React.useRef<HTMLTextAreaElement>(null)
@@ -99,7 +99,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
 
   async function explain(cantParse: boolean) {
     if (busy || (!cantParse && !isAttempt(text))) return
-    setBusy('explain')
+    setBusy(cantParse ? 'explain_unparsed' : 'explain')
     setError(null)
     try {
       const { note } = await apiFetch<{ note: MarginNoteView }>(`/api/topics/${topicId}/reader-explain`, {
@@ -120,7 +120,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
 
   async function sendAnswer(noteId: string, dontKnow: boolean) {
     if (busy || (!dontKnow && !answer.trim())) return
-    setBusy('answer')
+    setBusy(dontKnow ? 'answer_unknown' : 'answer')
     setError(null)
     try {
       const { note } = await apiFetch<{ note: MarginNoteView }>(`/api/topics/${topicId}/reader-explain`, {
@@ -212,7 +212,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
                 variant="ghost"
                 className="-ml-2 mt-1.5 text-fg-2"
                 icon={<Trash />}
-                disabled={busy === 'delete'}
+                loading={busy === 'delete'}
                 onClick={() => void remove(note)}
                 aria-label={`Delete ${isAnswer(note) ? 'answer' : note.kind === 'question' ? 'explained question' : 'note'}: ${note.text.slice(0, 40)}`}
               >
@@ -241,7 +241,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
             <Button type="submit" size="sm" variant="primary" loading={busy === 'answer'} disabled={!answer.trim() || !!blocked || (busy !== null && busy !== 'answer')}>
               Check my answer
             </Button>
-            <Button type="button" size="sm" variant="secondary" disabled={busy !== null || !!blocked} onClick={() => void sendAnswer(openQuestion.id, true)}>
+            <Button type="button" size="sm" variant="secondary" loading={busy === 'answer_unknown'} disabled={busy !== null || !!blocked} onClick={() => void sendAnswer(openQuestion.id, true)}>
               {CHECK_DONT_KNOW_TEXT}
             </Button>
           </div>
@@ -302,7 +302,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
             <Button type="submit" size="sm" variant="primary" loading={busy === 'explain'} disabled={!isAttempt(text) || !!blocked} disabledReason={blocked ? undefined : `Write at least ${MIN_TAKE_CHARS} characters first.`}>
               Ask the tutor
             </Button>
-            <Button type="button" size="sm" variant="secondary" disabled={busy === 'explain' || !!blocked} onClick={() => void explain(true)}>
+            <Button type="button" size="sm" variant="secondary" loading={busy === 'explain_unparsed'} disabled={busy !== null || !!blocked} onClick={() => void explain(true)}>
               {CANT_PARSE_TEXT}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => cancel('explain')}>

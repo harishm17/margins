@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Copy } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { ConfirmByTypingDialog } from '@/components/ui/confirm-by-typing-dialog'
 import { Field } from '@/components/ui/field'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Input } from '@/components/ui/input'
@@ -27,6 +27,7 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
   const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deleteError, setDeleteError] = React.useState<string | null>(null)
   const [typedName, setTypedName] = React.useState('')
   const [copied, setCopied] = React.useState(false)
 
@@ -72,10 +73,11 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
   }
 
   async function onDelete() {
+    setDeleteError(null)
     try {
       await apiFetch(`/api/projects/${course.id}`, { method: 'DELETE' })
     } catch {
-      toast.error("Couldn't delete the course. Try again.")
+      setDeleteError("Couldn't delete the course. Try again.")
       throw new Error('delete failed')
     }
     toast.success('Course deleted')
@@ -125,7 +127,7 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
         </Button>
       </section>
 
-      <ConfirmDialog
+      <ConfirmByTypingDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Delete this course?"
@@ -136,13 +138,14 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
           </>
         }
         confirmLabel="Delete course"
-        destructive
-        confirmDisabled={typedName.trim() !== course.name}
-        confirmDisabledReason="Type the name exactly to confirm."
+        instruction="Type the course name exactly to confirm"
+        typed={typedName}
+        onTypedChange={setTypedName}
+        matches={(typed) => typed.trim() === course.name}
         onConfirm={onDelete}
-      >
-        <div className="flex flex-col gap-4">
-          {/* The name to match, on its own line: selectable, and one tap to copy it into the field. Matching stays exact. */}
+        error={deleteError}
+        aboveField={
+          // The name to match, on its own line: selectable, and one tap to copy it into the field. Matching stays exact.
           <div>
             <p className="text-caption text-fg-3">Course name</p>
             <div className="mt-1 flex items-start gap-2 rounded-control bg-surface-2 py-1.5 pl-3 pr-1.5">
@@ -154,11 +157,8 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
               </Button>
             </div>
           </div>
-          <Field label="Type the name exactly to confirm">
-            <Input autoComplete="off" value={typedName} onChange={(event) => setTypedName(event.target.value)} />
-          </Field>
-        </div>
-      </ConfirmDialog>
+        }
+      />
     </div>
   )
 }

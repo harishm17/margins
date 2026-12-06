@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { endOutage, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { signIn as testSignIn } from './helpers/auth'
 import { endStagedOutage, stageOutage } from './helpers/outage'

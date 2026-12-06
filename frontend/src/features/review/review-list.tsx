@@ -24,7 +24,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
         <h3 id={headingId} className="min-w-0 text-body-strong text-fg">
           <Link
             href={`/courses/${courseId}/topics/${topic.id}`}
-            className="inline-flex min-h-6 items-center rounded-chip hover:underline max-sm:min-h-11"
+            className="inline-flex min-h-6 items-center rounded-chip hover:underline pointer-coarse:min-h-11"
           >
             {topic.name}
           </Link>
@@ -157,7 +157,7 @@ export function UpcomingReviews({ courseId, upcoming }: { courseId: string; upco
             <MasteryIndicator mastery={topic.mastery} variant="ring" />
             <Link
               href={`/courses/${courseId}/topics/${topic.id}?view=quiz`}
-              className="inline-flex min-h-6 min-w-0 flex-1 items-center truncate rounded-chip text-body-strong text-fg hover:underline max-sm:min-h-11"
+              className="inline-flex min-h-6 min-w-0 flex-1 items-center break-words rounded-chip text-body-strong text-fg hover:underline pointer-coarse:min-h-11"
             >
               {topic.name}
             </Link>

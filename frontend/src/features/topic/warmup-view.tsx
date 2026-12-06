@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, CaretDown, CheckCircle, Lightning, MinusCircle } from '@phosphor-icons/react/dist/ssr'
 import { outcomeLabel } from '@/lib/learning/outcome-words'
 import { SourceLink } from '@/components/learning/source-link'
+import { CheckAnswerButton, isPickedQuestion } from '@/components/learning/check-answer-button'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { MathText } from '@/components/ui/math-text'
@@ -218,12 +219,12 @@ function Question({
           <Button variant="ghost" onClick={() => void submit(true)} disabled={submitting} data-testid="warmup-idk">
             I don&apos;t know
           </Button>
-          <Button variant="primary" onClick={() => void submit()} loading={submitting} disabled={!draft.answer.trim()} disabledReason="Pick an answer first.">
+          <CheckAnswerButton variant="primary" onClick={() => void submit()} loading={submitting} disabled={!draft.answer.trim()} picked={isPickedQuestion(state.question.question_type)}>
             <span className="inline-flex items-center gap-1.5">
               {last ? 'See answers' : 'Next question'}
               <ArrowRight className="size-4" />
             </span>
-          </Button>
+          </CheckAnswerButton>
         </div>
       </div>
     </section>

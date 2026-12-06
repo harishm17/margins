@@ -31,7 +31,7 @@ export function Board({ board, className }: { board: BoardItem | null; className
             rel="noreferrer"
             data-testid="voice-board-source"
             aria-label={`Open ${page.label} in your files (opens in a new tab)`}
-            className="inline-flex min-h-6 items-center gap-1 rounded-chip text-caption font-medium text-accent hover:text-accent-hover max-sm:min-h-11"
+            className="inline-flex min-h-6 items-center gap-1 rounded-chip text-caption font-medium text-accent hover:text-accent-hover pointer-coarse:min-h-11"
           >
             {page.label}
             <ArrowSquareOut aria-hidden className="size-3.5" />

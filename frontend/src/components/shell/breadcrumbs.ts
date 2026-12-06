@@ -12,8 +12,8 @@ export type MobileContext = { title: string; context: string | null }
 
 /**
  * Two lines instead of "CS... / ... / Discrete random v...". The page name is the last crumb. Above it
- * the course, and for a topic its unit (with the week when there is one), in full and ellipsised only at
- * the end. A page with deeper crumbs (an exam's results) lists the ones above it.
+ * the course, and for a topic its unit (with the week when there is one), in full.
+ * A page with deeper crumbs (an exam's results) lists the ones above it.
  */
 export function mobileContext(pathname: string, nav: NavLike[], crumbs: Crumb[]): MobileContext {
   if (crumbs.length === 0) return { title: '', context: null }

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { openMoreHelp } from './helpers/practice'
 import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import {
@@ -20,7 +20,6 @@ import {
   signIn,
   signUpAndIn,
 } from './helpers/loop'
-import { streamedPartsArrived } from './helpers/settle'
 import { chooseConfidence } from './helpers/confidence'
 
 // The learning loop: exam date and plan, practice progress on the server, reviews (retry what you
@@ -99,8 +98,6 @@ test.describe('plan', () => {
     )
 
     await page.goto(`/courses/${course.courseId}/plan`)
-    // Until the streamed parts have arrived a hidden copy of each waits in the document, and hidden links count twice below.
-    await streamedPartsArrived(page)
     const warning = page.getByRole('alert').filter({ hasText: 'Time is short' })
     await expect(warning).toBeVisible()
     await expect(warning).toContainText('Topics that appear on your past exams come first')

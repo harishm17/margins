@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { createCourse, signUpAndIn, ZONE } from './helpers/loop'
 

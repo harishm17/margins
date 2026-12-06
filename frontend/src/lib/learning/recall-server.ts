@@ -21,6 +21,7 @@
  *   level 3 on their concepts.
  */
 
+import { asTitle } from '@/lib/format'
 import { ownedTopic, type OwnedTopic } from '@/server/owned'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
@@ -210,7 +211,7 @@ export function buildFeedback(attemptId: string, result: unknown, lookup: ClaimL
       })
     }
     if (entry.verdict === 'missing' || entry.verdict === 'partial') {
-      feedback.missed.push({ claimId: entry.claim_id, conceptName, pointer: entry.pointer ?? `Look again at ${conceptName}` })
+      feedback.missed.push({ claimId: entry.claim_id, conceptName, pointer: entry.pointer ?? `Look again at ${asTitle(conceptName)}` })
     }
   }
   if (isRecord(result) && typeof result.revealedAt === 'string') feedback.revealed = revealedClaims(stored, lookup)

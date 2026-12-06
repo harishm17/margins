@@ -1,8 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
 import { withPrisma } from './helpers/db'
 import { createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
-import { streamedPartsArrived } from './helpers/settle'
 import { seedTutorReading } from './helpers/v31-tutors'
 
 // Workstream T (spec 18.6): Ask's turn counter, the reader tutor's second turn and the voice moves, on the mock AI service.
@@ -26,7 +25,6 @@ test.describe('the reader tutor', () => {
 
   async function openReader(page: Page, url: string) {
     await page.goto(url)
-    await streamedPartsArrived(page)
     await expect(page.locator('[data-passage]').first()).toBeVisible()
     const passages = await page.locator('[data-passage]').count()
     await expect(page.locator('[data-passage] .md')).toHaveCount(passages)
@@ -79,7 +77,6 @@ test.describe('the reader tutor', () => {
 
     // The thread is still there after a reload, with its verdicts.
     await page.reload()
-    await streamedPartsArrived(page)
     await expect(page.locator('[data-passage]').nth(2).locator('[data-note="answer"]')).toHaveCount(3)
     await expect(page.locator('[data-passage]').nth(2).locator('[data-note="answer"]').nth(2).locator('[data-verdict="right"]')).toHaveText("Tutor's verdict: Right")
 

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type { Metadata } from 'next'
 import { ArrowUpRight, CaretDown } from '@phosphor-icons/react/dist/ssr'
-import { phoneInlineHit } from '@/components/ui/styles'
+import { touchInlineHit } from '@/components/ui/styles'
 import { BRAND_NAME } from '@/config/brand'
 import { AUTHOR, GITHUB_URL, SITE_URL } from '@/config/site'
 import { EVAL_FACTS, LEARNING_V3_EVAL_DRAFT, type DraftCheck } from '@/features/marketing/content'
@@ -56,7 +56,7 @@ const h2 = 'mt-14 scroll-mt-20 text-reading-h2 text-fg'
 const h3 = 'mt-8 text-heading text-fg'
 const p = 'mt-4 text-reading text-fg-2'
 const ul = 'mt-4 flex list-disc flex-col gap-3 pl-6 text-reading text-fg-2 marker:text-fg-3'
-const link = `${phoneInlineHit} rounded-chip text-accent underline underline-offset-4 hover:text-accent-hover`
+const link = `${touchInlineHit} rounded-chip text-accent underline underline-offset-4 hover:text-accent-hover`
 const th = 'px-3 py-2 text-left text-small font-medium text-fg'
 const td = 'px-3 py-2 text-small text-fg-2 tabular'
 

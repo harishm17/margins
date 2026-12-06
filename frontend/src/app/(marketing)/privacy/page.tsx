@@ -1,4 +1,4 @@
-import { phoneInlineHit } from '@/components/ui/styles'
+import { touchInlineHit } from '@/components/ui/styles'
 import type { Metadata } from 'next'
 import { CONTACT_EMAIL } from '@/config/site'
 import { LegalContents, LegalList, LegalPage, LegalSection } from '@/features/marketing/legal-page'
@@ -80,7 +80,7 @@ export default function PrivacyPage() {
       </LegalSection>
       <LegalSection id="contact" heading="Contact">
         <p>
-          <a className={`${phoneInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`} href={`mailto:${CONTACT_EMAIL}`}>
+          <a className={`${touchInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`} href={`mailto:${CONTACT_EMAIL}`}>
             {CONTACT_EMAIL}
           </a>
         </p>

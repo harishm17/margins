@@ -63,7 +63,7 @@ const description = 'mt-1 text-small text-fg-2'
 function Disclosure({ summary, open, children, className }: { summary: React.ReactNode; open?: boolean; children: React.ReactNode; className?: string }) {
   return (
     <details open={open} className={cn('group mt-2', className)}>
-      <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1.5 rounded-chip text-small text-accent hover:underline max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1.5 rounded-chip text-small text-accent hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
         {summary}
         <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
       </summary>
@@ -89,7 +89,7 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
   const { step, materials } = setup
   const filesProcessing = materials.processingCount > 0
   // On a phone a link in a finished step is a 44px row, not a line of text.
-  const link = 'rounded-chip text-accent hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center'
+  const link = 'rounded-chip text-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
   // Topics are found and every file is read: the upload stage has done its job, so it folds to a line with "Add more files".
   const filesDone = step === 2 && setup.topics.total > 0 && !filesProcessing
 

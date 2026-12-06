@@ -17,7 +17,7 @@ export function CourseCard({ course, now, timeZone = 'UTC' }: { course: CourseLi
   return (
     <Card interactive asChild className="flex h-full flex-col gap-2">
       <Link href={`/courses/${course.id}`}>
-        <h3 className="truncate text-subheading text-fg">{course.name}</h3>
+        <h3 className="break-words text-subheading text-fg">{course.name}</h3>
         <p className="text-small text-fg-2">{status}</p>
         {newTopics ? <p className="text-small text-accent-soft-fg">{newTopics}</p> : null}
         {timing ? <p className={timing.due ? 'text-small text-warning-soft-fg' : 'text-small text-fg-2'}>{timing.text}</p> : null}

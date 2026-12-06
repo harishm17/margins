@@ -9,12 +9,12 @@ import { MarketingMenu } from '@/features/marketing/marketing-menu'
 import { SECTION_LINKS } from '@/features/marketing/nav-links'
 import { SectionLink } from '@/features/marketing/section-link'
 import { ThemeSwitch } from '@/components/ui/theme-switch'
-import { phoneRow } from '@/components/ui/styles'
+import { touchRow } from '@/components/ui/styles'
 import { AiStatusBanner, AiStatusProvider } from '@/features/ai/ai-status'
 
 const navLink =
   'rounded-chip px-2 py-1.5 text-body text-fg-2 transition-colors duration-120 hover:text-fg'
-const footerLink = `${phoneRow} rounded-chip text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
+const footerLink = `${touchRow} rounded-chip text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
 const footerHeading = 'text-small font-medium text-fg'
 
 /** Public pages: a 64px nav with the theme switch, the content, and a footer that says where things are. Fully static; sign in state is a client island. */
@@ -25,7 +25,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
         <SkipLink />
         <AiStatusBanner />
         <header className="mx-auto flex h-16 w-full max-w-[1280px] items-center gap-6 px-4 md:px-8">
-          <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip max-sm:min-h-11 max-sm:items-center">
+          <Link href="/" aria-label={`${BRAND_NAME} home`} className="inline-flex rounded-chip pointer-coarse:min-h-11 pointer-coarse:items-center">
             <Brand />
           </Link>
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
@@ -91,7 +91,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           </div>
           <div className="mx-auto w-full max-w-[1280px] border-t border-border px-4 py-5 text-small text-fg-2 md:px-8">
             &copy; <span className="tabular">{new Date().getFullYear()}</span> {BRAND_NAME}. Built by{' '}
-            <a href={CREDIT_URL} rel="author" className="rounded-chip max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
+            <a href={CREDIT_URL} rel="author" className="rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
               {AUTHOR.name}
             </a>
           </div>

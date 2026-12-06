@@ -70,7 +70,7 @@ export function EntryPreparing({ ready, target, readHref, intro = false }: { rea
               : 'The questions come before the reading, and the warm-up opens by itself.'}
       </p>
       {ready ? null : (
-        <Button asChild variant={stuck ? 'primary' : 'secondary'} className="mt-5 max-sm:min-h-11">
+        <Button asChild variant={stuck ? 'primary' : 'secondary'} className="mt-5 pointer-coarse:min-h-11">
           <Link href={readHref} scroll={false}>
             Start reading instead
             <ArrowRight aria-hidden="true" className="ml-1 size-4" />

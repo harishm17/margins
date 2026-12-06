@@ -1,5 +1,7 @@
 'use client'
 
+import { cn } from '@/lib/utils'
+import { touchStandaloneLink } from '@/components/ui/styles'
 import { formatPages } from '@/lib/topics/sources'
 import { NEEDS_REREADING_TEXT } from '@/lib/learning/needs-rereading'
 import * as React from 'react'
@@ -107,7 +109,7 @@ export function NodePanel({
         <button
           type="button"
           onClick={backToNodes}
-          className="mb-3 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+          className="mb-3 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
         >
           {backLabel}
         </button>
@@ -119,7 +121,7 @@ export function NodePanel({
           </h2>
           <p className="mt-0.5 text-small text-fg-3">
             In{' '}
-            <Link href={base} className="rounded-chip underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+            <Link href={base} className={cn('rounded-chip underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
               {panel.topicName}
             </Link>
           </p>
@@ -164,7 +166,7 @@ export function NodePanel({
           aria-expanded={othersOpen}
           aria-controls={othersOpen ? 'map-other-ways' : undefined}
           onClick={() => setOthersOpenFor(othersOpenFor === panel.id && !explaining ? null : panel.id)}
-          className="inline-flex min-h-8 items-center gap-1.5 rounded-chip text-small text-fg-2 hover:text-fg max-sm:min-h-11"
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
         >
           Other ways to study
           <CaretDown aria-hidden="true" className={`size-3.5 transition-transform duration-180 ${othersOpen ? 'rotate-180' : ''}`} />
@@ -195,7 +197,7 @@ export function NodePanel({
 
       {panel.needsInstruction && panel.explainer ? (
         <p className="mt-2">
-          <Link href={panel.explainer.href} className="rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+          <Link href={panel.explainer.href} className={cn('rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
             {panel.explainer.ready ? 'Or read the explanation' : 'Or open the explanation'}
           </Link>
         </p>
@@ -255,7 +257,7 @@ export function NodePanel({
       {suggested.length > 0 ? (
         // Checking a suggested link is upkeep, not studying: it sits last, closed, so the actions above stay the learning ones.
         <details className="group mt-6 border-t border-border pt-4">
-          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-body-strong text-fg hover:text-fg-2 max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-body-strong text-fg hover:text-fg-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             <CaretDown aria-hidden="true" className="size-3.5 -rotate-90 transition-transform duration-180 group-open:rotate-0" />
             Edit connections
             <span className="text-small font-normal text-fg-3">({suggested.length} to check)</span>
@@ -271,7 +273,7 @@ export function NodePanel({
         </details>
       ) : null}
       <p className="mt-5">
-        <Link href={closeHref} scroll={false} className="rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+        <Link href={closeHref} scroll={false} className={cn('rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
           Close the details
         </Link>
       </p>

@@ -1,3 +1,4 @@
+import { asTitle } from '@/lib/format'
 import { formatPages, type PlaceUnit } from '@/lib/topics/sources'
 import type { ConceptLabel } from './concept-mastery'
 import type { Band } from './level'
@@ -166,10 +167,10 @@ const STRETCH_REASONS: Record<StretchKind, string> = {
 
 /** The reason an `instruct` activity gives: the concept and the page, or the explanation. */
 function instructReason(concept: TopicConceptState, via: InstructTarget['via']): string {
-  const name = concept.name ? concept.name : 'this'
-  if (via === 'explainer') return `You missed ${name} last time. Read the explanation of just that part before trying again.`
+  const title = concept.name ? asTitle(concept.name) : 'this'
+  if (via === 'explainer') return `You missed ${title} last time. Read the explanation of just that part before trying again.`
   const page = concept.firstClaim?.page
-  return page ? `You missed ${name} last time. Read ${formatPages(page, null, concept.firstClaim?.unit)} again before trying again.` : `You missed ${name} last time. Read that part of the pages again before trying again.`
+  return page ? `You missed ${title} last time. Read ${formatPages(page, null, concept.firstClaim?.unit)} again before trying again.` : `You missed ${title} last time. Read that part of the pages again before trying again.`
 }
 
 export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): NextActivity {

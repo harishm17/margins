@@ -1,5 +1,4 @@
-import { streamedPartsArrived } from './helpers/settle'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
 import { withPrisma } from './helpers/db'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
@@ -65,7 +64,6 @@ test('a novice sees the first example worked with the whys waiting for a guess',
   await page.setViewportSize(DESKTOP)
   const { email, url, conceptId } = await world(page, 'fade-novice')
   await page.goto(url('Novice topic'))
-  await streamedPartsArrived(page)
 
   // Example 1 (open by default): every step is there, no explanation until the student guesses.
   // (The solution below repeats the step's words once its own copy has loaded, so the first match is the one looked at.)
@@ -108,7 +106,6 @@ test('at the partial level an example hides its last step and from the third its
   await page.setViewportSize(DESKTOP)
   const { url } = await world(page, 'fade-late')
   await page.goto(url('Novice topic', 'partial'))
-  await streamedPartsArrived(page)
 
   // The first example is open and hides its last step too; close it to look at the second.
   await expect(page.getByRole('group', { name: 'Predict the next step' })).toHaveCount(1)
@@ -142,7 +139,6 @@ test('at the problem-first level the student gets the problem first and predicts
   await page.setViewportSize(DESKTOP)
   const { url } = await world(page, 'fade-ahead')
   await page.goto(url('Ahead topic', 'problem_first'))
-  await streamedPartsArrived(page)
 
   await expect(page.getByText('Try it first. Write your next move, then the step opens.')).toBeVisible()
   await expect(page.getByText('Insert keys into a table for Alpha.')).toBeVisible()
@@ -205,7 +201,6 @@ test('a good warm-up, sure and right, starts the topic at problem first; a guess
     await warmup(0.25, 'guess', new Date(Date.now() - 3_600_000))
   })
   await page.goto(url('Novice topic'))
-  await streamedPartsArrived(page)
   await expect(page.getByText('The steps are shown. Write a guess for why before each explanation opens.')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toBeVisible()
 
@@ -233,7 +228,6 @@ test('a good warm-up, sure and right, starts the topic at problem first; a guess
     })
   })
   await page.goto(url('Novice topic'))
-  await streamedPartsArrived(page)
   await expect(page.getByText('Try it first. Write your next move, then the step opens.')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toHaveCount(0)
 })
@@ -245,7 +239,6 @@ test('a missed prediction makes the next example more worked', async ({ page }) 
   await page.setViewportSize(DESKTOP)
   const { url } = await world(page, 'fade-missed')
   await page.goto(url('Ahead topic', 'partial'))
-  await streamedPartsArrived(page)
   await expect(page.getByText('One step left for you', { exact: true }).first()).toBeVisible()
   // Beta, opened before anything is graded, is still partial: its last step waits for a prediction.
   await openExample(page, 'Beta')

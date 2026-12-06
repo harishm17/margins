@@ -9,6 +9,7 @@ import { InlineAlert } from '@/components/ui/inline-alert'
 import type { SelectOption } from '@/components/ui/select'
 import { Skeleton, SkeletonText } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { asTitle } from '@/lib/format'
 import { Composer } from './composer'
 import { AssistantBlock, FailureBlock, LiveAnswer, UserBubble } from './messages'
 import { WORKED_EXAMPLE_REQUEST } from '@/lib/ask/tutor-message'
@@ -38,6 +39,9 @@ type ConversationProps = {
 const NEAR_BOTTOM = 160
 /** Suggested questions a phone shows before "More suggestions". */
 const PHONE_SUGGESTIONS = 2
+
+/** Ask guides rather than tells: a question gets a pointer and a question back, and every claim carries its source. */
+const GUIDE_LINE = 'It guides you toward the answer with questions and hints, and everything it says comes from your files, with sources.'
 
 /** Messages, empty states and the composer. The page and the sheet both render this. */
 export function Conversation({
@@ -134,7 +138,7 @@ export function Conversation({
                 <h2 className="text-title text-fg">Ask your materials</h2>
               )}
               <p className="mt-1.5 max-w-[52ch] text-body text-fg-2">
-                {conceptName ? `Your next question is about ${conceptName}. Answers come only from your files, with sources.` : 'Answers come only from your files, with sources.'}
+                {conceptName ? `Your next question is about ${asTitle(conceptName)}. ${GUIDE_LINE}` : GUIDE_LINE}
               </p>
               <ul className="mt-6 flex w-full max-w-[560px] flex-col gap-2 max-sm:mt-4" aria-label="Suggested questions">
                 {examples.map((question, index) => (
@@ -144,16 +148,15 @@ export function Conversation({
                       type="button"
                       title={question}
                       onClick={() => ask(question)}
-                      className="w-full rounded-control border border-border bg-surface px-3.5 py-2.5 text-left text-body text-fg-2 transition-[background-color,border-color,color] duration-120 hover:border-border-strong hover:bg-surface-2 hover:text-fg max-sm:min-h-11 max-sm:py-3"
+                      className="w-full rounded-control border border-border bg-surface px-3.5 py-2.5 text-left text-body text-fg-2 transition-[background-color,border-color,color] duration-120 hover:border-border-strong hover:bg-surface-2 hover:text-fg pointer-coarse:min-h-11 max-sm:py-3"
                     >
-                      {/* One line on a phone, cut with an ellipsis; the full question is the button's title and what is sent. */}
-                      <span className="block max-sm:truncate">{question}</span>
+                      {question}
                     </button>
                   </li>
                 ))}
               </ul>
               {examples.length > PHONE_SUGGESTIONS && !moreSuggestions ? (
-                <Button variant="link" size="sm" className="mt-2 sm:hidden max-sm:min-h-11" aria-expanded={false} onClick={() => setMoreSuggestions(true)}>
+                <Button variant="link" size="sm" className="mt-2 sm:hidden pointer-coarse:min-h-11" aria-expanded={false} onClick={() => setMoreSuggestions(true)}>
                   More suggestions
                 </Button>
               ) : null}

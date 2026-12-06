@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { endStagedOutage, stageOutage } from './helpers/outage'
 import { applyScreenSize, shot, trueFalse, world } from './helpers/v31-sessions'

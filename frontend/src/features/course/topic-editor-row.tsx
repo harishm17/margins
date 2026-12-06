@@ -50,7 +50,7 @@ function Keywords({ keywords }: { keywords: string[] }) {
     <span className="flex flex-wrap items-center gap-1.5">
       <span className="text-caption font-normal text-fg-3">Keywords:</span>
       {shown.map((keyword) => (
-        <Badge key={keyword} className="max-w-[160px] truncate">
+        <Badge key={keyword} className="max-w-[160px] whitespace-normal py-0.5 text-left break-words">
           {keyword}
         </Badge>
       ))}
@@ -164,10 +164,10 @@ function EditFields({
       />
       {/* Enter, Escape and leaving the fields still save or cancel; the two buttons say so on a screen with no keyboard. */}
       <div className="flex items-center gap-2">
-        <Button type="button" size="sm" variant="primary" className="max-sm:min-h-11" onClick={commit}>
+        <Button type="button" size="sm" variant="primary" className="pointer-coarse:min-h-11" onClick={commit}>
           Save
         </Button>
-        <Button type="button" size="sm" variant="ghost" className="max-sm:min-h-11" onClick={cancel}>
+        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={cancel}>
           Cancel
         </Button>
       </div>
@@ -280,7 +280,7 @@ export function TopicEditorRow({
         onKeyDown={onHandleKey}
         onPointerDown={() => onArm(true)}
         onPointerUp={() => onArm(false)}
-        className="mt-0.5 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded-chip text-fg-3 hover:bg-surface-2 hover:text-fg active:cursor-grabbing max-sm:hidden"
+        className="mt-0.5 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded-chip text-fg-3 hover:bg-surface-2 hover:text-fg active:cursor-grabbing pointer-coarse:hidden"
         hidden={selectMode}
       >
         <DotsSixVertical aria-hidden="true" weight="bold" className="size-4" />
@@ -296,7 +296,7 @@ export function TopicEditorRow({
               <button
                 type="button"
                 onClick={onToggleSelect}
-                className="block max-w-full rounded-chip text-left text-body-strong text-fg max-sm:min-h-11 max-sm:py-2.5"
+                className="block max-w-full rounded-chip text-left text-body-strong text-fg pointer-coarse:min-h-11 max-sm:py-2.5"
                 aria-hidden="true"
                 tabIndex={-1}
               >
@@ -311,7 +311,7 @@ export function TopicEditorRow({
               <>
                 <div className={cn(!detailsOpen && 'max-sm:hidden')} id={`details-${topic.id}`}>
                   {topic.description ? (
-                    <p className="mt-0.5 text-small text-fg-2 sm:line-clamp-1" title={topic.description}>
+                    <p className="mt-0.5 text-small text-fg-2" title={topic.description}>
                       {topic.description}
                     </p>
                   ) : null}

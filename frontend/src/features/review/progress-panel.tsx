@@ -219,7 +219,7 @@ export function ProgressPanel({ progress }: { progress: Progress }) {
       </div>
       {/* The rules behind the figures, for the student who wants them: the page itself stays a name and a sentence per figure. */}
       <details className="group mt-3 text-small text-fg-2">
-        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
           <CaretRight aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-90" />
           How this is calculated
         </summary>

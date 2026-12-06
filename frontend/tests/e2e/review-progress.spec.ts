@@ -1,6 +1,5 @@
 import { openKeepStudying } from './helpers/review'
-import { streamedPartsArrived } from './helpers/settle'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
 import { withPrisma } from './helpers/db'
 import { addQuizSet, createCourse, seedDueConcept, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
@@ -61,7 +60,6 @@ async function look(page: Page, name: string) {
  */
 async function openReview(page: Page, courseId: string) {
   await page.goto(`/courses/${courseId}/review`)
-  await streamedPartsArrived(page)
   // With nothing due the extras (focus, progress) are behind "Keep studying".
   await openKeepStudying(page)
 }

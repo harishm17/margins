@@ -74,7 +74,7 @@ const readRecent = (): string[] => {
 }
 
 const itemClass = cn(
-  'flex min-h-10 max-sm:min-h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-[13.5px] text-fg outline-none',
+  'flex min-h-10 pointer-coarse:min-h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-[13.5px] text-fg outline-none',
   'data-[selected=true]:bg-surface-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3'
 )
 
@@ -82,8 +82,8 @@ const itemClass = cn(
 function EntryText({ entry }: { entry: Entry }) {
   return (
     <span className="flex min-w-0 flex-col max-sm:py-1 sm:flex-row sm:items-center sm:gap-3">
-      <span className="min-w-0 truncate">{entry.label}</span>
-      {entry.hint ? <span className="min-w-0 truncate text-small text-fg-3">{entry.hint}</span> : null}
+      <span className="min-w-0 break-words">{entry.label}</span>
+      {entry.hint ? <span className="min-w-0 break-words text-small text-fg-3">{entry.hint}</span> : null}
     </span>
   )
 }
@@ -269,7 +269,7 @@ function PaletteBody() {
                 <button
                   type="button"
                   onClick={() => setShowCommands(true)}
-                  className="inline-flex min-h-6 items-center rounded-chip text-small text-fg-2 underline-offset-2 hover:text-fg hover:underline max-sm:min-h-11 sm:ml-auto"
+                  className="inline-flex min-h-6 items-center rounded-chip text-small text-fg-2 underline-offset-2 hover:text-fg hover:underline pointer-coarse:min-h-11 sm:ml-auto"
                 >
                   Show commands
                 </button>

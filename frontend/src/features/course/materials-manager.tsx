@@ -155,7 +155,7 @@ function StatusText({ children, tone = 'neutral', icon, announce, suffix }: Stat
       )}
     >
       <span className={cn('inline-flex shrink-0', tone === 'danger' && 'mt-0.5')}>{icon}</span>
-      <span className={cn('min-w-0', tone === 'danger' ? 'break-words' : 'truncate')}>{children}</span>
+      <span className={cn('min-w-0', 'break-words')}>{children}</span>
       {suffix ? <span className="shrink-0 whitespace-nowrap text-fg-3">{suffix}</span> : null}
     </span>
   )
@@ -270,8 +270,8 @@ function PipelineStatus({
             />
           ))}
         </span>
-        {/* One line, cut at its end rather than wrapped: a second line would make the row taller and move the rows below. */}
-        <span className="min-w-0 truncate whitespace-nowrap">
+        {/* Wraps rather than cuts: the whole line stays readable. */}
+        <span className="min-w-0 break-words">
           {elapsed !== null ? <span className="tabular">{formatElapsed(elapsed)}</span> : null}
           {/* Past the usual time, "usually about 10 s" would only be wrong; the file is just taking longer. */}
           {left !== null
@@ -324,10 +324,10 @@ function RowShell({
         <div className="flex min-w-0 items-center gap-3">
           <FileIcon filename={filename} />
           <div className="min-w-0">
-            <p className="truncate text-body-strong text-fg">{filename}</p>
+            <p className="break-words text-body-strong text-fg">{filename}</p>
             {unused ? null : (
               <p className="flex min-w-0 items-center gap-2 text-caption font-normal text-fg-3 md:hidden">
-                <span className="truncate">{formatBytes(size)}</span>
+                <span className="break-words">{formatBytes(size)}</span>
                 <RoleBadge role={role} category={category} />
               </p>
             )}
@@ -598,7 +598,7 @@ function ServerRow({
         {row.topics.length > 0 ? (
           // Optional: look before deleting. The topics open in the course's topic list; nothing here is a required step.
           <details className="group text-small text-fg-2">
-            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1.5 rounded-chip text-accent hover:underline max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1.5 rounded-chip text-accent hover:underline pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
               View affected topics ({row.topics.length})
             </summary>
             <ul className="mt-2 flex flex-col gap-1">
@@ -608,7 +608,7 @@ function ServerRow({
                     href={`/courses/${courseId}/topics/${topic.id}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-6 items-center rounded-chip text-fg underline underline-offset-2 max-sm:min-h-11"
+                    className="inline-flex min-h-6 items-center rounded-chip text-fg underline underline-offset-2 pointer-coarse:min-h-11"
                   >
                     {topic.name}
                   </a>
@@ -621,7 +621,7 @@ function ServerRow({
         <div className={cn(row.topics.length > 0 && 'mt-3')}>
           <Button
             variant="link"
-            className="h-auto px-0 text-small max-sm:min-h-11"
+            className="h-auto px-0 text-small pointer-coarse:min-h-11"
             onClick={() => {
               setConfirmOpen(false)
               onReplace()
@@ -1083,7 +1083,7 @@ export function MaterialsManager({
           {/* Column widths that don't depend on the status: the status changes while a file is read
               ("Reading pages, step 2 of 3, 12s, usually about 35 seconds", then "Ready") and used to
               resize every column and widen the table past the drop zone. The status has a fixed
-              width (RowShell), the name takes what is left and truncates (w-full with max-w-0), and
+              width (RowShell), the name takes what is left and wraps (w-full with max-w-0), and
               the short columns fit their words. Not table-fixed: in the setup guide's narrower column
               fixed widths left the name no room. */}
           <table className="w-full text-left max-md:block">
@@ -1153,7 +1153,7 @@ export function MaterialsManager({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{notice.text}</span>
             {notice.reviewTopics ? (
-              <Link href={`/courses/${courseId}/topics?edit=1`} className="rounded-chip font-medium text-accent underline-offset-[3px] hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+              <Link href={`/courses/${courseId}/topics?edit=1`} className="rounded-chip font-medium text-accent underline-offset-[3px] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
                 Review topics
               </Link>
             ) : null}
@@ -1195,7 +1195,7 @@ export function MaterialsManager({
             {(duplicates ?? []).map((item, index) => (
               <li key={`${item.file.name}-${index}`} className="flex min-w-0 items-center gap-2">
                 <FileIcon filename={item.file.name} />
-                <span className="min-w-0 flex-1 truncate">{item.file.name}</span>
+                <span className="min-w-0 flex-1 break-words">{item.file.name}</span>
                 <span className="shrink-0 tabular text-fg-3">{formatBytes(item.file.size)}</span>
               </li>
             ))}

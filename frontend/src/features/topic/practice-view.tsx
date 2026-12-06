@@ -12,7 +12,7 @@ import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { MathText } from '@/components/ui/math-text'
 import { Progress } from '@/components/ui/progress'
-import { pluralize } from '@/lib/format'
+import { pluralize, asTitle } from '@/lib/format'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { difficultyRank, nextPracticeProblem } from '@/lib/learning/practice-next'
 import { cn } from '@/lib/utils'
@@ -153,7 +153,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               aria-expanded={aboutOpen}
               aria-controls={aboutId}
               onClick={() => setAboutOpen((current) => !current)}
-              className="-ml-1 inline-flex min-h-8 items-center gap-1.5 rounded-chip px-1 text-small text-fg-2 hover:text-fg max-sm:min-h-11"
+              className="-ml-1 inline-flex min-h-8 items-center gap-1.5 rounded-chip px-1 text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
             >
               About this problem
               <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', aboutOpen && 'rotate-180')} />
@@ -229,10 +229,10 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
                   />
                 ) : resolved ? (
                   <div className="flex items-baseline justify-between gap-4">
-                    <p className="min-w-0 truncate text-small text-fg-2">
+                    <p className="min-w-0 break-words text-small text-fg-2">
                       <span className="text-fg-3">Step {index + 1}</span>
                     </p>
-                    <p className="max-w-[60%] truncate text-small font-medium text-fg">
+                    <p className="max-w-[60%] break-words text-small font-medium text-fg">
                       {status === 'revealed' ? <span className="mr-1.5 font-normal text-fg-3">Answer shown</span> : null}
                       <MathText>{step.correctAnswer}</MathText>
                     </p>
@@ -353,7 +353,7 @@ function ProblemComplete({
           {next.offerExample && exampleHref ? (
             <a
               href={exampleHref}
-              className="inline-flex h-8 items-center rounded-control px-2 text-small font-medium text-current underline underline-offset-2 max-sm:h-11"
+              className="inline-flex h-8 items-center rounded-control px-2 text-small font-medium text-current underline underline-offset-2 pointer-coarse:h-11"
             >
               See one worked through first
             </a>
@@ -398,7 +398,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
       <ExpectedMiss surface="practice_none_solved" page={pointer?.page ?? null} />
       {pointer ? (
         <a href={pointer.href} className="underline underline-offset-2">
-          Re-read {pointer.conceptName}
+          Re-read {asTitle(pointer.conceptName)}
           {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
         </a>
       ) : null}

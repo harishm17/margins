@@ -297,7 +297,7 @@ export function Lobby({
                   key={option.value}
                   value={option.value}
                   className={cn(
-                    'group relative flex flex-col items-start gap-1.5 rounded-card border border-border bg-surface p-3.5 text-left max-sm:min-h-11',
+                    'group relative flex flex-col items-start gap-1.5 rounded-card border border-border bg-surface p-3.5 text-left pointer-coarse:min-h-11',
                     // On a phone a card is one short row (icon, name, then the hint under the name), so all three show at once.
                     'max-sm:grid max-sm:grid-cols-[auto_1fr] max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:p-3 max-sm:pr-9',
                     'transition-[border-color,background-color] duration-120',
@@ -384,7 +384,7 @@ export function Lobby({
         ) : null}
 
         <details className="group border-t border-border pt-3" data-testid="voice-more-options">
-          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-small font-medium text-fg hover:text-accent max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-small font-medium text-fg hover:text-accent pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             More options
             <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
           </summary>
