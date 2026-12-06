@@ -18,7 +18,7 @@ REASONING_FIELDS = {"analysis", "reasoning", "thinking", "scratchpad", "chain_of
 
 # v1 schemas that still carry the field; each is replaced by its V2 class behind PROMPTS_V2 and is
 # deleted with the v1 prompts. Nothing may be added to this list.
-V1_WITH_ANALYSIS = {"PracticeTutorReply", "ReaderTutorReply", "ReaderCheckReply", "RecallGradeResult"}
+V1_WITH_ANALYSIS = {"ReaderTutorReply", "ReaderCheckReply", "RecallGradeResult"}
 
 
 def _models():

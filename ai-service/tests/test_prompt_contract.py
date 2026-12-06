@@ -46,7 +46,7 @@ from app.services.llm.replay_provider import normalise
 from app.services.page_reader.reader import build_messages as page_messages
 from app.services.recall_grader import build_messages as recall_messages
 from app.services.tutor.leak import judge_messages
-from app.services.tutor.practice import Rejection, build_messages as practice_messages
+from app.services.tutor.practice import Rejection, closing_messages as practice_closing, allowed_help, turn_request as practice_turn
 from app.services.tutor.reader import build_messages as reader_messages
 from tests.test_prompts_v2_tutor import check_request, practice_request, reader_request, recall_request
 
@@ -147,9 +147,16 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "tutor_reader explain": lambda: reader_messages(reader_request()),
     "tutor_reader check": lambda: reader_messages(check_request()),
     "tutor_reader restate": lambda: reader_messages(reader_request(turn="restate")),
-    "tutor_practice": lambda: practice_messages(practice_request()),
-    "tutor_practice after a leak": lambda: practice_messages(practice_request(), Rejection(kind="string", reason="stated the answer", values=["3/28"], steps=[2])),
-    "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "", False),
+    "tutor_practice_closing": lambda: practice_closing(practice_request(), ["Step 3 is where this first goes wrong."], "words", None),
+    "tutor_practice_closing after a leak": lambda: practice_closing(
+        practice_request(), ["Step 3 is where this first goes wrong."], "leak", Rejection(kind="judge", reason="names the second draw's value")
+    ),
+    "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, ""),
+    "leak_judge worked example, after cleared text": lambda: judge_messages(
+        "Then the red beads over all is 4 over 10.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "",
+        allows=allowed_help(practice_request(move="worked_analogue", rung_allowed=5)),
+        cleared="Take a jar of 10 beads with 4 red.",
+    ),
     "ask_route": lambda: chat.router_messages(
         "How does merge sort work?", _history(), ["Merge sort", "Hash table"], ReviewedItem(question="Why O(n log n)?", correct_answer="Halving.")
     ),
@@ -157,10 +164,13 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "validate_material": lambda: material_check_request("lecture_notes", "lecture-2.pdf", ".pdf", 12, "Merge sort splits the list in half.")[0],
 }
 
-# Requests that are fields, not a message list: the cited answer of Ask and the coach turn of the voice session.
+# Requests that are fields, not a message list: the cited answer of Ask, and the practice tutor's streamed turn (its
+# prompt and the report tool it calls after the text).
 FIELDS: Dict[str, Callable[[], Dict[str, Any]]] = {
     "ask_answer": lambda: _answer_kwargs(),
     "ask_answer after a leak": lambda: _answer_kwargs(leak="stated the final value"),
+    "tutor_practice": lambda: practice_turn(practice_request()),
+    "tutor_practice after a leak": lambda: practice_turn(practice_request(), Rejection(kind="string", reason="stated the answer", values=["3/28"], steps=[2])),
 }
 
 # The pinned requests. Update one on purpose when its prompt is changed on purpose (see the docstring).
@@ -179,6 +189,7 @@ EXPECTED: Dict[str, str] = {
     "grade_short_answer": "4bb71fb3c18d070e",
     "interactive_examples": "bbe53e24f818f3f1",
     "leak_judge": "8993bf5dedf828c3",
+    "leak_judge worked example, after cleared text": "3a3822887d6c2100",
     "link_concepts": "d3ecd221c1bf66f2",
     "order_units": "ea1b4c68d52eee44",
     "plan": "824a530a4e1960c3",
@@ -191,8 +202,10 @@ EXPECTED: Dict[str, str] = {
     "solved_examples": "1b2c6629b9db5dc9",
     "support_check": "c6350008fff27c35",
     "topic_quiz": "7b4b6be93d046536",
-    "tutor_practice": "d9c3891a54f3bc80",
-    "tutor_practice after a leak": "4893e1acf0e6a596",
+    "tutor_practice": "ee863dcd86a16664",
+    "tutor_practice after a leak": "4c86fad179978df2",
+    "tutor_practice_closing": "1eb8179766443d15",
+    "tutor_practice_closing after a leak": "d07ed21cd638cd28",
     "tutor_reader check": "0ab3dd58bea9b261",
     "tutor_reader explain": "f55eca9d29f3a37d",
     "tutor_reader restate": "b2cfd403860df2f8",
@@ -235,7 +248,8 @@ COVERS: Dict[str, List[str]] = {
     "recall_grading": ["recall_grading"],
     "tutor_reader": ["tutor_reader explain", "tutor_reader check", "tutor_reader restate"],
     "tutor_practice": ["tutor_practice", "tutor_practice after a leak"],
-    "leak_judge": ["leak_judge"],
+    "tutor_practice_closing": ["tutor_practice_closing", "tutor_practice_closing after a leak"],
+    "leak_judge": ["leak_judge", "leak_judge worked example, after cleared text"],
     "ask_route": ["ask_route"],
     "ask_answer": ["ask_answer", "ask_answer after a leak"],
     "voice_drill": ["drill_questions"],
@@ -326,13 +340,14 @@ def test_each_call_pins_its_model_its_cap_and_its_schema(v2, monkeypatch):
     assert _call_params() == EXPECTED_CALLS[v2]
 
 
-# A call whose schema or cap is not written in the call (`schema`, `cap`, `relevance_schema()`) is pinned above by its
-# source text, which does not change when the schema or cap behind it does. These are pinned by what they generate: a
-# digest of each schema's JSON and the cap's value.
+# A call's schema and cap are pinned above by their source text, which does not change when the schema or cap behind it
+# does: a field reordered in LeakVerdict changed the answer every Ask, reader and practice recording holds and moved no
+# pin (Opus final review of the tutor stream, m4). So every schema a call names, and every generated one (`schema`,
+# `relevance_schema()`), is also pinned by a digest of its JSON, and each generated cap by its value.
 EXPECTED_GENERATED: Dict[str, str] = {
     "relevance_schema()": "7d09d395bb790e29",
     "style_schema()": "a45e6904231abf9c",
-    "reply_schema()": "63b70bbb018ba1b2",
+    "reply_schema()": "765f7158d0424dde",
     "MaterialCheck": "dfb22e4a13573eb1",
     "MaterialCheckV2": "b265b2ce6e41244b",
     "DrillQuestionSet": "d0b2409609ed42d7",
@@ -341,6 +356,24 @@ EXPECTED_GENERATED: Dict[str, str] = {
     "RecallGradeResultSpokenV2": "0e198300cf9149d5",
     "SolvedExampleSetV2": "b7c7ef7593c2e56c",
     "InteractiveExampleSetV2": "657ff27a1ff935cf",
+    "ConceptExtractionV2": "663c7055700b5438",
+    "ConceptLinksV2": "257813fceb7ba3ef",
+    "ConceptRequote": "7c14106de370caea",
+    "CoursePlan": "d14d15a137219c87",
+    "CoursePlanV2": "a13e7845c2767dc9",
+    "GapExplanationSetV2": "92501fd39a93b978",
+    "LeakVerdict": "aba10e86d8b54fe6",
+    "PageRead": "1f14530d05bd08a8",
+    "PracticeTutorClosing": "4ae17d29767db579",
+    "QuestionSetV2": "2b4109dc587fc9dd",
+    "ReaderCheckReplyV2": "e2f56a9c6f3b677c",
+    "ReaderTutorReplyV2": "dfaaaccfbf25792e",
+    "ReviewItemSetV2": "4fca7334e98f6c52",
+    "RouteDecision": "d1d6fa0bd5fe1fcc",
+    "ShortAnswerGrade": "15497c39ae2daf18",
+    "SupportReport": "64699fb1e1b69177",
+    "UnitOrder": "5598093bc6d8d941",
+    "WarmupSetV2": "c4d097593bd9415c",
     "cap solved_examples": "24000",
     "cap interactive_examples": "24000",
 }
@@ -357,7 +390,19 @@ def test_generated_schemas_and_caps_are_pinned_by_what_they_generate():
     from app.services.tutor.practice import reply_schema
 
     classes = {"relevance_schema()": relevance_schema(), "style_schema()": style_schema(), "reply_schema()": reply_schema()}
-    classes.update({name: getattr(schemas, name) for name in EXPECTED_GENERATED if name[0].isupper()})
+    from app.services.page_reader import schema as page_schema
+
+    named = {
+        site.split()[1]
+        for calls in EXPECTED_CALLS.values()
+        for sites in calls.values()
+        for site in sites[1:]
+        if site.startswith("generate_structured ") and site.split()[1][0].isupper()
+    } | {name for name in EXPECTED_GENERATED if name[0].isupper()}
+    modules = (schemas, page_schema)
+    unfound = sorted(name for name in named if not any(hasattr(m, name) for m in modules))
+    assert not unfound, f"a call names a schema this test cannot find, so it is not pinned: {unfound}; add its module"
+    classes.update({name: getattr(next(m for m in modules if hasattr(m, name)), name) for name in named})
     found = {
         name: hashlib.sha256(json.dumps(cls.model_json_schema(), sort_keys=True).encode()).hexdigest()[:16] for name, cls in classes.items()
     }
@@ -410,7 +455,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured PracticeTutorClosing max_tokens=2000', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=2000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=8000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],
@@ -434,7 +479,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured PracticeTutorClosing max_tokens=2000', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=4000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=12000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],

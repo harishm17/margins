@@ -10,7 +10,7 @@ import type { OwnedTopic } from '@/server/owned'
 import { prisma } from '@/lib/db/prisma'
 import { checkPracticeAnswer } from '@/features/topic/practice-check'
 import type { PracticeProblem, PracticeStep } from '@/features/topic/types'
-import { requestPracticeTutor, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
+import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
 import { recordEvidence } from '@/lib/learning/evidence'
 import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, WORKED_RUNG, buildSurrenderEvidence, practiceScopeKey } from '@/lib/learning/practice-evidence'
@@ -149,7 +149,7 @@ export async function runPracticeTutor(
   userId: string,
   topic: OwnedTopic,
   body: PracticeTutorBody,
-  options: { timeZone: string; admit?: Admit },
+  options: { timeZone: string; admit?: Admit; /** Each sentence of the reply as the service releases it (it is the tutor's words, already leak-checked). */ onSentence?: (text: string) => void },
   deps: PracticeTutorDeps = defaultDeps
 ): Promise<PracticeTutorResult> {
   const practice = await currentPractice(topic)
@@ -221,32 +221,62 @@ export async function runPracticeTutor(
     justSolvedWithHints: before.checkedCorrect && preview.maxRung >= 1 && event.type === 'request',
   })
   const context = await deps.context(userId, topic.projectId, step.conceptIds)
-  const answer = await deps.ask(
-    buildPracticeTutorRequest({
-      problem,
-      stepIndex: body.stepIndex,
-      working,
-      attempts,
-      hintsOpened: preview.hintsOpened,
-      rung: preview.rung,
-      move,
-      askWhatIsUnclear: preview.askWhatIsUnclear,
-      ownAnswer: before.checkedAnswer,
-      firstWrong: wrongAt,
-      context,
-      ids: { userId, projectId: topic.projectId, sessionId: scopeKey },
-    })
-  )
+  const shown: string[] = []
+  // The rung the service says a reply cut short counts as (its `start` event); 0 when that event never came.
+  let rungIfCut = 0
+  let cut = false
+  let answer: PracticeTutorAnswer
+  try {
+    answer = await deps.ask(
+      buildPracticeTutorRequest({
+        problem,
+        stepIndex: body.stepIndex,
+        working,
+        attempts,
+        hintsOpened: preview.hintsOpened,
+        rung: preview.rung,
+        move,
+        askWhatIsUnclear: preview.askWhatIsUnclear,
+        ownAnswer: before.checkedAnswer,
+        firstWrong: wrongAt,
+        context,
+        ids: { userId, projectId: topic.projectId, sessionId: scopeKey },
+      }),
+      (text) => {
+        shown.push(text)
+        options.onSentence?.(text)
+      },
+      (rung) => {
+        rungIfCut = rung
+      }
+    )
+  } catch (error) {
+    // Sentences the student already read stay recorded: a run that broke after them is a reply of those sentences, counted at
+    // the rung the service named for a cut reply (the same rule as its own stopped replies) and with no mistake located.
+    if (shown.length === 0) throw error
+    logServerError('Practice tutor stream broke after the reply started', error)
+    cut = true
+    answer = {
+      reply: shown.join(' '),
+      rung_used: rungIfCut,
+      mistake: { located: false, where: '', kind: null },
+      reveals_answer: false,
+      leaked: false,
+      from_authored_hint: false,
+    }
+  }
 
   // A worked example is a surrender only when it was delivered (spec 18.4, row 9). When the leak judge fell back to the
   // authored hint, the student got that hint and nothing more: it is recorded as the hint it is (its rung, not 5), and the
-  // button stays. The surrender is the first use only, however often the example is shown again. The record comes before
-  // the state, so a failed record leaves the rung where it was and a retry writes it.
-  const surrendered = body.event === 'show_worked' && !answer.from_authored_hint
+  // button stays. A reply that broke part way is the same: the student may never have seen the example whole. The surrender
+  // is the first use only, however often the example is shown again. The record comes before the state, so a failed record
+  // leaves the rung where it was and a retry writes it.
+  const notDelivered = answer.from_authored_hint || cut
+  const surrendered = body.event === 'show_worked' && !notDelivered
   if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone)
   const hintIndex = AUTHORED_HINT_RUNG.findIndex((rung) => rung === answer.rung_used)
   const applied: TutorEvent =
-    body.event === 'show_worked' && answer.from_authored_hint ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event
+    body.event === 'show_worked' && notDelivered ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event
   // The rung of the help the reply gave (the worked example is rung 5): practice evidence reads it from the state.
   const recorded = await recordTutorEvent(userId, 'practice', scopeKey, applied, { gapId, helpRung: surrendered ? WORKED_RUNG : answer.rung_used })
   return {

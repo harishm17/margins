@@ -1,0 +1,21 @@
+{
+  "label": "tutor-stream-gates",
+  "date": "2026-12-05",
+  "prompts": {
+    "PROMPTS_V2": "",
+    "areas": {
+      "tutor": "v2"
+    },
+    "revision": "v2"
+  },
+  "patterns": null,
+  "limit": null,
+  "scenarios": "/home/harish/code/margins-wt/tutor-stream/evals/tutoring/scenarios/practice-original.jsonl",
+  "stopped": null,
+  "spend": {
+    "generation": 0.248,
+    "judge": 0.0,
+    "max_usd": 1.0,
+    "max_judge_usd": 3.0
+  }
+}

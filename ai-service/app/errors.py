@@ -72,6 +72,7 @@ PUBLIC_MESSAGES: dict[str, str] = {
     "RETRIEVAL_FAILED": "The materials could not be searched just now.",
     "CHAT_FAILED": "The answer could not be written.",
     "VOICE_TURN_FAILED": "The coach could not reply.",
+    "TUTOR_FAILED": "The tutor could not reply.",
     "VALIDATION_ERROR": "The request was not valid.",
 }
 

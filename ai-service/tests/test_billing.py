@@ -21,7 +21,8 @@ from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMMessage, LLMProvider, LLMUnavailableError, LLMUsage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.mock_provider import MockProvider
-from app.services.llm.usage import record_usage
+from app.services.llm.limiter import call_limit
+from app.services.llm.usage import note_request_sent, record_usage
 from tests.billing_helpers import UsageProvider, install_billed
 from tests.db_helpers import seed_voice_session, seed_project, seed_usage, seed_user
 from tests.test_grading_waits import SHORT
@@ -151,10 +152,12 @@ async def test_a_call_cancelled_before_it_returns_is_billed_for_its_input(db, ki
             return "claude-haiku-5-5"
 
         async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
+            note_request_sent()
             started.set()
             await asyncio.sleep(60)
 
         async def stream_turn(self, **kwargs):
+            note_request_sent()
             started.set()
             await asyncio.sleep(60)
             yield "never"
@@ -179,12 +182,65 @@ async def test_a_call_cancelled_before_it_returns_is_billed_for_its_input(db, ki
     assert 1000 <= row["input_tokens"] <= 1005 and row["cost_usd"] > 0
 
 
+@pytest.mark.parametrize("kind", ["structured", "stream"])
+async def test_a_call_cancelled_while_it_waits_for_a_model_slot_is_not_billed(db, monkeypatch, kind):
+    """Review of the tutor stream: the checks on a stopped reply that were still queued for a slot were each billed an
+    input estimate for a request that never left. The estimate is charged only once the provider holds its slot."""
+    monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 1)
+    user_id = await seed_user(db)
+    holding, waiting = asyncio.Event(), asyncio.Event()
+
+    class Slotted(Spy):
+        def model_for(self, purpose):
+            return "claude-haiku-5-5"
+
+        async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
+            waiting.set()
+            async with call_limit():
+                await asyncio.sleep(60)
+
+        async def stream_turn(self, **kwargs):
+            waiting.set()
+            async with call_limit():
+                await asyncio.sleep(60)
+            yield "never"
+
+    async def hold():
+        async with call_limit():
+            holding.set()
+            await asyncio.sleep(60)
+
+    provider = BillingProvider(Slotted())
+    blocker = asyncio.create_task(hold())
+    await holding.wait()
+
+    async def call():
+        async with billed(user_id, None, "tutor", "t1"):
+            if kind == "structured":
+                await provider.generate_structured([LLMMessage(role="user", content="x" * 4000)], object, purpose="tutor")
+            else:
+                async for _ in provider.stream_turn(system="", messages=[{"content": "x" * 4000}], tools=[], purpose="tutor"):
+                    pass
+
+    task = asyncio.create_task(call())
+    await waiting.wait()
+    await asyncio.sleep(0.05)  # in the limiter's queue now
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    blocker.cancel()
+    await asyncio.gather(blocker, return_exceptions=True)
+    assert await db.fetchval("SELECT count(*) FROM llm_usage_events WHERE user_id = $1", user_id) == 0
+    assert await db.fetchval("SELECT count(*) FROM llm_reservations") == 0
+
+
 # ---- the routes
 
 FILES = [{"id": "c1", "text": "t", "page": 1}]
 MODEL_ROUTES = {
     # path: (body, source of its ledger rows, can the spy reach the model with this body)
     "/tutor/practice": (practice_request().model_dump(mode="json"), "tutor", True),
+    "/tutor/practice/stream": (practice_request().model_dump(mode="json"), "tutor", True),
     "/tutor/reader": (reader_request().model_dump(mode="json"), "tutor", True),
     "/grade/quiz": ({"user_id": "u1", "project_id": "p1", "questions": [SHORT], "answers": {"0": "x"}}, "quiz", True),
     "/grade/recall": (
@@ -233,6 +289,7 @@ async def test_a_model_call_made_for_a_route_carries_the_students_account(path, 
         return budget_module.Allowance(None, 0.0, budget_module.ai_status.next_reset_utc())
 
     monkeypatch.setattr("app.api.routes.voice.allowance_today", open_allowance)
+    monkeypatch.setattr("app.api.routes.tutor.allowance_today", open_allowance)
     await post(path, body)
     assert spy.scopes, f"{path} never reached the model"
     assert (spy.scopes[0].user_id, spy.scopes[0].project_id, spy.scopes[0].source) == ("u1", "p1", source)
@@ -273,6 +330,7 @@ class InFlight(LLMProvider):
         self.reserved_while_open = []
 
     async def generate_text(self, messages, *, purpose, max_tokens=16000):
+        note_request_sent()
         self.started += 1
         self.open += 1
         self.most_open = max(self.most_open, self.open)

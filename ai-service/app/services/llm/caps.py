@@ -37,6 +37,7 @@ OUTPUT_CAPS: Dict[str, Cap] = {
     "support_check": Cap(None, 16000),
     # Tutors and graders: short replies, room to think before them.
     "practice_tutor": Cap(None, 4000),
+    "practice_tutor_closing": Cap(None, 2000),  # one sentence and the report
     "reader_tutor": Cap(None, 4000),
     "recall_grader": Cap(None, 8000),
     "leak_judge": Cap(None, 3000),  # Ask's leak judge too

@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import time
+import contextlib
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -202,8 +203,8 @@ class MeteredProvider(LLMProvider):
     With a `spec`, every call is pinned to that model and effort. Without one, the app's own
     choice for the call's purpose applies. Before each call it asks the SpendTracker for permission (raising SpendLimitReached when the
     call would pass a cap). After each call it records purpose, latency, token usage, cost and
-    the raw model output in `calls` (and in the task's `call_sink`, if one is open). Only `generate_text` and
-    `generate_structured` are supported, which is all the content generators and the judge use.
+    the raw model output in `calls` (and in the task's `call_sink`, if one is open). `generate_text`, `generate_structured` and
+    `stream_turn` are supported, which is all the content generators, the judge and the tutors use.
     `price_factor` scales the app's price, 0.5 for calls sent through the Batches API (batching.py).
     """
 
@@ -285,6 +286,70 @@ class MeteredProvider(LLMProvider):
             schema,
             lambda parsed: parsed.model_dump(),
         )
+
+    async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
+        """A streamed turn (the practice tutor's reply, the voice coach), metered like any other call and settled when the
+        stream ends however it ends. A caller may stop reading early on purpose; the model was paid for the input and what it
+        had written, which the app's usage record may not carry for a cut stream, so such a call is settled at its estimate
+        when it reported none."""
+        texts = [system, json.dumps(messages), json.dumps(tools)]
+        prompt = [LLMMessage(role="system", content=text) for text in texts]
+        token, estimate = self._gate(prompt, purpose)
+        started = time.perf_counter()
+        error: Optional[BaseException] = None
+        written: List[str] = []
+        first_text: Optional[float] = None  # seconds from the request to the model's first words
+        stopped_early = True
+        from app.services.llm.usage import track_llm_usage
+
+        with track_llm_usage() as usages, pinned_model(self.spec):
+            try:
+                # aclosing: when the consumer stops early the inner stream is closed here, in this context. Left to
+                # garbage collection it would close in another task and fail to reset the context variables above.
+                async with contextlib.aclosing(
+                    self.inner.stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose)
+                ) as events:
+                    async for event in events:
+                        if getattr(event, "type", None) == "text":
+                            if not written:
+                                first_text = time.perf_counter() - started
+                            written.append(event.text)
+                        yield event
+                stopped_early = False
+            except Exception as exc:  # recorded, then raised
+                error = exc
+                stopped_early = False
+            finally:
+                latency = time.perf_counter() - started
+                cost = sum(app_cost(u) for u in usages) * self.price_factor
+                if stopped_early and not usages:
+                    cost = estimate * self.price_factor
+                output_tokens = sum(u.output_tokens for u in usages)
+                self.tracker.settle(token, self._model_id(purpose), purpose, cost, output_tokens if error is None and not stopped_early else None)
+                record = {
+                    "purpose": purpose,
+                    "model": self._model_id(purpose),
+                    "effort": self.spec.effort if self.spec else app_resolve_model(purpose).effort,
+                    "latency_s": round(latency, 2),
+                    "first_text_s": round(first_text, 2) if first_text is not None else None,
+                    "estimate_usd": round(estimate, 5),
+                    "cost_usd": round(cost, 6),
+                    "input_tokens": sum(u.input_tokens for u in usages),
+                    "output_tokens": output_tokens,
+                    "cache_read_input_tokens": sum(u.cache_read_input_tokens for u in usages),
+                    "cache_creation_input_tokens": sum(u.cache_creation_input_tokens for u in usages),
+                    "response_models": sorted({u.model for u in usages}),
+                    "request": request_summary(prompt, None),
+                    "stopped_early": stopped_early,
+                    "error": f"{type(error).__name__}: {error}" if error else None,
+                    "raw_output": "".join(written) if error is None else None,
+                }
+                self.calls.append(record)
+                sink = _CALL_SINK.get()
+                if sink is not None:
+                    sink.append(record)
+        if error is not None:
+            raise error
 
     def stream_cited_answer(self, **kwargs):
         raise NotImplementedError("the eval does not use chat answers")

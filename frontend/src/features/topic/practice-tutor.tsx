@@ -13,6 +13,7 @@ import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from '@/lib/tutor/practice-api'
 import type { MissKind } from '@/lib/tutor/state'
 import { HINT_COST_COPY } from './practice-state'
+import { readPracticeStream } from './practice-tutor-client'
 
 /**
  * "Ask about my working" on a practice step (spec §5.6, §6.2): the tutor panel under the step, its
@@ -81,13 +82,22 @@ function failureOf(status: number, code: string | null): { failure: Failure; rep
 
 type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure: Failure; reportCode: string | null }
 
-async function post(topicId: string, body: PracticeTutorBody): Promise<Outcome> {
+/**
+ * One submission. A tutor reply comes back as a stream (each sentence goes to `onSentence` once the server has checked it); every
+ * other answer, and every failure before the first sentence, is the JSON body it always was.
+ */
+async function post(topicId: string, body: PracticeTutorBody, onSentence?: (text: string) => void): Promise<Outcome> {
   try {
     const response = await fetch(`/api/topics/${topicId}/practice-tutor`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(onSentence ? { accept: 'application/x-ndjson' } : {}) },
       body: JSON.stringify(body),
     })
+    if (response.ok && onSentence && response.body && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      const end = await readPracticeStream(response.body, onSentence)
+      if (end.kind === 'done') return { ok: true, body: end.body }
+      return { ok: false, ...failureOf(end.kind === 'error' ? end.status : 0, end.kind === 'error' ? end.code : 'AI_UNREACHABLE') }
+    }
     if (response.ok) return { ok: true, body: (await response.json()) as PracticeTutorResponse }
     const payload = (await response.json().catch(() => null)) as { error?: { details?: { code?: unknown } } } | null
     const code = typeof payload?.error?.details?.code === 'string' ? payload.error.details.code : null
@@ -118,6 +128,8 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
   const { blocked, report } = useAiStatus()
   const [turns, setTurns] = React.useState<Turn[]>([])
   const [pending, setPending] = React.useState<Pending>(null)
+  // The turn whose sentences are arriving, while they do.
+  const [live, setLive] = React.useState<number | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
   const [checks, setChecks] = React.useState<{ answer: string; correct: boolean }[]>([])
   const [sent, setSent] = React.useState<string[]>([])
@@ -216,31 +228,60 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
     setFailure(null)
     // The tutor reads everything the student has written about the step; only `message` is the event.
     const working = [...sent, draft].filter((part) => part.trim()).join('\n').slice(-MAX_WORKING_CHARS)
+    // The sentences arrive one by one, each already checked. The student's own message goes up with the first, as it would with the
+    // whole reply, and a failure takes both back down: the draft stays where it was and nothing was recorded.
+    let youId: number | null = null
+    let liveId: number | null = null
+    const onSentence = (text: string) => {
+      if (youId === null && event === 'ask' && message) {
+        youId = nextId.current++
+        const id = youId
+        setTurns((current) => [...current, { id, who: 'you', text: message }])
+      }
+      if (liveId === null) {
+        liveId = nextId.current++
+        const id = liveId
+        setTurns((current) => [...current, { id, who: event === 'show_worked' ? 'worked' : 'tutor', text }])
+        setLive(id)
+      } else {
+        const id = liveId
+        setTurns((current) => current.map((turn) => (turn.id === id ? { ...turn, text: `${turn.text} ${text}` } : turn)))
+      }
+    }
     const outcome = await inOrder(() =>
-      post(topicId, {
-        ...base,
-        event,
-        working,
-        ...(message !== undefined ? { message } : {}),
-        attempts,
-        ...(missKind.current ? { missKind: missKind.current } : {}),
-      })
+      post(
+        topicId,
+        {
+          ...base,
+          event,
+          working,
+          ...(message !== undefined ? { message } : {}),
+          attempts,
+          ...(missKind.current ? { missKind: missKind.current } : {}),
+        },
+        onSentence
+      )
     )
     setPending(null)
+    setLive(null)
     if (!outcome.ok) {
       report(outcome.reportCode)
       setFailure(outcome.failure)
+      setTurns((current) => current.filter((turn) => turn.id !== liveId && turn.id !== youId))
       // The server's record is the truth about what is allowed: read it again.
       if (outcome.failure.kind === 'not_allowed') void readState(config).then((read) => read && setServer(read.state))
       return false
     }
     const { reply, state, surrendered } = outcome.body
-    if (event === 'ask' && message) {
+    if (youId === null && event === 'ask' && message) {
       addTurn('you', message)
-      setSent((current) => [...current, message])
     }
+    if (event === 'ask' && message) setSent((current) => [...current, message])
     if (reply) {
-      addTurn(surrendered ? 'worked' : 'tutor', reply.text)
+      // The final text is the whole reply as the server stored it (the shown sentences, and the closing when the tutor was stopped).
+      const who = surrendered ? 'worked' : 'tutor'
+      if (liveId !== null) setTurns((current) => current.map((turn) => (turn.id === liveId ? { ...turn, who, text: reply.text } : turn)))
+      else addTurn(who, reply.text)
       missKind.current = reply.missKind ?? undefined
     }
     // A reply that gave more than orient is help: the step is recorded at its level (spec 6.2). Once.
@@ -262,6 +303,7 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
   return {
     turns,
     pending,
+    live,
     failure,
     blocked,
     checked,
@@ -302,7 +344,7 @@ export type StepTutor = ReturnType<typeof useStepTutor>
 const WHO: Record<Turn['who'], string> = { you: 'You', tutor: 'Tutor', worked: 'Worked example' }
 
 /** The conversation so far. A live region, so a new reply is announced. */
-export function TutorThread({ turns, pending }: Pick<StepTutor, 'turns' | 'pending'>) {
+export function TutorThread({ turns, pending, live }: Pick<StepTutor, 'turns' | 'pending' | 'live'>) {
   if (turns.length === 0 && !pending) return null
   return (
     <div role="log" aria-label="Tutor conversation" className="flex flex-col gap-3 rounded-control border border-border bg-surface px-3.5 py-3">
@@ -318,7 +360,7 @@ export function TutorThread({ turns, pending }: Pick<StepTutor, 'turns' | 'pendi
           )}
         </div>
       ))}
-      {pending ? (
+      {pending && live === null ? (
         <p className="text-small text-fg-3">{pending === 'show_worked' ? 'Working out an example…' : 'Thinking…'}</p>
       ) : null}
     </div>
@@ -441,7 +483,7 @@ export function ConfirmPanel({ tutor }: { tutor: StepTutor }) {
   const busy = tutor.pending !== null
   return (
     <div className="flex flex-col gap-3">
-      <TutorThread turns={tutor.turns} pending={tutor.pending} />
+      <TutorThread turns={tutor.turns} pending={tutor.pending} live={tutor.live} />
       {tutor.confirming ? (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={replyId} className="text-small text-fg-2">

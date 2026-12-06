@@ -437,3 +437,40 @@ dbTest('a double submit of the worked example writes one surrender record', asyn
   assert.deepEqual(results.map((r) => r.status), ['ok', 'ok'])
   assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id, source: 'practice' } }), 1)
 })
+
+// A stream that breaks after two sentences; `rungIfCut` is the service's `start` event (none: the event never came).
+const breaksAfterSentences = (rungIfCut?: number) => ({
+  ask: async (_request: PracticeTutorRequest, onSentence?: (text: string) => void, onStart?: (rung: number) => void) => {
+    if (rungIfCut !== undefined) onStart?.(rungIfCut)
+    onSentence?.('Here is a similar problem.')
+    onSentence?.('Start from the total.')
+    throw new TutorUnavailableError('AI_UNREACHABLE', 503)
+  },
+  context: context.loadPracticeContext,
+})
+
+dbTest('a worked example that broke after sentences were shown is no surrender: it counts at the rung the service named', async () => {
+  const w = await world()
+  await withConceptSteps(w)
+  await run(w, { event: 'check', answer: '25' })
+  const result = await run(w, { event: 'show_worked', attempts: ['25'] }, breaksAfterSentences(1))
+  assert.equal(result.status === 'ok' && result.body.reply?.text, 'Here is a similar problem. Start from the total.')
+  assert.equal(result.status === 'ok' && result.body.reply?.rungUsed, 1)
+  assert.equal(result.status === 'ok' && result.body.surrendered, undefined)
+  assert.equal((await surrenders(w)).length, 0)
+  const row = await stateOf(w)
+  assert.equal(row.helpRung, 1)
+  assert.equal(row.maxRung, 1)
+  // The button stays: delivered whole later, the example does surrender.
+  assert.equal(result.status === 'ok' && result.body.state.workedAllowed, true)
+  await run(w, { event: 'show_worked', attempts: ['25'] }, fakes().deps)
+  assert.equal((await surrenders(w)).length, 1)
+})
+
+dbTest('a reply that broke before the start event counts as rung 0, like the service does for a move with no ladder help', async () => {
+  const w = await world()
+  await run(w, { event: 'check', answer: '25' })
+  const result = await run(w, { event: 'ask', message: 'I think it is 25', attempts: ['25'] }, breaksAfterSentences())
+  assert.equal(result.status === 'ok' && result.body.reply?.rungUsed, 0)
+  assert.equal((await stateOf(w)).helpRung, 0)
+})

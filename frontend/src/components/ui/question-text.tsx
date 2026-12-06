@@ -2,10 +2,13 @@
 
 import * as React from 'react'
 import { MathText } from './math-text'
+import { SkeletonText } from './skeleton'
 
 // React.lazy, not next/dynamic: while the renderer's chunk loads, React keeps the server's HTML on screen
 // (a Suspense boundary that is still hydrating does), so the question does not collapse to a placeholder
-// and grow back. The fallback is only for a question that appears after the page has loaded.
+// and grow back. The fallback is only for a question that appears after the page has loaded (every quiz question
+// after Start): lines of skeleton about the stem's length, never the stem's own text, whose maths and markdown
+// are raw until the renderer is in.
 const Markdown = React.lazy(() => import('./markdown').then((m) => ({ default: m.Markdown })))
 
 /** Past this many characters a stem is a paragraph to read, not a headline: it is set at a lighter weight. */
@@ -33,7 +36,7 @@ export function QuestionText({
 }) {
   if (!stemHasBlocks(children)) return <MathText className={className}>{children}</MathText>
   return (
-    <React.Suspense fallback={<div className={`whitespace-pre-wrap ${compact ? 'text-body' : 'text-heading'} ${className ?? ''}`}>{children}</div>}>
+    <React.Suspense fallback={<SkeletonText lines={Math.min(8, Math.max(2, Math.ceil(children.length / (compact ? 90 : 60))))} className={className} />}>
       <Markdown variant={compact ? 'stem-compact' : 'stem'} className={stemIsLong(children) && !compact ? `md-stem-long ${className ?? ''}` : className}>
         {children}
       </Markdown>

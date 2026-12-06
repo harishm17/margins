@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
+from typing import Any, AsyncGenerator, Dict, List, Optional, Type
 
 from app.services.llm.base import (
     LLMAuthError,
@@ -30,6 +30,7 @@ from app.services.llm.base import (
 )
 from app.config import settings
 from app.services.llm.limiter import call_limit
+from app.services.llm.schemas import PRACTICE_REPORT_TOOL, LeakVerdict, PracticeTutorReply, PracticeTutorReport
 from app.services.llm.models import PURPOSES
 from app.services.llm.staged_fault import staged_fault
 from app.services.llm.usage import record_usage
@@ -254,6 +255,16 @@ def _mock_turn(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> t
     utterance_text = " ".join(
         APP_RESULT.sub("", block.get("text", "")) for block in last if block.get("type") == "text"
     ).strip()
+    if PRACTICE_REPORT_TOOL in available:
+        # The practice tutor: its reply as text, and the fields it reports as the tool call after it.
+        example = PracticeTutorReply.example()
+        report = PracticeTutorReport.example().model_dump(mode="json")
+        if results:
+            return "", None  # a tool result is never sent back to the tutor; nothing to say
+        if LEAK_MARKER in utterance_text:
+            # A test's student asked for a reply that gives the answer away after its first sentence (see LEAK_MARKER).
+            return f"Start from what the step asks. The answer is {LEAK_MARKER}. {example.reply}", {"name": PRACTICE_REPORT_TOOL, "input": report}
+        return example.reply, {"name": PRACTICE_REPORT_TOOL, "input": report}
     if "get_concept_to_explain" in available:
         return _teach_turn(messages, tools, calls, results, utterance_text, app)
     if "next_claim" in available:
@@ -305,6 +316,11 @@ def _mock_turn(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> t
 # "MOCK_LLM_FAIL:<code>" in its prompt (a question, a topic name, an answer): every call that carries it fails.
 # Only the mock reads either.
 _FAILURE_MARKER = re.compile(r"MOCK_LLM_FAIL:([A-Z_]+)")
+# A practice tutor reply that leaks: with this in the student's working, the mock tutor puts it in the second sentence of
+# its reply, and the mock leak judge finds any reply text that holds it revealing. The app shows the first sentence and
+# ends the reply with a closing, as it does when the real judge stops a reply part way.
+LEAK_MARKER = "MOCK_LLM_LEAK"
+_TUTOR_REPLY = re.compile(r"<tutor_reply>(.*?)</tutor_reply>", re.S)
 _SIMULATED_FAILURES: Dict[str, type] = {
     LLMCreditError.code: LLMCreditError,
     LLMAuthError.code: LLMAuthError,
@@ -441,6 +457,10 @@ class MockProvider(LLMProvider):
         example_for = getattr(schema, "example_for", None)
         if example_for is not None:
             return example_for("\n".join(message.content for message in messages))
+        if schema is LeakVerdict:
+            judged = _TUTOR_REPLY.search("\n".join(message.content for message in messages))
+            if judged and LEAK_MARKER in judged.group(1):
+                return LeakVerdict(answer_revealed=True, reason=f"states {LEAK_MARKER}")  # type: ignore[return-value]
         return example()
 
     async def stream_cited_answer(
@@ -453,7 +473,7 @@ class MockProvider(LLMProvider):
         max_tokens: int = 4000,
         purpose: str = "chat",
         cache_system: bool = False,
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         """A fixed-shape answer that quotes the first two excerpts and cites each."""
         if not excerpts:
             raise LLMOutputError("The mock provider needs at least one excerpt")
@@ -500,7 +520,7 @@ class MockProvider(LLMProvider):
         tools: List[Dict[str, Any]],
         max_tokens: int = 800,
         purpose: str = "voice",
-    ) -> AsyncIterator[TurnEvent]:
+    ) -> AsyncGenerator[TurnEvent, None]:
         """A scripted reply (see _mock_turn). Reports a few nominal tokens, at no cost."""
         _raise_if_asked(system, json.dumps(messages))
         async with call_limit():  # the wait for the first token

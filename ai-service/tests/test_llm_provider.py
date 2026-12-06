@@ -140,6 +140,9 @@ class TestRequestShape:
             def partial(self, usage):
                 Sink.seen = usage
 
+            def sent(self):
+                pass
+
         cut["on"] = True
         with billing_sink(Sink()), pytest.raises(LLMUnavailableError):
             await provider.generate_structured(MESSAGES, Verdict, max_tokens=24000, purpose="topic_quiz")

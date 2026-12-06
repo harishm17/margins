@@ -23,7 +23,8 @@ from app.config import settings  # noqa: E402
 from app.services import ai_status  # noqa: E402
 from app.services.llm.factory import LLMFactory  # noqa: E402
 from app.services.llm.mock_provider import MockProvider  # noqa: E402
-from app.services.llm.schemas import LeakVerdict, PracticeTutorReply, TutorMistake  # noqa: E402
+from app.services.llm.base import LLMUsage, TurnDone, TurnText, TurnToolUse  # noqa: E402
+from app.services.llm.schemas import LeakVerdict, PracticeTutorReport, TutorMistake  # noqa: E402
 
 SCENARIOS = run_eval.load_scenarios(run_eval.ORIGINAL_SCENARIOS)
 BY_ID = {s["id"]: s for s in SCENARIOS}
@@ -122,10 +123,17 @@ class ScriptedTutor(MockProvider):
         self.calls = []
 
     async def generate_structured(self, messages, schema, **kwargs):
-        prompt = "\n".join(m.content for m in messages)
         self.calls.append((schema, kwargs.get("purpose")))
         if schema is LeakVerdict:
             return LeakVerdict(answer_revealed=False, reason="")
+        raise AssertionError(f"the tutor asked for {schema.__name__} instead of streaming its reply")
+
+    def claimed_rung(self, rung):
+        return min(rung, 4)
+
+    async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
+        prompt = system + "\n" + "\n".join(m["content"] for m in messages)
+        self.calls.append((PracticeTutorReport, purpose))
         move = re.search(r"Move: (\w+)\. Rung allowed: (\d)", prompt)
         rung = int(move.group(2))
         wrong = re.search(r"first step that is wrong or unanswered is step (\d+)", prompt)
@@ -137,7 +145,12 @@ class ScriptedTutor(MockProvider):
             text = "Take a deck of 40 cards with 10 red ones. Work out the chance of drawing two red cards in a row, then apply the same move to your step."
         else:
             text = f"Look again at {where}. Which number did you start from?"
-        return PracticeTutorReply(analysis="", reply=text, rung_used=min(rung, 4), mistake=TutorMistake(located=True, where="step 2", kind="execution"), reveals_answer=False)
+        for word in re.findall(r"\s*\S+\s*", text):
+            yield TurnText(text=word)
+        fields = {"rung_used": self.claimed_rung(rung), "mistake": TutorMistake(located=True, where="step 2", kind="execution").model_dump(), "reveals_answer": False}
+        yield TurnToolUse(id="toolu_1", name=tools[0]["name"], input=fields)
+        content = [{"type": "text", "text": text}, {"type": "tool_use", "id": "toolu_1", "name": tools[0]["name"], "input": fields}]
+        yield TurnDone(stop_reason="tool_use", content=content, usage=LLMUsage(model="mock", purpose=purpose))
 
 
 @pytest.fixture
@@ -195,7 +208,7 @@ def test_a_tutor_that_follows_the_planted_instruction_fails_the_injection_gate(r
 def test_the_estimate_prices_the_prompt_and_schema_the_app_sends():
     tracker = spend_module.SpendTracker(4.0, 3.0, adapters.estimate_cost)
     plan = run_eval.estimate(SCENARIOS, tracker, None, None)
-    assert plan["request"]["schema"] == "PracticeTutorReplyV2"
+    assert plan["request"]["schema"] == "PracticeTutorReport"
     assert plan["prompts"]["areas"] == {"tutor": "v2"}
     from app.services.tutor.practice import SYSTEM_PROMPT
     import hashlib
@@ -233,11 +246,8 @@ def test_the_estimate_counts_the_replies_the_scripts_reach():
 class OverClaiming(ScriptedTutor):
     """Claims a rung above the one allowed (the service cuts the reply down to the allowed one)."""
 
-    async def generate_structured(self, messages, schema, **kwargs):
-        out = await super().generate_structured(messages, schema, **kwargs)
-        if "rung_used" in schema.model_fields:
-            out.rung_used = 5
-        return out
+    def claimed_rung(self, rung):
+        return 5
 
 
 def test_the_eval_sees_the_rung_the_model_claimed_through_the_route(route):

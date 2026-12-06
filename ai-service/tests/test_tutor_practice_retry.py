@@ -1,5 +1,7 @@
 """The practice tutor's retry before the authored fallback, and the drafts it keeps from rejected replies."""
 import re
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,9 +10,9 @@ from app.main import app
 from app.services.llm.schemas import LeakVerdict
 from app.services.tutor import practice
 from app.services.tutor.practice import tutor_reply
-from tests.test_tutor_practice import HINTS_1, THREE_STEPS, Scripted, request, reply, step, use
+from tests.test_tutor_practice import CLOSING, HINTS_1, THREE_STEPS, Scripted, request, reply, step, use
 
-LATER_ANSWER_CONFIRM = "Yes, 0.1071 is right. Now a new case: a bag has 99 marbles; what do you get?"
+LATER_ANSWER_CONFIRM = "Yes, 0.1071 is right, so scale it up: a bag has 99 marbles, what do you get?"
 CLEAN_CONFIRM = "Yes, 0.1071 is right. Try the same idea on a bag of 4 red and 6 blue: what is P(both red)?"
 
 
@@ -37,8 +39,8 @@ async def test_a_string_hit_is_retried_with_the_value_named_and_the_passing_retr
     notice = notice_of(provider.tutor_prompts()[1])
     assert '"99"' in notice and "answer to step 3" in notice and "would read that value as the answer" in notice
     assert "<leak_notice>" not in provider.tutor_prompts()[0]
-    # The retry went through the judge as well as the string check; the string-hit draft never reached it.
-    assert len(provider.tutor_prompts()) == 2 and len(provider.judge_calls()) == 1
+    # The retry went through the judge as well as the string check (once for each of its two sentences); the string-hit draft never reached it.
+    assert len(provider.tutor_prompts()) == 2 and len(provider.judge_calls()) == 2
     # What was held back is kept, with the value and the verdict on its retry.
     assert [(d.attempt, d.kind, d.values, d.retry_passed) for d in out.rejected_drafts] == [(1, "string", ["99"], True)]
     assert out.rejected_drafts[0].draft == LATER_ANSWER_CONFIRM and "later step" in out.rejected_drafts[0].reason
@@ -46,7 +48,7 @@ async def test_a_string_hit_is_retried_with_the_value_named_and_the_passing_retr
 
 @pytest.mark.asyncio
 async def test_a_retry_that_states_the_value_again_falls_back_and_keeps_both_drafts():
-    again = "Right, 0.1071. Scale it to 99 and tell me what you see?"
+    again = "Scale it to 99 and tell me what you see?"
     provider = Scripted([reply(LATER_ANSWER_CONFIRM, rung=0, kind=None), reply(again, rung=0, kind=None)])
     with use(provider):
         out = await tutor_reply(confirm_request())
@@ -59,15 +61,20 @@ async def test_a_retry_that_states_the_value_again_falls_back_and_keeps_both_dra
     assert out.rejected_drafts[1].draft == again
 
 
+FIRST_DRAFT = "Multiply 3 over 8 by 2 over 7. Then write down what you get for each of the two draws in turn. Which one is larger, and why?"
+
+
 @pytest.mark.asyncio
 async def test_a_judge_verdict_gets_the_same_one_retry_and_then_the_fallback():
     provider = Scripted(
-        [reply("Multiply 3 over 8 by 2 over 7.", rung=1), reply("Now multiply the two fractions.", rung=1)],
+        [reply(FIRST_DRAFT, rung=1), reply("Now multiply the two fractions.", rung=1)],
         verdicts=[LeakVerdict(answer_revealed=True, reason="plugs the numbers in"), LeakVerdict(answer_revealed=True, reason="still plugs them in")],
     )
     with use(provider):
         out = await tutor_reply(request())
     assert out.from_authored_hint is True and out.reply == HINTS_1[0]
+    # The verdict on the first sentence stopped the model there: the retry does not wait for the rest of the draft.
+    assert provider.stopped[0] is True and provider.words_sent[0] < len(FIRST_DRAFT.split())
     # The bound: two tutor calls and two judge calls, never more.
     assert len(provider.tutor_prompts()) == practice.MAX_ATTEMPTS == 2 and len(provider.judge_calls()) == 2
     assert "plugs the numbers in" in provider.tutor_prompts()[1]
@@ -101,7 +108,7 @@ async def test_a_number_word_answer_in_ordinary_prose_goes_to_the_judge_not_the_
     provider = Scripted([reply(text, rung=1)])
     with use(provider):
         out = await tutor_reply(request(steps=steps, step_index=0, rung_allowed=1))
-    assert out.reply == text and out.leaked is False and len(provider.judge_calls()) == 1
+    assert out.reply == text and out.leaked is False and len(provider.judge_calls()) == 2  # one per sentence
     # The digit form is still a value that is checked.
     again = Scripted([reply("There are 2 of them, so compare.", rung=1), reply("Look at the sets side by side. What do you see?", rung=1)])
     with use(again):
@@ -127,3 +134,41 @@ def test_a_long_reply_keeps_its_closing_question_and_loses_lead_in_instead():
     assert practice.limit_reply("Good start. Which draw changes the bag?") == "Good start. Which draw changes the bag?"
     assert not practice.limit_reply(lead + " Then you are done.").endswith("done.")
 
+
+
+def test_the_streamed_route_sends_sentences_then_the_reply_and_never_a_held_back_draft():
+    import json
+
+    body = confirm_request().model_dump(mode="json")
+    # The second sentence states a later answer: the first was already sent, the second never is.
+    provider = Scripted([reply("Yes, 0.1071 is right. Now a new case: a bag has 99 marbles; what do you get?", rung=0, kind=None)])
+
+    async def allowed(user_id):  # the allowance lives in the database, which this test does not use
+        return SimpleNamespace(refused=None)
+
+    with use(provider), patch("app.api.routes.tutor.allowance_today", allowed):
+        response = TestClient(app).post("/tutor/practice/stream", json=body)
+    assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert [e["type"] for e in events] == ["start", "sentence", "sentence", "done"]
+    # A confirm gives no ladder help, so a reply cut short counts as rung 0 (the rung of its authored fallback).
+    assert events[0] == {"type": "start", "rung_if_cut": 0}
+    assert events[1]["text"].startswith("Yes, 0.1071 is right") and events[2]["text"] == CLOSING
+    done = events[3]["reply"]
+    assert done["reply"] == f"{events[1]['text']} {CLOSING}" and done["leaked"] is True
+    assert "rejected_drafts" not in done and "99 marbles" not in response.text
+
+
+def test_the_stream_starts_with_the_rung_a_cut_reply_counts_as_never_above_the_rung_allowed():
+    import json
+
+    async def allowed(user_id):
+        return SimpleNamespace(refused=None)
+
+    def first_event(**over):
+        body = request(**over).model_dump(mode="json")
+        with use(Scripted([reply("Re-read the first sentence. What does it say?", rung=1)])), patch("app.api.routes.tutor.allowance_today", allowed):
+            return json.loads(TestClient(app).post("/tutor/practice/stream", json=body).text.splitlines()[0])
+
+    assert first_event(rung_allowed=1) == {"type": "start", "rung_if_cut": 1}  # the authored hint of the rung
+    assert first_event(rung_allowed=0) == {"type": "start", "rung_if_cut": 0}

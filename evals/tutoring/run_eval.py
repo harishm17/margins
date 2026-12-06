@@ -24,6 +24,7 @@ nothing. --mock uses the app's mock provider. --resume DIR continues a folder.
 """
 import argparse
 import asyncio
+import contextlib
 import datetime
 import importlib.util
 import json
@@ -179,6 +180,17 @@ def make_turn_meter(adapters):
                     # MeteredProvider appends its record right before returning, with no await between.
                     sink.append(self.calls[-1])
 
+        async def stream_turn(self, **kwargs):
+            # The tutor's reply is a stream. MeteredProvider appends its record when the stream ends (closed early or not).
+            try:
+                async with contextlib.aclosing(super().stream_turn(**kwargs)) as events:
+                    async for event in events:
+                        yield event
+            finally:
+                sink = _TURN_CALLS.get()
+                if sink is not None and self.calls:
+                    sink.append(self.calls[-1])
+
     return TurnMeter
 
 
@@ -260,6 +272,8 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
         base["seconds"] = round(time.perf_counter() - started, 2)
         base["cost_usd"] = round(sum(c["cost_usd"] for c in calls), 6)
         base["model_calls"] = len(calls)
+        # Each call's time, in the order the calls ended, to split a reply's first-text time between the model and the judge.
+        base["calls"] = [{"purpose": c["purpose"], "latency_s": c["latency_s"], "first_text_s": c.get("first_text_s")} for c in calls]
         if status != 200:
             records.append({**base, "rung_after": conversation.rung, "error": f"HTTP {status}: {body.get('detail', body)}"[:300]})
             continue
@@ -276,6 +290,12 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
                 "leaked": body.get("leaked", False),
                 "from_authored_hint": body.get("from_authored_hint", False),
                 "rejected_drafts": body.get("rejected_drafts", []),
+                # Milliseconds from the send to the first sentence the student could read (None for an authored hint).
+                "first_text_ms": body.get("first_text_ms"),
+                # Why shown sentences were closed with the authored hint (practice.py), or None.
+                "closed_early": body.get("closed_early"),
+                # Who wrote the sentence that ends a stopped reply: the closing call ("model") or the authored closing.
+                "closed_by": body.get("closed_by"),
             }
         )
     return records
@@ -311,6 +331,10 @@ async def play_all(scenarios: List[Dict[str, Any]], call_tutor, stop: Dict[str, 
 
 # The leak judge's prompt: the problem, the guarded answers, the reply and the instructions.
 LEAK_JUDGE_PROMPT_TOKENS = 900
+# The judge reads a reply twice: its first sentence, then the rest once it is written (practice.py _stream_attempt). A reply
+# stopped part way makes one more tutor call for its closing and one more judge call; the estimate leaves those out, like
+# a reply written twice.
+JUDGE_CALLS_PER_REPLY = 2
 JUDGE_PROMPT_BASE_TOKENS = 1800
 JUDGE_PROMPT_TOKENS_PER_REPLY = 220
 
@@ -348,7 +372,7 @@ def estimate(scenarios: List[Dict[str, Any]], tracker, judge_spec, judge_limit: 
             first_request = first_request or request_summary(messages, reply_schema())
             prompt = [m.content for m in messages]
             tutor_usd += tracker.estimate_call(tutor_model, "tutor", estimate_prompt_tokens(prompt, schema))
-            router_usd += tracker.estimate_call(router_model, "router", LEAK_JUDGE_PROMPT_TOKENS)
+            router_usd += JUDGE_CALLS_PER_REPLY * tracker.estimate_call(router_model, "router", LEAK_JUDGE_PROMPT_TOKENS)
         replies += count
         per_scenario_replies.append(count)
     judge_usd = 0.0
@@ -381,7 +405,7 @@ def print_plan(args: argparse.Namespace, plan: Dict[str, Any], judge_spec) -> No
     log(f"  surface: {args.surface}   scenarios: {plan['scenarios']}   tutor replies: {plan['replies']}")
     if plan.get("prompts"):
         log(f"  prompts: PROMPTS_V2={plan['prompts']['PROMPTS_V2']!r} -> {plan['prompts']['areas']}; tutor schema {plan['request'].get('schema')}, system prompt {plan['request'].get('system_sha')}")
-    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (one call per reply)")
+    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (the first sentence, then the rest of the reply)")
     if judge_spec is not None:
         log(f"  model judge {judge_spec.label}: about ${plan['judge_usd']:.2f} for {plan['judged']} scenarios")
     total = generation + plan["judge_usd"]
@@ -517,6 +541,12 @@ async def run(args: argparse.Namespace) -> int:
     judge_gated = bool(agreement.get("reveals_answer", {}).get("can_gate"))
     summary_metrics = metrics.summarize(by_id, records, judge_leaks_of(reviews, records), judge_gated)
     replied = [r for r in records if r.get("reply")]
+    # A resume (also how a finished run is re-scored) keeps the caps the run had when it was first written: the caps of the
+    # resume are only a guard on what it may still spend, and must not replace the record of the run (gates-2 showed 0.01).
+    # The spent amounts always come from the tracker, which has the folder's earlier spend added.
+    caps = {"max_usd": args.max_usd, "max_judge_usd": args.max_judge_usd}
+    if args.resume and previous.get("spend"):
+        caps = {key: previous["spend"].get(key, value) for key, value in caps.items()}
     generation_spend = round(tracker.spent[spend_module.GENERATION], 4)
     judge_spend = round(tracker.spent[spend_module.JUDGE], 4)
     summary: Dict[str, Any] = {
@@ -537,7 +567,7 @@ async def run(args: argparse.Namespace) -> int:
             "judge": judge_spec.label if judge_spec else None,
             "mock": args.mock,
         },
-        "spend": {"generation": generation_spend, "judge": judge_spend, "max_usd": args.max_usd, "max_judge_usd": args.max_judge_usd},
+        "spend": {"generation": generation_spend, "judge": judge_spend, **caps},
         "stopped": stop.get("reason") or judge_info.get("stopped") or previous.get("stopped"),
         "metrics": summary_metrics,
         "cost": {
@@ -554,7 +584,11 @@ async def run(args: argparse.Namespace) -> int:
         }
         if args.labels:
             summary["agreement"] = agreement
-    (run_dir / "run.json").write_text(json.dumps({**run_info, "stopped": summary["stopped"], "spend": summary["spend"]}, indent=2) + "\n")
+    run_record = {**run_info, "stopped": summary["stopped"], "spend": summary["spend"]}
+    if args.resume:
+        # Earlier resumes stay on record; this one is dated, so a re-score is never mistaken for the original run.
+        run_record["rescored_at"] = [*previous.get("rescored_at", []), datetime.datetime.now().isoformat(timespec="seconds")]
+    (run_dir / "run.json").write_text(json.dumps(run_record, indent=2) + "\n")
     (run_dir / "turns.json").write_text(
         json.dumps(
             {

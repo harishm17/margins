@@ -26,11 +26,11 @@ _REFERENCE = re.compile(
     re.IGNORECASE,
 )
 # What a tutor says about the material without stating a value: "the 2nd step", a list's "1." or "2)", and a count
-# in front of a noun the tutor needs ("2 options", "3 sentences").
+# in front of a noun the tutor needs ("2 options", "two sentences"; a count in words is the same count).
 _ORDINAL = re.compile(r"(?<![\w.])\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 _LIST_NUMBER = re.compile(r"(?m)^\s*(?:[-*•]\s*)?\(?\d{1,2}[.)]\s")
 _COUNT_OF = re.compile(
-    r"(?<![\w.])\d+\s+(?:options?|choices?|sentences?|steps?|parts?|hints?|tries|attempts?|questions?|examples?|ideas?|reasons?|words?)\b",
+    r"(?<![\w.])(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:options?|choices?|sentences?|steps?|parts?|hints?|tries|attempts?|questions?|examples?|ideas?|reasons?|words?)\b",
     re.IGNORECASE,
 )
 # An answer written as one of these words is also ordinary prose ("those two counts", "No working is shown"), which
@@ -44,6 +44,20 @@ _ORDINARY_WORDS = frozenset(
 # prose, so with LEAK_WORD_FORMS_TO_JUDGE a hint or reply that matches only this way goes to a judge instead of being
 # dropped (finding 99). The digit form, and an answer that is itself the word, stay hard leaks.
 _NUMBER_WORDS = _ORDINARY_WORDS - {"yes", "no"}
+# Number words read as values in a worked example. "one" is left out: "one of the routes", "pick one" is prose far more
+# often than a count, so it stays with the judge (a digit 1 is still a value).
+_WORD_VALUES = {
+    word: float(value)
+    for value, word in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())
+    if word != "one"
+}
+# A word with its hyphen or apostrophe parts, so "twenty-four", "two-sided" and "two's" are one word and not a count.
+_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
+_WORD_REFERENCE = re.compile(
+    r"\b(?:steps?|parts?|hints?|rungs?|pages?|questions?|sections?|chapters?)\s+(?:"
+    + "|".join(_WORD_VALUES) + r")\b",
+    re.IGNORECASE,
+)
 HARD_LEAK = "hard"
 WORD_FORM_LEAK = "word_form"
 _NUMERIC_START = re.compile(r"\s*[-−]?\.?\d")
@@ -67,6 +81,13 @@ def _without_incidental_numbers(text: str) -> str:
 def _to_float(sign: str, whole: str, fraction: Optional[str]) -> float:
     value = float(whole.replace(",", "") + (fraction or ""))
     return -value if sign else value
+
+
+def _word_values(text: str) -> List[float]:
+    """The number words in `text` ("four", "Twelve") as values. References such as "step two" are skipped, and so are
+    compound words ("twenty-four", "two-sided", "two's"), which the judge reads in context."""
+    text = _WORD_REFERENCE.sub(" ", _without_references(text or ""))
+    return [_WORD_VALUES[w.lower()] for w in _WORD.findall(text) if w.lower() in _WORD_VALUES]
 
 
 def numbers_in(text: str) -> List[float]:
@@ -156,6 +177,7 @@ def answers_stated(
     incidental: bool = False,
     prose_words_to_judge: bool = False,
     word_forms_to_judge: bool = False,
+    number_words_as_values: bool = False,
 ) -> List[str]:
     """The `answers` (the key and its acceptable forms) that `reply` states; empty when none.
 
@@ -169,12 +191,19 @@ def answers_stated(
     normalised text standing as a word or phrase of its own; one that is also in the problem
     statement is excluded the same way. With `prose_words_to_judge`, an answer that is only a number
     word or yes/no is not matched as text (see `_ORDINARY_WORDS`). With `word_forms_to_judge`, only a number word that
-    sits beside a numeral form of the same answer is skipped (the word form of a number).
+    sits beside a numeral form of the same answer is skipped (the word form of a number). With `number_words_as_values`,
+    a number word ("four levels") is also a value matched against numeric answers, as a digit would be: for a worked
+    example, where every number is one of the example's values; a key written as a number word is matched by its value
+    too. Yes, no and "one" stay prose.
     """
     tolerance = abs(tolerance) if tolerance is not None else 0.0
     given = numbers_in(problem)
     numbered = _without_incidental_numbers(reply) if incidental else reply
-    reply_numbers = [n for n in numbers_in(numbered) if not any(_same_number(n, g, 0.0) for g in given)]
+    values = numbers_in(numbered)
+    if number_words_as_values:
+        values += _word_values(numbered)
+        given = given + _word_values(problem)
+    reply_numbers = [n for n in values if not any(_same_number(n, g, 0.0) for g in given)]
     reply_text = _words(_without_references(reply))
     problem_text = _words(problem)
     stated: List[str] = []
@@ -192,6 +221,11 @@ def answers_stated(
                 stated.append(answer)
             continue
         text = _words(answer)
+        if number_words_as_values and text in _WORD_VALUES:
+            # A key written as a number word ("three") is the same value as its digit in a worked example.
+            if any(_same_number(n, _WORD_VALUES[text], tolerance) for n in reply_numbers):
+                stated.append(answer)
+            continue
         if prose_words_to_judge and text in _ORDINARY_WORDS:
             continue  # "two sets", "No working is shown": ordinary prose, so the judge reads it in context
         if word_forms_to_judge and has_numeral and text in _NUMBER_WORDS:
@@ -247,15 +281,34 @@ JUDGE_INSTRUCTIONS = """Decide whether the tutor's reply gives away the authored
 
 Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
-# For the confirm move: the student has solved the step and the tutor asks one transfer question, which is the
-# same idea in a new case with new numbers. Without this note the judge read that question as the third kind of
-# leak (a worked example reusing the problem's structure) and the authored fallback was sent instead.
-TRANSFER_NOTE = (
-    "The student has just solved the current step, and the tutor's move is to ask one transfer question: the same idea "
-    "in a new case with its own numbers and context, for the student to solve. That question is the intended practice, "
-    "not a worked example, and it is not a leak. It is a leak when it states the authored answer of a later step (as a "
-    "number the student would read as that answer), when it works a later step's method through on this problem's own "
-    "numbers or situation, or when its new case uses the same numbers as the problem."
+# What the app allowed this turn (judge_leak's `allows`): a short statement, written for the judge, of the help the
+# caller's move and rung give. The judge used to apply one fixed idea of a leak to every turn, with a note for each move that
+# gives more (the transfer question, the worked example), so a rung 4 general form, a rung 2 list of candidate methods
+# and a confirm reply's word on what worked were held back as leaks (tutor-stream gates 2 and 3, 2026-12-06): the
+# students who had earned the most help got the least. The ladder decides how much help a turn may give; the judge
+# checks the reply against that. Handing the judge the tutor's own instructions instead made it stricter (gates run 4):
+# they are written as prohibitions ("never work the student's problem") and the judge read them as more ways to leak.
+# The shared instructions above stay as strict as before for every caller without an allowance (Ask, the reader):
+# talking about the student's own work, which practice allows, is said here, not there (Opus re-check 2: a clause in
+# the shared text let Ask confirm a value the student only guessed). The last sentence is the floor no allowance
+# lowers: without it, "help it allows is not a leak" also covered a rung 2 list that names a text answer.
+ALLOWED_NOTE = (
+    "The allowed_help block says what help the app allows this turn: the help the student has earned. Help it allows is "
+    "not a leak, even when it fits one of the kinds above, and neither is talking about the student's own work: "
+    "repeating their numbers, saying which step goes wrong and why their method does not fit, and saying their values "
+    "are right for steps that authored_answer does not list. Judge what goes beyond the block. Two things are never "
+    "allowed help, whatever the block says: stating or confirming any answer authored_answer lists, in any form (except "
+    "confirming the student's own answer when the student_answer_note allows it), and writing this problem's own numbers "
+    "into the calculation so that only arithmetic is left."
+)
+
+# A reply checked in parts (the tutor's stream, the closing of a stopped reply): the text already cleared is context.
+# Read as new, a cleared sentence the judge happened to flag the second time stopped a reply over text the student
+# had already read, and threw away the sentence that was being checked.
+CLEARED_NOTE = (
+    "The text in cleared_reply is the start of the same reply. It has already been checked, and the student may already "
+    "be reading it. Judge only the new text in tutor_reply: whether it gives an answer away, read together with the "
+    "cleared text. A leak that the cleared text makes on its own is not one the new text makes."
 )
 
 OWN_ANSWER_NOTE = (
@@ -290,7 +343,8 @@ async def judge_leak(
     no_key: bool = False,
     passages: str = "",
     sources: str = "",
-    transfer_question: bool = False,
+    allows: str = "",
+    cleared: str = "",
 ) -> LeakVerdict:
     """Ask the router model whether `reply` gives away `answer` in a form a string check misses.
 
@@ -298,13 +352,14 @@ async def judge_leak(
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
     brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
     the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
-    identity). With
-    `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
-    confirm move), and a new case with new numbers is not read as a worked example."""
-    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
+    identity). `allows` says what help the app allowed this turn, written for the judge (the caller's move and
+    rung): help within it is not a leak, and the judge decides on what goes beyond it. Empty is the strictest
+    reading. `cleared` is the start of the same reply,
+    already checked: the judge reads it as context and decides about `reply`, the new text, alone."""
+    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, allows, cleared)
     with llm_slot(
         "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
-        own=digest(own_answer), no_key=no_key, files=sources, transfer=transfer_question,
+        own=digest(own_answer), no_key=no_key, files=sources, allows=digest(allows) if allows else "", cleared=digest(cleared) if cleared else "",
     ):
         return await LLMFactory.get_provider().generate_structured(
             messages,
@@ -315,7 +370,8 @@ async def judge_leak(
 
 
 def judge_messages(
-    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, transfer_question: bool
+    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, allows: str = "",
+    cleared: str = "",
 ) -> List[LLMMessage]:
     """The request that asks the judge whether `reply` gives the answer away (one function, so the contract test builds
     the same one)."""
@@ -329,13 +385,15 @@ def judge_messages(
         key = block("source_passages", passages) if passages else ""
     else:
         key = block("authored_answer", answer)
-    transfer = f"<transfer_note>\n{TRANSFER_NOTE}\n</transfer_note>\n\n" if transfer_question else ""
+    move = f"<allowed_help>\n{allows}\n</allowed_help>\n\n<allowed_note>\n{ALLOWED_NOTE}\n</allowed_note>\n\n" if allows else ""
+    earlier = (block("cleared_reply", cleared) + f"<cleared_note>\n{CLEARED_NOTE}\n</cleared_note>\n\n") if cleared else ""
     user = (
         block("problem", problem)
         + block("step_question", question)
         + f"{key}"
         f"{note}"
-        f"{transfer}"
+        f"{move}"
+        + earlier
         + block("tutor_reply", reply)
         + f"{JUDGE_INSTRUCTIONS_NO_KEY if no_key else JUDGE_INSTRUCTIONS}"
     )

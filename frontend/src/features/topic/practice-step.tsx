@@ -494,7 +494,7 @@ export function ActiveStep({
             ))
         : null}
 
-      {!locked ? <TutorThread turns={tutor.turns} pending={tutor.pending} /> : null}
+      {!locked ? <TutorThread turns={tutor.turns} pending={tutor.pending} live={tutor.live} /> : null}
 
       {!locked ? (
         <div className="flex flex-col gap-3">

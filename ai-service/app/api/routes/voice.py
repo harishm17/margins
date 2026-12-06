@@ -9,12 +9,14 @@ import json
 import logging
 import re
 import time
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
+from contextlib import aclosing
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.api.ndjson import ndjson
 from app.api.disconnect import run_unless_disconnected
 from app.config import settings
 from app.errors import error_body, describe_exception, public_message
@@ -204,7 +206,7 @@ def turn_request(payload: VoiceTurnRequest) -> Dict[str, Any]:
     )
 
 
-async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) -> AsyncIterator[Dict[str, Any]]:
+async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) -> AsyncGenerator[Dict[str, Any], None]:
     """Events for one model call. Failures become an `error` event, never an exception.
 
     The `done` event carries `timing` (spec 19.10): milliseconds from the start of the call to its first text or tool call,
@@ -218,23 +220,25 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
             asked=digest(*_tool_results(payload.messages)), context=digest(payload.context_identity or payload.system),
             tools=digest(*(str(tool.get("name", "")) for tool in payload.tools)),
         ):
-            async for event in provider.stream_turn(**turn_request(payload)):
-                if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
-                    first_token_ms = round((time.perf_counter() - started) * 1000)
-                if isinstance(event, TurnText):
-                    yield {"type": "text", "delta": event.text}
-                elif isinstance(event, TurnToolUse):
-                    yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
-                elif isinstance(event, TurnDone):
-                    timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
-                    logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
-                    yield {
-                        "type": "done",
-                        "stop_reason": event.stop_reason,
-                        "content": event.content,
-                        "usage": usage_payload(event.usage),
-                        "timing": timing,
-                    }
+            # aclosing: a caller that leaves mid-turn closes the model's stream now, in this task, not at garbage collection.
+            async with aclosing(provider.stream_turn(**turn_request(payload))) as events:
+                async for event in events:
+                    if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
+                        first_token_ms = round((time.perf_counter() - started) * 1000)
+                    if isinstance(event, TurnText):
+                        yield {"type": "text", "delta": event.text}
+                    elif isinstance(event, TurnToolUse):
+                        yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
+                    elif isinstance(event, TurnDone):
+                        timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
+                        logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
+                        yield {
+                            "type": "done",
+                            "stop_reason": event.stop_reason,
+                            "content": event.content,
+                            "usage": usage_payload(event.usage),
+                            "timing": timing,
+                        }
     except LLMError as exc:
         logger.warning("Voice turn failed: %s", describe_exception(exc))
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": exc.retryable}
@@ -251,17 +255,13 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
         }
 
 
-async def _billed_turn(payload: VoiceTurnRequest) -> AsyncIterator[Dict[str, Any]]:
+async def _billed_turn(payload: VoiceTurnRequest) -> AsyncGenerator[Dict[str, Any], None]:
     """The turn's events, with every model call billed to the student as it is made (a turn the browser drops is billed
     for what it used). The scope is opened here, not in the route: Starlette iterates this in another task."""
     async with billed(payload.user_id, payload.project_id, "voice", payload.session_id):
-        async for event in stream_voice_turn(LLMFactory.get_provider(), payload):
-            yield event
-
-
-async def _ndjson(events: AsyncIterator[Dict[str, Any]]) -> AsyncIterator[bytes]:
-    async for event in events:
-        yield (json.dumps(event, ensure_ascii=False) + "\n").encode()
+        async with aclosing(stream_voice_turn(LLMFactory.get_provider(), payload)) as events:
+            async for event in events:
+                yield event
 
 
 @router.post("/turn", response_model=None)
@@ -301,7 +301,7 @@ async def turn(payload: VoiceTurnRequest) -> Union[StreamingResponse, JSONRespon
         return _fail(429, "LLM_DAILY_BUDGET", budget_reason=allowance.refused)
 
     return StreamingResponse(
-        _ndjson(_billed_turn(payload)),
+        ndjson(_billed_turn(payload)),
         media_type="application/x-ndjson",
         # No proxy may hold the stream back.
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

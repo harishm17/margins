@@ -5,7 +5,7 @@ import pytest
 
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import LeakVerdict
-from app.services.tutor.leak import judge_leak, string_leak
+from app.services.tutor.leak import answers_stated, judge_leak, string_leak
 
 PROBLEM = "A rod is 30 cm long and 12 cm of it is painted. What fraction is painted?"
 
@@ -148,3 +148,24 @@ def test_step_references_numbering_and_counts_do_not_count_as_stating_a_later_an
 def test_incidental_numbers_still_count_when_the_value_is_stated():
     assert string_leak("The 4th step is easy: it is 4.", ["4"], 0, problem="A bag.", incidental=True)
     assert string_leak("Check the 4 options, then note the result is 4 leaves.", ["4"], 0, problem="A bag.", incidental=True)
+
+
+@pytest.mark.parametrize(
+    "reply, answers, stated",
+    [
+        ("The tree has four levels.", ["4"], True),
+        ("The route uses three edges.", ["three"], True),  # a key written only as a word (Opus final review m3)
+        # Words that hold a number word but are not a count of the example (Opus final review m1, m2):
+        ("It runs for twenty-four hours.", ["4"], False),
+        ("Use a two-sided test.", ["2"], False),
+        ("Store it in two's complement.", ["2"], False),
+        ("Picture a three-dimensional grid.", ["3"], False),
+        ("Two options are left: pick the shorter.", ["2"], False),
+        ("There is no shorter route.", ["No"], False),
+        ("Pick one edge first.", ["1"], False),
+        ("Go back to step two.", ["2"], False),
+    ],
+)
+def test_a_worked_examples_number_words_are_values_and_its_prose_is_not(reply, answers, stated):
+    found = answers_stated(reply, answers, 0, problem="A graph.", incidental=True, prose_words_to_judge=True, number_words_as_values=True)
+    assert bool(found) is stated

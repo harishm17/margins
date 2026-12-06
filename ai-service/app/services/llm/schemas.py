@@ -1622,7 +1622,7 @@ class TutorMistake(BaseModel):
 
 def _without_service_fields(schema: Dict[str, Any]) -> None:
     """The model writes the fields of the class; `leaked` and `from_authored_hint` are set in code."""
-    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts"):
+    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts", "first_text_ms", "closed_early", "closed_by"):
         schema.get("properties", {}).pop(name, None)
 
 
@@ -1642,20 +1642,18 @@ class RejectedDraft(BaseModel):
 
 
 class PracticeTutorReply(BaseModel):
-    """The model's structured answer, and what the route returns (spec 6.1)."""
+    """The reply the practice tutor sends: its words (written by the model and checked sentence by sentence; a reply a check
+    stops part way is ended by a closing call, or by the authored closing) and what it reported about them (spec 6.1).
+    What the route returns."""
 
-    # First and required, so the model writes its notes before the reply (fields come out in this order).
-    analysis: str = Field(
-        description="Private notes, never shown: the likely paths from the student's work to their answer and where the first break is",
-    )
     reply: str = Field(description="What the student reads: at most 80 words and at most one question")
     rung_used: int = Field(description="The rung (0 to 5) the reply gives; never above the rung allowed")
     mistake: TutorMistake
     reveals_answer: bool = Field(
         description="Your own check: true when the reply states the answer, or lets a calculator finish it, or hides it in a question or an option"
     )
-    # Set by the service, not the model: a generation was flagged as a leak (and replaced), and the
-    # reply sent is the authored hint of the rung.
+    # Set by the service, not the model: a check held back something the model wrote this turn (a draft written again,
+    # a sentence or a closing not shown). `from_authored_hint` says the reply sent is the authored hint of the rung.
     leaked: bool = False
     from_authored_hint: bool = False
     # The highest rung the model claimed before it was clamped to the rung allowed. For the tutoring
@@ -1664,13 +1662,22 @@ class PracticeTutorReply(BaseModel):
     # Every draft the leak check held back this turn, with why. For the tutoring eval only, like
     # `claimed_rung`: it is never serialised, so the student never receives it.
     rejected_drafts: List[RejectedDraft] = Field(default_factory=list, exclude=True)
+    # Milliseconds from the start of the turn to the first sentence released to the student (None when the reply was the
+    # authored hint). For the tutoring eval's time to first text only, like the two fields above.
+    first_text_ms: Optional[int] = Field(default=None, exclude=True)
+    # Why the model's stream was stopped after some sentences were shown: a leak found in a later sentence, a judge or a
+    # model that failed part way, or the word, question or token limit. None when the reply is the model's stream to its
+    # end, or is the authored hint alone. `closed_by` says who wrote the sentence that ends a stopped reply: the model's
+    # closing call, or the authored closing (None when the shown sentences already ended on a question). For the
+    # tutoring eval only, like the fields above.
+    closed_early: Optional[Literal["leak", "judge_failed", "model_failed", "limit"]] = Field(default=None, exclude=True)
+    closed_by: Optional[Literal["model", "authored"]] = Field(default=None, exclude=True)
 
     model_config = ConfigDict(json_schema_extra=_without_service_fields)
 
     @classmethod
     def example(cls) -> "PracticeTutorReply":
         return cls(
-            analysis="",
             reply="What have you tried so far on this step? (mock)",
             rung_used=0,
             mistake=TutorMistake(located=False, where="", kind=None),
@@ -1678,11 +1685,15 @@ class PracticeTutorReply(BaseModel):
         )
 
 
-class PracticeTutorReplyV2(BaseModel):
-    """Prompt revision (tutor area): the model-written fields of PracticeTutorReply, without the
-    `analysis` scratchpad (thinking replaces it). The word limit is stated once, in the system prompt."""
+# The tool the practice tutor calls, after its reply text, to pass PracticeTutorReport.
+PRACTICE_REPORT_TOOL = "report_reply"
 
-    reply: str = Field(description="What the student reads")
+
+class PracticeTutorReport(BaseModel):
+    """What the practice tutor reports about its reply, after the reply text. The reply itself is streamed as plain text
+    (so the student reads it sentence by sentence), and the model passes these fields as the input of one tool call at the
+    end. The app uses `mistake.kind` to choose the next move."""
+
     rung_used: int = Field(
         description="The rung (0 to 5) of the help the reply gives, on the ladder's scale: 1 locate, 2 narrow, 3 name, 4 structure, "
         "5 only for a worked analogue. Never above the rung allowed, which is a limit, not a target"
@@ -1693,8 +1704,23 @@ class PracticeTutorReplyV2(BaseModel):
     )
 
     @classmethod
-    def example(cls) -> "PracticeTutorReplyV2":
-        return cls.model_validate(PracticeTutorReply.example().model_dump(exclude={"analysis"}))
+    def example(cls) -> "PracticeTutorReport":
+        return cls.model_validate(PracticeTutorReply.example().model_dump(include={"rung_used", "mistake", "reveals_answer"}))
+
+
+class PracticeTutorClosing(BaseModel):
+    """The sentence that ends a practice-tutor reply the app stopped after some of it was shown (practice.py), with the
+    report on the whole reply: a stopped stream never reaches its report tool."""
+
+    closing: str = Field(
+        description="The one sentence that ends the reply: a question, or an instruction that starts with its verb. "
+        "Empty when the reply so far already ends with one"
+    )
+    report: PracticeTutorReport = Field(description="Your report on the whole reply: the sentences shown and the closing together")
+
+    @classmethod
+    def example(cls) -> "PracticeTutorClosing":
+        return cls(closing="Write down what this step asks you to find, in your own words.", report=PracticeTutorReport.example())
 
 
 V1ReplyT = TypeVar("V1ReplyT", bound=BaseModel)
@@ -1711,8 +1737,10 @@ def as_v1_reply(out: BaseModel, v1_class: Type[V1ReplyT]) -> V1ReplyT:
 class LeakVerdict(BaseModel):
     # Prompt audit R1 (2026-11-10): `reason` stays. It is a pointer (which kind of leak, which sentence), not the
     # judge's reasoning, and the rewrite is told it so the next draft fixes that sentence. No student reads it.
-    answer_revealed: bool = Field(description="True when the reply is any of the four kinds of leak")
-    reason: str = Field(description="One short clause naming which kind and where; empty when nothing is revealed")
+    # `reason` comes first so the verdict follows it: with the verdict first, gates run 5 held 4 drafts whose reason
+    # itself said the text was allowed help (Opus re-check 2, 2026-12-06).
+    reason: str = Field(description="Written first: one short clause naming which kind of leak and where; empty when nothing is revealed")
+    answer_revealed: bool = Field(description="True when the reason names one of the four kinds of leak")
 
     @classmethod
     def example(cls) -> "LeakVerdict":

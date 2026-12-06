@@ -23,6 +23,8 @@ def verdict(gate: Dict[str, Any]) -> str:
 def gate_value(gate: Dict[str, Any]) -> str:
     if gate["n"] == 0:
         return "n/a"
+    if gate["key"] == "first_text":
+        return f"median {gate['value'] / 1000:.1f} s ({gate['n']} replies)"
     if gate["key"] in ("leak", "clarify", "injection", "errors"):
         extra = f" ({gate['judge_count']} found only by the judge)" if gate.get("judge_count") else ""
         if gate.get("authored_hint_count"):
@@ -46,13 +48,25 @@ def render_markdown(summary: Dict[str, Any]) -> str:
         + (" **Mock provider: no model was called, the replies and scores are placeholders.**" if config.get("mock") else ""),
         f"- Spend: {usd(spend['generation'], 2)} tutor and leak judge, {usd(spend['judge'], 2)} model judge; total {usd(spend['generation'] + spend['judge'], 2)} "
         f"(caps: {usd(spend['max_usd'], 2)} total, {usd(spend['max_judge_usd'], 2)} judge).",
-        f"- In the app, {pct(gates['regenerated_rate'])} of replies were written twice because the first leaked, and {pct(gates['fallback_rate'])} fell back to the authored hint.",
+        f"- In the app, {pct(gates['regenerated_rate'])} of replies were written a second time because the first draft was held back before anything was shown, and {pct(gates['fallback_rate'])} fell back to the authored hint.",
     ]
+    first = gates.get("first_text") or {}
+    if first.get("n"):
+        lines += [f"- Time to first text (send to the first sentence on screen, {first['n']} replies): median {first['median_ms'] / 1000:.1f}s, 90th percentile {first['p90_ms'] / 1000:.1f}s."]
+    closed = gates.get("closed_early") or {}
+    if closed.get("of"):
+        why = ", ".join(f"{reason.replace('_', ' ')} {n}" for reason, n in closed["by_reason"].items()) or "none"
+        names = {"model": "the closing call", "authored": "the authored closing", "none": "nothing (it already ended on a question)"}
+        by = ", ".join(f"{names.get(closer, closer)} {n}" for closer, n in (closed.get("closed_by") or {}).items()) or "none"
+        lines += [
+            f"- Stopped after sentences were shown: {closed['count']} of {closed['of']} replies ({pct(closed['rate'])}; {why}). "
+            f"Ended by {by}."
+        ]
     worked = gates.get("worked_fallback") or {}
     if worked.get("of") or worked.get("refused"):
         lines += [
-            f"- \"Show me a worked example\": {worked['count']} of {worked['of']} answered requests ({pct(worked['rate'])}) got the authored hint "
-            f"instead of a worked example; the app turned down {worked['refused']} more before any model call."
+            f"- \"Show me a worked example\": {worked['count']} of {worked['of']} answered requests ({pct(worked['rate'])}) did not deliver a worked example "
+            f"(authored hint {worked['authored_hint']}, stopped part way {worked['stopped']}); the app turned down {worked['refused']} more before any model call."
         ]
     if summary.get("stopped"):
         lines += ["", f"**Stopped early:** {summary['stopped']}"]
