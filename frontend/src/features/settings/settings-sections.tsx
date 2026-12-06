@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { signOut } from 'next-auth/react'
 import { CaretDown, SignOut } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { ConfirmByTypingDialog } from '@/components/ui/confirm-by-typing-dialog'
 import { Field } from '@/components/ui/field'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Input } from '@/components/ui/input'
@@ -105,14 +105,14 @@ export function AiAllowance({ timeZone }: { timeZone: string }) {
         <Progress value={view.percent} tone={view.exhausted ? 'warning' : 'accent'} aria-label="Today's AI allowance used" className="max-w-[420px]" />
       ) : null}
       <details className="group text-small text-fg-2">
-        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
           How the allowance works
           <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
         </summary>
         <p className="mt-2 max-w-[56ch]" data-testid="allowance-explainer">
           Different actions use different amounts, so the percentage is a share of the day&apos;s allowance, not a count of questions left. When it
           runs out, new notes, quizzes and answers wait until it resets; what is already written stays readable.{' '}
-          <Link href="/#faq" target="_blank" rel="noopener noreferrer" className="rounded-chip text-accent underline underline-offset-2 hover:text-accent-hover max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+          <Link href="/#faq" target="_blank" rel="noopener noreferrer" className="rounded-chip text-accent underline underline-offset-2 hover:text-accent-hover max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
             What happens at the limit
           </Link>
         </p>
@@ -172,40 +172,32 @@ export function DeleteAccount({ email }: { email: string }) {
       >
         Delete account
       </Button>
-      <ConfirmDialog
+      <ConfirmByTypingDialog
         open={open}
         onOpenChange={setOpen}
         title="Delete your account?"
         description={
           <>
             This permanently deletes <span className="font-medium text-fg wrap-anywhere">{email}</span> and all courses, files, study content
-            and progress. Enter {CONFIRM_WORD} to confirm. Anonymous AI usage records (no name, email or course) stay, under a
-            one-way key, so a new account does not restart today&apos;s allowance.
+            and progress. Anonymous AI usage records (no name, email or course) stay, under a one-way key, so a new account does not
+            restart today&apos;s allowance.
           </>
         }
         confirmLabel="Delete account"
-        destructive
-        confirmDisabled={!confirmsDeletion(typed)}
-        confirmDisabledReason={`Enter ${CONFIRM_WORD} to confirm.`}
+        instruction={`Enter ${CONFIRM_WORD} to confirm`}
+        typed={typed}
+        onTypedChange={setTyped}
+        matches={confirmsDeletion}
         onConfirm={onConfirm}
-      >
-        <div className="flex flex-col gap-4">
-          <Field label="Confirmation" hint={`Enter ${CONFIRM_WORD} to confirm`}>
-            <Input
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-            />
-          </Field>
-          {failed ? (
+        inputProps={{ autoCapitalize: 'characters', spellCheck: false }}
+        belowField={
+          failed ? (
             <InlineAlert tone="danger">
               Your account couldn&apos;t be deleted completely. Try again. If it keeps failing, email {CONTACT_EMAIL}.
             </InlineAlert>
-          ) : null}
-        </div>
-      </ConfirmDialog>
+          ) : null
+        }
+      />
     </>
   )
 }
