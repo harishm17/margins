@@ -4,15 +4,16 @@ The Next.js server picks the move and the rung and sends them with the problem, 
 answers and the student's working; the browser never calls these routes. Every sentence of a reply
 has been through the leak check before it comes back (see app/services/tutor).
 """
-import json
 import logging
-from typing import Any, AsyncIterator, Dict, Literal, Union
+from contextlib import aclosing
+from typing import Any, AsyncGenerator, Dict, Literal, Union
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.disconnect import run_unless_disconnected
+from app.api.ndjson import ndjson
 from app.errors import describe_exception, error_body, public_message
 from app.services import ai_status
 from app.services.billing import billed
@@ -20,7 +21,7 @@ from app.services.budget import DailyBudgetExceeded, allowance_today
 from app.services.llm.base import LLMError
 from app.services.ownership import assert_owns
 from app.services.llm.schemas import PracticeTutorReply, PracticeTutorRequest, ReaderCheckReply, ReaderTutorRequest
-from app.services.tutor.practice import TutorFinal, TutorSentence, stream_tutor_reply, tutor_reply
+from app.services.tutor.practice import TutorFinal, TutorSentence, authored_fallback, stream_tutor_reply, tutor_reply
 from app.services.tutor.reader import reader_reply
 
 logger = logging.getLogger(__name__)
@@ -61,17 +62,21 @@ async def practice(payload: PracticeTutorRequest, request: Request) -> Union[Pra
     return reply
 
 
-async def _practice_events(payload: PracticeTutorRequest) -> AsyncIterator[Dict[str, Any]]:
+async def _practice_events(payload: PracticeTutorRequest) -> AsyncGenerator[Dict[str, Any], None]:
     """The events of one streamed turn, with every model call billed to the student. The scope is opened here, not in the
     route: Starlette iterates this in another task, after the route has returned. A failure is an `error` event, because the
-    status line has already been sent."""
+    status line has already been sent. The first event is `start`, before any sentence: it tells the caller which rung the reply
+    counts as if the stream is cut after sentences were shown (the rung of the authored hint it would fall back to, which is
+    the service's own rule for a reply stopped part way), so the caller records the same rung as the service does."""
     try:
         async with billed(payload.user_id, payload.project_id, "tutor", payload.session_id):
-            async for event in stream_tutor_reply(payload):
-                if isinstance(event, TutorSentence):
-                    yield {"type": "sentence", "text": event.text}
-                elif isinstance(event, TutorFinal):
-                    yield {"type": "done", "reply": event.reply.model_dump()}
+            yield {"type": "start", "rung_if_cut": max(0, min(authored_fallback(payload)[1], payload.rung_allowed))}
+            async with aclosing(stream_tutor_reply(payload)) as events:
+                async for event in events:
+                    if isinstance(event, TutorSentence):
+                        yield {"type": "sentence", "text": event.text}
+                    elif isinstance(event, TutorFinal):
+                        yield {"type": "done", "reply": event.reply.model_dump()}
     except LLMError as exc:
         logger.warning("Tutor stream failed: %s", describe_exception(exc))
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": exc.retryable}
@@ -83,16 +88,12 @@ async def _practice_events(payload: PracticeTutorRequest) -> AsyncIterator[Dict[
         yield {"type": "error", "code": "TUTOR_FAILED", "message": public_message("TUTOR_FAILED"), "retryable": True}
 
 
-async def _ndjson(events: AsyncIterator[Dict[str, Any]]) -> AsyncIterator[bytes]:
-    async for event in events:
-        yield (json.dumps(event, ensure_ascii=False) + "\n").encode()
-
-
 @router.post("/practice/stream", response_model=None)
 async def practice_stream(payload: PracticeTutorRequest) -> Union[StreamingResponse, JSONResponse]:
     """The same reply as POST /tutor/practice, sent sentence by sentence as newline-delimited JSON.
 
     Events, one JSON object per line:
+        {"type": "start", "rung_if_cut": n}        first, before any sentence: the rung to count if the stream breaks part way
         {"type": "sentence", "text": "..."}        a sentence that passed every leak check, in order
         {"type": "done", "reply": {...}}           the whole reply with its fields (the shown sentences, plus the authored
                                                     closing when the tutor was stopped, or the authored hint alone)
@@ -111,7 +112,7 @@ async def practice_stream(payload: PracticeTutorRequest) -> Union[StreamingRespo
     if allowance.refused:
         return JSONResponse(status_code=429, content=error_body("LLM_DAILY_BUDGET", False, budget_reason=allowance.refused))
     return StreamingResponse(
-        _ndjson(_practice_events(payload)),
+        ndjson(_practice_events(payload)),
         media_type="application/x-ndjson",
         # No proxy may hold the stream back.
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

@@ -86,13 +86,15 @@ export async function postTutor<T>(path: string, request: unknown): Promise<T> {
 
 /** One line of the service's practice stream (ai-service /tutor/practice/stream). */
 type PracticeStreamEvent =
+  | { type: 'start'; rungIfCut: number }
   | { type: 'sentence'; text: string }
   | { type: 'done'; reply: PracticeTutorAnswer }
   | { type: 'error'; code?: string }
 
 function parsePracticeEvent(line: string): PracticeStreamEvent | null {
   try {
-    const event = JSON.parse(line) as { type?: unknown; text?: unknown; reply?: unknown; code?: unknown }
+    const event = JSON.parse(line) as { type?: unknown; text?: unknown; reply?: unknown; code?: unknown; rung_if_cut?: unknown }
+    if (event.type === 'start' && typeof event.rung_if_cut === 'number') return { type: 'start', rungIfCut: event.rung_if_cut }
     if (event.type === 'sentence' && typeof event.text === 'string') return { type: 'sentence', text: event.text }
     if (event.type === 'done' && event.reply && typeof event.reply === 'object') return { type: 'done', reply: event.reply as PracticeTutorAnswer }
     if (event.type === 'error') return { type: 'error', code: typeof event.code === 'string' ? event.code : undefined }
@@ -106,9 +108,15 @@ function parsePracticeEvent(line: string): PracticeStreamEvent | null {
  * One practice tutor reply. Each sentence the service releases (it has passed every leak check, together with the sentences
  * before it) goes to `onSentence` as it arrives; the answer is the final event, with the reply's fields. A failure before the
  * first byte is an HTTP error and one after it an `error` event: both are a TutorUnavailableError, and a stream that ends
- * without its final event is the same, so a half reply is never taken for a whole one.
+ * without its final event is the same, so a half reply is never taken for a whole one. The first event, before any sentence,
+ * goes to `onStart` with the rung the reply counts as if the stream breaks after sentences were shown (the service's own rule
+ * for a reply stopped part way, so both sides record the same rung).
  */
-export async function requestPracticeTutor(request: PracticeTutorRequest, onSentence?: (text: string) => void): Promise<PracticeTutorAnswer> {
+export async function requestPracticeTutor(
+  request: PracticeTutorRequest,
+  onSentence?: (text: string) => void,
+  onStart?: (rungIfCut: number) => void
+): Promise<PracticeTutorAnswer> {
   const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000'
   let response: Response
   try {
@@ -130,7 +138,8 @@ export async function requestPracticeTutor(request: PracticeTutorRequest, onSent
   let answer: PracticeTutorAnswer | null = null
   try {
     for await (const event of readNdjson(response.body, parsePracticeEvent)) {
-      if (event.type === 'sentence') onSentence?.(event.text)
+      if (event.type === 'start') onStart?.(event.rungIfCut)
+      else if (event.type === 'sentence') onSentence?.(event.text)
       else if (event.type === 'done') answer = event.reply
       else {
         logServerError('Tutor stream reported an error', undefined, { code: event.code ?? null })

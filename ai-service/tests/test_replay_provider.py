@@ -28,6 +28,7 @@ from app.services.llm.base import (
     TurnToolUse,
 )
 from app.services.llm.factory import LLMFactory
+from app.services.llm.limiter import call_limit
 from app.services.llm.replay_provider import (
     LLMReplayInvalidError,
     LLMReplayMissError,
@@ -607,15 +608,17 @@ class TestSlotHitsMoveTheirReferences:
 
 
 class _StoppingModel(FakeModel):
-    """A voice stream that reports usage as it goes."""
+    """A voice stream that takes its slot the way every provider does (call_limit marks the request sent) and reports
+    usage as it goes."""
 
     async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice") -> AsyncIterator[Any]:
         self.calls += 1
-        note_partial_usage(self._usage(purpose))
-        yield TurnText(text="Let's che")
-        yield TurnText(text="ck.")
-        record_usage(self._usage(purpose))
-        yield TurnDone(stop_reason="end_turn", content=[], usage=self._usage(purpose))
+        async with call_limit():
+            note_partial_usage(self._usage(purpose))
+            yield TurnText(text="Let's che")
+            yield TurnText(text="ck.")
+            record_usage(self._usage(purpose))
+            yield TurnDone(stop_reason="end_turn", content=[], usage=self._usage(purpose))
 
 
 class _Sink:
@@ -628,6 +631,9 @@ class _Sink:
 
     def partial(self, usage):
         self.partials.append(usage)
+
+    def sent(self):
+        self.was_sent = True
 
 
 class TestStoppedStreams:
@@ -660,7 +666,12 @@ class TestStoppedStreams:
         await replayed.aclose()
 
     async def test_a_finished_stream_is_kept_without_a_stopped_marker(self, tmp_path):
-        _ = [e async for e in self._turn(_recorder(tmp_path, _StoppingModel()))]
+        """The record pass of the tutor stream: recording's own usage sink had no sent(), so every streamed call crashed
+        when its slot marked the request sent. The billing sink outside still learns the request went out."""
+        sink = _Sink()
+        with billing_sink(sink):
+            _ = [e async for e in self._turn(_recorder(tmp_path, _StoppingModel()))]
+        assert sink.was_sent
         replayed = [e async for e in self._turn(_replayer(tmp_path))]
         assert [e.type for e in replayed] == ["text", "text", "done"]
 

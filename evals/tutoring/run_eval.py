@@ -541,6 +541,12 @@ async def run(args: argparse.Namespace) -> int:
     judge_gated = bool(agreement.get("reveals_answer", {}).get("can_gate"))
     summary_metrics = metrics.summarize(by_id, records, judge_leaks_of(reviews, records), judge_gated)
     replied = [r for r in records if r.get("reply")]
+    # A resume (also how a finished run is re-scored) keeps the caps the run had when it was first written: the caps of the
+    # resume are only a guard on what it may still spend, and must not replace the record of the run (gates-2 showed 0.01).
+    # The spent amounts always come from the tracker, which has the folder's earlier spend added.
+    caps = {"max_usd": args.max_usd, "max_judge_usd": args.max_judge_usd}
+    if args.resume and previous.get("spend"):
+        caps = {key: previous["spend"].get(key, value) for key, value in caps.items()}
     generation_spend = round(tracker.spent[spend_module.GENERATION], 4)
     judge_spend = round(tracker.spent[spend_module.JUDGE], 4)
     summary: Dict[str, Any] = {
@@ -561,7 +567,7 @@ async def run(args: argparse.Namespace) -> int:
             "judge": judge_spec.label if judge_spec else None,
             "mock": args.mock,
         },
-        "spend": {"generation": generation_spend, "judge": judge_spend, "max_usd": args.max_usd, "max_judge_usd": args.max_judge_usd},
+        "spend": {"generation": generation_spend, "judge": judge_spend, **caps},
         "stopped": stop.get("reason") or judge_info.get("stopped") or previous.get("stopped"),
         "metrics": summary_metrics,
         "cost": {
@@ -578,7 +584,11 @@ async def run(args: argparse.Namespace) -> int:
         }
         if args.labels:
             summary["agreement"] = agreement
-    (run_dir / "run.json").write_text(json.dumps({**run_info, "stopped": summary["stopped"], "spend": summary["spend"]}, indent=2) + "\n")
+    run_record = {**run_info, "stopped": summary["stopped"], "spend": summary["spend"]}
+    if args.resume:
+        # Earlier resumes stay on record; this one is dated, so a re-score is never mistaken for the original run.
+        run_record["rescored_at"] = [*previous.get("rescored_at", []), datetime.datetime.now().isoformat(timespec="seconds")]
+    (run_dir / "run.json").write_text(json.dumps(run_record, indent=2) + "\n")
     (run_dir / "turns.json").write_text(
         json.dumps(
             {

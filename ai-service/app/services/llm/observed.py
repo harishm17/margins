@@ -5,7 +5,7 @@ Wrapping the provider, rather than each caller, means every model call (jobs, ch
 drills, grading) feeds the same status, and a new call site cannot forget to.
 """
 from contextlib import aclosing
-from typing import Any, AsyncIterator, List, Optional, Type
+from typing import Any, AsyncGenerator, List, Optional, Type
 
 from app.services import ai_status
 from app.services.llm.base import (
@@ -54,7 +54,7 @@ class ObservedProvider(LLMProvider):
         await ai_status.record_success()
         return result
 
-    async def stream_cited_answer(self, **kwargs: Any) -> AsyncIterator[AnswerEvent]:
+    async def stream_cited_answer(self, **kwargs: Any) -> AsyncGenerator[AnswerEvent, None]:
         try:
             # aclosing: a consumer that stops early closes the inner stream here, in this task, not at garbage collection.
             async with aclosing(self.inner.stream_cited_answer(**kwargs)) as events:
@@ -65,7 +65,7 @@ class ObservedProvider(LLMProvider):
             raise
         await ai_status.record_success()
 
-    async def stream_turn(self, **kwargs: Any) -> AsyncIterator[TurnEvent]:
+    async def stream_turn(self, **kwargs: Any) -> AsyncGenerator[TurnEvent, None]:
         try:
             async with aclosing(self.inner.stream_turn(**kwargs)) as events:
                 async for event in events:

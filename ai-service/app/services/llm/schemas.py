@@ -1642,8 +1642,9 @@ class RejectedDraft(BaseModel):
 
 
 class PracticeTutorReply(BaseModel):
-    """The reply the practice tutor sends: its words (written by the model, checked sentence by sentence, with the authored hint
-    as the closing when a check fails) and what it reported about them (spec 6.1). What the route returns."""
+    """The reply the practice tutor sends: its words (written by the model and checked sentence by sentence; a reply a check
+    stops part way is ended by a closing call, or by the authored closing) and what it reported about them (spec 6.1).
+    What the route returns."""
 
     reply: str = Field(description="What the student reads: at most 80 words and at most one question")
     rung_used: int = Field(description="The rung (0 to 5) the reply gives; never above the rung allowed")
@@ -1651,8 +1652,8 @@ class PracticeTutorReply(BaseModel):
     reveals_answer: bool = Field(
         description="Your own check: true when the reply states the answer, or lets a calculator finish it, or hides it in a question or an option"
     )
-    # Set by the service, not the model: a generation was flagged as a leak (and replaced), and the
-    # reply sent is the authored hint of the rung.
+    # Set by the service, not the model: a check held back something the model wrote this turn (a draft written again,
+    # a sentence or a closing not shown). `from_authored_hint` says the reply sent is the authored hint of the rung.
     leaked: bool = False
     from_authored_hint: bool = False
     # The highest rung the model claimed before it was clamped to the rung allowed. For the tutoring

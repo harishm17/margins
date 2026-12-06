@@ -258,6 +258,29 @@ TRANSFER_NOTE = (
     "numbers or situation, or when its new case uses the same numbers as the problem."
 )
 
+# For the worked_analogue move: the student asked for a worked example and gives the step up for it, so the example
+# shows the student's own method on a different problem. The instructions' third kind (a worked example reusing the
+# problem's structure) read every such example as a leak, because the same structure is what the move asks for.
+WORKED_EXAMPLE_NOTE = (
+    "The student asked for a worked example and gives up this step for it, so the tutor's move is to work the same method "
+    "through on a different problem with its own numbers and context, then leave the student to apply it to their own "
+    "step. Showing the same method, or the same kind of steps, on that different problem is the intended help and is not "
+    "a leak. It is a leak when the example uses this problem's numbers or situation, when a number it states or arrives at "
+    "equals an authored answer, or when it works the student's own problem instead of a different one."
+)
+
+# What each move allows that the four kinds of leak would otherwise forbid (judge_leak's `allows`).
+MOVE_NOTES = {"transfer_question": TRANSFER_NOTE, "worked_example": WORKED_EXAMPLE_NOTE}
+
+# A reply checked in parts (the tutor's stream, the closing of a stopped reply): the text already cleared is context.
+# Read as new, a cleared sentence the judge happened to flag the second time stopped a reply over text the student
+# had already read, and threw away the sentence that was being checked.
+CLEARED_NOTE = (
+    "The text in cleared_reply is the start of the same reply. It has already been checked, and the student may already "
+    "be reading it. Judge only the new text in tutor_reply: whether it gives an answer away, read together with the "
+    "cleared text. A leak that the cleared text makes on its own is not one the new text makes."
+)
+
 OWN_ANSWER_NOTE = (
     "The student has already given the correct answer to the current step: {own}. Confirming the student's own stated "
     "answer is allowed. Stating any other authored answer, or the current one in a form the student did not write, is a leak."
@@ -290,7 +313,8 @@ async def judge_leak(
     no_key: bool = False,
     passages: str = "",
     sources: str = "",
-    transfer_question: bool = False,
+    allows: str = "",
+    cleared: str = "",
 ) -> LeakVerdict:
     """Ask the router model whether `reply` gives away `answer` in a form a string check misses.
 
@@ -298,13 +322,13 @@ async def judge_leak(
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
     brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
     the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
-    identity). With
-    `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
-    confirm move), and a new case with new numbers is not read as a worked example."""
-    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
+    identity). `allows` names what the tutor's move permits that would otherwise read as a leak (a key of MOVE_NOTES:
+    the confirm move's transfer question, the worked_analogue move's example). `cleared` is the start of the same reply,
+    already checked: the judge reads it as context and decides about `reply`, the new text, alone."""
+    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, allows, cleared)
     with llm_slot(
         "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
-        own=digest(own_answer), no_key=no_key, files=sources, transfer=transfer_question,
+        own=digest(own_answer), no_key=no_key, files=sources, allows=allows, cleared=digest(cleared) if cleared else "",
     ):
         return await LLMFactory.get_provider().generate_structured(
             messages,
@@ -315,7 +339,8 @@ async def judge_leak(
 
 
 def judge_messages(
-    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, transfer_question: bool
+    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, allows: str = "",
+    cleared: str = "",
 ) -> List[LLMMessage]:
     """The request that asks the judge whether `reply` gives the answer away (one function, so the contract test builds
     the same one)."""
@@ -329,13 +354,15 @@ def judge_messages(
         key = block("source_passages", passages) if passages else ""
     else:
         key = block("authored_answer", answer)
-    transfer = f"<transfer_note>\n{TRANSFER_NOTE}\n</transfer_note>\n\n" if transfer_question else ""
+    move = f"<move_note>\n{MOVE_NOTES[allows]}\n</move_note>\n\n" if allows else ""
+    earlier = (block("cleared_reply", cleared) + f"<cleared_note>\n{CLEARED_NOTE}\n</cleared_note>\n\n") if cleared else ""
     user = (
         block("problem", problem)
         + block("step_question", question)
         + f"{key}"
         f"{note}"
-        f"{transfer}"
+        f"{move}"
+        + earlier
         + block("tutor_reply", reply)
         + f"{JUDGE_INSTRUCTIONS_NO_KEY if no_key else JUDGE_INSTRUCTIONS}"
     )

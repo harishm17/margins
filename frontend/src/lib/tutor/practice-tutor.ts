@@ -222,6 +222,9 @@ export async function runPracticeTutor(
   })
   const context = await deps.context(userId, topic.projectId, step.conceptIds)
   const shown: string[] = []
+  // The rung the service says a reply cut short counts as (its `start` event); 0 when that event never came.
+  let rungIfCut = 0
+  let cut = false
   let answer: PracticeTutorAnswer
   try {
     answer = await deps.ask(
@@ -242,16 +245,20 @@ export async function runPracticeTutor(
       (text) => {
         shown.push(text)
         options.onSentence?.(text)
+      },
+      (rung) => {
+        rungIfCut = rung
       }
     )
   } catch (error) {
-    // Sentences the student already read stay recorded: a run that broke after them is a reply of those sentences, with the
-    // most help the move allowed counted as given (a stopped clarify gives none) and no mistake located.
+    // Sentences the student already read stay recorded: a run that broke after them is a reply of those sentences, counted at
+    // the rung the service named for a cut reply (the same rule as its own stopped replies) and with no mistake located.
     if (shown.length === 0) throw error
     logServerError('Practice tutor stream broke after the reply started', error)
+    cut = true
     answer = {
       reply: shown.join(' '),
-      rung_used: event.type === 'clarify' ? 0 : preview.rung,
+      rung_used: rungIfCut,
       mistake: { located: false, where: '', kind: null },
       reveals_answer: false,
       leaked: false,
@@ -261,13 +268,15 @@ export async function runPracticeTutor(
 
   // A worked example is a surrender only when it was delivered (spec 18.4, row 9). When the leak judge fell back to the
   // authored hint, the student got that hint and nothing more: it is recorded as the hint it is (its rung, not 5), and the
-  // button stays. The surrender is the first use only, however often the example is shown again. The record comes before
-  // the state, so a failed record leaves the rung where it was and a retry writes it.
-  const surrendered = body.event === 'show_worked' && !answer.from_authored_hint
+  // button stays. A reply that broke part way is the same: the student may never have seen the example whole. The surrender
+  // is the first use only, however often the example is shown again. The record comes before the state, so a failed record
+  // leaves the rung where it was and a retry writes it.
+  const notDelivered = answer.from_authored_hint || cut
+  const surrendered = body.event === 'show_worked' && !notDelivered
   if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone)
   const hintIndex = AUTHORED_HINT_RUNG.findIndex((rung) => rung === answer.rung_used)
   const applied: TutorEvent =
-    body.event === 'show_worked' && answer.from_authored_hint ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event
+    body.event === 'show_worked' && notDelivered ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event
   // The rung of the help the reply gave (the worked example is rung 5): practice evidence reads it from the state.
   const recorded = await recordTutorEvent(userId, 'practice', scopeKey, applied, { gapId, helpRung: surrendered ? WORKED_RUNG : answer.rung_used })
   return {

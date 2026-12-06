@@ -45,6 +45,33 @@ def test_every_model_call_site_sets_a_slot():
     assert missing == [], "model calls outside `with llm_slot(...)`: " + ", ".join(missing)
 
 
+
+def _unclosed_reads(path: Path):
+    """`async for` loops (and async comprehensions) whose stream is not a name bound by an enclosing `async with`."""
+    tree = ast.parse(path.read_text())
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    loops = [(node, node.iter) for node in ast.walk(tree) if isinstance(node, ast.AsyncFor)]
+    loops += [(node, node.iter) for node in ast.walk(tree) if isinstance(node, ast.comprehension) and node.is_async]
+    for node, stream in loops:
+        bound, up = False, node
+        while isinstance(stream, ast.Name) and up in parents and not bound:
+            up = parents[up]
+            if isinstance(up, ast.AsyncWith):
+                bound = any(isinstance(item.optional_vars, ast.Name) and item.optional_vars.id == stream.id for item in up.items)
+            if isinstance(up, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                break
+        if not bound:
+            yield f"{path.relative_to(APP.parent)}:{getattr(node, 'lineno', getattr(stream, 'lineno', 0))}"
+
+
+def test_every_stream_is_read_inside_a_block_that_closes_it():
+    """Tutor stream, 2026-12-05: a generator that re-yielded another stream left it to the garbage collector when the
+    reader stopped early. The collector closed it from another task, where `llm_slot` could not reset its context
+    variable (ValueError), and the recorder and the bill heard of the end late. A stream is read through
+    `async with aclosing(...) as name` (or a client's own stream manager), so it is closed in the reader's task."""
+    unclosed = [site for path in sorted(APP.rglob("*.py")) for site in _unclosed_reads(path)]
+    assert unclosed == [], "streams read outside `async with aclosing(...) as ...`: " + ", ".join(unclosed)
+
 class TestSlot:
     def test_a_slot_is_stated_whole_not_inherited(self):
         with llm_slot("outer", topic="Limits", said="x"):

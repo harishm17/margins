@@ -10,12 +10,13 @@ import logging
 import re
 import time
 from contextlib import aclosing
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.api.ndjson import ndjson
 from app.api.disconnect import run_unless_disconnected
 from app.config import settings
 from app.errors import error_body, describe_exception, public_message
@@ -205,7 +206,7 @@ def turn_request(payload: VoiceTurnRequest) -> Dict[str, Any]:
     )
 
 
-async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) -> AsyncIterator[Dict[str, Any]]:
+async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) -> AsyncGenerator[Dict[str, Any], None]:
     """Events for one model call. Failures become an `error` event, never an exception.
 
     The `done` event carries `timing` (spec 19.10): milliseconds from the start of the call to its first text or tool call,
@@ -254,17 +255,13 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
         }
 
 
-async def _billed_turn(payload: VoiceTurnRequest) -> AsyncIterator[Dict[str, Any]]:
+async def _billed_turn(payload: VoiceTurnRequest) -> AsyncGenerator[Dict[str, Any], None]:
     """The turn's events, with every model call billed to the student as it is made (a turn the browser drops is billed
     for what it used). The scope is opened here, not in the route: Starlette iterates this in another task."""
     async with billed(payload.user_id, payload.project_id, "voice", payload.session_id):
-        async for event in stream_voice_turn(LLMFactory.get_provider(), payload):
-            yield event
-
-
-async def _ndjson(events: AsyncIterator[Dict[str, Any]]) -> AsyncIterator[bytes]:
-    async for event in events:
-        yield (json.dumps(event, ensure_ascii=False) + "\n").encode()
+        async with aclosing(stream_voice_turn(LLMFactory.get_provider(), payload)) as events:
+            async for event in events:
+                yield event
 
 
 @router.post("/turn", response_model=None)
@@ -304,7 +301,7 @@ async def turn(payload: VoiceTurnRequest) -> Union[StreamingResponse, JSONRespon
         return _fail(429, "LLM_DAILY_BUDGET", budget_reason=allowance.refused)
 
     return StreamingResponse(
-        _ndjson(_billed_turn(payload)),
+        ndjson(_billed_turn(payload)),
         media_type="application/x-ndjson",
         # No proxy may hold the stream back.
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

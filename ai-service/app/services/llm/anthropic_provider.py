@@ -2,7 +2,7 @@
 import base64
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
+from typing import Any, AsyncGenerator, Dict, List, Optional, Type
 
 import anthropic
 from anthropic import AsyncAnthropic
@@ -460,7 +460,7 @@ class AnthropicProvider(LLMProvider):
         max_tokens: int = 4000,
         purpose: str = "chat",
         cache_system: bool = False,
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         if not excerpts:
             raise LLMRequestError("A cited answer needs at least one excerpt")
         choice = resolve_model(purpose)
@@ -585,7 +585,7 @@ class AnthropicProvider(LLMProvider):
         tools: List[Dict[str, Any]],
         max_tokens: int = 800,
         purpose: str = "voice",
-    ) -> AsyncIterator[TurnEvent]:
+    ) -> AsyncGenerator[TurnEvent, None]:
         if not messages:
             raise LLMRequestError("A turn needs at least one message")
         choice = resolve_model(purpose)

@@ -17,12 +17,20 @@ async function withFetch<T>(response: Response, run: () => Promise<T>): Promise<
   }
 }
 
-test('the tutor reply is read sentence by sentence, then as the final reply with its fields', async () => {
+test('the tutor reply is read sentence by sentence, after the start event, then as the final reply with its fields', async () => {
   const seen: string[] = []
-  const answer = await withFetch(stream([{ type: 'sentence', text: 'A.' }, { type: 'sentence', text: 'B.' }, { type: 'done', reply }]), () =>
-    requestPracticeTutor(request, (text) => seen.push(text))
+  let rungIfCut: number | null = null
+  const answer = await withFetch(
+    stream([{ type: 'start', rung_if_cut: 3 }, { type: 'sentence', text: 'A.' }, { type: 'sentence', text: 'B.' }, { type: 'done', reply }]),
+    () =>
+      requestPracticeTutor(
+        request,
+        (text) => seen.push(text),
+        (rung) => (rungIfCut = rung)
+      )
   )
   assert.deepEqual(seen, ['A.', 'B.'])
+  assert.equal(rungIfCut, 3)
   assert.equal(answer.rung_used, 1)
 })
 

@@ -25,6 +25,7 @@ from app.services.tutor.practice import (
     MAX_REPLY_WORDS,
     SYSTEM_PROMPT,
     authored_closing,
+    authored_fallback,
     TutorFinal,
     TutorSentence,
     limit_reply,
@@ -144,7 +145,11 @@ class Scripted(MockProvider):
         return [prompt for schema, _, prompt in self.calls if schema is PracticeTutorClosing]
 
     def judged(self):
-        return [re.search(r"<tutor_reply>(.*?)</tutor_reply>", prompt, re.S).group(1).strip() for _, _, prompt in self.judge_calls()]
+        """(cleared, new) for each judge call: the text already cleared, given as context, and the text judged."""
+        def tag(name, prompt):
+            found = re.search(rf"<{name}>(.*?)</{name}>", prompt, re.S)
+            return found.group(1).strip() if found else ""
+        return [(tag("cleared_reply", prompt), tag("tutor_reply", prompt)) for _, _, prompt in self.judge_calls()]
 
 
 def use(provider):
@@ -443,8 +448,9 @@ async def test_sentences_are_released_in_order_while_the_model_is_still_writing_
     assert all(isinstance(e, TutorSentence) for e in events[:-1])
     # The judge reads the cumulative text, never a sentence alone, at the same two points however fast the words came:
     # the first sentence, then the whole reply.
-    judged = [re.search(r"<tutor_reply>(.*?)</tutor_reply>", prompt, re.S).group(1).strip() for _, _, prompt in provider.judge_calls()]
-    assert judged == [sentences[0], " ".join(sentences)]
+    # The first sentence alone, then the rest with the first as cleared context (judged as new, a cleared sentence could
+    # stop a reply the student was already reading).
+    assert provider.judged() == [("", sentences[0]), (sentences[0], " ".join(sentences[1:]))]
     assert events[-1].reply.first_text_ms is not None and events[-1].reply.first_text_ms >= 0
     assert provider.words_sent == [len(THREE_SENTENCES.split())]
 
@@ -462,9 +468,10 @@ async def test_a_leak_in_a_later_sentence_stops_the_reply_and_a_closing_written_
         verdicts=[CLEAN, leak, CLEAN if closing_passes else LeakVerdict(answer_revealed=True, reason="the closing names it")],
         closings=[closing(rung=1, kind="misconception", where="the second draw")],
     )
-    events = await stream_of(provider, request())
+    req = request(move="clarify")  # a move whose authored rung (0) differs from the closing's (1)
+    events = await stream_of(provider, req)
     final = events[-1].reply
-    end = CLOSING if closing_passes else authored_closing(request())
+    end = CLOSING if closing_passes else authored_closing(req)
     assert [e.text for e in events[:-1]] == ["Draw one red marble first.", end]
     assert final.reply == f"Draw one red marble first. {end}" and "second chance" not in final.reply
     assert final.leaked is True and final.from_authored_hint is False and len(provider.tutor_prompts()) == 1
@@ -472,9 +479,11 @@ async def test_a_leak_in_a_later_sentence_stops_the_reply_and_a_closing_written_
     # The closing call sees what the student sees and why the reply stopped; its sentence is judged with the rest.
     [prompt] = provider.closing_prompts()
     assert "<reply_so_far>\nDraw one red marble first.\n</reply_so_far>" in prompt and "the answer split across two sentences" in prompt
-    assert provider.judged()[-1] == f"Draw one red marble first. {CLOSING}"
-    # The stopped stream never reported: the closing call's report stands in.
+    assert provider.judged()[-1] == ("Draw one red marble first.", CLOSING)
+    # The stopped stream never reported: the closing call's report stands in. A held closing's rung does not: the
+    # student saw the authored closing, so the turn is charged the move's own rung (Opus re-check 2026-12-05).
     assert final.mistake.kind == "misconception"
+    assert final.rung_used == (1 if closing_passes else authored_fallback(req)[1]) and authored_fallback(req)[1] == 0
     # Every sentence held back is kept for the eval with its reason; the shown one is not a rejected draft.
     drafts = [(d.attempt, d.kind, d.reason, d.draft) for d in final.rejected_drafts]
     assert drafts[0] == (1, "judge", "the answer split across two sentences", text)
@@ -600,6 +609,74 @@ async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_a_clo
     assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag.", CLOSING]
     assert events[-1].reply.reply == f"Look at how many marbles are in the bag. {CLOSING}"
     assert events[-1].reply.closed_early == "limit" and "part way through a sentence" in provider.closing_prompts()[0]
+
+
+@pytest.mark.asyncio
+async def test_a_worked_example_is_shown_whole_or_not_at_all():
+    """Opus re-check 2026-12-05: a worked example went out sentence by sentence, so a leak in its last step left the
+    student half an example and a closing. It is one unit: one judge call reads it whole, and a leak means a retry."""
+    example = "Take a ribbon of 20 cm with 5 cm dyed. The dyed part over the whole is 5 over 20. Now set up the same ratio for your rod."
+    retry = "Take a jar of 10 beads with 4 red. The red beads over all beads is 4 over 10. Now set up the same ratio for your own draw."
+    provider = Scripted(
+        [reply(example, rung=5), reply(retry, rung=5)],
+        verdicts=[LeakVerdict(answer_revealed=True, reason="its last step is the student's own setup"), CLEAN],
+    )
+    events = await stream_of(provider, request(move="worked_analogue", rung_allowed=5))
+    assert " ".join(e.text for e in events[:-1]) == retry  # nothing of the first example was shown
+    assert provider.judged() == [("", example), ("", retry)]
+    assert events[-1].reply.reply == retry and events[-1].reply.closed_early is None
+
+
+@pytest.mark.asyncio
+async def test_a_turn_keeps_its_slot_so_its_later_judge_and_closing_calls_never_queue_behind_another_student(monkeypatch):
+    """Opus re-check 2026-12-05: the stream's slot went back to the pool when the reply ended, another student's call
+    took it, and the second judge call waited out the interactive limit, so the reply ended with the authored closing."""
+    from app.config import settings
+    from app.services.llm.base import LLMBusyError
+    from app.services.llm.limiter import background_lane, call_limit
+
+    monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 2)
+    monkeypatch.setattr(settings, "LLM_INTERACTIVE_WAIT_SECONDS", 0.4)
+    other = {}
+
+    async def other_student():
+        try:
+            async with call_limit():
+                other["served"] = True
+                await asyncio.sleep(0.8)
+        except LLMBusyError:
+            other["served"] = False
+
+    class Slotted(Scripted):
+        async def generate_structured(self, messages, schema, **kwargs):
+            async with call_limit():
+                await asyncio.sleep(0.05)
+                return await super().generate_structured(messages, schema, **kwargs)
+
+        async def stream_turn(self, **kwargs):
+            async with call_limit():
+                async for event in super().stream_turn(**kwargs):
+                    yield event
+                other["task"] = asyncio.ensure_future(other_student())  # asks for a slot just as the reply ends
+                await asyncio.sleep(0)
+
+    async def hold(stop):
+        with background_lane():
+            async with call_limit():
+                await stop.wait()
+
+    stop = asyncio.Event()
+    holder = asyncio.ensure_future(hold(stop))  # background work at its cap: one slot is left
+    await asyncio.sleep(0.01)
+    text = "Draw one red marble first. Then the second chance is the answer over the total. Which draw changes the bag, and why?"
+    provider = Slotted([reply(text, rung=1)], verdicts=[CLEAN, LeakVerdict(answer_revealed=True, reason="the answer split")])
+    events = await stream_of(provider, request())
+    await other["task"]
+    stop.set()
+    await holder
+    final = events[-1].reply
+    assert (final.closed_early, final.closed_by) == ("leak", "model")  # the later judge calls and the closing all ran
+    assert other["served"] is True  # and the other student got the slot once the turn was over
 
 
 @pytest.mark.asyncio

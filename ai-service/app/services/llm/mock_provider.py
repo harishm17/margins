@@ -3,7 +3,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
+from typing import Any, AsyncGenerator, Dict, List, Optional, Type
 
 from app.services.llm.base import (
     LLMAuthError,
@@ -317,8 +317,8 @@ def _mock_turn(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> t
 # Only the mock reads either.
 _FAILURE_MARKER = re.compile(r"MOCK_LLM_FAIL:([A-Z_]+)")
 # A practice tutor reply that leaks: with this in the student's working, the mock tutor puts it in the second sentence of
-# its reply, and the mock leak judge finds any reply that holds it revealing. The app shows the first sentence and
-# closes the reply with the authored hint, as it does when the real judge stops a reply part way.
+# its reply, and the mock leak judge finds any reply text that holds it revealing. The app shows the first sentence and
+# ends the reply with a closing, as it does when the real judge stops a reply part way.
 LEAK_MARKER = "MOCK_LLM_LEAK"
 _TUTOR_REPLY = re.compile(r"<tutor_reply>(.*?)</tutor_reply>", re.S)
 _SIMULATED_FAILURES: Dict[str, type] = {
@@ -473,7 +473,7 @@ class MockProvider(LLMProvider):
         max_tokens: int = 4000,
         purpose: str = "chat",
         cache_system: bool = False,
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         """A fixed-shape answer that quotes the first two excerpts and cites each."""
         if not excerpts:
             raise LLMOutputError("The mock provider needs at least one excerpt")
@@ -520,7 +520,7 @@ class MockProvider(LLMProvider):
         tools: List[Dict[str, Any]],
         max_tokens: int = 800,
         purpose: str = "voice",
-    ) -> AsyncIterator[TurnEvent]:
+    ) -> AsyncGenerator[TurnEvent, None]:
         """A scripted reply (see _mock_turn). Reports a few nominal tokens, at no cost."""
         _raise_if_asked(system, json.dumps(messages))
         async with call_limit():  # the wait for the first token

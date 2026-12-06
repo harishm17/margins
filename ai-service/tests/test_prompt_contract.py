@@ -151,7 +151,11 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "tutor_practice_closing after a leak": lambda: practice_closing(
         practice_request(), ["Step 3 is where this first goes wrong."], "leak", Rejection(kind="judge", reason="names the second draw's value")
     ),
-    "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "", False),
+    "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, ""),
+    "leak_judge worked example, after cleared text": lambda: judge_messages(
+        "Then the red beads over all is 4 over 10.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "",
+        allows="worked_example", cleared="Take a jar of 10 beads with 4 red.",
+    ),
     "ask_route": lambda: chat.router_messages(
         "How does merge sort work?", _history(), ["Merge sort", "Hash table"], ReviewedItem(question="Why O(n log n)?", correct_answer="Halving.")
     ),
@@ -184,6 +188,7 @@ EXPECTED: Dict[str, str] = {
     "grade_short_answer": "4bb71fb3c18d070e",
     "interactive_examples": "bbe53e24f818f3f1",
     "leak_judge": "8993bf5dedf828c3",
+    "leak_judge worked example, after cleared text": "dfb607abc1fa8936",
     "link_concepts": "d3ecd221c1bf66f2",
     "order_units": "ea1b4c68d52eee44",
     "plan": "824a530a4e1960c3",
@@ -196,10 +201,10 @@ EXPECTED: Dict[str, str] = {
     "solved_examples": "1b2c6629b9db5dc9",
     "support_check": "c6350008fff27c35",
     "topic_quiz": "7b4b6be93d046536",
-    "tutor_practice": "6124c5bccfe302cb",
-    "tutor_practice after a leak": "0e0fbe1cc7c94537",
-    "tutor_practice_closing": "76ddc581bf942d52",
-    "tutor_practice_closing after a leak": "f3360c4ccefcb738",
+    "tutor_practice": "50546a9c2bfea83f",
+    "tutor_practice after a leak": "2c4e0a9a42c1dde2",
+    "tutor_practice_closing": "b6116b3f6c1529fb",
+    "tutor_practice_closing after a leak": "6f30249ccba0e309",
     "tutor_reader check": "0ab3dd58bea9b261",
     "tutor_reader explain": "f55eca9d29f3a37d",
     "tutor_reader restate": "b2cfd403860df2f8",
@@ -243,7 +248,7 @@ COVERS: Dict[str, List[str]] = {
     "tutor_reader": ["tutor_reader explain", "tutor_reader check", "tutor_reader restate"],
     "tutor_practice": ["tutor_practice", "tutor_practice after a leak"],
     "tutor_practice_closing": ["tutor_practice_closing", "tutor_practice_closing after a leak"],
-    "leak_judge": ["leak_judge"],
+    "leak_judge": ["leak_judge", "leak_judge worked example, after cleared text"],
     "ask_route": ["ask_route"],
     "ask_answer": ["ask_answer", "ask_answer after a leak"],
     "voice_drill": ["drill_questions"],

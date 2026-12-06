@@ -7,14 +7,15 @@ the turn), and a failure after that point is an `error` event, because the statu
 been sent.
 """
 import asyncio
-import json
+from contextlib import aclosing
 import logging
-from typing import AsyncIterator, Dict, List, Literal, Optional, Union
+from typing import AsyncGenerator, Dict, List, Literal, Optional, Union
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.api.ndjson import ndjson
 from app.config import settings
 from app.errors import error_body
 from app.services import chat as chat_service
@@ -66,14 +67,9 @@ def _fail(status: int, code: str, retryable: bool = False, **extra: str) -> JSON
     return JSONResponse(status_code=status, content=error_body(code, retryable, **extra))
 
 
-async def _ndjson(events: AsyncIterator[Dict]) -> AsyncIterator[bytes]:
-    async for event in events:
-        yield (json.dumps(event, ensure_ascii=False) + "\n").encode()
-
-
-async def _billed_stream(payload: ChatAnswerRequest, events: AsyncIterator[Dict]) -> AsyncIterator[Dict]:
-    async with billed(payload.user_id, payload.project_id, "chat", payload.thread_id):
-        async for event in events:
+async def _billed_stream(payload: ChatAnswerRequest, events: AsyncGenerator[Dict, None]) -> AsyncGenerator[Dict, None]:
+    async with billed(payload.user_id, payload.project_id, "chat", payload.thread_id), aclosing(events) as stream:
+        async for event in stream:
             yield event
 
 
@@ -139,7 +135,7 @@ async def answer(payload: ChatAnswerRequest) -> Union[StreamingResponse, JSONRes
         LLMFactory.get_provider(), chunks, payload.question, history, route=route, tutor=payload.tutor, reviewed=payload.reviewed_item
     )
     return StreamingResponse(
-        _ndjson(_billed_stream(payload, events)),
+        ndjson(_billed_stream(payload, events)),
         media_type="application/x-ndjson",
         # No proxy may hold the stream back.
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

@@ -150,8 +150,25 @@ def test_the_streamed_route_sends_sentences_then_the_reply_and_never_a_held_back
         response = TestClient(app).post("/tutor/practice/stream", json=body)
     assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert [e["type"] for e in events] == ["sentence", "sentence", "done"]
-    assert events[0]["text"].startswith("Yes, 0.1071 is right") and events[1]["text"] == CLOSING
-    done = events[2]["reply"]
-    assert done["reply"] == f"{events[0]['text']} {CLOSING}" and done["leaked"] is True
+    assert [e["type"] for e in events] == ["start", "sentence", "sentence", "done"]
+    # A confirm gives no ladder help, so a reply cut short counts as rung 0 (the rung of its authored fallback).
+    assert events[0] == {"type": "start", "rung_if_cut": 0}
+    assert events[1]["text"].startswith("Yes, 0.1071 is right") and events[2]["text"] == CLOSING
+    done = events[3]["reply"]
+    assert done["reply"] == f"{events[1]['text']} {CLOSING}" and done["leaked"] is True
     assert "rejected_drafts" not in done and "99 marbles" not in response.text
+
+
+def test_the_stream_starts_with_the_rung_a_cut_reply_counts_as_never_above_the_rung_allowed():
+    import json
+
+    async def allowed(user_id):
+        return SimpleNamespace(refused=None)
+
+    def first_event(**over):
+        body = request(**over).model_dump(mode="json")
+        with use(Scripted([reply("Re-read the first sentence. What does it say?", rung=1)])), patch("app.api.routes.tutor.allowance_today", allowed):
+            return json.loads(TestClient(app).post("/tutor/practice/stream", json=body).text.splitlines()[0])
+
+    assert first_event(rung_allowed=1) == {"type": "start", "rung_if_cut": 1}  # the authored hint of the rung
+    assert first_event(rung_allowed=0) == {"type": "start", "rung_if_cut": 0}

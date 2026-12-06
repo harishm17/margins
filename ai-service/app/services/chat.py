@@ -28,7 +28,8 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Sequence
+from contextlib import aclosing
+from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -766,13 +767,13 @@ def parse_check_question(text: str) -> Optional[CheckQuestion]:
 
 
 async def translate_answer(
-    events: AsyncIterator[Any],
+    events: AsyncGenerator[Any, None],
     chunks: List[Dict[str, Any]],
     *,
     hold_check: bool = False,
     keep_check: bool = False,
     concept_names: Sequence[str] = (),
-) -> AsyncIterator[Dict[str, Any]]:
+) -> AsyncGenerator[Dict[str, Any], None]:
     """Provider events as chat events.
 
     With `hold_check` the check question block that ends an explanation is kept out of the text and
@@ -781,61 +782,63 @@ async def translate_answer(
     chunks_by_ref = {chunk_ref(chunk["id"]): chunk for chunk in chunks}
     markers: Dict[str, int] = {}
     raw, sent = "", 0
-    async for event in events:
-        if isinstance(event, AnswerText):
-            if not hold_check:
-                yield {"type": "text", "delta": event.text}
-                continue
-            raw += event.text
-            end = _visible_end(raw)
-            if end > sent:
-                yield {"type": "text", "delta": raw[sent:end]}
-                sent = end
-        elif isinstance(event, AnswerReset):
-            markers.clear()
-            raw, sent = "", 0
-            yield {"type": "reset"}
-        elif isinstance(event, AnswerCitation):
-            chunk = chunks_by_ref.get(event.ref)
-            if chunk is None or (hold_check and CHECK_OPEN in raw and event.offset > raw.find(CHECK_OPEN)):
-                continue
-            marker = markers.setdefault(event.ref, len(markers) + 1)
-            sources, _ = build_sources([event], chunks_by_ref)
-            yield {
-                "type": "citation",
-                "marker": marker,
-                "offset": event.offset,
-                "source": {**sources[0], "marker": marker},
-            }
-        elif isinstance(event, AnswerDone):
-            text, citations = event.text, event.citations
-            card = None
-            if hold_check:
-                start = text.find(CHECK_OPEN)
-                if start >= 0:
-                    card = parse_check_question(text) if keep_check else None
-                    text = text[:start].rstrip()
-                    citations = [c for c in citations if c.offset <= start]
-                if len(text) > sent:  # a held tail that turned out not to be the tag
-                    yield {"type": "text", "delta": text[sent:]}
-            sources, marks = build_sources(citations, chunks_by_ref)
-            done = {
-                "type": "done",
-                "text": text,
-                "sources": sources,
-                "marks": marks,
-                "stop_reason": event.stop_reason,
-                "retrieved": len(chunks),
-                "usage": usage_payload(event.usage),
-            }
-            if card is not None:
-                by_name = {name.casefold(): name for name in concept_names}
-                card.concept_name = by_name.get(card.concept_name.strip().casefold(), "")
-                if not card.concept_name and len(concept_names) == 1:
-                    # One concept was routed, so the card is about it even when the model did not say.
-                    card.concept_name = concept_names[0]
-                done["check_question"] = card.model_dump()
-            yield done
+    # aclosing: closing this stream closes the provider's at once, in this task.
+    async with aclosing(events) as stream:
+        async for event in stream:
+            if isinstance(event, AnswerText):
+                if not hold_check:
+                    yield {"type": "text", "delta": event.text}
+                    continue
+                raw += event.text
+                end = _visible_end(raw)
+                if end > sent:
+                    yield {"type": "text", "delta": raw[sent:end]}
+                    sent = end
+            elif isinstance(event, AnswerReset):
+                markers.clear()
+                raw, sent = "", 0
+                yield {"type": "reset"}
+            elif isinstance(event, AnswerCitation):
+                chunk = chunks_by_ref.get(event.ref)
+                if chunk is None or (hold_check and CHECK_OPEN in raw and event.offset > raw.find(CHECK_OPEN)):
+                    continue
+                marker = markers.setdefault(event.ref, len(markers) + 1)
+                sources, _ = build_sources([event], chunks_by_ref)
+                yield {
+                    "type": "citation",
+                    "marker": marker,
+                    "offset": event.offset,
+                    "source": {**sources[0], "marker": marker},
+                }
+            elif isinstance(event, AnswerDone):
+                text, citations = event.text, event.citations
+                card = None
+                if hold_check:
+                    start = text.find(CHECK_OPEN)
+                    if start >= 0:
+                        card = parse_check_question(text) if keep_check else None
+                        text = text[:start].rstrip()
+                        citations = [c for c in citations if c.offset <= start]
+                    if len(text) > sent:  # a held tail that turned out not to be the tag
+                        yield {"type": "text", "delta": text[sent:]}
+                sources, marks = build_sources(citations, chunks_by_ref)
+                done = {
+                    "type": "done",
+                    "text": text,
+                    "sources": sources,
+                    "marks": marks,
+                    "stop_reason": event.stop_reason,
+                    "retrieved": len(chunks),
+                    "usage": usage_payload(event.usage),
+                }
+                if card is not None:
+                    by_name = {name.casefold(): name for name in concept_names}
+                    card.concept_name = by_name.get(card.concept_name.strip().casefold(), "")
+                    if not card.concept_name and len(concept_names) == 1:
+                        # One concept was routed, so the card is about it even when the model did not say.
+                        card.concept_name = concept_names[0]
+                    done["check_question"] = card.model_dump()
+                yield done
 
 
 def _add_usage(total: Dict[str, Any], more: Dict[str, Any]) -> Dict[str, Any]:
@@ -1053,7 +1056,7 @@ async def _judged_answer(
     tutor: TutorParams,
     question: str,
     reviewed: Optional[ReviewedItem] = None,
-) -> AsyncIterator[Dict[str, Any]]:
+) -> AsyncGenerator[Dict[str, Any], None]:
     """The answer to a message that is judged (see `is_judged`), sent only once the leak judge has cleared it.
 
     A flagged reply is written again once with the leak named; a second flag, or a judge that cannot
@@ -1066,16 +1069,15 @@ async def _judged_answer(
         notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
         with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
-            events = [
-                event
-                async for event in translate_answer(
-                    # The system stays byte-identical across the attempts; the notice rides in the user turn.
-                    provider.stream_cited_answer(**answer_request(asked + notice, history, chunks)),
-                    chunks,
-                    # These replies carry no card; a block the model adds anyway is cut out of the text.
-                    hold_check=True,
-                )
-            ]
+            answer = translate_answer(
+                # The system stays byte-identical across the attempts; the notice rides in the user turn.
+                provider.stream_cited_answer(**answer_request(asked + notice, history, chunks)),
+                chunks,
+                # These replies carry no card; a block the model adds anyway is cut out of the text.
+                hold_check=True,
+            )
+            async with aclosing(answer) as translated:
+                events = [event async for event in translated]
         done = next((e for e in events if e["type"] == "done"), None)
         if done is None:
             for event in events:
@@ -1111,19 +1113,20 @@ async def stream_answer(
     route: Optional[RouteResult] = None,
     tutor: Optional[TutorParams] = None,
     reviewed: Optional[ReviewedItem] = None,
-) -> AsyncIterator[Dict[str, Any]]:
+) -> AsyncGenerator[Dict[str, Any], None]:
     """Events for one answer. Model failures become an `error` event, never an exception.
 
     Without a `route` the turn is a plain lookup, as before. With one, a route event comes first
     and the turn's situation follows the student's message. The usage of the final event is the whole
     turn's: the router's call as well as the answer's and the leak judge's."""
     routed = route.usage if route is not None else {}
-    async for event in _stream_answer(provider, chunks, question, history, route, tutor, reviewed):
-        if routed and event.get("type") == "done":
-            event = {**event, "usage": _add_usage(routed, event["usage"])}
-        elif routed and event.get("type") == "error":
-            event = {**event, "usage": _add_usage(routed, event["usage"]) if event.get("usage") else dict(routed)}
-        yield event
+    async with aclosing(_stream_answer(provider, chunks, question, history, route, tutor, reviewed)) as events:
+        async for event in events:
+            if routed and event.get("type") == "done":
+                event = {**event, "usage": _add_usage(routed, event["usage"])}
+            elif routed and event.get("type") == "error":
+                event = {**event, "usage": _add_usage(routed, event["usage"]) if event.get("usage") else dict(routed)}
+            yield event
 
 
 async def _stream_answer(
@@ -1134,7 +1137,7 @@ async def _stream_answer(
     route: Optional[RouteResult],
     tutor: Optional[TutorParams],
     reviewed: Optional[ReviewedItem] = None,
-) -> AsyncIterator[Dict[str, Any]]:
+) -> AsyncGenerator[Dict[str, Any], None]:
     tutor = (tutor or TutorParams()).for_route(route)
     intent = route.intent if route is not None else "lookup"
     if route is not None:
@@ -1152,18 +1155,21 @@ async def _stream_answer(
     asked = asked_text(question, route, tutor, reviewed)
     try:
         if route is not None and is_judged(route, question, history):
-            async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question, reviewed):
-                yield event
+            async with aclosing(_judged_answer(provider, chunks, asked, history, route, tutor, question, reviewed)) as judged:
+                async for event in judged:
+                    yield event
             return
         with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=1):
-            async for event in translate_answer(
+            answer = translate_answer(
                 provider.stream_cited_answer(**answer_request(asked, history, chunks)),
                 chunks,
                 hold_check=tutoring,
                 keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),
                 concept_names=route.concepts if route is not None else (),
-            ):
-                yield event
+            )
+            async with aclosing(answer) as translated:
+                async for event in translated:
+                    yield event
     except LLMError as exc:
         logger.warning("Chat answer failed: %s", describe_exception(exc))
         yield {

@@ -1,6 +1,6 @@
 """Provider-neutral LLM interface, errors and usage records."""
 from abc import ABC, abstractmethod
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Type, TypeVar, Union
+from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Type, TypeVar, Union
 
 from pydantic import BaseModel
 
@@ -257,7 +257,7 @@ class LLMProvider(ABC):
         max_tokens: int = 4000,
         purpose: str = "chat",
         cache_system: bool = False,
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         """Answer `question` from `excerpts`, streaming the answer and the citations.
 
         Yields AnswerText pieces and AnswerCitation events as they arrive and ends with one
@@ -276,7 +276,7 @@ class LLMProvider(ABC):
         tools: List[Dict[str, Any]],
         max_tokens: int = 800,
         purpose: str = "voice",
-    ) -> AsyncIterator[TurnEvent]:
+    ) -> AsyncGenerator[TurnEvent, None]:
         """One model call of a text conversation that may use tools.
 
         `messages` are Anthropic-format messages (content may hold tool_use and tool_result

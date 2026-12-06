@@ -12,10 +12,13 @@ waiting interactive call first. An interactive call that has waited LLM_INTERACT
 for a slot gives up with `LLMBusyError` rather than hanging the student's request; background
 calls wait for as long as it takes.
 
-A `slot_group()` is one piece of student-facing work that makes several calls at once: a tutor turn writes its reply
-while the leak judge reads what is written so far. While the group holds a slot (the reply stream), one more call of the
-group takes a companion slot without waiting, even when every slot is busy. Without it the judge queues behind its own
-stream and the first sentence waits for the end of the whole reply. A group never holds more than two slots.
+A `SlotGroup` is one piece of student-facing work that makes several calls, some at once: a tutor turn writes its reply
+while the leak judge reads what is written so far, then judges the rest, and may write a closing and judge that. The
+group keeps the slot its first call took until the group is closed, so its later calls never queue again behind other
+work (a turn whose second judge call waited out the interactive limit ended with the authored closing). While one of its
+calls holds that slot, one more takes a companion slot without waiting, even when every slot is busy; without it the
+judge queued behind its own stream and the first sentence waited for the end of the whole reply. Further calls at the
+same time wait for a slot like any other. The owner closes the group when the work ends.
 
 Topic locks (which used to live here) are Postgres advisory locks now: app/services/locks.py.
 """
@@ -24,13 +27,15 @@ import logging
 from collections import deque
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import AsyncIterator, Deque, Iterator, Optional, Tuple
+from typing import AsyncIterator, Awaitable, Deque, Iterator, Optional, Tuple, TypeVar
 
 from app.config import settings
 from app.services.llm.base import LLMBusyError
 from app.services.llm.usage import note_request_sent
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 INTERACTIVE = "interactive"
 BACKGROUND = "background"
@@ -48,26 +53,42 @@ def background_lane() -> Iterator[None]:
         _lane.reset(token)
 
 
-class _Group:
-    """The slots one `slot_group()` holds now."""
+class SlotGroup:
+    """The slots one piece of student-facing work holds (see the module note). Calls join the group when they run in a
+    task started inside `entered()`, or through `run()`. `close()` gives the kept slot back."""
 
     def __init__(self) -> None:
-        self.holding = 0
+        self.holding = 0  # pool slots its calls hold now
         self.companion = False
+        self.kept: Optional["_Slots"] = None  # the slot kept between calls, and the slots it belongs to
+        self.kept_in_use = False
+        self.closed = False
+
+    @contextmanager
+    def entered(self) -> Iterator[None]:
+        """Model calls made in tasks started inside this block belong to the group. Start the tasks inside the block;
+        the block itself can end right after."""
+        token = _group.set(self)
+        try:
+            yield
+        finally:
+            _group.reset(token)
+
+    async def run(self, work: Awaitable[T]) -> T:
+        """`work`, in a task of its own that belongs to the group."""
+        with self.entered():
+            task = asyncio.ensure_future(work)
+        return await task
+
+    def close(self) -> None:
+        """The work is over: give back the kept slot (at once, or when the call using it ends)."""
+        self.closed = True
+        if self.kept is not None and not self.kept_in_use:
+            kept, self.kept = self.kept, None
+            kept.release(INTERACTIVE)
 
 
-_group: ContextVar[Optional[_Group]] = ContextVar("llm_call_group", default=None)
-
-
-@contextmanager
-def slot_group() -> Iterator[None]:
-    """Model calls made in tasks started inside this block share one group (see the module note). Start the tasks
-    inside the block; the block itself can end right after."""
-    token = _group.set(_Group())
-    try:
-        yield
-    finally:
-        _group.reset(token)
+_group: ContextVar[Optional[SlotGroup]] = ContextVar("llm_call_group", default=None)
 
 
 class _Slots:
@@ -157,11 +178,17 @@ async def call_limit() -> AsyncIterator[None]:
     lane = _lane.get()
     slots = _current_slots()
     group = _group.get() if lane == INTERACTIVE else None
-    companion = group is not None and group.holding > 0 and not group.companion
-    if companion:
+    if group is not None and (group.closed or (group.kept is not None and group.kept is not slots)):
+        group = None  # a group that is over, or one from another event loop or limit, keeps nothing here
+    if group is not None and group.kept is not None and not group.kept_in_use:
+        mode = "kept"
+        group.kept_in_use = True
+    elif group is not None and (group.holding > 0 or group.kept_in_use) and not group.companion:
+        mode = "companion"
         slots.borrow()
         group.companion = True
     else:
+        mode = "pool"
         await slots.acquire(lane, settings.LLM_INTERACTIVE_WAIT_SECONDS if lane == INTERACTIVE else None)
         if group is not None:
             group.holding += 1
@@ -169,9 +196,20 @@ async def call_limit() -> AsyncIterator[None]:
         note_request_sent()  # past the wait: the request goes out now, so a cancel from here on is billed
         yield
     finally:
-        if group is not None:
-            if companion:
-                group.companion = False
-            else:
+        if mode == "kept":
+            assert group is not None
+            group.kept_in_use = False
+            if group.closed:
+                group.kept = None
+                slots.release(lane)
+        elif mode == "companion":
+            assert group is not None
+            group.companion = False
+            slots.release(lane)
+        elif group is not None and group.kept is None and not group.closed:
+            group.holding -= 1
+            group.kept = slots  # the group keeps this slot for its next call
+        else:
+            if group is not None:
                 group.holding -= 1
-        slots.release(lane)
+            slots.release(lane)

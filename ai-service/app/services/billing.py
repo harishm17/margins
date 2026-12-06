@@ -27,10 +27,10 @@ not in the route function: Starlette iterates the generator in another task, aft
 """
 import asyncio
 import logging
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Optional, Type
+from typing import Any, AsyncGenerator, AsyncIterator, Callable, Dict, Iterator, List, Optional, Type
 
 from pydantic import BaseModel
 
@@ -306,15 +306,16 @@ class BillingProvider(LLMProvider):
             await _write(scope, call)
 
     async def _stream(
-        self, events: AsyncIterator[Any], sent: Dict[str, Any], purpose: str, default_max_tokens: int
-    ) -> AsyncIterator[Any]:
+        self, events: AsyncGenerator[Any, None], sent: Dict[str, Any], purpose: str, default_max_tokens: int
+    ) -> AsyncGenerator[Any, None]:
         """Pass a stream through, billing it once when it ends however it ends: finished, failed, cancelled or closed
         early. The call's usage is reported while the inner stream runs, so the sink is set only while it advances. A
         stream cancelled or closed before its first event (which carries the input tokens) is billed an estimate."""
         begun = await _begin(self._estimate(sent, purpose, sent.get("max_tokens") or default_max_tokens))
         if begun is None:
-            async for event in events:
-                yield event
+            async with aclosing(events) as unbilled_events:  # closed here, in this task, however this stream ends
+                async for event in unbilled_events:
+                    yield event
             return
         scope, call = begun
         try:
@@ -331,14 +332,14 @@ class BillingProvider(LLMProvider):
         finally:
             try:
                 with billing_sink(call):
-                    await events.aclose()  # type: ignore[attr-defined]
+                    await events.aclose()
             finally:
                 await _write(scope, call)
 
-    def stream_cited_answer(self, **kwargs: Any) -> AsyncIterator[AnswerEvent]:
+    def stream_cited_answer(self, **kwargs: Any) -> AsyncGenerator[AnswerEvent, None]:
         require_slot(f"cited_answer purpose={kwargs.get('purpose', 'chat')}")
         return self._stream(self.inner.stream_cited_answer(**kwargs), kwargs, kwargs.get("purpose", "chat"), 4000)
 
-    def stream_turn(self, **kwargs: Any) -> AsyncIterator[TurnEvent]:
+    def stream_turn(self, **kwargs: Any) -> AsyncGenerator[TurnEvent, None]:
         require_slot(f"turn purpose={kwargs.get('purpose', 'voice')}")
         return self._stream(self.inner.stream_turn(**kwargs), kwargs, kwargs.get("purpose", "voice"), 800)

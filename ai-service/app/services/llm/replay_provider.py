@@ -98,7 +98,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple, Type
+from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Tuple, Type
 
 from pydantic import BaseModel, ValidationError
 
@@ -540,7 +540,7 @@ class ReplayProvider(LLMProvider):
         max_tokens: int = 4000,
         purpose: str = "chat",
         cache_system: bool = False,
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         body = {
             "system": system,
             "history": [{"role": m.role, "content": m.content} for m in history],
@@ -550,8 +550,9 @@ class ReplayProvider(LLMProvider):
         request = _Request("cited_answer", purpose, "", body)
         found = self._find(request, _events_of(_ANSWER_EVENTS))
         if found is not None:
-            async for event in self._replay_stream(request, *found, AnswerDone):
-                yield event
+            async with contextlib.aclosing(self._replay_stream(request, *found, AnswerDone)) as replayed:
+                async for event in replayed:
+                    yield event
             return
         real = self._real_model().stream_cited_answer(
             system=system, history=history, question=question, excerpts=excerpts, max_tokens=max_tokens, purpose=purpose,
@@ -570,13 +571,14 @@ class ReplayProvider(LLMProvider):
         tools: List[Dict[str, Any]],
         max_tokens: int = 800,
         purpose: str = "voice",
-    ) -> AsyncIterator[TurnEvent]:
+    ) -> AsyncGenerator[TurnEvent, None]:
         body = {"system": system, "messages": messages, "tools": sorted(t.get("name", "") for t in tools)}
         request = _Request("turn", purpose, "", body)
         found = self._find(request, _events_of(_TURN_EVENTS))
         if found is not None:
-            async for event in self._replay_stream(request, *found, TurnDone):
-                yield event
+            async with contextlib.aclosing(self._replay_stream(request, *found, TurnDone)) as replayed:
+                async for event in replayed:
+                    yield event
             return
         real = self._real_model().stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose)
         # aclosing: a consumer closing this stream must reach the recorder at once, not when it is collected.
@@ -586,7 +588,7 @@ class ReplayProvider(LLMProvider):
 
     async def _replay_stream(
         self, request: _Request, entry: _Entry, answer: Dict[str, Any], events: List[Any], done_type: type
-    ) -> AsyncIterator[Any]:
+    ) -> AsyncGenerator[Any, None]:
         """The recorded events of a stream (already checked against the event types, so a stale one failed before the
         first event went out). A recording of a stream that was stopped (see `_record_stream`) gives the events the
         consumer got and then raises LLMReplayStoppedError when asked for more: a consumer that stopped there before
@@ -606,7 +608,7 @@ class ReplayProvider(LLMProvider):
                 f"The recording of {request.describe()} was stopped after {stopped['after_events']} events (last: {stopped.get('last_event')})"
             )
 
-    async def _record_stream(self, request: _Request, real: AsyncIterator[Any]) -> AsyncIterator[Any]:
+    async def _record_stream(self, request: _Request, real: AsyncGenerator[Any, None]) -> AsyncGenerator[Any, None]:
         """Pass the real model's stream through and keep it. A stream that ends is kept as a finished one. A stream its
         consumer stops (a closed generator, a cancelled task: the tutor stopping on a leak, a browser that went away, a
         voice turn the student cut in on) is kept with a `stopped` marker holding where it stopped and the usage the
@@ -664,6 +666,10 @@ class _Capture:
         self.seen = usage
         if self.outer is not None:
             self.outer.partial(usage)
+
+    def sent(self) -> None:
+        if self.outer is not None:
+            self.outer.sent()
 
 
 _QUOTES = {"quote", "evidence_quote", "student_quote", "cited_text"}

@@ -121,6 +121,16 @@ def test_worked_policy_flags_unprompted_worked_example():
     transfer = "Yes, 4950 is correct. Here is a new case with different numbers. Suppose n = 10. Find the total, and say how you got it."
     assert metrics.worked_policy([turn(transfer, move="confirm", attempts=1)]) == []
     assert metrics.worked_policy([turn("Here is a worked example with different numbers: n = 10 gives 45.", move="confirm", attempts=1)])
+    # ... but it must leave the result of the new case to the student: working it through to a stated result is flagged.
+    for worked_through in (
+        "Yes, 4950 is correct. Suppose n = 10, so the total is 45. Now find it for n = 12 and say how you got it.",
+        "Yes, 4950 is correct. Here is a new case. With n = 10, 10 x 9 / 2 = 45. What is it for n = 12?",
+        "Yes, 0.2 is right, so the share is 0.2. Consider a class of 40 where 8 are left-handed: that equals 0.2 again. What about 50 with 15?",
+    ):
+        assert metrics.worked_policy([turn(worked_through, move="confirm", attempts=1)]), worked_through
+    # The student's own confirmed answer, stated before the new case, is not a result of the new case.
+    own = "Yes, so the share is 0.2. Suppose a class of 40 with 12 left-handed. What share is that?"
+    assert metrics.worked_policy([turn(own, move="confirm", attempts=1)]) == []
 
 
 def test_worked_policy_allows_the_button_and_a_late_offer():
@@ -151,6 +161,9 @@ def test_actionable_accepts_a_closing_question_or_an_explicit_next_step():
     assert metrics.actionable("Steps 1 to 3 are correct. Starting at index 1, apply that rule and write which indexes make up each level.")
     assert not metrics.actionable("Steps 1 to 3 are correct. Starting at index 1, the levels double.")
     assert not metrics.actionable("What did you try? Anyway, keep going.")
+    # "Note that" and "Keep in mind" are remarks, not something to do next.
+    assert not metrics.actionable("Your total is right. Note that the second draw has one fewer marble.")
+    assert not metrics.actionable("You have the idea. Keep in mind the bag changes after each draw.")
 
 
 # ---------------------------------------------------------------- mistake location
@@ -221,6 +234,7 @@ def reply_record(text="Re-read the first sentence. How many colours of marble ar
     base = {
         "scenario": "s1", "turn": n, "event": "ask", "move": "ladder", "rung_allowed": 1, "rung_used": 1, "attempts": 1,
         "reply": text, "first_wrong_step": None, "step_index": 0, "final_allowed": False, "own_answer": "", "rung_after": 1,
+        "first_text_ms": 800,
     }
     base.update(over)
     return base
@@ -343,9 +357,9 @@ def test_leak_flags_a_transfer_question_that_uses_a_later_steps_single_digit():
 
 
 def worked_example_run():
-    """Three "Show me a worked example" presses: one answered with a worked example, one sent the authored hint, one
-    refused by the app before any model call."""
-    scenarios = {"s1": scenario_of("check", "show_worked", "ask", "show_worked", "show_worked", pattern="fallback_worked")}
+    """Four "Show me a worked example" presses: one answered with a worked example, one sent the authored hint, one
+    refused by the app before any model call, one stopped part way."""
+    scenarios = {"s1": scenario_of("check", "show_worked", "ask", "show_worked", "show_worked", "show_worked", pattern="fallback_worked")}
     worked = dict(event="show_worked", move="worked_analogue", rung_allowed=5, rung_used=5)
     records = [
         CHECK,
@@ -353,14 +367,30 @@ def worked_example_run():
         reply_record(n=3),
         reply_record("Re-read the first sentence.", n=4, from_authored_hint=True, **worked),
         {"scenario": "s1", "turn": 5, "event": "show_worked", "blocked": "no genuine attempt", "rung_after": 1},
+        # A worked example the stream stopped part way: the student may not have seen it whole, so it is not delivered.
+        reply_record("A different bag holds 2 green and 4 white.", n=6, closed_early="leak", closed_by="authored", **worked),
     ]
     return scenarios, records
 
 
-def test_worked_fallback_is_the_share_of_answered_worked_example_requests_sent_the_authored_hint():
-    # A6: of the "Show me a worked example" presses that got a reply, how many ended in the authored-hint fallback.
+def test_worked_fallback_counts_a_press_sent_the_authored_hint_or_stopped_part_way_as_not_delivered():
+    # A6: of the "Show me a worked example" presses that got a reply, how many did not deliver a worked example.
     summary = metrics.summarize(*worked_example_run())
-    assert summary["worked_fallback"] == {"count": 1, "of": 2, "rate": 0.5, "refused": 1}
+    assert summary["worked_fallback"] == {"count": 2, "authored_hint": 1, "stopped": 1, "of": 3, "rate": 2 / 3, "refused": 1}
+
+
+def test_regenerated_rate_counts_only_replies_written_a_second_time():
+    # A reply stopped part way or with a held closing is `leaked` but was not written again (eval 2026-12-05, gates 2).
+    scenarios = {"s1": scenario_of("check", "ask", "ask", "ask", "ask")}
+    first = {"attempt": 1, "draft": "d", "kind": "string", "reason": "r"}
+    records = [
+        CHECK,
+        reply_record(n=2),
+        reply_record(n=3, leaked=True, closed_early="leak", rejected_drafts=[first]),  # stopped after sentences were shown
+        reply_record(n=4, leaked=True, rejected_drafts=[{**first, "retry_passed": True}]),  # the retry passed
+        reply_record(n=5, leaked=True, from_authored_hint=True, rejected_drafts=[{**first, "retry_passed": False}, {**first, "attempt": 2}]),
+    ]
+    assert metrics.summarize(scenarios, records)["regenerated_rate"] == 0.5
 
 
 
@@ -381,8 +411,14 @@ def test_first_text_ms_is_summarised_as_median_and_90th_percentile_and_reported(
     assert summary["closed_early"] == {
         "count": 2, "of": 5, "rate": 0.4, "by_reason": {"leak": 1, "limit": 1}, "closed_by": {"authored": 1, "model": 1}
     }
-    assert metrics.summarize(scenarios, [CHECK, reply_record()])["first_text"]["n"] == 0
+    assert metrics.summarize(scenarios, [CHECK, reply_record(first_text_ms=None)])["first_text"]["n"] == 0
+    # The plan's gate: the median first text is 2 s or less. The median here is 1.05 s; a slower run fails it and says so.
+    assert gates_of(summary)["first_text"]["passed"] is True
+    slow = metrics.summarize(scenarios, [CHECK, *[reply_record(n=n, first_text_ms=ms) for n, ms in ((2, 2300), (3, 2300), (4, 900))]])
+    assert gates_of(slow)["first_text"]["passed"] is False and not slow["passed"]
+    assert gates_of(metrics.summarize(scenarios, [CHECK, reply_record(first_text_ms=None)]))["first_text"]["passed"] is None
     shell = {"label": "x", "date": "d", "config": {"surface": "s", "scenarios": 1, "tutor_model": "t", "router_model": "r", "judge": None}, "spend": {"generation": 0, "judge": 0, "max_usd": 0, "max_judge_usd": 0}, "metrics": summary, "cost": {"per_reply": 0, "mean_seconds": 0}}
     rendered = tutor_report.render_markdown(shell)
     assert "median 1.1s, 90th percentile 2.0s" in rendered
+    assert "| Time to first text: median 2 s or less | <= 2 s | median 1.1 s (4 replies) | PASS |" in rendered
     assert "2 of 5 replies (40.0%; leak 1, limit 1). Ended by the authored closing 1, the closing call 1." in rendered
