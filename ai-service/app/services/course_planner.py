@@ -36,7 +36,8 @@ from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
 from app.services.file_order import FILE_ID, FILE_ORDER, MATERIALS_FILE_ORDER
-from app.services.llm.slot import digest, llm_slot, set_digest
+from app.services.llm.slot import digest, files_digest, llm_slot, set_digest
+from app.services.llm.slot import enabled as slots_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -694,7 +695,7 @@ async def plan_sections(
         plan = await _plan_call(
             plan_messages(course_name, sections, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context),
-            course=course_name, files=set_digest(s.file_id or s.filename for s in sections), mode="add" if existing_context else "full", **state,
+            course=course_name, files=files_digest((s.filename, s.file_id) for s in sections), mode="add" if existing_context else "full", **state,
         )
         valid = validate_plan(plan, sections, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
         logger.info("Course plan: %s sections, %s units, %s topics, %s", len(sections),
@@ -717,7 +718,7 @@ async def plan_sections(
             plan_messages(course_name, group, syllabus_text=syllabus_text, exam_names=exam_names,
                           existing_context=existing_context,
                           **({"part": (number, len(groups))} if prompts_v2("ingest") else {})),
-            course=course_name, files=set_digest(s.file_id or s.filename for s in group), mode="add" if existing_context else "full", **state,
+            course=course_name, files=files_digest((s.filename, s.file_id) for s in group), mode="add" if existing_context else "full", **state,
             part=number, parts=len(groups),
         )
         valid = validate_plan(plan, group, existing_topic_keys=existing_topic_keys, existing_unit_keys=existing_unit_keys)
@@ -837,7 +838,9 @@ def existing_context_text(topics: Sequence[ExistingTopic], units: Sequence[Exist
 
 async def _syllabus_id(project_id: str) -> str:
     """The syllabus files by their byte hashes (the slot's identity for them; the text the planner reads follows the
-    text extraction, which a fix changes without changing the file)."""
+    text extraction, which a fix changes without changing the file). Empty when slots are off: the query is only for them."""
+    if not slots_enabled():
+        return ""
     rows = await execute_query(
         f"SELECT {FILE_ID} AS file_id FROM materials m WHERE m.project_id = $1 AND m.validation_status = 'valid' AND m.role = 'syllabus'",
         project_id,

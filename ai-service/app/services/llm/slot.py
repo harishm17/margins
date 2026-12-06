@@ -26,6 +26,11 @@ A slot is a small dict of strings, numbers and booleans. Rules for what goes in 
   extracted) carries a digest of that set's identity (names, not text), so a partial set is a different call.
 - A call that can repeat for the same input (a leak retry, a regenerate, a job retry) carries `attempt`.
 
+Slots exist for the replay provider and the workflow stack, and only then: `enabled()` is the one switch (the replay
+provider is configured, or LLM_STRICT_SLOTS=1). With it off, which is production, `llm_slot` states nothing and
+`digest`, `set_digest`, `source_digest` and `files_digest` return "" without hashing, and the few helpers that read the
+database only for a slot (`_syllabus_id`, `_concept_names`) return before the query. Call sites carry no check of their own.
+
 A slot is not inherited: each call site states all of its own fields, so what identifies a call can be read at the call
 and a field left over from an outer block can never leak into another call's key. The static check in
 tests/test_llm_slots.py sees that no call site is missing one; the provider chain checks at run time (`require_slot`).
@@ -41,6 +46,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterable, Iterator, Optional
 
+from app.config import settings
 from app.services.llm.base import LLMError
 from app.services.llm.volatile import normalise
 
@@ -52,6 +58,18 @@ _slot: ContextVar[Optional[Slot]] = ContextVar("llm_slot", default=None)
 
 # Set by tests and the workflow stack (LLM_STRICT_SLOTS=1): a call without a slot raises instead of only being logged.
 STRICT = os.environ.get("LLM_STRICT_SLOTS") == "1"
+
+
+# Tests set this to force the switch either way; None follows the configuration.
+_forced: Optional[bool] = None
+
+
+def enabled() -> bool:
+    """Whether slots are built at all: the replay provider is the provider (it reads them), or strict mode is on. Production
+    is neither, so no call there pays for a slot (no hashing, no database query)."""
+    if _forced is not None:
+        return _forced
+    return STRICT or settings.LLM_PROVIDER.strip().lower() == "replay"
 
 
 class MissingSlotError(LLMError):
@@ -67,7 +85,11 @@ def current_slot() -> Optional[Slot]:
 
 @contextmanager
 def llm_slot(task: str, **fields: Any) -> Iterator[Slot]:
-    """State what the model calls made inside the block are about. Replaces the slot of an enclosing block."""
+    """State what the model calls made inside the block are about. Replaces the slot of an enclosing block. Does nothing
+    when slots are off (`enabled`)."""
+    if not enabled():
+        yield {}
+        return
     stated: Slot = {}
     for name, value in fields.items():
         if not isinstance(value, (str, int, float, bool)) and value is not None:
@@ -91,6 +113,8 @@ def llm_slot(task: str, **fields: Any) -> Iterator[Slot]:
 
 def require_slot(what: str) -> Optional[Slot]:
     """The slot of the call being made. Without one the call is logged as unslotted, and raises when STRICT."""
+    if not enabled():
+        return None
     found = _slot.get()
     if found is None or not found.get("task"):
         logger.warning("event=llm_unslotted call=%s", what)
@@ -106,7 +130,9 @@ _SPACE = re.compile(r"\s+")
 def digest(*parts: Any) -> str:
     """A short stable digest of text (the student's words, a title list). Case and spacing do not change it, and
     neither do the ids, emails and dates in it (the rule replay keys requests by, volatile.py): a database id that
-    reaches a digest by mistake cannot make a slot differ from one run to the next."""
+    reaches a digest by mistake cannot make a slot differ from one run to the next. "" when slots are off."""
+    if not enabled():
+        return ""
     text, _ = normalise("\x1f".join(str(part) for part in parts))
     text = "\x1f".join(_SPACE.sub(" ", part).strip().lower() for part in text.split("\x1f"))
     return hashlib.sha256(text.encode()).hexdigest()[:12]
@@ -114,14 +140,39 @@ def digest(*parts: Any) -> str:
 
 def set_digest(names: Iterable[Any]) -> str:
     """The identity of a set by its members' names, whatever order they arrive in."""
+    if not enabled():
+        return ""
     return digest(*sorted(str(name) for name in names))
 
 
+# Added to the digest of a set of files when one file name stands for two different files (two `notes.pdf`). Requests only
+# carry names, so replay cannot tell their excerpts apart by file; it refuses to map references of a slot that says so.
+CLASH = "!same-name"
+
+
+def files_digest(files: Iterable[Any]) -> str:
+    """The identity of a set of files, given as (file name, byte hash) pairs: not the excerpt text and not the order the
+    files arrived in. A fixed text extraction changes the excerpts and not this; another file, a replaced file, a renamed
+    file or another course changes it. Ends with CLASH when one name has more than one hash."""
+    if not enabled():
+        return ""
+    pairs = {(str(name or ""), str(file_id or "")) for name, file_id in files}
+    hashes: Dict[str, set] = {}
+    for name, file_id in pairs:
+        hashes.setdefault(name.strip().lower(), set()).add(file_id)
+    found = set_digest(f"{name}\x1e{file_id}" for name, file_id in pairs)
+    return found + CLASH if any(len(ids) > 1 for ids in hashes.values()) else found
+
+
 def source_digest(chunks: Iterable[Any]) -> str:
-    """The identity of the files whose excerpts went into a prompt: the set of their byte hashes (`file_id` of each
-    chunk row, see file_order.FILE_ID), not the excerpt text and not the order the files arrived in. A fixed text
-    extraction changes the excerpts and not this; another file, a replaced file or another course changes it."""
-    return set_digest({str(chunk.get("file_id") or chunk.get("filename") or "") for chunk in chunks})
+    """`files_digest` of the files whose excerpts went into a prompt (`filename` and `file_id` of each chunk row, see
+    file_order.FILE_ID)."""
+    return files_digest((chunk.get("filename"), chunk.get("file_id")) for chunk in chunks)
+
+
+def names_clash(found: Optional[Slot]) -> bool:
+    """Whether a slot says that a file name in its request stands for more than one file."""
+    return any(isinstance(value, str) and value.endswith(CLASH) for value in (found or {}).values())
 
 
 def slot_key(found: Slot) -> str:

@@ -45,6 +45,15 @@ def _fresh_process_state():
     ops.reset_local_state()
 
 
+@pytest.fixture(autouse=True)
+def _slots_on(monkeypatch):
+    """Slots are built in every test, as the replay provider and the workflow stack build them (llm/slot.py `enabled`);
+    production builds none, and tests/test_llm_slots.py turns them off to prove it."""
+    from app.services.llm import slot
+
+    monkeypatch.setattr(slot, "_forced", True)
+
+
 @pytest.fixture
 def sample_pdf_content():
     """Sample PDF text for testing."""

@@ -17,6 +17,7 @@ from app.services.llm.base import LLMBusyError, LLMError, LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ShortAnswerGrade
 from app.services.llm.slot import digest, llm_slot
+from app.services.llm.slot import enabled as slots_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ def parse_numeric_answer(value: Any) -> Optional[float]:
 async def _concept_names(concept_ids: List[str]) -> str:
     """The names of the concepts the prompt lists by id, in the prompt's order: the answer may blame one of them by
     its place in that list, and a name is the same from run to run where an id is not."""
-    if not concept_ids:
+    if not concept_ids or not slots_enabled():  # the query is only for the slot
         return ""
     try:
         rows = await execute_query("SELECT id, name FROM concepts WHERE id = ANY($1::text[])", concept_ids)

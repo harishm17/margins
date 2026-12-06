@@ -137,3 +137,33 @@ class TestSlotsNameTheirInputs:
         base = await self._quiz_slot(chunks, question_count=12, difficulty_level="medium")
         for other in ({"question_count": 8}, {"difficulty_level": "hard"}, {"focus": "Concepts you missed: relations"}):
             assert await self._quiz_slot(chunks, **{"question_count": 12, "difficulty_level": "medium", **other}) != base
+
+
+class TestSlotsAreOffInProduction:
+    """Review minor (2026-12-05): every call hashed its slot, and grade_short_answer read the database for one, in
+    production, where nothing reads a slot. One switch (`slot.enabled`) turns it all off."""
+
+    @pytest.mark.asyncio
+    async def test_with_replay_and_strict_off_a_call_builds_no_slot_and_asks_the_database_nothing(self, monkeypatch):
+        from app.config import settings
+        from app.services import course_planner, exam_grader
+        from app.services.llm.slot import current_slot, source_digest
+
+        monkeypatch.setattr(slot, "_forced", None)
+        monkeypatch.setattr(slot, "STRICT", False)
+        monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
+
+        async def no_query(*args, **kwargs):
+            raise AssertionError("a slot read the database in production")
+
+        monkeypatch.setattr(course_planner, "execute_query", no_query)
+        monkeypatch.setattr(exam_grader, "execute_query", no_query)
+        assert not slot.enabled()
+        with llm_slot("t", topic="x") as stated:
+            assert stated == {} and current_slot() is None
+        assert digest("a") == set_digest(["a"]) == source_digest([{"filename": "a.pdf", "file_id": "h"}]) == ""
+        assert await course_planner._syllabus_id("p1") == "" and await exam_grader._concept_names(["c1"]) == ""
+        assert require_slot("text purpose=x") is None
+
+        monkeypatch.setattr(settings, "LLM_PROVIDER", "replay")
+        assert slot.enabled() and digest("a") != ""

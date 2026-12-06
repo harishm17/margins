@@ -35,7 +35,7 @@ from app.services.llm.schemas import ExamTopicMap, ExamTopicMapV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
 from app.services.file_order import FILE_ID, FILE_ORDER
-from app.services.llm.slot import llm_slot, set_digest
+from app.services.llm.slot import files_digest, llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +210,7 @@ async def classify_questions(
     """One model call (two if a summary copies the exam): the question maps per exam file id.
     Summaries that still copy after the retry are blanked, so none is ever stored."""
     llm = LLMFactory.get_provider()
-    with llm_slot("exam_relevance", topics=_topics_id(topics), files=set_digest(f.get("file_id") or f["filename"] for f in files), attempt=1):
+    with llm_slot("exam_relevance", topics=_topics_id(topics), files=files_digest((f["filename"], f.get("file_id")) for f in files), attempt=1):
         result = await llm.generate_structured(_messages(topics, files), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style")
     maps = build_maps(result, topics, files)
     copied = _copied(maps, files)
@@ -218,7 +218,7 @@ async def classify_questions(
         logger.info("Exam topic map: %d summary(ies) copy the exam, asking again", len(copied))
         labels = [maps[file_id][position]["label"] or f"#{position + 1}" for file_id, position in copied]
         try:
-            with llm_slot("exam_relevance", topics=_topics_id(topics), files=set_digest(f.get("file_id") or f["filename"] for f in files), attempt=2):
+            with llm_slot("exam_relevance", topics=_topics_id(topics), files=files_digest((f["filename"], f.get("file_id")) for f in files), attempt=2):
                 retry = await llm.generate_structured(
                     _messages(topics, files, rejected=labels), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style"
                 )
