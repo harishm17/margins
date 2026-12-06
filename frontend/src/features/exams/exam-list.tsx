@@ -25,7 +25,7 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
           <li key={exam.id} className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border py-4">
             <div className="min-w-0 flex-1 basis-64">
               <h2 className="text-subheading text-fg">
-                <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
+                <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
                   {name}
                 </Link>
               </h2>

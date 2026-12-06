@@ -109,7 +109,7 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
       <span className="min-w-0 flex-1 break-words text-body text-fg">
         {/* The whole row opens the topic. The one recommended first step, for the weakest topic, is the button under the score. */}
         {href ? (
-          <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
+          <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
             {topic.topicName}
           </Link>
         ) : (

@@ -1,3 +1,4 @@
+import { touchStandaloneLink } from '@/components/ui/styles'
 import Link from 'next/link'
 import { ArrowRight, ChatCircleText, Exam, Question } from '@phosphor-icons/react/dist/ssr'
 import { InlineAlert } from '@/components/ui/inline-alert'
@@ -95,7 +96,7 @@ function UpNext({ courseId, next }: { courseId: string; next: TodayData['next'] 
         ) : null}
         {next.kind === 'reviews_due' && next.dueCount > 1 ? (
           <p className="mt-3 text-small text-fg-2">
-            <Link href={reviewHref} className="rounded-chip text-fg underline underline-offset-[3px]">
+            <Link href={reviewHref} className={cn('rounded-chip text-fg underline underline-offset-[3px]', touchStandaloneLink)}>
               See all {next.dueCount} due reviews
             </Link>
           </p>

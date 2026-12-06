@@ -1,4 +1,4 @@
-import { phoneInlineHit, phoneStandaloneLink } from '@/components/ui/styles'
+import { touchInlineHit, touchStandaloneLink } from '@/components/ui/styles'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowUpRight } from '@phosphor-icons/react/dist/ssr'
@@ -93,7 +93,7 @@ const jsonLd = {
 
 const container = 'mx-auto w-full max-w-[1280px] px-4 md:px-8'
 const h2 = 'text-[30px] font-semibold leading-9 tracking-[-0.02em] text-fg md:text-display'
-const link = `${phoneStandaloneLink} inline-flex items-center gap-1 rounded-chip text-small font-medium text-accent hover:underline`
+const link = `${touchStandaloneLink} inline-flex items-center gap-1 rounded-chip text-small font-medium text-accent hover:underline`
 
 function Hero() {
   return (
@@ -264,7 +264,7 @@ function ClosingCta() {
       </h2>
       <p className="mx-auto mt-4 max-w-[44ch] text-reading text-fg-2">
         Free to use, with a{' '}
-        <SectionLink section="faq" className={`${phoneInlineHit} rounded-chip underline underline-offset-2 hover:text-fg`}>
+        <SectionLink section="faq" className={`${touchInlineHit} rounded-chip underline underline-offset-2 hover:text-fg`}>
           daily AI allowance
         </SectionLink>
         . Add your files and see what to do today.

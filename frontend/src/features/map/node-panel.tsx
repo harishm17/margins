@@ -1,5 +1,7 @@
 'use client'
 
+import { cn } from '@/lib/utils'
+import { touchStandaloneLink } from '@/components/ui/styles'
 import { formatPages } from '@/lib/topics/sources'
 import { NEEDS_REREADING_TEXT } from '@/lib/learning/needs-rereading'
 import * as React from 'react'
@@ -119,7 +121,7 @@ export function NodePanel({
           </h2>
           <p className="mt-0.5 text-small text-fg-3">
             In{' '}
-            <Link href={base} className="rounded-chip underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+            <Link href={base} className={cn('rounded-chip underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
               {panel.topicName}
             </Link>
           </p>
@@ -195,7 +197,7 @@ export function NodePanel({
 
       {panel.needsInstruction && panel.explainer ? (
         <p className="mt-2">
-          <Link href={panel.explainer.href} className="rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+          <Link href={panel.explainer.href} className={cn('rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
             {panel.explainer.ready ? 'Or read the explanation' : 'Or open the explanation'}
           </Link>
         </p>
@@ -271,7 +273,7 @@ export function NodePanel({
         </details>
       ) : null}
       <p className="mt-5">
-        <Link href={closeHref} scroll={false} className="rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg">
+        <Link href={closeHref} scroll={false} className={cn('rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg', touchStandaloneLink)}>
           Close the details
         </Link>
       </p>

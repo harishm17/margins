@@ -198,7 +198,7 @@ export function TopicHeader({
           {/* A standalone link: 44px high on a phone, pulled back by the margin so the header does not grow by that much. */}
           <Link
             href={`/courses/${courseId}/topics`}
-            className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center"
+            className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
           >
             {unitLabel(structure.unit)}
           </Link>

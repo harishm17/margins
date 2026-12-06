@@ -285,7 +285,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
                       event.preventDefault()
                       jumpTo(passageDomId(item.chunkId as string))
                     }}
-                    className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center"
+                    className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
                   >
                     <MathText>{item.question}</MathText>
                     <span className="sr-only"> (go to the passage)</span>

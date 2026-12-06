@@ -1,4 +1,4 @@
-import { phoneInlineHit } from '@/components/ui/styles'
+import { touchInlineHit } from '@/components/ui/styles'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { CONTACT_EMAIL } from '@/config/site'
@@ -34,7 +34,7 @@ export default function TermsPage() {
         <p>
           Study material created by Margins can contain mistakes. Check important facts against your course
           materials and your instructors.{' '}
-          <Link href="/evaluation" className={`${phoneInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`}>
+          <Link href="/evaluation" className={`${touchInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`}>
             See how we check quality
           </Link>
           .
@@ -55,7 +55,7 @@ export default function TermsPage() {
       <LegalSection id="changes" heading="Changes and questions">
         <p>
           These terms may be updated; the date at the top shows the latest version. Questions:{' '}
-          <a className={`${phoneInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`} href={`mailto:${CONTACT_EMAIL}`}>
+          <a className={`${touchInlineHit} text-accent underline underline-offset-4 hover:text-accent-hover`} href={`mailto:${CONTACT_EMAIL}`}>
             {CONTACT_EMAIL}
           </a>
           .

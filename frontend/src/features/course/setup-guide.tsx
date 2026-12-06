@@ -89,7 +89,7 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
   const { step, materials } = setup
   const filesProcessing = materials.processingCount > 0
   // On a phone a link in a finished step is a 44px row, not a line of text.
-  const link = 'rounded-chip text-accent hover:underline max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center'
+  const link = 'rounded-chip text-accent hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
   // Topics are found and every file is read: the upload stage has done its job, so it folds to a line with "Add more files".
   const filesDone = step === 2 && setup.topics.total > 0 && !filesProcessing
 

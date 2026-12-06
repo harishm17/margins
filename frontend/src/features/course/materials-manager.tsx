@@ -1153,7 +1153,7 @@ export function MaterialsManager({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{notice.text}</span>
             {notice.reviewTopics ? (
-              <Link href={`/courses/${courseId}/topics?edit=1`} className="rounded-chip font-medium text-accent underline-offset-[3px] hover:underline max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
+              <Link href={`/courses/${courseId}/topics?edit=1`} className="rounded-chip font-medium text-accent underline-offset-[3px] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
                 Review topics
               </Link>
             ) : null}

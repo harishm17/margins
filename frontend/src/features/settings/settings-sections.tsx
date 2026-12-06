@@ -112,7 +112,7 @@ export function AiAllowance({ timeZone }: { timeZone: string }) {
         <p className="mt-2 max-w-[56ch]" data-testid="allowance-explainer">
           Different actions use different amounts, so the percentage is a share of the day&apos;s allowance, not a count of questions left. When it
           runs out, new notes, quizzes and answers wait until it resets; what is already written stays readable.{' '}
-          <Link href="/#faq" target="_blank" rel="noopener noreferrer" className="rounded-chip text-accent underline underline-offset-2 hover:text-accent-hover max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
+          <Link href="/#faq" target="_blank" rel="noopener noreferrer" className="rounded-chip text-accent underline underline-offset-2 hover:text-accent-hover pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
             What happens at the limit
           </Link>
         </p>

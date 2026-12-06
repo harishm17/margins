@@ -6,7 +6,7 @@ import { MathText } from '@/components/ui/math-text'
 import type { TopicStructure } from '@/server/queries/topic'
 
 const linkClass =
-  'rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] transition-colors duration-120 hover:text-fg hover:decoration-fg-3 max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center'
+  'rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] transition-colors duration-120 hover:text-fg hover:decoration-fg-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
 
 /** "Week 3: Sorting", "Sorting" or "Week 3" for the unit a topic belongs to. */
 export function unitLabel(unit: { title: string; weekLabel: string | null }): string {
