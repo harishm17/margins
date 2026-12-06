@@ -290,6 +290,8 @@ async def map_legacy_items(topic_id: str) -> int:
         return 0
     vectors = dict(zip(strings, await generate_embeddings(strings)))
 
+    position = {concept_id: place for place, (concept_id, _) in enumerate(concepts)}
+
     def concept_ids_for(item: dict, field: str) -> List[str]:
         best: Dict[str, float] = {}
         for text in item.get(field) or []:
@@ -300,7 +302,8 @@ async def map_legacy_items(topic_id: str) -> int:
                 score = _cosine(vector, concept_vector)
                 if score >= LEGACY_MATCH_THRESHOLD and score > best.get(concept_id, 0.0):
                     best[concept_id] = score
-        return [concept_id for concept_id, _ in sorted(best.items(), key=lambda pair: -pair[1])]
+        # Equal scores keep the concepts' own order (order_index), not the order the strings happened to be read in.
+        return [concept_id for concept_id, _ in sorted(best.items(), key=lambda pair: (-pair[1], position[pair[0]]))]
 
     tagged = 0
     for table, column, group in (

@@ -20,7 +20,9 @@ from app.services.content_generator.context import (
     attach_sources,
     content_messages,
     do_not_reuse_block,
+    block_identity,
     existing_content_digest,
+    map_identity,
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
@@ -36,10 +38,11 @@ from app.services.content_generator.quiz import (
 )
 from app.services.content_generator.refill import refill_figures, refill_wanted
 from app.services.content_generator.support_check import check_support
-from app.services.llm.base import LLMOutputError
+from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ReviewItemSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +153,13 @@ def _format_requests(wanted: List[Dict[str, Any]], known: Dict[str, Dict[str, An
     return "\n<requests>\n" + "\n".join(blocks) + "\n</requests>\n"
 
 
+def _asked_identity(request: Dict[str, Any], known: Dict[str, Dict[str, Any]], partners: Dict[str, List[Dict[str, Any]]]) -> str:
+    """One request as a slot states it: the concept, mode and difficulty, and the twins a discrimination request names
+    (by name and summary; ids differ from run to run)."""
+    twins = partners.get(request["concept_id"], [])[:2] if request["mode"] == "discrimination" else []
+    return "|".join([known[request["concept_id"]]["name"], request["mode"], request["difficulty"], *(f'{t["name"]}: {t["summary"]}' for t in twins)])
+
+
 def _normalised_text(item: Dict[str, Any]) -> str:
     return " ".join(str(item.get("question_text") or "").lower().split())
 
@@ -224,6 +234,31 @@ async def _bank_texts(topic_id: str) -> set:
     return texts
 
 
+def review_messages(
+    topic_name: str,
+    topic_description: str,
+    chunks: List[Dict[str, Any]],
+    batch: List[Dict[str, Any]],
+    known: Dict[str, Dict[str, Any]],
+    partners: Dict[str, List[Dict[str, Any]]],
+    concepts: Sequence[Dict[str, Any]],
+    neighbours: Sequence[Dict[str, Any]],
+    seen_text: str = "",
+    cache_excerpts: bool = False,
+    course_map: str = "",
+) -> List[LLMMessage]:
+    """The request that asks for the review items of one batch of requests (one function, so the contract test builds
+    the same one)."""
+    instructions = REVIEW_INSTRUCTIONS.format(
+        topic=name_in_instructions(topic_name),
+        count=ITEMS_PER_CONCEPT,
+        requests=_format_requests(batch, known, partners),
+        concepts=format_concept_block(concepts, neighbours),
+        format_rules=REVIEW_CHOICE_RULES,
+    )
+    return content_messages(topic_name, topic_description, chunks, instructions + seen_text, cache_excerpts=cache_excerpts, course_map=course_map)
+
+
 async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Write 1 to 2 items for each requested concept and append them to the topic's review bank.
 
@@ -260,22 +295,22 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
         several = len(requests) > BATCH_SIZE
         for start in range(0, len(requests), BATCH_SIZE):
             batch = requests[start:start + BATCH_SIZE]
-            instructions = REVIEW_INSTRUCTIONS.format(
-                topic=name_in_instructions(context.topic["name"]),
-                count=ITEMS_PER_CONCEPT,
-                requests=_format_requests(batch, known, partners),
-                concepts=format_concept_block(concepts, neighbours),
-                format_rules=REVIEW_CHOICE_RULES,
-            )
-            result = await LLMFactory.get_provider().generate_structured(
-                content_messages(
-                    context.topic["name"], context.topic.get("description") or "", chunks, instructions + seen_text,
-                    cache_excerpts=cache_excerpts or several, course_map=context.course_map,
-                ),
-                ReviewItemSetV2,
-                max_tokens=output_cap("review_items"),
-                purpose="review_items",
-            )
+            with llm_slot(
+                "review_items", topic=context.topic["name"], about=digest(context.topic.get("description") or ""),
+                files=source_digest(chunks), batch=start // BATCH_SIZE,
+                asked=digest(*(_asked_identity(r, known, partners) for r in batch)),
+                map=map_identity(context.course_map), seen=block_identity(seen_text),
+                concepts=block_identity(format_concept_block(concepts, neighbours)),
+            ):
+                result = await LLMFactory.get_provider().generate_structured(
+                    review_messages(
+                        context.topic["name"], context.topic.get("description") or "", chunks, batch, known, partners,
+                        concepts, neighbours, seen_text, cache_excerpts or several, context.course_map,
+                    ),
+                    ReviewItemSetV2,
+                    max_tokens=output_cap("review_items"),
+                    purpose="review_items",
+                )
             asked = len(batch) * ITEMS_PER_CONCEPT + SPARE_ITEMS
             items = _asked_for(result.usable(), batch, partners)[:asked]
             kept, lost = await check_support(items, chunks)

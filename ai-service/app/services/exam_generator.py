@@ -15,12 +15,14 @@ from app.services.content_generator.context import (
     attach_sources,
     content_messages,
     do_not_repeat_block,
+    block_identity,
     do_not_reuse_block,
     existing_content_digest,
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
     format_concept_block,
+    map_identity,
     name_in_instructions,
     resolve_concept_ids,
 )
@@ -28,10 +30,11 @@ from app.services.content_generator.quiz import APPLICATION_RULES, DIFFICULTY_GU
 from app.services.content_generator.refill import refill_figures, refill_wanted
 from app.services.content_generator.support_check import check_support
 from app.services.exam_style import project_style_profile, style_guidance
-from app.services.llm.base import LLMError, LLMOutputError
+from app.services.llm.base import LLMError, LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2, content_rng
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -204,12 +207,46 @@ class ExamGenerator:
             SELECT id, name, description, keywords
             FROM topics
             WHERE project_id = $1 AND id = ANY($2::text[])
-            ORDER BY order_index
+            ORDER BY order_index, created_at, id
             """,
             project_id,
             topic_ids,
         )
         return [dict(topic) for topic in topics]
+
+    @staticmethod
+    def exam_questions_messages(
+        topic: Dict,
+        chunks: List[Dict],
+        asked: Dict[str, int],
+        difficulty: str,
+        style: str,
+        concepts: List[Dict],
+        neighbours: List[Dict],
+        existing: str,
+        avoid: str,
+        course_map: str,
+    ) -> List[LLMMessage]:
+        """The request for the exam questions of one topic: `asked` is how many of each type (one function, so the
+        contract test builds the same one)."""
+        guidance = DIFFICULTY_GUIDANCE.get(difficulty, DIFFICULTY_GUIDANCE['medium'])
+        style_block = f"{style}\n" if style else ""
+        # The reason is given without the pipeline's words ("spares", "a check"), which the model cannot act on.
+        stand_alone = (
+            "Each question must stand on its own and refer to no other question, because not every question written here "
+            "ends up in the exam."
+        )
+        requested = sum(asked.values())
+        mix = ", ".join(f"{n} {q_type}" for q_type, n in asked.items())
+        instructions = f"""Write {requested} exam questions on "{name_in_instructions(topic['name'])}" from the excerpts above, for a timed practice exam.
+
+Use exactly this mix: {mix}. {stand_alone}
+Difficulty: {difficulty}. {guidance}
+
+{APPLICATION_RULES}
+{existing}{avoid}{format_concept_block(concepts, neighbours)}
+{style_block}{QUESTION_FORMAT_RULES}"""
+        return content_messages(topic['name'], topic.get('description') or '', chunks, instructions, course_map=course_map)
 
     async def _generate_topic_questions(
         self,
@@ -229,36 +266,24 @@ class ExamGenerator:
 
         concepts = await fetch_concepts(topic["id"])
         neighbours = await fetch_confusable_neighbours(topic["id"])
-        guidance = DIFFICULTY_GUIDANCE.get(difficulty, DIFFICULTY_GUIDANCE['medium'])
-        style_block = f"{style}\n" if style else ""
         existing = do_not_reuse_block(await existing_content_digest(topic["id"]))
-        # The reason is given without the pipeline's words ("spares", "a check"), which the model cannot act on.
-        stand_alone = (
-            "Each question must stand on its own and refer to no other question, because not every question written here "
-            "ends up in the exam."
-        )
 
         async def ask(asked: Dict[str, int], avoid: str = "") -> tuple[List[Dict], int]:
             """One model call for `asked` questions (the quota plus spares), the support check over them, and the
             questions it keeps."""
-            requested = sum(asked.values())
             mix = ", ".join(f"{n} {q_type}" for q_type, n in asked.items())
-            instructions = f"""Write {requested} exam questions on "{name_in_instructions(topic['name'])}" from the excerpts above, for a timed practice exam.
-
-Use exactly this mix: {mix}. {stand_alone}
-Difficulty: {difficulty}. {guidance}
-
-{APPLICATION_RULES}
-{existing}{avoid}{format_concept_block(concepts, neighbours)}
-{style_block}{QUESTION_FORMAT_RULES}"""
-
-            result = await self.llm.generate_structured(
-                content_messages(topic['name'], topic.get('description') or '', chunks, instructions,
-                                 course_map=context.course_map),
-                QuestionSetV2,
-                max_tokens=output_cap("exam_questions"),
-                purpose="exam_questions",
-            )
+            with llm_slot(
+                "exam_questions", topic=topic["name"], about=digest(topic.get("description") or ""), files=source_digest(chunks),
+                mix=mix, difficulty=difficulty, style=digest(style or ""), seen=block_identity(existing),
+                concepts=block_identity(format_concept_block(concepts, neighbours)), map=map_identity(context.course_map),
+                attempt=2 if avoid else 1,
+            ):
+                result = await self.llm.generate_structured(
+                    self.exam_questions_messages(topic, chunks, asked, difficulty, style, concepts, neighbours, existing, avoid, context.course_map),
+                    QuestionSetV2,
+                    max_tokens=output_cap("exam_questions"),
+                    purpose="exam_questions",
+                )
 
             # Keep up to the quota plus its spares, check them, then the caller trims each type back to the quota,
             # so a topic with a small quota is not emptied by one dropped question.

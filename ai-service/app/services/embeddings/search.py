@@ -19,7 +19,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.db.connection import execute_in_transaction, execute_query
 from app.services.embeddings.generator import generate_query_embedding
-from app.services.file_order import FILE_ORDER, row_file_place
+from app.services.file_order import FILE_ID, FILE_ORDER, row_file_place
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ def _material_filter(first_param: int, exclude_roles: Sequence[str], exclude_mat
     return "\n          ".join(clauses), args
 
 
-_CHUNK_COLUMNS = """
+_CHUNK_COLUMNS = f"""
     mc.id,
     mc.chunk_text,
     mc.section_hierarchy,
@@ -86,7 +86,8 @@ _CHUNK_COLUMNS = """
     m.filename,
     m.category,
     m.uploaded_at AS material_uploaded_at,
-    m.upload_position AS material_upload_position
+    m.upload_position AS material_upload_position,
+    {FILE_ID} AS file_id
 """
 
 

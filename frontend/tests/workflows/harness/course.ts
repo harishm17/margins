@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { expect, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test'
+import { NotExercised } from './checks'
 
 /**
  * A student and their course, built the way a student builds one: sign up, create the course, upload files,
@@ -220,7 +221,7 @@ export async function openChoiceStep(page: Page, topicUrl: string): Promise<Loca
  * like openChoiceStep). Looks at each problem's open
  * step first, which changes nothing. Then, problem by problem, moves past steps: "Next step" after one that is done, or
  * "I don't know" and "Show answer" on one that is waiting. None of these calls the model. It never finishes a problem
- * (finishing one with nothing solved asks the tutor for help), and fails, saying why, when no step is left with options.
+ * (finishing one with nothing solved asks the tutor for help), and throws NotExercised, saying why, when no step is left with options (the model chose the kinds of step).
  */
 export async function nextChoiceStep(page: Page, topicUrl: string): Promise<Locator> {
   const main = page.locator('main')
@@ -258,7 +259,8 @@ export async function nextChoiceStep(page: Page, topicUrl: string): Promise<Loca
     }
     if (await step.isVisible()) return open
   }
-  throw new Error(`The practice set on ${topicUrl} has no step with answer options left in any of its ${count} problems`)
+  // Which kinds of step a practice set has is the model's choice, so a set with none is a check that could not look.
+  throw new NotExercised(`The practice set on ${topicUrl} has no step with answer options left in any of its ${count} problems`)
 }
 
 /**

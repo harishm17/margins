@@ -15,6 +15,7 @@ from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import LeakVerdict
+from app.services.llm.slot import digest, llm_slot
 
 # Numbers with thousands separators, decimals, a fraction (a/b) or a percent sign.
 _NUMBER = re.compile(r"(?<![\w.])([-−]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*/\s*(\d+)(\.\d+)?)?(\s*%)?")
@@ -288,15 +289,36 @@ async def judge_leak(
     own_answer: str = "",
     no_key: bool = False,
     passages: str = "",
+    sources: str = "",
     transfer_question: bool = False,
 ) -> LeakVerdict:
     """Ask the router model whether `reply` gives away `answer` in a form a string check misses.
 
     `own_answer` is the value the student has already given correctly; the judge is told that
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
-    brought): the judge works from the problem and the `passages` of their files. With
+    brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
+    the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
+    identity). With
     `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
     confirm move), and a new case with new numbers is not read as a worked example."""
+    messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
+    with llm_slot(
+        "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
+        own=digest(own_answer), no_key=no_key, files=sources, transfer=transfer_question,
+    ):
+        return await LLMFactory.get_provider().generate_structured(
+            messages,
+            LeakVerdict,
+            max_tokens=output_cap("leak_judge"),
+            purpose="router",
+        )
+
+
+def judge_messages(
+    reply: str, answer: str, problem: str, question: str, own_answer: str, no_key: bool, passages: str, transfer_question: bool
+) -> List[LLMMessage]:
+    """The request that asks the judge whether `reply` gives the answer away (one function, so the contract test builds
+    the same one)."""
     own_note = OWN_ANSWER_NOTE_NO_KEY if no_key else OWN_ANSWER_NOTE
     # The one untrusted-text rule (llm/untrusted.py) rather than an `&lt;` escape, which turned `x<3` in an answer into
     # text the judge could not match.
@@ -317,12 +339,7 @@ async def judge_leak(
         + block("tutor_reply", reply)
         + f"{JUDGE_INSTRUCTIONS_NO_KEY if no_key else JUDGE_INSTRUCTIONS}"
     )
-    return await LLMFactory.get_provider().generate_structured(
-        [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)],
-        LeakVerdict,
-        max_tokens=output_cap("leak_judge"),
-        purpose="router",
-    )
+    return [LLMMessage(role="system", content=JUDGE_SYSTEM_PROMPT), LLMMessage(role="user", content=user)]
 
 
 def reuses_problem_numbers(reply: str, problem: str, extra_text: str = "") -> List[float]:

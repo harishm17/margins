@@ -87,12 +87,22 @@ def test_every_llm_call_site_passes_a_purpose_that_maps_to_a_setting():
     assert set(PURPOSES) <= called
 
 
+def _sets_purpose(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """A request builder (`answer_request`, `turn_request`) whose returned arguments include a purpose."""
+    return any(isinstance(node, ast.keyword) and node.arg == "purpose" for node in ast.walk(function))
+
+
 def test_no_llm_call_leaves_out_its_purpose():
     methods = {"generate_text", "generate_structured", "stream_cited_answer", "stream_turn"}
     for path in APP_DIR.rglob("*.py"):
         if path.parts[-3:-1] == ("services", "llm") or path.name == "billing.py":
             continue  # the providers define these methods; billing.py forwards its caller's own arguments
-        for node in ast.walk(ast.parse(path.read_text())):
+        tree = ast.parse(path.read_text())
+        builders = {node.name for node in tree.body
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _sets_purpose(node)}
+        for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in methods:
-                assert any(kw.arg == "purpose" for kw in node.keywords), f"{path.name}:{node.lineno} has no purpose"
+                built = any(kw.arg is None and isinstance(kw.value, ast.Call) and isinstance(kw.value.func, ast.Name)
+                            and kw.value.func.id in builders for kw in node.keywords)
+                assert built or any(kw.arg == "purpose" for kw in node.keywords), f"{path.name}:{node.lineno} has no purpose"
 

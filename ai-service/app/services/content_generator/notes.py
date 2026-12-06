@@ -4,7 +4,7 @@ Writes a lesson for one topic from the excerpts of its primary sources.
 """
 
 import re
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 from datetime import UTC, datetime
 
 from app.services.content_generator.context import (
@@ -12,9 +12,11 @@ from app.services.content_generator.context import (
     content_messages,
     fetch_topic_context,
     focus_line,
+    map_identity,
 )
-from app.services.llm.base import LLMOutputError
+from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 
 _DETAIL_LEVELS = {
@@ -179,8 +181,18 @@ class NotesGenerator:
             'generated_at': datetime.now(UTC).isoformat()
         }
 
-    async def _generate_with_llm(
-        self,
+    async def _generate_with_llm(self, **request: Any) -> str:
+        with llm_slot(
+            "section_notes", topic=request["topic_name"], about=digest(request["topic_description"]),
+            files=source_digest(request["chunks"]), detail=request["detail_level"], examples=bool(request["include_examples"]),
+            focus=digest(request.get("focus") or ""), objectives=bool(request.get("has_objectives")),
+            map=map_identity(request.get("course_map") or ""),
+        ):
+            response = await self.llm.generate_text(self.notes_messages(**request), max_tokens=12000, purpose="section_notes")
+        return response.content
+
+    @staticmethod
+    def notes_messages(
         topic_name: str,
         topic_description: str,
         chunks: List[Dict],
@@ -190,8 +202,8 @@ class NotesGenerator:
         cache_excerpts: bool = False,
         course_map: str = "",
         has_objectives: bool = False,
-    ) -> str:
-        """Generate notes markdown."""
+    ) -> List[LLMMessage]:
+        """The request that asks for the lesson notes (one function, so the contract test builds the same one)."""
         detail_instruction = _DETAIL_LEVELS.get(detail_level, _DETAIL_LEVELS['comprehensive'])
         learn_line = (
             "(the topic's objectives from the course map, as bullets that start with \"You can\")"
@@ -229,12 +241,7 @@ Use exactly this structure:
 
 Return only the markdown."""
 
-        response = await self.llm.generate_text(
-            content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map, v2=False),
-            max_tokens=12000,
-            purpose="section_notes",
-        )
-        return response.content
+        return content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map, v2=False)
 
     def _postprocess_notes_markdown(self, content: str) -> str:
         """Tidy model markdown for the notes viewer. Fenced code blocks are left untouched."""

@@ -144,7 +144,7 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
             validation_notes = $2,
             role = $3,
             validated_at = {UTC_NOW},
-            metadata = COALESCE(metadata, '{{}}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('pageCount', $5::int, 'imagePages', $6::int))
+            metadata = COALESCE(metadata, '{{}}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('pageCount', $5::int, 'imagePages', $6::int, 'sha256', $7::text))
         WHERE id = $4
         """,
         validation_result.status,
@@ -154,6 +154,7 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
         # How long the file takes to read depends mostly on these (the web app's upload estimate).
         validation_result.page_count,
         validation_result.image_pages,
+        validation_result.file_sha256,
     )
 
     # The chunking job is created before this one is marked completed, so a client that sees

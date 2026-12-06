@@ -16,10 +16,11 @@ from app.db.connection import execute_query
 from app.services.concepts.extractor import EXTRACTION_SYSTEM_PROMPT, format_excerpts
 from app.services.concepts.store import store_requoted_claims
 from app.services.concepts.validate import validate_claims
-from app.services.content_generator.context import NoSourceMaterialError, fetch_topic_context
+from app.services.content_generator.context import NoSourceMaterialError, fetch_topic_context, map_identity
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ConceptRequote, ExtractedClaim
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,16 @@ async def estimate_prompt_tokens(topic_id: str) -> int:
     return len(text) // 4
 
 
+def requote_messages(topic: Dict[str, Any], chunks: List[Dict[str, Any]], course_map: str, concepts: List[Dict[str, Any]]) -> List[LLMMessage]:
+    """The request that asks for quotes for concepts that have none (one function, so the contract test builds the same
+    one)."""
+    return [
+        LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
+        LLMMessage(role="user", content=format_excerpts(topic, chunks, course_map, v2=False)),
+        LLMMessage(role="user", content=format_concepts(concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
+    ]
+
+
 async def propose_quotes(topic_id: str) -> RequotePlan:
     """Ask the model for quotes for the topic's claimless concepts and validate them. Makes at most one model call, and
     none when there is nothing to do or no source to quote. Raises LLM errors as the extraction does."""
@@ -122,16 +133,17 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
         plan.skipped = "no source material"
         return plan
 
-    raw = await LLMFactory.get_provider().generate_structured(
-        [
-            LLMMessage(role="system", content=EXTRACTION_SYSTEM_PROMPT),
-            LLMMessage(role="user", content=format_excerpts(context.topic, chunks, context.course_map, v2=False)),
-            LLMMessage(role="user", content=format_concepts(plan.concepts) + "\n\n" + REQUOTE_INSTRUCTIONS),
-        ],
-        ConceptRequote,
-        max_tokens=16000,
-        purpose="requote_concepts",
-    )
+    with llm_slot(
+        "requote_concepts", topic=context.topic["name"], about=digest(context.topic.get("description") or ""),
+        files=source_digest(chunks), map=map_identity(context.course_map),
+        concepts=digest(*(f'{concept["name"]}: {concept["summary"]}' for concept in plan.concepts)),
+    ):
+        raw = await LLMFactory.get_provider().generate_structured(
+            requote_messages(context.topic, chunks, context.course_map, plan.concepts),
+            ConceptRequote,
+            max_tokens=16000,
+            purpose="requote_concepts",
+        )
     plan.claims, plan.dropped_claims = validate_claims(
         raw.claims,
         {concept["id"] for concept in plan.concepts},

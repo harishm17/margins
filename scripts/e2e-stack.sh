@@ -30,9 +30,12 @@
 # The model behind the AI service, E2E_LLM_PROVIDER:
 #   mock (the default)  canned answers, no API key, no cost: CI and the Playwright specs
 #   replay              recorded answers from E2E_CASSETTE_DIR (the workflow suite, frontend/tests/workflows);
+#                       E2E_WRITE_SLOTS=<folder> also writes each recording served, with the call's slot, into that folder
+#                       (seeding a logical-key folder from an old one, no model calls; replay_provider.py)
 #                       E2E_REPLAY_MISS=record calls the real model for a request with no recording and stores it
 #                       (it needs ANTHROPIC_API_KEY, from the shell or ai-service/.env, and costs money)
 #   anthropic           the real model on every call (costs money)
+# With mock, replay or record the service runs with LLM_STRICT_SLOTS=1: a model call that states no slot (llm/slot.py) fails.
 # With mock or replay, a provider error code written to $RUN/llm-fault fails every model call with that error until the
 # file is emptied: a staged outage (ai-service/app/services/llm/staged_fault.py; the e2e specs and WF11). start empties it.
 set -euo pipefail
@@ -47,12 +50,12 @@ PROVIDER="${E2E_LLM_PROVIDER:-mock}"
 # The AI service's model settings, as `env` arguments (no spaces inside a value).
 llm_env() {
   case "$PROVIDER" in
-    mock) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=mock" ;;
+    mock) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=mock LLM_STRICT_SLOTS=1" ;;
     replay)
       : "${E2E_CASSETTE_DIR:?E2E_LLM_PROVIDER=replay needs E2E_CASSETTE_DIR, the folder of recordings}"
       case "${E2E_REPLAY_MISS:-error}" in
-        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error" ;;
-        record) echo "LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=record" ;;
+        error) echo "-u ANTHROPIC_API_KEY LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=error LLM_STRICT_SLOTS=1${E2E_WRITE_SLOTS:+ LLM_REPLAY_WRITE_SLOTS=$E2E_WRITE_SLOTS}" ;;
+        record) echo "LLM_PROVIDER=replay LLM_CASSETTE_DIR=$E2E_CASSETTE_DIR LLM_REPLAY_MISS=record LLM_STRICT_SLOTS=1" ;;
         *) echo "E2E_REPLAY_MISS must be error or record, not $E2E_REPLAY_MISS" >&2; return 2 ;;
       esac ;;
     anthropic) echo "LLM_PROVIDER=anthropic" ;;

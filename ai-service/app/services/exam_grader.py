@@ -6,15 +6,19 @@ Grades multiple-choice, true/false and numerical answers by rule, and short answ
 import asyncio
 import logging
 import math
+import uuid
 import re
 from typing import Any, Dict, List, Optional
 from datetime import UTC, datetime
 
 from app.services.ai_status import PROVIDER_DOWN_CODES, TRANSIENT_CODES
+from app.db.connection import execute_query
 from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMBusyError, LLMError, LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ShortAnswerGrade
+from app.services.llm.slot import digest, llm_slot
+from app.services.llm.slot import enabled as slots_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +105,20 @@ def parse_numeric_answer(value: Any) -> Optional[float]:
         return None
     number = float(match.group(0))
     return number if math.isfinite(number) else None
+
+
+async def _concept_names(concept_ids: List[str]) -> str:
+    """The names of the concepts the prompt lists by id, in the prompt's order: the answer may blame one of them by
+    its place in that list, and a name is the same from run to run where an id is not."""
+    if not concept_ids or not slots_enabled():  # the query is only for the slot
+        return ""
+    try:
+        rows = await execute_query("SELECT id, name FROM concepts WHERE id = ANY($1::text[])", concept_ids)
+    except Exception as exc:  # a slot never stops a grade
+        logger.warning("grade_short_answer slot: concept names not read: %s", exc)
+        return uuid.uuid4().hex  # no names, no identity: this slot matches nothing
+    names = {row["id"]: row["name"] for row in rows}
+    return digest(*(names.get(concept_id, "") for concept_id in concept_ids))
 
 
 class ExamGrader:
@@ -267,10 +285,9 @@ class ExamGrader:
         shown = f"{question.get('correct_answer')} {unit}".strip() if unit else question.get('correct_answer')
         return self._result(question, is_correct, shown)
 
-    async def _grade_short_answer(
-        self, question: Dict, student_answer: str, student_thinking: Optional[str] = None
-    ) -> Dict:
-        """Grade a short answer question with Claude."""
+    @staticmethod
+    def short_answer_messages(question: Dict, student_answer: str, student_thinking: Optional[str] = None) -> List[LLMMessage]:
+        """The request that grades one short answer (one function, so the contract test builds the same one)."""
         sample_answer = question.get('sample_answer', '')
         key_points = question.get('key_points', [])
         max_points = question.get('points', 3)
@@ -309,18 +326,32 @@ Feedback: 2-3 sentences on what was good and what was missing.
 Key point checks: one entry for each key point above, in the same order, saying whether the answer meets it, partly meets it, or misses it. The points you award should agree with these checks.
 If the answer states a specific wrong idea, give it in misconception as the idea itself; a gap or a slip is not a misconception."""
 
-        messages = [
+        return [
             LLMMessage(role="system", content=GRADER_SYSTEM_PROMPT),
             LLMMessage(role="user", content=prompt),
         ]
 
+    async def _grade_short_answer(
+        self, question: Dict, student_answer: str, student_thinking: Optional[str] = None
+    ) -> Dict:
+        """Grade a short answer question with Claude."""
+        messages = self.short_answer_messages(question, student_answer, student_thinking)
+        key_points = question.get('key_points', [])
+        max_points = question.get('points', 3)
+        concept_ids = [c for c in (question.get('concept_ids') or []) if isinstance(c, str) and c]
+
         try:
-            grade = await self.llm.generate_structured(
-                messages,
-                ShortAnswerGrade,
-                max_tokens=2000,
-                purpose="grade_short_answer",
-            )
+            with llm_slot(
+                "grade_short_answer", question=digest(question["question_text"]), sample=digest(question.get('sample_answer', '')),
+                key_points=digest(*key_points), points=max_points, concepts=await _concept_names(concept_ids),
+                said=digest(student_answer, student_thinking or ""),
+            ):
+                grade = await self.llm.generate_structured(
+                    messages,
+                    ShortAnswerGrade,
+                    max_tokens=2000,
+                    purpose="grade_short_answer",
+                )
         except DailyBudgetExceeded:
             raise  # the allowance is spent: not a bad answer
         except LLMError as e:

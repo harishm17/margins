@@ -18,6 +18,7 @@ from typing import Any, Dict, List
 from app.db.connection import execute_one, execute_query
 from app.services.content_generator.context import FORMATTING_RULES_V2
 from app.services.content_generator.support_check import check_support
+from app.services.file_order import FILE_ID
 from app.services.job_runner import PermanentJobError
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm import untrusted
@@ -25,6 +26,7 @@ from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import GapExplanationSetV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -74,11 +76,11 @@ async def _load_gaps(verdicts: List[Dict[str, Any]], topic_id: str) -> List[Dict
     no longer exists (the concepts were extracted again) is left out."""
     ids = [v["claim_id"] for v in verdicts]
     rows = await execute_query(
-        """
+        f"""
         SELECT cc.id, cc.text, cc.quote, cc.material_id, cc.page_start, cc.page_end,
                c.id AS concept_id, c.name AS concept_name,
                ch.id AS chunk_id, ch.chunk_text, ch.page_start AS chunk_page_start, ch.page_end AS chunk_page_end,
-               m.filename
+               m.filename, {FILE_ID} AS file_id
         FROM concept_claims cc
         JOIN concepts c ON c.id = cc.concept_id AND c.topic_id = $2
         JOIN materials m ON m.id = cc.material_id
@@ -111,7 +113,7 @@ def _excerpts(gaps: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], Dict[st
             text = model_text(str(gap["chunk_text"] or gap["quote"] or "").strip())[:MAX_EXCERPT_CHARS]
             start = gap["chunk_page_start"] if gap["chunk_id"] else gap["page_start"]
             end = gap["chunk_page_end"] if gap["chunk_id"] else gap["page_end"]
-            chunks.append({"chunk_text": text, "filename": gap["filename"], "page_start": start, "page_end": end})
+            chunks.append({"chunk_text": text, "filename": gap["filename"], "file_id": gap["file_id"], "page_start": start, "page_end": end})
             seen[key] = len(chunks)
         index_of[gap["id"]] = seen[key]
     return chunks, index_of
@@ -191,12 +193,13 @@ async def generate_gap_explainer(attempt_id: str, user_id: str) -> Dict[str, Any
 
     chunks, index_of = _excerpts(gaps)
     wanted = {gap["id"]: gap for gap in gaps}
-    set_ = await LLMFactory.get_provider().generate_structured(
-        _messages(attempt["topic_name"], gaps, chunks, index_of),
-        GapExplanationSetV2,
-        max_tokens=output_cap("gap_explainer"),
-        purpose="gap_explainer",
-    )
+    with llm_slot("gap_explainer", topic=attempt["topic_name"], files=source_digest(chunks), gaps=set_digest(gap["concept_name"] for gap in gaps), claims=digest(*(gap["text"] for gap in gaps)), misconceptions=digest(*(gap["misconception"] for gap in gaps))):
+        set_ = await LLMFactory.get_provider().generate_structured(
+            _messages(attempt["topic_name"], gaps, chunks, index_of),
+            GapExplanationSetV2,
+            max_tokens=output_cap("gap_explainer"),
+            purpose="gap_explainer",
+        )
 
     # One entry per gap asked for, whole: an explanation and a check with its answer.
     entries: Dict[str, Any] = {}

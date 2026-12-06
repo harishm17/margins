@@ -191,11 +191,15 @@ class FakeModel:
 
     def __init__(self, order: Optional[List[int]] = None):
         self.plan_calls: List[List[str]] = []
+        self.slots: List[Dict] = []
+        self.texts: List[str] = []
         self.order_calls = 0
         self.order = order
 
-    async def plan(self, messages):
+    async def plan(self, messages, **slot):
         text = messages[-1].content
+        self.slots.append(slot)
+        self.texts.append(text)
         ids = [line.split(" | ")[0] for line in text.splitlines() if line.startswith("S") and " | " in line]
         self.plan_calls.append(ids)
         # Every group reuses the keys t1, t2...: the planner has to keep them apart.
@@ -208,12 +212,46 @@ def fake_model(monkeypatch):
     model = FakeModel()
     monkeypatch.setattr(planner, "_plan_call", model.plan)
 
-    async def reorder(units, syllabus):
+    async def reorder(units, syllabus, syllabus_id=""):
         model.order_calls += 1
         return list(reversed(units)) if model.order == "reverse" else units
 
     monkeypatch.setattr(planner, "order_units", reorder)
     return model
+
+
+class TestPlanSlot:
+    async def test_the_same_files_arriving_in_another_order_get_the_same_plan_on_their_own_sections(self, tmp_path, monkeypatch):
+        """Review C1 (2026-12-05). The outline is numbered in upload order, so its text changes with the order files
+        arrive in, and a recorded plan's section ids are positions. Found by slot, the plan must still put each topic
+        on the sections of the same file, not on the other file's."""
+        from app.services.llm.base import LLMProvider
+        from app.services.llm.replay_provider import ReplayProvider
+
+        class PlansOneTopicPerFile(LLMProvider):
+            generate_text = stream_cited_answer = stream_turn = None  # the planner makes no other call
+
+            async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
+                lines = [line.split(" | ") for line in messages[-1].content.splitlines() if line.startswith("S") and " | " in line]
+                by_file: Dict[str, List[str]] = {}
+                for sid, filename, *_ in lines:
+                    by_file.setdefault(filename, []).append(sid)
+                topics = [topic(f"t{n}", ids, name=f"Topic of {name}") for n, (name, ids) in enumerate(by_file.items(), 1)]
+                return schema.model_validate(plan_of(topics).model_dump())
+
+        def file_of_each_topic(valid, sections):
+            filename = {s.id: s.filename for s in sections}
+            return {t.name: {filename[sid] for sid in t.section_ids} for t in valid.topics()}
+
+        first, second = outline({"a": 2, "b": 2}), outline({"b": 2, "a": 2})
+        assert [s.filename for s in first] != [s.filename for s in second]
+        monkeypatch.setattr(LLMFactory, "_instance", ReplayProvider(tmp_path, on_miss="record", inner=PlansOneTopicPerFile()))
+        recorded = await planner.plan_sections("C", first)
+        monkeypatch.setattr(LLMFactory, "_instance", ReplayProvider(tmp_path, on_miss="error"))
+        replayed = await planner.plan_sections("C", second)
+
+        assert file_of_each_topic(recorded, first) == {"Topic of a.pdf": {"a.pdf"}, "Topic of b.pdf": {"b.pdf"}}
+        assert file_of_each_topic(replayed, second) == {"Topic of a.pdf": {"a.pdf"}, "Topic of b.pdf": {"b.pdf"}}
 
 
 class TestLargeOutline:

@@ -25,7 +25,8 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, ExamStyleProfileV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.file_order import MATERIALS_FILE_ORDER
+from app.services.file_order import FILE_ID, MATERIALS_FILE_ORDER
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -143,21 +144,25 @@ def _messages(exam_text: str, filename: str, rejected: Sequence[str] = ()) -> Li
     return [LLMMessage(role="system", content=STYLE_SYSTEM), LLMMessage(role="user", content="\n\n".join(parts))]
 
 
-async def extract_style_profile(exam_text: str, filename: str, material_id: str = "") -> Dict[str, Any]:
+async def extract_style_profile(exam_text: str, filename: str, material_id: str = "", file_id: str = "") -> Dict[str, Any]:
     """The style profile of one exam, ready to store. Makes one model call, two when the first
     answer's stems copy the exam. Stems that still copy are dropped. The filename goes to the model;
     the logs name the material by its id (a filename is the student's text)."""
     llm = LLMFactory.get_provider()
-    result = await llm.generate_structured(
-        _messages(exam_text, filename), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
-    )
+    # The file by its byte hash (a name is not the file); the filename is also in the prompt, so it is a parameter too.
+    fields = {"file": file_id or digest(exam_text), "filename": digest(filename)}
+    with llm_slot("exam_style", **fields, attempt=1):
+        result = await llm.generate_structured(
+            _messages(exam_text, filename), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
+        )
     bad = copying_stems(result.example_stems, exam_text)
     if bad:
         logger.info("Style profile for material %s: %d stem(s) copy the exam, asking again", material_id, len(bad))
         try:
-            retry = await llm.generate_structured(
-                _messages(exam_text, filename, rejected=bad), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
-            )
+            with llm_slot("exam_style", **fields, attempt=2):
+                retry = await llm.generate_structured(
+                    _messages(exam_text, filename, rejected=bad), style_schema(), max_tokens=output_cap("exam_style"), purpose="exam_style"
+                )
             result = retry
         except Exception as exc:  # the first answer is still usable without its stems
             logger.warning("Style profile retry for material %s failed: %s", material_id, exc)
@@ -326,7 +331,7 @@ async def profile_exam_material(material_id: str) -> Dict[str, Any]:
     """Build and store the style profile of a past-exam file. Returns what happened:
     {"status": "profiled" | "skipped", ...}. Clears the profile of a file that is not an exam."""
     material = await execute_one(
-        "SELECT id, filename, role, validation_status FROM materials WHERE id = $1", material_id
+        f"SELECT m.id, m.filename, m.role, m.validation_status, {FILE_ID} AS file_id FROM materials m WHERE m.id = $1", material_id
     )
     if material is None:
         return {"status": "skipped", "reason": "material not found"}
@@ -337,7 +342,7 @@ async def profile_exam_material(material_id: str) -> Dict[str, Any]:
     if not text.strip():
         return {"status": "skipped", "reason": "no text"}
 
-    profile = await extract_style_profile(text, material["filename"], material_id)
+    profile = await extract_style_profile(text, material["filename"], material_id, material["file_id"])
 
     # The role may have changed while the model worked: store only for a file that is still an exam.
     stored = await execute_one(

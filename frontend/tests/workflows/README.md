@@ -17,7 +17,7 @@ The web app is the production build in `frontend/.next`. `scripts/workflows.sh` 
 
 The stack runs with the AI settings production has (`scripts/workflows.sh` sets them, from `.railway/railway.ts`); the recordings were made with them.
 
-A request with no recording fails the step that made it. With `WF_RECORD=1` such a request goes to the real model and is recorded, and the runner prints what the new recordings cost. Record after a change to a prompt, a model or the course files. The recordings hold course text, so they stay outside the repository like the files.
+A request with no recording fails the step that made it. With `WF_RECORD=1` such a request goes to the real model and is recorded, and the runner prints what the new recordings cost. The recordings hold course text, so they stay outside the repository like the files. How a call is found, and what to do when one is missing, is in "Recordings" below.
 
 ## Steps and checks
 
@@ -29,18 +29,56 @@ A check is something the plan wants true of what the student sees, such as one f
 
 ## Keeping runs the same
 
-Recordings are matched by prompt, so the course has to reach the model the same way every run:
+A recording is found by its exact request or by its slot (see "Recordings"), so the course still has to reach the model the same way every run:
 
 - One student per workflow (`wf1-student@example.com`, etc.), on a database the runner recreates.
 - Fixed names: the course is "Introduction to Algorithms" and the files keep their names.
 - A batch's uploads reach the server one at a time, in the order chosen (`arriveInOrder` in `harness/course.ts`). The page still shows one batch. Today the AI service lists files by arrival, so a batch arriving in any order changes the topic-finding prompt.
 - A step that adds files waits for the work it would race with. For example, WF1 adds the past exam once the topics are found, because an exam added just before topic finding starts may or may not be in its prompt.
-- Excerpts with equal scores come back in a random order (finding 92), so the replay provider replays a recording whose prompt has the same lines in another order. Each prompt keeps one recording: the summary after a recording run lists under `duplicates` any recordings that replay as one request (left from before that rule). Keep one of each, or replay picks between them by the run's order and everything after it changes.
+- Excerpts with equal scores come back in the course's own order (file upload order, then chunk, then id), never by random ids, so the same course reaches the model in the same order. A request that is only the same lines in another order is not a stand-in for a recording any more: it is found by its slot or it is a miss.
 - Answer options and exam questions are shuffled by their own text, so a course stores its answers in the same slots on every build. Steps still choose answers by position and read names from the page, never from the course text.
 - Ideas and questions that tie for a place in a review or a drill are taken in course order and in the order the questions were written, never by database row order or by their random ids, so a session asks the same questions every run.
 - A day passes with `daysPass` (`harness/clock.ts`): every time stored for the student moves back by whole days in one transaction, card dates included, so reviews come due as they would the next day. The exam date stays where the student put it.
 - A new topic can open on Read without its warm-up when preparation ends within a second (finding 94). `openOnWarmup` opens it again and logs a note; it goes when SW9 lands.
 - Replies come at once on replay, so the page can move on sooner than it does with the real model; for example, the setup guide folds the upload area. Helpers such as `openUploadArea` open what the next step needs instead of assuming the page waited.
+
+## Recordings
+
+A model call is found in two steps and nothing else (`ai-service/app/services/llm/replay_provider.py`, whose docstring is the full rule):
+
+1. By its exact request, with ids, emails and dates numbered.
+2. By its slot. Each call site states what the call is about (`llm_slot("topic_quiz", topic=..., files=<byte hashes of the files behind the excerpts>, count=..., difficulty=...)`; the rules for a slot are in `ai-service/app/services/llm/slot.py`). A recording with the same method, purpose, schema and slot is the answer even when the request's bytes changed, so a fixed text extraction or files arriving in another order cost nothing. The recording is checked first: every id it names, every excerpt it cites and every quote it holds must still be in the request, or it is an invalid fixture (`LLM_REPLAY_INVALID`), which fails like a miss.
+
+Anything else is a miss: a recording that merely looks similar is never used. The runner prints the misses and the invalid fixtures grouped by task.
+
+Two recordings with the same slot stop the load and name both files. Keep one, or tell the calls apart in the slot (an `attempt`).
+
+### Add a missing recording
+
+A miss names the task and the slot (`No recording for structured purpose=... slot={...}`). Record only that call, once, into the slotted folder:
+
+```sh
+WF_RECORD=1 WF_FILES_DIR=OUT_DIR WF_CASSETTE_DIR=cassettes-logical scripts/workflows.sh -g WF11
+```
+
+Run the one workflow that made the call. Only requests with no recording go to the real model, and each is stored with its slot. The runner prints what the new recordings cost: a re-record of everything costs about $4 to $5, so record one workflow, never the suite, and check the miss list first (a miss caused by a slot that lacks an input the answer depends on is a code fault to fix in the slot, not a reason to record).
+
+Recordings made before slots existed live in the old folder and have no slot. To give them one without a model call, replay the suite over the old folder with `E2E_WRITE_SLOTS=<new folder>`: each recording that served a call is written to the new folder with that call's slot, and a slot that two different recordings served is listed in `_conflicts.jsonl` there. Fix each conflict in the slot (what differs between the two requests is an input the slot lacks), then seed again.
+
+### Read a contract-test failure
+
+`ai-service/tests/test_prompt_contract.py` builds every prompt's request from a frozen input, with the same function the generator calls, and pins its hash. A failure, `the <name> prompt changed: its recordings no longer match`, means the text of that request moved: a prompt, an instruction block, or the order or wording of a field. It is a cost check, not a wording check: a changed request misses its exact recording, and is served by slot only while the old answer still fits it.
+
+- Meant change: update the hash for that name in `EXPECTED` (the failure shows both hashes). Then check that the call has a slot recording that still fits (one replay of the workflow that uses it; a recording that no longer fits is reported as an invalid fixture). If the new prompt asks for something the old answer cannot give, re-record just that call as above.
+- Unmeant change: the diff of the prompt builder is the cause; undo it.
+
+The last test of that file reads every `llm_slot("task", ...)` in the service and fails when a task has no pinned request, so a new prompt cannot be added without one: add it to `MESSAGES` (or `FIELDS`), to `COVERS`, and its hash to `EXPECTED`.
+
+### Not exercised
+
+A check ends in `pass`, `fail`, `expected-fail` or `not-exercised`. Not exercised means the check could not look because the model's answer did not give it the thing to look at (for example a practice set the model wrote with no step that has answer options): the harness throws `NotExercised` (`harness/checks.ts`) or the workflow calls `checks.skipped(id, what, why)`. It is neither a pass nor a fail, and the report prints it as `NOEX`, with a count.
+
+`not-exercised.ts` is the allow-list: each check id that may end that way, with the reason it can depend on the model. A not-exercised check that is not on the list fails the run, so a check that quietly stops looking is seen. Add a line only for a check that truly depends on model output. A thing the app itself should always produce, and cannot be found, stays a failure.
 
 ## Workflows
 

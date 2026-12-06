@@ -29,6 +29,8 @@ PUBLIC_MESSAGES: dict[str, str] = {
     "LLM_BUSY": "Margins is busy right now. Try again in a moment.",
     "LLM_BAD_OUTPUT": "The AI returned an answer the app could not use.",
     "LLM_REPLAY_MISS": "No recorded answer exists for this request.",
+    "LLM_REPLAY_INVALID": "The recorded answer for this request is out of date.",
+    "LLM_REPLAY_STOPPED": "The recorded answer for this request stops before it finishes.",
     "LLM_DAILY_BUDGET": "You've used today's AI allowance.",
     # The voice prompt flag differs between the web app and this service (a deploy in progress, prompt audit R9).
     "PROMPTS_MISMATCH": "Voice is being updated. Try again in a few minutes.",

@@ -109,22 +109,35 @@ export async function sidewaysOverflow(page: Page): Promise<number> {
 
 /**
  * V6: whether an element shows whole: inside the screen and inside every box between it and the page that clips it,
- * as it is now, with no scrolling.
+ * with no scrolling. Read once the layout has settled (two frames in a row agree, up to about a second): the voice log
+ * sizes itself to its latest turn from a ResizeObserver, a frame after the turn changes size, and one reading in that
+ * frame saw the turn a few px short.
  */
 export async function shownWhole(page: Page, selector: string): Promise<{ whole: boolean; hidden: number }> {
-  return page.locator(selector).last().evaluate((el) => {
-    const rect = el.getBoundingClientRect()
-    let top = Math.max(0, rect.top)
-    let bottom = Math.min(innerHeight, rect.bottom)
-    for (let box = el.parentElement; box; box = box.parentElement) {
-      const style = getComputedStyle(box)
-      if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
-        const clip = box.getBoundingClientRect()
-        top = Math.max(top, clip.top)
-        bottom = Math.min(bottom, clip.bottom)
+  return page.locator(selector).last().evaluate(async (el) => {
+    const read = () => {
+      const rect = el.getBoundingClientRect()
+      let top = Math.max(0, rect.top)
+      let bottom = Math.min(innerHeight, rect.bottom)
+      for (let box = el.parentElement; box; box = box.parentElement) {
+        const style = getComputedStyle(box)
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+          const clip = box.getBoundingClientRect()
+          top = Math.max(top, clip.top)
+          bottom = Math.min(bottom, clip.bottom)
+        }
       }
+      const shown = Math.max(0, bottom - top)
+      return { whole: shown >= rect.height - 1, hidden: Math.round(rect.height - shown) }
     }
-    const shown = Math.max(0, bottom - top)
-    return { whole: shown >= rect.height - 1, hidden: Math.round(rect.height - shown) }
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    let last = read()
+    for (let i = 0; i < 60; i += 1) {
+      await frame()
+      const now = read()
+      if (now.hidden === last.hidden) return now
+      last = now
+    }
+    return last
   })
 }

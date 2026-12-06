@@ -57,6 +57,7 @@ from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
+from app.services.llm.slot import digest, enabled, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -448,9 +449,11 @@ async def route_turn(
     return route.model_copy(update={"usage": usage_total(calls)})
 
 
-async def _route_turn(
+def router_messages(
     question: str, history: Sequence[LLMMessage], names: List[str], reviewed: Optional[ReviewedItem] = None
-) -> RouteResult:
+) -> List[LLMMessage]:
+    """The request that asks what the student's message is for (one function, so the contract test builds the same
+    one)."""
     turns = "\n".join(
         f"{'student' if turn.role == 'user' else 'assistant'}: {turn.content.strip()[:ROUTER_TURN_CHARS]}"
         for turn in list(history)[-ROUTER_TURNS:]
@@ -466,16 +469,26 @@ async def _route_turn(
     parts.append(ROUTER_INSTRUCTIONS)
     if reviewed is not None:
         parts.append(ROUTER_REVIEWED_INSTRUCTIONS)
+    return [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))]
+
+
+async def _route_turn(
+    question: str, history: Sequence[LLMMessage], names: List[str], reviewed: Optional[ReviewedItem] = None
+) -> RouteResult:
     try:
-        decision = await asyncio.wait_for(
-            LLMFactory.get_provider().generate_structured(
-                [LLMMessage(role="system", content=ROUTER_SYSTEM_PROMPT), LLMMessage(role="user", content="\n\n".join(parts))],
-                RouteDecision,
-                max_tokens=output_cap("ask_router"),
-                purpose="router",
-            ),
-            ROUTER_TIMEOUT_S,
-        )
+        with llm_slot(
+            "ask_route", turn=len(history), said=digest(question), earlier=_earlier(history), names=set_digest(names),
+            reviewed=digest(reviewed.question) if reviewed else "",
+        ):
+            decision = await asyncio.wait_for(
+                LLMFactory.get_provider().generate_structured(
+                    router_messages(question, history, names, reviewed),
+                    RouteDecision,
+                    max_tokens=output_cap("ask_router"),
+                    purpose="router",
+                ),
+                ROUTER_TIMEOUT_S,
+            )
     except Exception as exc:
         logger.warning("event=ask_router_failed %s: %s", type(exc).__name__, exc)
         return RouteResult(degraded=True)
@@ -704,6 +717,8 @@ async def retrieve(
             key = str(chunk["id"])
             scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
             chunks.setdefault(key, chunk)
+    # A tie keeps the order the chunks were first met in (the question's own list before the follow-up's), which is the
+    # intended preference and is stable because each list is already in a fixed order (search.py breaks its ties by course place).
     return [chunks[key] for key in sorted(chunks, key=lambda key: -scores[key])][: settings.CHAT_TOP_K]
 
 
@@ -912,6 +927,7 @@ async def ask_leak_reason(
     own = student_own_answer(question, history) if tutor.final_allowed else ""
     verdict = await judge_leak(
         reply, problem=problem, question=question, own_answer=own, no_key=True, passages=_passages_text(chunks),
+        sources=source_digest(chunks),
     )
     if verdict.answer_revealed:
         return verdict.reason.strip() or "gave the answer away"
@@ -976,6 +992,58 @@ def _fallback_events(route: RouteResult, usage: Dict[str, Any], retrieved: int) 
     ]
 
 
+def _earlier(history: Sequence[LLMMessage]) -> str:
+    """What was said before this turn, for the slot: the same words after another conversation are another call."""
+    if not enabled():
+        return ""
+    return digest(*(f"{message.role}: {message.content}" for message in history))
+
+
+def asked_identity(route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem]) -> str:
+    """What the turn's situation (`situation_for`) is made of, for the slot: the route's fields, not the situation's
+    fixed rule text, which a wording edit changes without changing what the turn is."""
+    if route is None or not enabled():
+        return ""
+    intent = route.intent if route.intent in INTENTS else "lookup"
+    return digest(
+        intent, understand_mode_for(route, tutor) if intent == "understand" else "", f"rung={tutor.rung}" if intent in JUDGED_INTENTS else "",
+        f"final={tutor.final_allowed}" if intent in JUDGED_INTENTS else "", f"wants={route.wants_answer}" if intent == "solve" else "",
+        f"broad={route.broad}", "|".join(route.concepts) if intent == "understand" else "",
+        reviewed.block() if route.reviewed_item and reviewed is not None else f"unclear={tutor.ask_what_is_unclear}",
+    )
+
+
+def asked_text(question: str, route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem] = None) -> str:
+    """The user message of an answer: the student's words, then the turn's situation (lookup and logistics have one too)."""
+    if route is None:
+        return question
+    return f"{untrusted.tag('student_message', question)}\n\n{situation_for(route, tutor, reviewed)}"
+
+
+def leak_notice(leak: Optional[str]) -> str:
+    """What a written-again reply is told about why the first was held back; nothing on the first attempt."""
+    if not leak:
+        return ""
+    return (
+        f"\n\n<leak_notice>\nYour previous reply was held back because it {untrusted.neutralise(leak)}. "
+        "Write the reply again for the same situation without that.\n</leak_notice>"
+    )
+
+
+def answer_request(asked: str, history: List[LLMMessage], chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The request of a cited answer (one function, so the contract test builds the same one). The system prompt is
+    fixed, so every turn after the first reads it from the cache (R8)."""
+    return dict(
+        system=FROZEN_SYSTEM_PROMPT,
+        history=history,
+        question=asked,
+        excerpts=[to_excerpt(chunk) for chunk in chunks],
+        max_tokens=settings.CHAT_MAX_TOKENS,
+        purpose="chat",
+        cache_system=True,
+    )
+
+
 async def _judged_answer(
     provider: LLMProvider,
     chunks: List[Dict[str, Any]],
@@ -984,6 +1052,7 @@ async def _judged_answer(
     route: RouteResult,
     tutor: TutorParams,
     question: str,
+    reviewed: Optional[ReviewedItem] = None,
 ) -> AsyncIterator[Dict[str, Any]]:
     """The answer to a message that is judged (see `is_judged`), sent only once the leak judge has cleared it.
 
@@ -993,33 +1062,20 @@ async def _judged_answer(
     proxy in between see that the answer is coming."""
     usage: Dict[str, Any] = {}
     leak: Optional[str] = None
-    excerpts = [to_excerpt(chunk) for chunk in chunks]
     for attempt in (1, 2):
-        notice = (
-            f"\n\n<leak_notice>\nYour previous reply was held back because it {untrusted.neutralise(leak)}. "
-            "Write the reply again for the same situation without that.\n</leak_notice>"
-            if leak
-            else ""
-        )
+        notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
-        events = [
-            event
-            async for event in translate_answer(
-                provider.stream_cited_answer(
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
+            events = [
+                event
+                async for event in translate_answer(
                     # The system stays byte-identical across the attempts; the notice rides in the user turn.
-                    system=FROZEN_SYSTEM_PROMPT,
-                    history=history,
-                    question=asked + notice,
-                    excerpts=excerpts,
-                    max_tokens=settings.CHAT_MAX_TOKENS,
-                    purpose="chat",
-                    cache_system=True,
-                ),
-                chunks,
-                # These replies carry no card; a block the model adds anyway is cut out of the text.
-                hold_check=True,
-            )
-        ]
+                    provider.stream_cited_answer(**answer_request(asked + notice, history, chunks)),
+                    chunks,
+                    # These replies carry no card; a block the model adds anyway is cut out of the text.
+                    hold_check=True,
+                )
+            ]
         done = next((e for e in events if e["type"] == "done"), None)
         if done is None:
             for event in events:
@@ -1093,31 +1149,21 @@ async def _stream_answer(
     chunks = sorted(chunks, key=course_place)
     tutoring = is_tutoring(route)
     # The student's words, then the turn's situation: lookup and logistics have one too.
-    asked = question
-    if route is not None:
-        asked = f"{untrusted.tag('student_message', question)}\n\n{situation_for(route, tutor, reviewed)}"
+    asked = asked_text(question, route, tutor, reviewed)
     try:
         if route is not None and is_judged(route, question, history):
-            async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
+            async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question, reviewed):
                 yield event
             return
-        async for event in translate_answer(
-            provider.stream_cited_answer(
-                system=FROZEN_SYSTEM_PROMPT,
-                history=history,
-                question=asked,
-                excerpts=[to_excerpt(chunk) for chunk in chunks],
-                max_tokens=settings.CHAT_MAX_TOKENS,
-                purpose="chat",
-                # The system prompt is fixed, so every turn after the first reads it from the cache (R8).
-                cache_system=True,
-            ),
-            chunks,
-            hold_check=tutoring,
-            keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),
-            concept_names=route.concepts if route is not None else (),
-        ):
-            yield event
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=1):
+            async for event in translate_answer(
+                provider.stream_cited_answer(**answer_request(asked, history, chunks)),
+                chunks,
+                hold_check=tutoring,
+                keep_check=tutoring and intent == "understand" and understand_mode_for(route, tutor) in ("explain", "explain_short"),
+                concept_names=route.concepts if route is not None else (),
+            ):
+                yield event
     except LLMError as exc:
         logger.warning("Chat answer failed: %s", describe_exception(exc))
         yield {

@@ -34,7 +34,8 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import ExamTopicMap, ExamTopicMapV2
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.file_order import FILE_ORDER
+from app.services.file_order import FILE_ID, FILE_ORDER
+from app.services.llm.slot import files_digest, llm_slot, set_digest
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
     body (what the model reads)."""
     rows = await execute_query(
         f"""
-        SELECT m.id, m.filename, mc.chunk_text
+        SELECT m.id, m.filename, {FILE_ID} AS file_id, mc.chunk_text
         FROM materials m
         JOIN material_chunks mc ON mc.material_id = m.id
         WHERE m.project_id = $1 AND m.role = 'exam' AND m.validation_status = 'valid'
@@ -108,7 +109,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
     )
     by_file: Dict[str, Dict[str, Any]] = {}
     for row in rows:
-        entry = by_file.setdefault(row["id"], {"id": row["id"], "filename": row["filename"], "chunks": []})
+        entry = by_file.setdefault(row["id"], {"id": row["id"], "filename": row["filename"], "file_id": row["file_id"], "chunks": []})
         entry["chunks"].append(model_text(row["chunk_text"]))
     files = [entry for entry in by_file.values() if any(chunk.strip() for chunk in entry["chunks"])]
     for entry in files:
@@ -119,7 +120,7 @@ async def _exam_files(project_id: str) -> List[Dict[str, Any]]:
 
 async def _topics(project_id: str) -> List[Dict[str, Any]]:
     rows = await execute_query(
-        "SELECT id, name, objectives FROM topics WHERE project_id = $1 ORDER BY order_index", project_id
+        "SELECT id, name, objectives FROM topics WHERE project_id = $1 ORDER BY order_index, created_at, id", project_id
     )
     return [{"key": f"T{n}", "id": row["id"], "name": row["name"], "objectives": list(row["objectives"] or [])}
             for n, row in enumerate(rows, start=1)]
@@ -198,22 +199,29 @@ def _copied(maps: Dict[str, List[Dict[str, Any]]], files: Sequence[Dict[str, Any
     return sorted(found)
 
 
+def _topics_id(topics: Sequence[Dict[str, Any]]) -> str:
+    """The topics the exam is mapped onto, by name and objectives (not ids): they are in the prompt."""
+    return set_digest(f'{t["name"]}|{"; ".join((t.get("objectives") or [])[:MAX_OBJECTIVES_SHOWN])}' for t in topics)
+
+
 async def classify_questions(
     topics: Sequence[Dict[str, Any]], files: Sequence[Dict[str, Any]]
 ) -> Dict[str, List[Dict[str, Any]]]:
     """One model call (two if a summary copies the exam): the question maps per exam file id.
     Summaries that still copy after the retry are blanked, so none is ever stored."""
     llm = LLMFactory.get_provider()
-    result = await llm.generate_structured(_messages(topics, files), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style")
+    with llm_slot("exam_relevance", topics=_topics_id(topics), files=files_digest((f["filename"], f.get("file_id")) for f in files), attempt=1):
+        result = await llm.generate_structured(_messages(topics, files), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style")
     maps = build_maps(result, topics, files)
     copied = _copied(maps, files)
     if copied:
         logger.info("Exam topic map: %d summary(ies) copy the exam, asking again", len(copied))
         labels = [maps[file_id][position]["label"] or f"#{position + 1}" for file_id, position in copied]
         try:
-            retry = await llm.generate_structured(
-                _messages(topics, files, rejected=labels), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style"
-            )
+            with llm_slot("exam_relevance", topics=_topics_id(topics), files=files_digest((f["filename"], f.get("file_id")) for f in files), attempt=2):
+                retry = await llm.generate_structured(
+                    _messages(topics, files, rejected=labels), relevance_schema(), max_tokens=output_cap("exam_relevance"), purpose="exam_style"
+                )
             maps = build_maps(retry, topics, files)
         except Exception as exc:  # the first answer is still usable without its summaries
             logger.warning("Exam topic map retry failed: %s", exc)

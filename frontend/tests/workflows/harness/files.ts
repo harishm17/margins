@@ -129,6 +129,7 @@ export async function repairLostClaims(courseId: string): Promise<string> {
     LLM_PROVIDER: 'replay',
     LLM_CASSETTE_DIR: process.env.E2E_CASSETTE_DIR ?? '',
     LLM_REPLAY_MISS: process.env.E2E_REPLAY_MISS ?? 'error',
+    LLM_REPLAY_WRITE_SLOTS: process.env.E2E_WRITE_SLOTS ?? '',
   }
   const options = { cwd: service, env, timeout: 5 * 60_000 }
   const dry = await run('uv', ['run', 'python', script, '--project', courseId], options)

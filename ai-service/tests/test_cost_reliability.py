@@ -17,7 +17,7 @@ from app.services.content_generator.context import NoSourceMaterialError, conten
 from app.services.llm.anthropic_provider import AnthropicProvider, _translate_api_error
 from app.services.llm.base import LLMMessage, LLMRateLimitError
 from app.services.llm.factory import LLMFactory
-from app.services.llm.limiter import llm_slot
+from app.services.llm.limiter import call_limit
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import SolvedExampleSet
 from tests.db_helpers import get_job, new_id, seed_job, seed_project, seed_topic, seed_usage, seed_user
@@ -301,7 +301,7 @@ class TestConcurrencyLimit:
             if ctx:
                 ctx.__enter__()
             try:
-                async with llm_slot():
+                async with call_limit():
                     order.append(name)
                     await release.wait()
             finally:
@@ -327,13 +327,13 @@ class TestConcurrencyLimit:
         release = asyncio.Event()
 
         async def hold():
-            async with llm_slot():
+            async with call_limit():
                 await release.wait()
 
         holders = [asyncio.create_task(hold()) for _ in range(2)]
         await asyncio.sleep(0.05)
         with pytest.raises(LLMBusyError) as caught:
-            async with llm_slot():
+            async with call_limit():
                 pass
         assert caught.value.code == "LLM_BUSY" and caught.value.retryable
         release.set()
@@ -343,10 +343,10 @@ class TestConcurrencyLimit:
     async def test_a_slot_is_released_when_the_call_fails(self, monkeypatch):
         monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 1)
         with pytest.raises(RuntimeError):
-            async with llm_slot():
+            async with call_limit():
                 raise RuntimeError("boom")
         async with asyncio.timeout(1):
-            async with llm_slot():
+            async with call_limit():
                 pass
 
 

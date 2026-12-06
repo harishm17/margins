@@ -33,6 +33,7 @@ from app.services.llm.schemas import (
 from app.services.tutor.leak import blocks_alone, judge_leak, string_leak
 from app.services.tutor.practice import JudgeUnavailable, _sentences, limit_reply
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -358,12 +359,14 @@ async def _check_reply(req: ReaderTutorRequest) -> ReaderCheckReply:
     guarded = guarded_claims(req.check_question, req.claims)
     reason: Optional[str] = None
     for attempt in (1, 2):
-        out = await provider.generate_structured(
-            build_messages(req, reason),
-            ReaderCheckReplyV2,
-            max_tokens=output_cap("reader_tutor"),
-            purpose="tutor",
-        )
+        with llm_slot("tutor_reader", turn="check", passage=digest(req.passage), take=digest(req.student_take),
+                      said=digest(req.check_question, req.student_answer), dont_know=req.dont_know, attempt=attempt):
+            out = await provider.generate_structured(
+                build_messages(req, reason),
+                ReaderCheckReplyV2,
+                max_tokens=output_cap("reader_tutor"),
+                purpose="tutor",
+            )
         out = as_v1_reply(out, ReaderCheckReply)  # the v2 class has no analysis
         # Structure lives in the app: a student who said they do not know has not answered, whatever the model wrote.
         if req.dont_know:
@@ -393,12 +396,15 @@ async def reader_reply(req: ReaderTutorRequest) -> Union[ReaderTutorReply, Reade
     guarded = guarded_claims(req.student_take, req.claims)
     reason: Optional[str] = None
     for attempt in (1, 2):
-        out = await provider.generate_structured(
-            build_messages(req, reason),
-            ReaderTutorReplyV2,
-            max_tokens=output_cap("reader_tutor"),
-            purpose="tutor",
-        )
+        with llm_slot("tutor_reader", turn=req.turn, passage=digest(req.passage), said=digest(req.student_take),
+                      rung=RESTATE_RUNG if restating else _rung(req), cant_parse=False if restating else bool(req.cant_parse),
+                      claims="" if restating else digest(*(c.text for c in guarded)), attempt=attempt):
+            out = await provider.generate_structured(
+                build_messages(req, reason),
+                ReaderTutorReplyV2,
+                max_tokens=output_cap("reader_tutor"),
+                purpose="tutor",
+            )
         out = as_v1_reply(out, ReaderTutorReply)  # the v2 class has no analysis
         _shape(out, MAX_RESTATE_WORDS if restating else MAX_REPLY_WORDS)
         try:

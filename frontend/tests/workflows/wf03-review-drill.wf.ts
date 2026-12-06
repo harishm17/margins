@@ -179,10 +179,11 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
   })
 
   await test.step('practice: a step with answer options', async () => {
-    const step = await openChoiceStep(page, topicUrl)
-    await checks.check('WF3.practice-confidence', 'a practice step with answer options offers "How sure are you?" (Q3)', () =>
-      expect(step.getByRole('radiogroup', { name: /How sure are you/ })).toBeVisible({ timeout: 1000 })
-    )
+    // Opening the step is inside the check: a practice set the model wrote with no answer options leaves it not exercised.
+    await checks.check('WF3.practice-confidence', 'a practice step with answer options offers "How sure are you?" (Q3)', async () => {
+      const step = await openChoiceStep(page, topicUrl)
+      await expect(step.getByRole('radiogroup', { name: /How sure are you/ })).toBeVisible({ timeout: 1000 })
+    })
   })
 })
 

@@ -31,6 +31,7 @@ from app.services.llm.schemas import (
 )
 from app.services.tutor.leak import answers_stated, judge_leak, reuses_problem_numbers, string_leak
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -462,9 +463,15 @@ async def tutor_reply(req: PracticeTutorRequest) -> PracticeTutorReply:
     claimed = 0
     rejected: List[RejectedDraft] = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        out = await provider.generate_structured(
-            build_messages(req, rejection), reply_schema(), max_tokens=output_cap("practice_tutor"), purpose="tutor"
-        )
+        with llm_slot("tutor_practice", problem=digest(req.problem), step=req.step_index, move=req.move, rung=req.rung_allowed, said=digest(req.working, *req.attempts),
+                      steps=digest(*(f"{s.question}|{s.answer}|{'; '.join(s.acceptable_answers)}" for s in req.steps)),
+                      wrong_step=req.first_wrong_step, unclear=bool(req.ask_what_is_unclear), hints=digest(*req.hints_shown),
+                      claims=digest(*(f"{c.page}|{c.text}|{c.quote}" for c in req.claims)),
+                      weak=digest(req.weak_prerequisite.name, req.weak_prerequisite.page) if req.weak_prerequisite else "",
+                      confusable=digest(req.confusable.name, req.confusable.summary) if req.confusable else "", attempt=attempt):
+            out = await provider.generate_structured(
+                build_messages(req, rejection), reply_schema(), max_tokens=output_cap("practice_tutor"), purpose="tutor"
+            )
         out = as_v1_reply(out, PracticeTutorReply)  # the v2 class has no analysis; the rest of the turn uses one shape
         out.reply = limit_reply(out.reply)
         claimed = max(claimed, out.rung_used)

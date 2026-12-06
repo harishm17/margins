@@ -19,17 +19,20 @@ from app.services.content_generator.context import (
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
+    block_identity,
     focus_line,
     format_concept_block,
+    map_identity,
     name_in_instructions,
     resolve_concept_ids,
 )
 from app.services.content_generator.refill import refill_figures, refill_once
 from app.services.content_generator.support_check import check_support
-from app.services.llm.base import LLMOutputError
+from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 
 logger = logging.getLogger(__name__)
@@ -192,6 +195,7 @@ class QuizGenerator:
                 prerequisite_instructions(prerequisite_name, topic_name, review, question_count + SUPPORT_SPARE_QUESTIONS)
                 if review else ""
             ),
+            review_key=digest(prerequisite_name, str(review)) if review else "",
         )
         if review:
             self._tag_prerequisite_questions(questions, own_count, len(chunks), prerequisite_name)
@@ -233,6 +237,37 @@ class QuizGenerator:
             if indexes and all(isinstance(i, int) and own_count < i <= total for i in indexes):
                 question["prerequisite_topic"] = name
 
+    @staticmethod
+    def quiz_messages(
+        asked: int,
+        topic_name: str,
+        topic_description: str,
+        chunks: List[Dict],
+        question_types: List[QuestionType],
+        difficulty_level: str,
+        focus: Optional[str] = None,
+        cache_excerpts: bool = False,
+        course_map: str = "",
+        already_seen: str = "",
+        concepts: str = "",
+        review: str = "",
+        avoid: str = "",
+    ) -> List[LLMMessage]:
+        """The request that asks for `asked` quiz questions (one function, so the contract test builds the same one)."""
+        guidance = DIFFICULTY_GUIDANCE.get(difficulty_level, DIFFICULTY_GUIDANCE['medium'])
+        types_str = ", ".join(qt.value for qt in question_types)
+        closing = "Name the ideas each question tests in `concepts_tested`."
+        instructions = f"""Write a {asked}-question quiz on "{name_in_instructions(topic_name)}" from the excerpts above.
+{focus_line(focus)}
+Difficulty: {difficulty_level}. {guidance}
+Use only these question types, spread across them: {types_str}.
+
+{APPLICATION_RULES}
+{already_seen}{concepts}{review}{avoid}
+{QUESTION_FORMAT_RULES}
+{closing}"""
+        return content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map)
+
     async def _generate_questions(
         self,
         topic_name: str,
@@ -247,32 +282,28 @@ class QuizGenerator:
         already_seen: str = "",
         concepts: str = "",
         review_instructions: str = "",
+        review_key: str = "",
     ) -> tuple[List[Dict], int, int]:
         """Generate and validate quiz questions; return them, how many the support check dropped and how many a
         refill (SUPPORT_REFILL) added."""
-        guidance = DIFFICULTY_GUIDANCE.get(difficulty_level, DIFFICULTY_GUIDANCE['medium'])
-        types_str = ", ".join(qt.value for qt in question_types)
-        closing = "Name the ideas each question tests in `concepts_tested`."
-
         allowed = {qt.value for qt in question_types}
 
         async def ask(asked: int, review: str, avoid: str = "") -> tuple[List[Dict], int]:
-            instructions = f"""Write a {asked}-question quiz on "{name_in_instructions(topic_name)}" from the excerpts above.
-{focus_line(focus)}
-Difficulty: {difficulty_level}. {guidance}
-Use only these question types, spread across them: {types_str}.
-
-{APPLICATION_RULES}
-{already_seen}{concepts}{review}{avoid}
-{QUESTION_FORMAT_RULES}
-{closing}"""
-
-            result = await self.llm.generate_structured(
-                content_messages(topic_name, topic_description, chunks, instructions, cache_excerpts, course_map),
-                QuestionSetV2,
-                max_tokens=output_cap("quiz"),
-                purpose="topic_quiz",
-            )
+            with llm_slot(
+                "topic_quiz", topic=topic_name, about=digest(topic_description), files=source_digest(chunks), count=asked,
+                difficulty=difficulty_level, types=set_digest(qt.value for qt in question_types), focus=digest(focus or ""),
+                seen=block_identity(already_seen), map=map_identity(course_map), concepts=block_identity(concepts),
+                review=review_key if review else "", attempt=2 if avoid else 1,
+            ):
+                result = await self.llm.generate_structured(
+                    self.quiz_messages(
+                        asked, topic_name, topic_description, chunks, question_types, difficulty_level, focus,
+                        cache_excerpts, course_map, already_seen, concepts, review, avoid,
+                    ),
+                    QuestionSetV2,
+                    max_tokens=output_cap("quiz"),
+                    purpose="topic_quiz",
+                )
             usable = [q for q in result.usable() if q["question_type"] in allowed][:asked]
             for question in usable:
                 question["difficulty"] = difficulty_level  # the code knows it; the model is not asked

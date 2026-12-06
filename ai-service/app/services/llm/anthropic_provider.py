@@ -38,7 +38,7 @@ from app.services.llm.base import (
 from app.prompt_revision import prompts_v2
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker
 from app.services.llm.caps import STREAM_ABOVE
-from app.services.llm.limiter import llm_slot
+from app.services.llm.limiter import call_limit
 from app.services.llm.models import resolve_model
 from app.services.llm.usage import estimate_cost_usd, note_partial_usage, record_usage
 from app.validation_errors import describe_validation_error
@@ -360,7 +360,7 @@ class AnthropicProvider(LLMProvider):
             params["fallbacks"] = "default"
 
         try:
-            async with llm_slot():
+            async with call_limit():
                 if max_tokens > STREAM_ABOVE:
                     # A non-streamed request this long can outlast the HTTP timeout (only v2 caps are this high).
                     # Its events go through _partial_usage, so a stream cut off part way is billed for what it used.
@@ -499,7 +499,7 @@ class AnthropicProvider(LLMProvider):
             return settled
 
         try:
-            async with llm_slot(), self.client.beta.messages.stream(**params) as stream:
+            async with call_limit(), self.client.beta.messages.stream(**params) as stream:
                 async for event in stream:
                     partial = _partial_usage(event, partial, model, purpose)
                     kind = getattr(event, "type", None)
@@ -611,7 +611,7 @@ class AnthropicProvider(LLMProvider):
 
         partial: Optional[LLMUsage] = None
         try:
-            async with llm_slot(), self.client.beta.messages.stream(**params) as stream:
+            async with call_limit(), self.client.beta.messages.stream(**params) as stream:
                 async for event in stream:
                     partial = _partial_usage(event, partial, model, purpose)
                     if getattr(event, "type", None) != "content_block_delta":

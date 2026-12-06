@@ -1,4 +1,6 @@
+import type { Locator } from '@playwright/test'
 import { test, expect } from './harness/fixtures'
+import { NotExercised } from './harness/checks'
 import { nextChoiceStep, openChoiceStep, openOnWarmup, readyCourse, startStudying, takeQuiz, takeWarmup } from './harness/course'
 import { expectNone, ideaNames, textProblems, watchBusyButtons } from './harness/page-checks'
 import { disagreements, percentShown, readSurfaces } from './harness/surfaces'
@@ -107,31 +109,52 @@ test('WF2 first topic: warm-up, reading, recall, practice, quiz', async ({ page,
   await sameEverywhere('recall', { enoughEvidence: false })
 
   await test.step('practice: help, a wrong try, then a worked example', async () => {
-    let step = await openChoiceStep(page, topicUrl)
-    await look('practice')
-    await checks.check('WF2.choice-check-reason', 'a Check waiting on a step with answer options asks to pick one, not to type (SW1)', () =>
-      expect(step.getByRole('button', { name: 'Check', exact: true })).toHaveAccessibleDescription('Pick an answer first.', { timeout: 1000 })
-    )
-    await step.getByRole('button', { name: 'Get help' }).click()
-    await step.getByRole('button', { name: /^Show where to look/ }).click()
-    await look('practice hint')
-    // A wrong try. Which option is right is the model's choice, so a pick that turns out right moves on to the next step
-    // with options and picks again, another option.
-    for (let pick = 1; ; pick++) {
-      const options = step.getByRole('radio')
-      await options.nth(pick % (await options.count())).click()
-      await step.getByRole('button', { name: 'Check', exact: true }).click()
-      // A miss is a warning (role alert); a right answer is a status titled "Correct".
-      const right = step.getByRole('status').filter({ hasText: /^Correct/ })
-      await expect(step.getByRole('alert').or(right).first()).toBeVisible()
-      if (!(await right.count())) break
-      if (pick === 4) throw new Error('Four picks in a row were right: no wrong try to get help after')
-      step = await nextChoiceStep(page, topicUrl)
+    // Which kinds of step a practice set has is the model's choice: a set with no step with answer options leaves this
+    // check, and the help flow that needs one, not exercised (counted, and allowed in not-exercised.ts).
+    const found: { step?: Locator } = {}
+    await checks.check('WF2.choice-check-reason', 'a Check waiting on a step with answer options asks to pick one, not to type (SW1)', async () => {
+      found.step = await openChoiceStep(page, topicUrl)
+      await look('practice')
+      await expect(found.step.getByRole('button', { name: 'Check', exact: true })).toHaveAccessibleDescription('Pick an answer first.', { timeout: 1000 })
+    })
+    let step = found.step
+    if (!step) {
+      checks.skipped('WF2.practice-help-flow', 'help, a wrong try, then a worked example on a step with answer options', 'the practice set had no step with answer options')
+    } else {
+      await step.getByRole('button', { name: 'Get help' }).click()
+      await step.getByRole('button', { name: /^Show where to look/ }).click()
+      await look('practice hint')
+      // A wrong try. Which option is right is the model's choice, so a pick that turns out right moves on to the next step
+      // with options and picks again, another option.
+      for (let pick = 1; ; pick++) {
+        const options = step.getByRole('radio')
+        await options.nth(pick % (await options.count())).click()
+        await step.getByRole('button', { name: 'Check', exact: true }).click()
+        // A miss is a warning (role alert); a right answer is a status titled "Correct".
+        const right = step.getByRole('status').filter({ hasText: /^Correct/ })
+        await expect(step.getByRole('alert').or(right).first()).toBeVisible()
+        if (!(await right.count())) break
+        if (pick === 4) {
+          step = undefined
+          break
+        }
+        try {
+          step = await nextChoiceStep(page, topicUrl)
+        } catch (error) {
+          if (!(error instanceof NotExercised)) throw error
+          step = undefined
+          break
+        }
+      }
+      if (!step) {
+        checks.skipped('WF2.practice-help-flow', 'help, a wrong try, then a worked example on a step with answer options', 'every pick was right, or no step with answer options was left: no wrong try to get help after')
+      } else {
+        await expect(step.getByRole('alert')).toContainText('Not quite')
+        await step.getByRole('button', { name: /^Show me a worked example/ }).click()
+        await expect(step.getByText('Worked example', { exact: true })).toBeVisible({ timeout: 2 * 60_000 })
+        await look('practice worked example')
+      }
     }
-    await expect(step.getByRole('alert')).toContainText('Not quite')
-    await step.getByRole('button', { name: /^Show me a worked example/ }).click()
-    await expect(step.getByText('Worked example', { exact: true })).toBeVisible({ timeout: 2 * 60_000 })
-    await look('practice worked example')
   })
 
   await test.step('the examples page', async () => {

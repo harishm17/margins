@@ -37,6 +37,7 @@ import {
   coachStyleOf,
   CONTINUE_MESSAGE,
   buildCoachSystemPrompt,
+  coachContextIdentity,
   startMessage,
   styleUsesTools,
   type CoachStyle,
@@ -192,13 +193,15 @@ async function handlePost(request: NextRequest) {
     // A session from before teach-back and guided reading carries on in the style it began with.
     const style: CoachStyle = coachStyleOf(session.style)
     const context = await loadPromptContext(userId, session)
-    const system = buildCoachSystemPrompt({
-      mode: session.mode === 'sprint' ? 'sprint' : 'topic_drill',
+    const promptInput = {
+      mode: session.mode === 'sprint' ? ('sprint' as const) : ('topic_drill' as const),
       style,
       language: session.language,
       focus: session.focus,
       ...context,
-    })
+    }
+    const system = buildCoachSystemPrompt(promptInput)
+    const contextIdentity = coachContextIdentity(promptInput)
     const tools = styleUsesTools(style) ? toolsForStyle(style) : []
     // Read here: the cookie is not reachable once the response stream is running.
     const timeZone = await getTimeZone()
@@ -231,7 +234,10 @@ async function handlePost(request: NextRequest) {
     const preRun = await planPreRunForSession({ userId, sessionId: session.id, language: session.language, utterance, history })
 
     const modelRequest = (messages: VoiceMessage[]) =>
-      requestModelTurn({ userId, projectId: session.projectId, sessionId: session.id, system, messages, tools }, turnAbort.signal)
+      requestModelTurn(
+        { userId, projectId: session.projectId, sessionId: session.id, system, contextIdentity, messages, tools },
+        turnAbort.signal
+      )
 
     // Ask first, unless a step has to run first. When the AI service refuses (daily budget) or is down, the session keeps its
     // old conversation and the browser gets an ordinary JSON error.

@@ -18,6 +18,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import SupportReport
 from app.services.llm.caps import output_cap
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -158,9 +159,10 @@ async def check_support(items: List[Dict[str, Any]], chunks: List[Dict[str, Any]
         return [], 0
     cited = [_cited(item, len(chunks)) for item in items]
     shown = _shown(cited, len(chunks))
-    report = await LLMFactory.get_provider().generate_structured(
-        _messages(items, cited, chunks, shown), SupportReport, max_tokens=output_cap("support_check"), purpose="router"
-    )
+    with llm_slot("support_check", files=source_digest(chunks), items=digest(*(f"{_question_text(item)}\n{_answer_key(item)}" for item in items))):
+        report = await LLMFactory.get_provider().generate_structured(
+            _messages(items, cited, chunks, shown), SupportReport, max_tokens=output_cap("support_check"), purpose="router"
+        )
     verdicts = {verdict.id: verdict for verdict in report.items}
     if len(report.items) != len(items) or set(verdicts) != set(range(1, len(items) + 1)):
         raise LLMUnavailableError(
