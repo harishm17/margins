@@ -66,14 +66,14 @@ status=0
 (cd "$ROOT/frontend" && PLAYWRIGHT_BASE_URL="http://localhost:$E2E_WEB_PORT" npx playwright test -c playwright.workflows.config.ts "$@") || status=$?
 
 (cd "$ROOT/frontend" && npx tsx tests/workflows/report.ts "$WF_RESULTS_DIR") || status=1
-misses="$(grep -cE "No recording for|does not fit this request" "$E2E_RUN_DIR/ai.log" || true)"
+misses="$(grep -cE "No recording for|does not fit this request|replay slot conflict" "$E2E_RUN_DIR/ai.log" || true)"
 echo "Requests with no usable recording: $misses (the AI service's log: $E2E_RUN_DIR/ai.log)"
 if [ "$misses" != 0 ]; then
   # Grouped by the task each call's slot names: a miss (no recording) apart from an invalid fixture (a recording found
-  # by slot whose answer no longer fits the request).
+  # by slot whose answer no longer fits the request), or a slot two recordings state (the first is kept).
   echo "  by task:"
-  grep -E "No recording for|does not fit this request" "$E2E_RUN_DIR/ai.log" | awk '
-    { kind = ($0 ~ /No recording for/) ? "miss" : "invalid fixture"
+  grep -E "No recording for|does not fit this request|replay slot conflict" "$E2E_RUN_DIR/ai.log" | awk '
+    { kind = ($0 ~ /No recording for/) ? "miss" : ($0 ~ /replay slot conflict/) ? "slot conflict" : "invalid fixture"
       task = "(no slot)"
       if (match($0, /"task":"[a-z_]+"/)) task = substr($0, RSTART + 8, RLENGTH - 9)
       print kind, task }' | sort | uniq -c | sort -rn | sed 's/^/    /'
