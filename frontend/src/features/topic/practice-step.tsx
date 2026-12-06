@@ -1,8 +1,10 @@
 'use client'
 
+import { asTitle } from '@/lib/format'
 import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import { ArrowRight, Check, CaretDown, CaretLeft, CaretRight, Eye, Lightbulb, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
+import { CheckAnswerButton } from '@/components/learning/check-answer-button'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { InlineAlert } from '@/components/ui/inline-alert'
@@ -49,7 +51,7 @@ function OpenedHint({ index, text, expanded, onToggle }: { index: number; text: 
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
-        className="flex min-h-9 w-full items-center gap-2 rounded-control px-3 py-1.5 text-left text-small text-fg max-sm:min-h-11"
+        className="flex min-h-9 w-full items-center gap-2 rounded-control px-3 py-1.5 text-left text-small text-fg pointer-coarse:min-h-11"
       >
         <Lightbulb aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
         <span className="font-medium">Hint: {HINT_KINDS[index].title}</span>
@@ -75,7 +77,7 @@ function HintCount({ cost }: { cost: string }) {
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((current) => !current)}
-        className="inline-flex min-h-8 items-center gap-1 rounded-chip text-caption text-fg-3 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+        className="inline-flex min-h-8 items-center gap-1 rounded-chip text-caption text-fg-3 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
       >
         How hints count
       </button>
@@ -98,7 +100,7 @@ function HelpAfterMissNote({ help }: { help: HelpAfterMiss }) {
         {pointers.map((pointer) => (
           <li key={pointer.conceptId}>
             <a href={pointer.href} className={linkClass}>
-              Re-read {pointer.conceptName}
+              Re-read {asTitle(pointer.conceptName)}
               {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
             </a>
           </li>
@@ -300,7 +302,7 @@ export function ActiveStep({
           variant="secondary"
           icon={<Lightbulb />}
           disabled={!ladderOpen}
-          className="h-auto max-w-full shrink items-start justify-start py-1.5 text-left max-sm:h-auto max-sm:min-h-11"
+          className="h-auto max-w-full shrink items-start justify-start py-1.5 text-left max-sm:h-auto pointer-coarse:min-h-11"
           onClick={() => {
             openHint(ladder)
             // The last hint has gone and the step was missed: put focus back on the way forward.
@@ -357,7 +359,7 @@ export function ActiveStep({
             size="sm"
             aria-expanded={workingShown}
             aria-controls={workingId}
-            className="-ml-2.5 self-start max-sm:min-h-11"
+            className="-ml-2.5 self-start pointer-coarse:min-h-11"
             onClick={() => setWorkingOpen((current) => !current)}
           >
             <span className="inline-flex items-center gap-1">
@@ -380,9 +382,9 @@ export function ActiveStep({
 
       {!feedback ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" icon={<Check />} disabled={!answer.trim()} disabledReason="Type an answer first.">
+          <CheckAnswerButton type="submit" variant="primary" icon={<Check />} disabled={!answer.trim()} picked={choices !== null}>
             Check
-          </Button>
+          </CheckAnswerButton>
           {!attempted ? (
             <Button variant="secondary" onClick={dontKnow}>
               I don&apos;t know
@@ -405,7 +407,7 @@ export function ActiveStep({
               // The confirmation above is the answer to "was I right"; the worked answer waits behind a click, so a right answer
               // is not told twice (steps written before the two fields had separate jobs repeat each other).
               <details className="group">
-                <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip text-small underline underline-offset-[3px] max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+                <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip text-small underline underline-offset-[3px] pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
                   See the worked explanation
                   <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
                 </summary>
@@ -503,7 +505,7 @@ export function ActiveStep({
               aria-expanded={helpShown}
               aria-controls={helpId}
               icon={<Question />}
-              className="-ml-2.5 max-sm:min-h-11"
+              className="-ml-2.5 pointer-coarse:min-h-11"
               onClick={() => setHelpOpen((current) => !current)}
             >
               <span className="inline-flex items-center gap-1">
@@ -524,7 +526,7 @@ export function ActiveStep({
             ) : null}
             {canReveal ? (
               <div>
-                <Button variant="ghost" size="sm" icon={<Eye />} className="-ml-2.5 max-sm:min-h-11" onClick={reveal}>
+                <Button variant="ghost" size="sm" icon={<Eye />} className="-ml-2.5 pointer-coarse:min-h-11" onClick={reveal}>
                   Show answer
                 </Button>
               </div>
@@ -620,7 +622,7 @@ export function ProblemSwitcher({
             aria-current={index === current ? 'true' : undefined}
             onClick={() => onSelect(index)}
             className={cn(
-              'grid h-7 min-w-7 place-items-center rounded-chip border px-1.5 text-small tabular transition-colors duration-120 max-sm:h-11 max-sm:min-w-11',
+              'grid h-7 min-w-7 place-items-center rounded-chip border px-1.5 text-small tabular transition-colors duration-120 pointer-coarse:h-11 pointer-coarse:min-w-11',
               index === current
                 ? 'border-accent bg-accent-soft text-accent-soft-fg'
                 : 'border-border text-fg-2 hover:border-border-strong hover:text-fg'
