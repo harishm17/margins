@@ -28,6 +28,21 @@ def pytest_configure():
     os.environ["ANTHROPIC_API_KEY"] = "test-key"
     os.environ["LLM_PROVIDER"] = "anthropic"
     os.environ["OPENAI_API_KEY"] = ""
+    # The logging production sets up when app.main is imported: every record passes the scrub filter. Without
+    # this, a test that checks the log stays clean passed only when an earlier file had imported app.main.
+    from app.logging_utils import configure_logging
+
+    configure_logging()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_process_state():
+    """Every test starts with the service's in-process ops counts and AI status cleared. A test without a database
+    still counts the failures it caused (ops.note falls back to memory), and the next file's watchdog run reported them."""
+    from app.services import ai_status, ops
+
+    ai_status.reset_local_state()
+    ops.reset_local_state()
 
 
 @pytest.fixture
