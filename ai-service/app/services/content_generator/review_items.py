@@ -42,7 +42,7 @@ from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ReviewItemSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 

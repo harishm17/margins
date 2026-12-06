@@ -39,7 +39,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import DrillQuestionSet, DrillQuestionSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import digest, llm_slot, set_digest
+from app.services.llm.slot import digest, llm_slot
 
 logger = logging.getLogger(__name__)
 

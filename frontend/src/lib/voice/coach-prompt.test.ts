@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildCoachSystemPrompt } from './coach-prompt'
+import { buildCoachSystemPrompt, coachContextIdentity } from './coach-prompt'
 
 const base = { mode: 'topic_drill' as const, style: 'oral_quiz' as const, language: 'en', topicName: 'Hash tables', topicDescription: 'Keys, buckets and collisions' }
 
@@ -39,3 +39,21 @@ describe('buildCoachSystemPrompt', () => {
 
 
 
+
+describe('coachContextIdentity', () => {
+  it('names what the prompt is made from (the AI service tells a call by it) and changes with each of those inputs', () => {
+    const same = coachContextIdentity({ ...base, courseTerms: ['Hash function'], notes: 'Notes.' })
+    assert.equal(coachContextIdentity({ ...base, courseTerms: ['Hash function'], notes: 'Notes.' }), same)
+    for (const other of [
+      { topicName: 'Trees' },
+      { topicDescription: 'Another description' },
+      { style: 'teach_back' as const },
+      { language: 'es' },
+      { focus: 'collisions' },
+      { courseTerms: ['Bucket'] },
+      { mode: 'sprint' as const, sprintTopics: ['Trees'] },
+    ]) {
+      assert.notEqual(coachContextIdentity({ ...base, courseTerms: ['Hash function'], notes: 'Notes.', ...other }), same, JSON.stringify(other))
+    }
+  })
+})

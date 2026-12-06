@@ -270,7 +270,7 @@ class ReplayProvider(LLMProvider):
                 f"and {path.name}; keeping {twin.path.name}"
             )
             self.conflicts.append(message)
-            logger.warning(message)
+            logger.warning("%s", message)
         logger.info(
             "replay: %d recordings loaded from %s, %d with a slot, %d slot conflicts (on miss: %s)",
             len(self._entries), self.dir, len(self._by_slot), len(self.conflicts), self.on_miss,
