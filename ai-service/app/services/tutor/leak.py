@@ -26,11 +26,11 @@ _REFERENCE = re.compile(
     re.IGNORECASE,
 )
 # What a tutor says about the material without stating a value: "the 2nd step", a list's "1." or "2)", and a count
-# in front of a noun the tutor needs ("2 options", "3 sentences").
+# in front of a noun the tutor needs ("2 options", "two sentences"; a count in words is the same count).
 _ORDINAL = re.compile(r"(?<![\w.])\d+(?:st|nd|rd|th)\b", re.IGNORECASE)
 _LIST_NUMBER = re.compile(r"(?m)^\s*(?:[-*•]\s*)?\(?\d{1,2}[.)]\s")
 _COUNT_OF = re.compile(
-    r"(?<![\w.])\d+\s+(?:options?|choices?|sentences?|steps?|parts?|hints?|tries|attempts?|questions?|examples?|ideas?|reasons?|words?)\b",
+    r"(?<![\w.])(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:options?|choices?|sentences?|steps?|parts?|hints?|tries|attempts?|questions?|examples?|ideas?|reasons?|words?)\b",
     re.IGNORECASE,
 )
 # An answer written as one of these words is also ordinary prose ("those two counts", "No working is shown"), which
@@ -51,7 +51,8 @@ _WORD_VALUES = {
     for value, word in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())
     if word != "one"
 }
-_WORD = re.compile(r"[A-Za-z]+")
+# A word with its hyphen or apostrophe parts, so "twenty-four", "two-sided" and "two's" are one word and not a count.
+_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
 _WORD_REFERENCE = re.compile(
     r"\b(?:steps?|parts?|hints?|rungs?|pages?|questions?|sections?|chapters?)\s+(?:"
     + "|".join(_WORD_VALUES) + r")\b",
@@ -83,7 +84,8 @@ def _to_float(sign: str, whole: str, fraction: Optional[str]) -> float:
 
 
 def _word_values(text: str) -> List[float]:
-    """The number words in `text` ("four", "Twelve") as values; references such as "step two" are skipped."""
+    """The number words in `text` ("four", "Twelve") as values. References such as "step two" are skipped, and so are
+    compound words ("twenty-four", "two-sided", "two's"), which the judge reads in context."""
     text = _WORD_REFERENCE.sub(" ", _without_references(text or ""))
     return [_WORD_VALUES[w.lower()] for w in _WORD.findall(text) if w.lower() in _WORD_VALUES]
 
@@ -191,7 +193,8 @@ def answers_stated(
     word or yes/no is not matched as text (see `_ORDINARY_WORDS`). With `word_forms_to_judge`, only a number word that
     sits beside a numeral form of the same answer is skipped (the word form of a number). With `number_words_as_values`,
     a number word ("four levels") is also a value matched against numeric answers, as a digit would be: for a worked
-    example, where every number is one of the example's values. Yes and no stay prose.
+    example, where every number is one of the example's values; a key written as a number word is matched by its value
+    too. Yes, no and "one" stay prose.
     """
     tolerance = abs(tolerance) if tolerance is not None else 0.0
     given = numbers_in(problem)
@@ -218,6 +221,11 @@ def answers_stated(
                 stated.append(answer)
             continue
         text = _words(answer)
+        if number_words_as_values and text in _WORD_VALUES:
+            # A key written as a number word ("three") is the same value as its digit in a worked example.
+            if any(_same_number(n, _WORD_VALUES[text], tolerance) for n in reply_numbers):
+                stated.append(answer)
+            continue
         if prose_words_to_judge and text in _ORDINARY_WORDS:
             continue  # "two sets", "No working is shown": ordinary prose, so the judge reads it in context
         if word_forms_to_judge and has_numeral and text in _NUMBER_WORDS:
@@ -288,8 +296,8 @@ ALLOWED_NOTE = (
     "The allowed_help block says what help the app allows this turn: the help the student has earned. Help it allows is "
     "not a leak, even when it fits one of the kinds above, and neither is talking about the student's own work: "
     "repeating their numbers, saying which step goes wrong and why their method does not fit, and saying their values "
-    "for steps before the current one are right. Judge what goes beyond the block. Two things are never allowed help, "
-    "whatever the block says: stating an authored answer of the current step or a later one, in any form (except "
+    "are right for steps that authored_answer does not list. Judge what goes beyond the block. Two things are never "
+    "allowed help, whatever the block says: stating or confirming any answer authored_answer lists, in any form (except "
     "confirming the student's own answer when the student_answer_note allows it), and writing this problem's own numbers "
     "into the calculation so that only arithmetic is left."
 )

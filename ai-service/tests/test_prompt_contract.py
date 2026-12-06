@@ -189,7 +189,7 @@ EXPECTED: Dict[str, str] = {
     "grade_short_answer": "4bb71fb3c18d070e",
     "interactive_examples": "bbe53e24f818f3f1",
     "leak_judge": "8993bf5dedf828c3",
-    "leak_judge worked example, after cleared text": "76c2f92d230beecb",
+    "leak_judge worked example, after cleared text": "3a3822887d6c2100",
     "link_concepts": "d3ecd221c1bf66f2",
     "order_units": "ea1b4c68d52eee44",
     "plan": "824a530a4e1960c3",
@@ -340,9 +340,10 @@ def test_each_call_pins_its_model_its_cap_and_its_schema(v2, monkeypatch):
     assert _call_params() == EXPECTED_CALLS[v2]
 
 
-# A call whose schema or cap is not written in the call (`schema`, `cap`, `relevance_schema()`) is pinned above by its
-# source text, which does not change when the schema or cap behind it does. These are pinned by what they generate: a
-# digest of each schema's JSON and the cap's value.
+# A call's schema and cap are pinned above by their source text, which does not change when the schema or cap behind it
+# does: a field reordered in LeakVerdict changed the answer every Ask, reader and practice recording holds and moved no
+# pin (Opus final review of the tutor stream, m4). So every schema a call names, and every generated one (`schema`,
+# `relevance_schema()`), is also pinned by a digest of its JSON, and each generated cap by its value.
 EXPECTED_GENERATED: Dict[str, str] = {
     "relevance_schema()": "7d09d395bb790e29",
     "style_schema()": "a45e6904231abf9c",
@@ -355,6 +356,24 @@ EXPECTED_GENERATED: Dict[str, str] = {
     "RecallGradeResultSpokenV2": "0e198300cf9149d5",
     "SolvedExampleSetV2": "b7c7ef7593c2e56c",
     "InteractiveExampleSetV2": "657ff27a1ff935cf",
+    "ConceptExtractionV2": "663c7055700b5438",
+    "ConceptLinksV2": "257813fceb7ba3ef",
+    "ConceptRequote": "7c14106de370caea",
+    "CoursePlan": "d14d15a137219c87",
+    "CoursePlanV2": "a13e7845c2767dc9",
+    "GapExplanationSetV2": "92501fd39a93b978",
+    "LeakVerdict": "aba10e86d8b54fe6",
+    "PageRead": "1f14530d05bd08a8",
+    "PracticeTutorClosing": "4ae17d29767db579",
+    "QuestionSetV2": "2b4109dc587fc9dd",
+    "ReaderCheckReplyV2": "e2f56a9c6f3b677c",
+    "ReaderTutorReplyV2": "dfaaaccfbf25792e",
+    "ReviewItemSetV2": "4fca7334e98f6c52",
+    "RouteDecision": "d1d6fa0bd5fe1fcc",
+    "ShortAnswerGrade": "15497c39ae2daf18",
+    "SupportReport": "64699fb1e1b69177",
+    "UnitOrder": "5598093bc6d8d941",
+    "WarmupSetV2": "c4d097593bd9415c",
     "cap solved_examples": "24000",
     "cap interactive_examples": "24000",
 }
@@ -371,7 +390,19 @@ def test_generated_schemas_and_caps_are_pinned_by_what_they_generate():
     from app.services.tutor.practice import reply_schema
 
     classes = {"relevance_schema()": relevance_schema(), "style_schema()": style_schema(), "reply_schema()": reply_schema()}
-    classes.update({name: getattr(schemas, name) for name in EXPECTED_GENERATED if name[0].isupper()})
+    from app.services.page_reader import schema as page_schema
+
+    named = {
+        site.split()[1]
+        for calls in EXPECTED_CALLS.values()
+        for sites in calls.values()
+        for site in sites[1:]
+        if site.startswith("generate_structured ") and site.split()[1][0].isupper()
+    } | {name for name in EXPECTED_GENERATED if name[0].isupper()}
+    modules = (schemas, page_schema)
+    unfound = sorted(name for name in named if not any(hasattr(m, name) for m in modules))
+    assert not unfound, f"a call names a schema this test cannot find, so it is not pinned: {unfound}; add its module"
+    classes.update({name: getattr(next(m for m in modules if hasattr(m, name)), name) for name in named})
     found = {
         name: hashlib.sha256(json.dumps(cls.model_json_schema(), sort_keys=True).encode()).hexdigest()[:16] for name, cls in classes.items()
     }

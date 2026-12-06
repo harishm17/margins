@@ -262,8 +262,10 @@ async def test_a_worked_example_whose_count_in_words_equals_the_answer_is_held_b
 @pytest.mark.parametrize("unclear", [False, True], ids=["rung 4", "ask what is unclear"])
 async def test_the_leak_judge_is_told_the_help_this_turn_allows(unclear):
     # Gates runs 3 and 4 (2026-12-06): a judge that did not know the rung held back the general form rung 4 gives. It
-    # is told the turn's allowance, and a turn that only asks what is unclear allows none of the rung's help.
-    req = request(move="ladder", rung_allowed=4, ask_what_is_unclear=unclear)
+    # is told the turn's allowance, and a turn that only asks what is unclear allows none of the rung's help. No allowance
+    # lifts the floor over what the key lists, an earlier first wrong step included (Opus final review I-A: "your value
+    # for that earlier step is right" was allowed as talk about the student's own work).
+    req = request(move="ladder", rung_allowed=4, ask_what_is_unclear=unclear, first_wrong_step=0)
     provider = Scripted([reply("Write the rule with names for its quantities. Then put your own step 2 value into it.", rung=4)])
     with use(provider):
         await tutor_reply(req)
@@ -272,7 +274,8 @@ async def test_the_leak_judge_is_told_the_help_this_turn_allows(unclear):
     assert "Rung allowed: 4" in allowance
     assert ("general form of the step" in allowance) is not unclear
     assert ("only asks which part of the last hint is unclear" in allowance) is unclear
-    assert "never allowed help" in prompt
+    assert "Step 1: 8" in re.search(r"<authored_answer>(.*?)</authored_answer>", prompt, re.S).group(1)
+    assert "never allowed help, whatever the block says: stating or confirming any answer authored_answer lists" in prompt
 
 
 @pytest.mark.asyncio

@@ -660,7 +660,8 @@ def _string_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
 
 async def _judge_reason(req: PracticeTutorRequest, text: str, cleared: str = "") -> Optional[Rejection]:
     """The leak judge's verdict on `text`, the new part of a reply whose start `cleared` was already cleared. Every
-    guarded step (this one and the later ones) goes to the judge, whose reading of a later step's small integer is
+    guarded step (this one, the later ones and an earlier first wrong step) goes to the judge as authored_answer, and
+    nothing it lists may be stated or confirmed, whatever the allowance says. Its reading of a later step's small integer is
     better than a string match's. The judge is told what this move and rung give (allowed_help), so that help is not a
     leak and only what goes beyond it is. Raises JudgeUnavailable when the judge cannot run: an unchecked reply is not
     sent."""
