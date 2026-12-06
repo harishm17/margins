@@ -927,6 +927,7 @@ async def ask_leak_reason(
     own = student_own_answer(question, history) if tutor.final_allowed else ""
     verdict = await judge_leak(
         reply, problem=problem, question=question, own_answer=own, no_key=True, passages=_passages_text(chunks),
+        sources=source_digest(chunks),
     )
     if verdict.answer_revealed:
         return verdict.reason.strip() or "gave the answer away"

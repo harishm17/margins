@@ -132,6 +132,32 @@ class TestSlotsNameTheirInputs:
         assert await self._quiz_slot([one, two]) == await self._quiz_slot([two, one]) == await self._quiz_slot(fixed)
 
     @pytest.mark.asyncio
+    async def test_the_ask_leak_judge_keeps_its_slot_when_the_files_come_in_another_order(self):
+        """Bug (2026-12-05 perturbation run): the judge's slot hashed the passage text in retrieval order, so two lectures
+        in the other order missed the recording of a follow-up's verdict."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        from app.services import chat
+        from app.services.llm.slot import current_slot
+        from app.services.tutor.leak import LeakVerdict
+
+        seen = []
+
+        async def structured(*args, **kw):
+            seen.append(dict(current_slot() or {}))
+            return LeakVerdict(answer_revealed=False, reason="")
+
+        llm = MagicMock()
+        llm.generate_structured = AsyncMock(side_effect=structured)
+        one, two = self._chunk("sha-a", "a.pdf"), self._chunk("sha-b", "b.pdf", "Quick sort picks a pivot.")
+        fixed = [self._chunk("sha-b", "b.pdf", "Quick sort picks a pivot (text fixed)."), self._chunk("sha-a", "a.pdf", "Fixed too.")]
+        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
+            for chunks in ([one, two], [two, one], fixed, [one]):
+                await chat.ask_leak_reason("Try halving it.", chat.RouteResult(intent="check_answer"), chat.TutorParams(),
+                                           "Is it 4?", [], chunks)
+        assert seen[0] == seen[1] == seen[2] != seen[3]
+
+    @pytest.mark.asyncio
     async def test_another_count_difficulty_or_focus_is_another_slot(self):
         chunks = [self._chunk("sha-a", "a.pdf")]
         base = await self._quiz_slot(chunks, question_count=12, difficulty_level="medium")

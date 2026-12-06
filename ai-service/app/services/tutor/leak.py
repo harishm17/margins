@@ -289,19 +289,22 @@ async def judge_leak(
     own_answer: str = "",
     no_key: bool = False,
     passages: str = "",
+    sources: str = "",
     transfer_question: bool = False,
 ) -> LeakVerdict:
     """Ask the router model whether `reply` gives away `answer` in a form a string check misses.
 
     `own_answer` is the value the student has already given correctly; the judge is told that
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
-    brought): the judge works from the problem and the `passages` of their files. With
+    brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
+    the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
+    identity). With
     `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
     confirm move), and a new case with new numbers is not read as a worked example."""
     messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
     with llm_slot(
         "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
-        own=digest(own_answer), no_key=no_key, passages=digest(passages), transfer=transfer_question,
+        own=digest(own_answer), no_key=no_key, files=sources, transfer=transfer_question,
     ):
         return await LLMFactory.get_provider().generate_structured(
             messages,
