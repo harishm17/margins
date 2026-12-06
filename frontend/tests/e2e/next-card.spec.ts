@@ -188,7 +188,7 @@ test('next card offers reading after a failed drill, and the reading ends the wa
 
   // Home, the overview and the plan say the same thing as the topic: one next activity (spec 8.1).
   const instruct = `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-chunk-5`
-  const sentence = 'You missed Collision last time. Read p. 5 again before trying again.'
+  const sentence = 'You missed \u201CCollision\u201D last time. Read p. 5 again before trying again.'
   await page.goto('/home')
   const home = page.getByRole('region', { name: /Up next/ })
   await expect(home.getByRole('link', { name: 'Read that part again' })).toHaveAttribute('href', instruct)
@@ -212,7 +212,7 @@ test('next card offers reading after a failed drill, and the reading ends the wa
   await expect(path.getByRole('link', { name: /Recall.*next up/ })).toBeVisible()
   // ... a tool says it once, at the concept; not back to the drill or the review.
   await page.goto(`/courses/${course.courseId}/topics/${topic}?view=examples`)
-  await expect(card(page)).toContainText('You missed Collision last time. Read p. 5 again before trying again.')
+  await expect(card(page)).toContainText('You missed \u201CCollision\u201D last time. Read p. 5 again before trying again.')
   await expect(card(page).getByRole('link', { name: 'Read that part again' })).toHaveAttribute('href', `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-chunk-5`)
   await screenshotIfAsked(page, 'v31-next-card-instruct-1440x900')
   await page.goto(`/courses/${course.courseId}/topics/${topic}`)

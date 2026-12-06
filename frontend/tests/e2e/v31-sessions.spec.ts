@@ -282,7 +282,7 @@ test.describe('S4: review sessions and drills', () => {
     await expect(page.getByRole('heading', { name: 'Drill done' })).toBeVisible()
     await expect(page.getByText(`You got 0 of ${total} questions right.`)).toBeVisible()
     // Not a dead end: what to read leads, the drill is second, and no "not retested" line.
-    const read = page.getByRole('link', { name: 'Read about Hashing' })
+    const read = page.getByRole('link', { name: 'Read about \u201CHashing\u201D' })
     await expect(read).toBeVisible()
     await expect(read).toHaveAttribute('href', /view=read&focus=.*#chunk-/)
     await expect(page.getByTestId('what-to-read')).toContainText('p. 12')
