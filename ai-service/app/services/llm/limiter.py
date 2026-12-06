@@ -1,6 +1,6 @@
 """Limits on model calls inside this process.
 
-`llm_slot()` wraps every model call (all providers, jobs and chat alike): at most
+`call_limit()` wraps every model call (all providers, jobs and chat alike): at most
 LLM_MAX_CONCURRENCY calls run at once, the rest wait their turn. This keeps a burst of jobs
 (for example "Prepare all topics now") under the account's rate limit instead of failing
 part of it with 429s.
@@ -120,7 +120,7 @@ def _current_slots() -> _Slots:
 
 
 @asynccontextmanager
-async def llm_slot() -> AsyncIterator[None]:
+async def call_limit() -> AsyncIterator[None]:
     """Hold one of the LLM_MAX_CONCURRENCY slots for the length of a model call."""
     lane = _lane.get()
     slots = _current_slots()

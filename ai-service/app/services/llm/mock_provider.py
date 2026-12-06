@@ -29,7 +29,7 @@ from app.services.llm.base import (
     TurnToolUse,
 )
 from app.config import settings
-from app.services.llm.limiter import llm_slot
+from app.services.llm.limiter import call_limit
 from app.services.llm.models import PURPOSES
 from app.services.llm.staged_fault import staged_fault
 from app.services.llm.usage import record_usage
@@ -415,7 +415,7 @@ class MockProvider(LLMProvider):
         max_tokens: int = 16000,
     ) -> LLMResponse:
         _raise_if_asked(*(message.content for message in messages))
-        async with llm_slot():
+        async with call_limit():
             await self._simulate_call()
         usage = LLMUsage(model=self.model_for(purpose), purpose=purpose)
         record_usage(usage)
@@ -433,7 +433,7 @@ class MockProvider(LLMProvider):
         if example is None:
             raise LLMOutputError(f"MockProvider has no example for {schema.__name__}")
         _raise_if_asked(*(message.content for message in messages))
-        async with llm_slot():
+        async with call_limit():
             await self._simulate_call()
         record_usage(LLMUsage(model=self.model_for(purpose), purpose=purpose))
         # A schema whose valid output depends on the request (the course planner must place the
@@ -458,7 +458,7 @@ class MockProvider(LLMProvider):
         if not excerpts:
             raise LLMOutputError("The mock provider needs at least one excerpt")
         _raise_if_asked(question)
-        async with llm_slot():  # the wait for the first token
+        async with call_limit():  # the wait for the first token
             await self._simulate_call()
         parts = _tutoring_parts(system, excerpts, question)
         if parts is None:
@@ -503,7 +503,7 @@ class MockProvider(LLMProvider):
     ) -> AsyncIterator[TurnEvent]:
         """A scripted reply (see _mock_turn). Reports a few nominal tokens, at no cost."""
         _raise_if_asked(system, json.dumps(messages))
-        async with llm_slot():  # the wait for the first token
+        async with call_limit():  # the wait for the first token
             await self._simulate_call()
         text, call = _mock_turn(messages, tools)
         content: List[Dict[str, Any]] = []

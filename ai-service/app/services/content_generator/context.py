@@ -29,6 +29,7 @@ from app.services.concepts.validate import MIN_LINK_CONFIDENCE
 from app.services.embeddings.search import NON_CONTENT_ROLES, hybrid_search_chunks
 from app.services.embeddings.topic_mapping import ensure_topic_mappings
 from app.services.llm import untrusted
+from app.services.llm.slot import digest
 from app.services.llm.base import LLMMessage
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
 from app.services.file_order import FILE_ID, FILE_ORDER
@@ -249,6 +250,27 @@ SOURCES_CUT_NOTICE = (
 )
 
 
+MAP_HEADING = "Course map (topics in the order they are taught):"
+THIS_TOPIC = "  <- THIS TOPIC"
+
+
+def map_identity(course_map: str) -> str:
+    """A course map's identity for a slot (llm/slot.py): the topics, units and objectives it lists, without the wording
+    of its headings, which is the prompt's business and not something the answer depends on."""
+    text = course_map
+    for wording, token in ((OBJECTIVES_HEADING, "#objectives "), (PREREQUISITES_HEADING, "#prerequisites "), (MAP_HEADING, "#map"), (THIS_TOPIC, " *")):
+        text = text.replace(wording, token)
+    return digest(text)
+
+
+def concepts_identity(concepts: Sequence[Dict[str, Any]], neighbours: Sequence[Dict[str, Any]] = ()) -> str:
+    """The concepts a prompt lists, for a slot: names and summaries in order (never ids, never the tagging rule that
+    goes with them), the topic's own apart from its confusable neighbours."""
+    own = [f'{c["name"]}|{c.get("summary", "")}' for c in concepts]
+    near = [f'{c["name"]}|{c.get("summary", "")}' for c in neighbours]
+    return digest("\n".join(own), "\x1e", "\n".join(near))
+
+
 def _course_map_v2(course_map: str) -> tuple[str, List[str]]:
     """The map with its two rule-bearing headings made plain, and the rules to say outside the data tag."""
     rules: List[str] = []
@@ -278,8 +300,8 @@ async def build_course_map(topic: Dict[str, Any], *, order_only: bool = False) -
     )
     lines: List[str] = []
     if len(topics) > 1:
-        lines.append("Course map (topics in the order they are taught):")
-        mark = lambda t: f"- {t['name']}" + ("  <- THIS TOPIC" if t["id"] == topic["id"] else "")  # noqa: E731
+        lines.append(MAP_HEADING)
+        mark = lambda t: f"- {t['name']}" + (THIS_TOPIC if t["id"] == topic["id"] else "")  # noqa: E731
         grouped = {unit["id"] for unit in units}
         for unit in units:
             members = [t for t in topics if t["unit_id"] == unit["id"]]

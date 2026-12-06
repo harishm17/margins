@@ -11,7 +11,12 @@ question. It states that in a slot, for example `{"task": "practice_set", "topic
 A slot is a small dict of strings, numbers and booleans. Rules for what goes in it:
 
 - Stable across runs: titles, content digests, step positions, question order. Never database ids, timestamps or the
-  order things arrived in.
+  order things arrived in. `digest()` takes ids, emails and dates out of its text, so none can reach a field by
+  accident.
+- Every input that can change the answer: source files by byte hash (never filename), entities by name or content
+  (never ids), parameters by value, free text a student or a file supplied by a digest of it, existing course state
+  by content. Never the prompt's wording or its fixed rule text: that is the contract test's business
+  (tests/test_prompt_contract.py), and a slot that hashed it would miss on every prompt edit.
 - The student's own words (a message, an answer, spoken text) go in as `said=digest(text)`, so another answer never
   replays this one's grade.
 - A call that is given excerpts carries `files=source_digest(chunks)`, the byte hashes of the files they come from,
@@ -37,6 +42,7 @@ from contextvars import ContextVar
 from typing import Any, Dict, Iterable, Iterator, Optional
 
 from app.services.llm.base import LLMError
+from app.services.llm.volatile import normalise
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +68,17 @@ def current_slot() -> Optional[Slot]:
 @contextmanager
 def llm_slot(task: str, **fields: Any) -> Iterator[Slot]:
     """State what the model calls made inside the block are about. Replaces the slot of an enclosing block."""
+    stated: Slot = {}
     for name, value in fields.items():
         if not isinstance(value, (str, int, float, bool)) and value is not None:
-            raise TypeError(f"slot field {name!r} must be a string, number, bool or None, not {type(value).__name__}")
-    stated: Slot = {**fields, "task": task}
+            # A code fault, but never one that breaks a student's request: only the tests and the workflow stack
+            # (STRICT) raise. Anywhere else the field is kept as a digest of its text and the fault is logged.
+            if STRICT:
+                raise TypeError(f"slot field {name!r} must be a string, number, bool or None, not {type(value).__name__}")
+            logger.warning("event=llm_slot_bad_field task=%s field=%s type=%s", task, name, type(value).__name__)
+            value = digest(value)
+        stated[name] = value
+    stated["task"] = task
     token = _slot.set(stated)
     try:
         yield stated
@@ -91,8 +104,11 @@ _SPACE = re.compile(r"\s+")
 
 
 def digest(*parts: Any) -> str:
-    """A short stable digest of text (the student's words, a title list). Case and spacing do not change it."""
-    text = "\x1f".join(_SPACE.sub(" ", str(part)).strip().lower() for part in parts)
+    """A short stable digest of text (the student's words, a title list). Case and spacing do not change it, and
+    neither do the ids, emails and dates in it (the rule replay keys requests by, volatile.py): a database id that
+    reaches a digest by mistake cannot make a slot differ from one run to the next."""
+    text, _ = normalise("\x1f".join(str(part) for part in parts))
+    text = "\x1f".join(_SPACE.sub(" ", part).strip().lower() for part in text.split("\x1f"))
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 

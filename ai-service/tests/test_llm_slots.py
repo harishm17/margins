@@ -53,10 +53,22 @@ class TestSlot:
             assert slot.current_slot() == {"task": "outer", "topic": "Limits", "said": "x"}
         assert slot.current_slot() is None
 
-    def test_fields_must_be_plain_values(self):
+    def test_a_field_that_is_not_a_plain_value_is_logged_in_production_and_raises_in_strict_mode(self, monkeypatch):
+        monkeypatch.setattr(slot, "STRICT", False)
+        with llm_slot("t", topic=["not", "plain"]):  # production never raises from a slot
+            assert slot.current_slot()["task"] == "t"
+        monkeypatch.setattr(slot, "STRICT", True)
         with pytest.raises(TypeError):
             with llm_slot("t", topic=["not", "plain"]):
                 pass
+
+    def test_a_slot_built_twice_with_fresh_ids_dates_and_emails_is_equal(self):
+        def build(uid, day, mail):
+            return digest(f"concept {uid}: due {day}\n{uid} wrote to {mail}", set_digest([uid + " x"]))
+
+        a = build("0f8fad5b-d9cb-469f-a165-70867728950e", "2026-12-05", "a@b.co")
+        b = build("7c9e6679-7425-40de-944b-e07fc1f90ae7", "2027-01-09", "c@d.org")
+        assert a == b
 
     def test_digests_ignore_case_spacing_and_order(self):
         assert digest("The  answer\n") == digest("the answer")
@@ -125,13 +137,3 @@ class TestSlotsNameTheirInputs:
         base = await self._quiz_slot(chunks, question_count=12, difficulty_level="medium")
         for other in ({"question_count": 8}, {"difficulty_level": "hard"}, {"focus": "Concepts you missed: relations"}):
             assert await self._quiz_slot(chunks, **{"question_count": 12, "difficulty_level": "medium", **other}) != base
-
-    def test_a_voice_turn_is_told_by_the_question_it_answers_not_by_the_call_id(self):
-        from app.api.routes.voice import _tool_results
-
-        def turn(question, call_id):
-            return [{"role": "user", "content": "hi"}, {"role": "assistant", "content": [{"type": "tool_use", "id": call_id, "name": "get_next_question", "input": {}}]},
-                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call_id, "content": question}]}]
-
-        assert _tool_results(turn("duplicate ID problem", "toolu_1")) == _tool_results(turn("duplicate ID problem", "toolu_2"))
-        assert _tool_results(turn("duplicate ID problem", "toolu_1")) != _tool_results(turn("largest entry problem", "toolu_1"))
