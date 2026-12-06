@@ -326,6 +326,45 @@ def test_each_call_pins_its_model_its_cap_and_its_schema(v2, monkeypatch):
     assert _call_params() == EXPECTED_CALLS[v2]
 
 
+# A call whose schema or cap is not written in the call (`schema`, `cap`, `relevance_schema()`) is pinned above by its
+# source text, which does not change when the schema or cap behind it does. These are pinned by what they generate: a
+# digest of each schema's JSON and the cap's value.
+EXPECTED_GENERATED: Dict[str, str] = {
+    "relevance_schema()": "7d09d395bb790e29",
+    "style_schema()": "a45e6904231abf9c",
+    "reply_schema()": "63b70bbb018ba1b2",
+    "MaterialCheck": "dfb22e4a13573eb1",
+    "MaterialCheckV2": "b265b2ce6e41244b",
+    "DrillQuestionSet": "d0b2409609ed42d7",
+    "DrillQuestionSetV2": "cb350a2da861f245",
+    "RecallGradeResultV2": "1229541605ad6432",
+    "RecallGradeResultSpokenV2": "0e198300cf9149d5",
+    "SolvedExampleSetV2": "b7c7ef7593c2e56c",
+    "InteractiveExampleSetV2": "657ff27a1ff935cf",
+    "cap solved_examples": "24000",
+    "cap interactive_examples": "24000",
+}
+
+
+def test_generated_schemas_and_caps_are_pinned_by_what_they_generate():
+    import hashlib
+    import json
+
+    from app.services.exam_relevance import relevance_schema
+    from app.services.exam_style import style_schema
+    from app.services.llm import schemas
+    from app.services.llm.caps import output_cap
+    from app.services.tutor.practice import reply_schema
+
+    classes = {"relevance_schema()": relevance_schema(), "style_schema()": style_schema(), "reply_schema()": reply_schema()}
+    classes.update({name: getattr(schemas, name) for name in EXPECTED_GENERATED if name[0].isupper()})
+    found = {
+        name: hashlib.sha256(json.dumps(cls.model_json_schema(), sort_keys=True).encode()).hexdigest()[:16] for name, cls in classes.items()
+    }
+    found.update({f"cap {call}": str(output_cap(call)) for call in ("solved_examples", "interactive_examples")})
+    assert found == EXPECTED_GENERATED
+
+
 # Every field of a response schema that looks like a reference to something in the request must be one replay knows how
 # to move (llm/anchors.py REFERENCE_FIELDS) or one that is not a reference (OWN_FIELDS): a new kind cannot be added
 # silently, since a recording of it would be mapped by position.

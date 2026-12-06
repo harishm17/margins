@@ -311,8 +311,9 @@ function coachPromptFacts(input: CoachPromptInput, v2: boolean) {
  * call is about (the course, topic, mode, style, language, terms, focus and notes) and not by the coach's rule text,
  * which a wording edit changes without changing the session. A JSON text; the service digests it. */
 export function coachContextIdentity(input: CoachPromptInput): string {
-  const facts = coachPromptFacts(input, input.v2 ?? promptsV2('voice'))
-  return JSON.stringify({ mode: input.mode, style: input.style, ...facts })
+  const v2 = input.v2 ?? promptsV2('voice')
+  // `v2` is part of it: the two prompt revisions give different coach replies for the same session.
+  return JSON.stringify({ v2, mode: input.mode, style: input.style, ...coachPromptFacts(input, v2) })
 }
 
 export function buildCoachSystemPrompt(input: CoachPromptInput): string {
