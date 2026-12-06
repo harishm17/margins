@@ -31,13 +31,13 @@ export const buttonVariants = cva(
         link: [
           'h-auto min-h-6 rounded-chip p-0 text-accent underline decoration-1 underline-offset-[3px] hover:decoration-2 active:scale-100',
           DISABLED_TEXT,
-          'after:absolute after:inset-x-0 after:top-1/2 after:h-6 after:-translate-y-1/2 after:content-[""] max-sm:after:h-11',
+          'after:absolute after:inset-x-0 after:top-1/2 after:h-6 after:-translate-y-1/2 after:content-[""] pointer-coarse:after:h-11',
         ].join(' '),
       },
       size: {
-        sm: 'h-7 gap-1.5 px-2.5 text-small max-sm:h-11 max-sm:text-body',
-        md: 'h-[34px] gap-1.5 px-3.5 text-body max-sm:h-11',
-        lg: 'h-10 gap-1.5 px-[18px] text-[15px] leading-[22px] max-sm:h-11',
+        sm: 'h-7 gap-1.5 px-2.5 text-small pointer-coarse:h-11 max-sm:text-body',
+        md: 'h-[34px] gap-1.5 px-3.5 text-body pointer-coarse:h-11',
+        lg: 'h-10 gap-1.5 px-[18px] text-[15px] leading-[22px] pointer-coarse:h-11',
       },
       fullWidth: { true: 'w-full', false: '' },
     },
@@ -53,8 +53,9 @@ export type ButtonProps = React.ComponentProps<'button'> &
     /** Keyboard hint shown at the end, e.g. "Enter". */
     kbd?: string
     /**
-     * Shows a spinner and disables the button. With a leading icon the spinner takes its place;
-     * without one it is centred over the label, so the width never changes.
+     * The one busy state: the label stays as it is, a spinner stands before it (in place of the leading icon,
+     * if there is one), the button is disabled and carries aria-busy. Every button that waits uses this; none
+     * swaps its label for "..." or draws its own spinner.
      */
     loading?: boolean
     /**
@@ -98,25 +99,14 @@ export function Button({
       {...props}
       aria-describedby={[reasonShown ? reasonId : null, props['aria-describedby']].filter(Boolean).join(' ') || undefined}
     >
-      {loading && !icon ? (
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <Spinner />
-        </span>
-      ) : null}
-      {loading && icon ? (
+      {loading ? (
         <Spinner />
       ) : icon ? (
         <span className={cn('inline-flex', iconSize)} aria-hidden="true">
           {icon}
         </span>
       ) : null}
-      <Slottable>
-        {asChild ? (
-          children
-        ) : (
-          <span className={cn('truncate', loading && !icon && 'invisible')}>{children}</span>
-        )}
-      </Slottable>
+      <Slottable>{asChild ? children : <span className="truncate">{children}</span>}</Slottable>
       {kbd && !isLink ? <Kbd className="ml-0.5 bg-transparent">{kbd}</Kbd> : null}
     </Comp>
   )

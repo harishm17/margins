@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
-import { Spinner } from './spinner'
 import { DISABLED_FILL, DISABLED_TEXT } from './styles'
 import { Tooltip } from './tooltip'
 
@@ -22,9 +21,9 @@ const iconButtonVariants = cva(
         primary: `bg-accent text-accent-fg hover:bg-accent-hover ${DISABLED_FILL}`,
       },
       size: {
-        sm: 'size-7 max-sm:size-11 [&>svg]:size-4',
-        md: 'size-[34px] max-sm:size-11 [&>svg]:size-[18px]',
-        lg: 'size-10 max-sm:size-11 [&>svg]:size-5',
+        sm: 'size-7 pointer-coarse:size-11 [&>svg]:size-4',
+        md: 'size-[34px] pointer-coarse:size-11 [&>svg]:size-[18px]',
+        lg: 'size-10 pointer-coarse:size-11 [&>svg]:size-5',
       },
     },
     defaultVariants: { variant: 'ghost', size: 'md' },
@@ -37,7 +36,6 @@ type IconButtonProps = Omit<React.ComponentProps<'button'>, 'aria-label'> &
     label: string
     icon: React.ReactNode
     shortcut?: string
-    loading?: boolean
     tooltipSide?: 'top' | 'right' | 'bottom' | 'left'
     /** Hide the tooltip, for example when the button sits in a menu that names it. */
     noTooltip?: boolean
@@ -50,7 +48,6 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
     label,
     icon,
     shortcut,
-    loading,
     tooltipSide,
     noTooltip,
     variant,
@@ -64,19 +61,18 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(f
   ref
 ) {
   const reasonId = React.useId()
-  const reasonShown = !!disabledReason && !!disabled && !loading
+  const reasonShown = !!disabledReason && !!disabled
   const button = (
     <button
       ref={ref}
       type={type}
       aria-label={label}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
+      disabled={disabled}
       className={cn(iconButtonVariants({ variant, size }), className)}
       {...props}
       aria-describedby={[reasonShown ? reasonId : null, props['aria-describedby']].filter(Boolean).join(' ') || undefined}
     >
-      {loading ? <Spinner /> : icon}
+      {icon}
     </button>
   )
   const named = noTooltip ? (

@@ -1,5 +1,6 @@
 'use client'
 
+import { asTitle } from '@/lib/format'
 import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
@@ -10,7 +11,6 @@ import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
 import { MathText } from '@/components/ui/math-text'
 import { quoteOnOneLine } from '@/lib/chat/citations'
 import { InlineAlert } from '@/components/ui/inline-alert'
-import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { groupByConcept, MAX_RECALL_ANSWER_CHARS, recallOutcome, recallSummary, type RecallCard, type RecallFeedback, type RecallState, type RevealedClaim } from '@/lib/learning/recall-shared'
@@ -136,7 +136,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
         aria-expanded={instructionsOpen}
         aria-controls={instructionsId}
         onClick={() => setInstructionsOpen((current) => !current)}
-        className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg max-sm:min-h-11"
+        className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
       >
         How this is scored
         <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', instructionsOpen && 'rotate-180')} />
@@ -180,7 +180,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
         })}
       </ol>
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-        <Button asChild variant={graded && complete ? 'primary' : 'link'} className={graded && complete ? undefined : 'max-sm:min-h-11'}>
+        <Button asChild variant={graded && complete ? 'primary' : 'link'} className={graded && complete ? undefined : 'pointer-coarse:min-h-11'}>
           <Link href={onward.href} scroll={false}>
             <span className="inline-flex items-center gap-1.5">
               {onward.label}
@@ -189,7 +189,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
           </Link>
         </Button>
         {detour ? (
-          <Button asChild variant="link" className="max-sm:min-h-11">
+          <Button asChild variant="link" className="pointer-coarse:min-h-11">
             <Link href={nextHref} scroll={false} data-testid="recall-skip-explainer">
               {teachBack ? nextLabel : 'Continue to Practice'}
             </Link>
@@ -383,7 +383,7 @@ export function Card({
             <InlineAlert className="mt-4" tone="neutral" icon={<Question />} title="Not enough to grade yet">
               {clarify}
               <div className="mt-3">
-                <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} disabled={busy} aria-busy={pending === 'idk' || undefined}>
+                <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} loading={pending === 'idk'} disabled={busy}>
                   I don&apos;t remember
                 </Button>
               </div>
@@ -402,26 +402,12 @@ export function Card({
           )}
           {text.trim() && statusLabel(draft.status) ? <p className="mt-3 text-caption text-fg-3">{statusLabel(draft.status)}</p> : null}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button variant="primary" onClick={() => void submit()} disabled={!text.trim() || !!blocked || busy} aria-busy={pending === 'check' || undefined} disabledReason={blocked ? 'AI is unavailable right now, so answers cannot be checked.' : busy ? undefined : 'Write a few words first.'}>
-              {pending === 'check' ? (
-                <span className="inline-flex items-center gap-2">
-                  <Spinner />
-                  Checking…
-                </span>
-              ) : (
-                'Check my answer'
-              )}
+            <Button variant="primary" onClick={() => void submit()} loading={pending === 'check'} disabled={!text.trim() || !!blocked || busy} disabledReason={blocked ? 'AI is unavailable right now, so answers cannot be checked.' : busy ? undefined : 'Write a few words first.'}>
+              Check my answer
             </Button>
             {clarify ? null : (
-              <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} disabled={busy} aria-busy={pending === 'idk' || undefined}>
-                {pending === 'idk' ? (
-                  <span className="inline-flex items-center gap-2">
-                    <Spinner />
-                    One moment…
-                  </span>
-                ) : (
-                  "I don't remember"
-                )}
+              <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} loading={pending === 'idk'} disabled={busy}>
+                I don&apos;t remember
               </Button>
             )}
             {canDictate ? (
@@ -545,7 +531,7 @@ function FeedbackView({
             Answer the next prompt
           </Button>
         ) : null}
-        <Button variant="link" className="max-sm:min-h-11" onClick={onAgain}>
+        <Button variant="link" className="pointer-coarse:min-h-11" onClick={onAgain}>
           Answer again
         </Button>
       </div>
@@ -675,7 +661,7 @@ function FeedbackView({
             aria-expanded={moreOpen}
             aria-controls={moreId}
             icon={<Question />}
-            className="-ml-2.5 max-sm:min-h-11"
+            className="-ml-2.5 pointer-coarse:min-h-11"
             onClick={() => setMoreOpen((current) => !current)}
           >
             <span className="inline-flex items-center gap-1">
@@ -686,7 +672,7 @@ function FeedbackView({
           <div id={moreId} hidden={!moreOpen} className="mt-2 flex flex-col items-start gap-2">
             <HelpLinks help={feedback.help} />
             {feedback.revealed === null ? (
-              <Button variant="ghost" size="sm" icon={<Eye />} className="-ml-2.5 max-sm:min-h-11" loading={revealing} onClick={() => void reveal()}>
+              <Button variant="ghost" size="sm" icon={<Eye />} className="-ml-2.5 pointer-coarse:min-h-11" loading={revealing} onClick={() => void reveal()}>
                 Show me what I missed
               </Button>
             ) : null}
@@ -704,13 +690,13 @@ function SubmittedAnswer({ text }: { text: string }) {
   return (
     <div data-testid="recall-submitted" className="rounded-control border border-border bg-surface-2 px-3 py-2">
       <p className="text-caption text-fg-3">Your answer</p>
-      <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-small text-fg', !all && 'line-clamp-2')}>{text}</p>
+      <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-small text-fg', !all && '')}>{text}</p>
       {long ? (
         <button
           type="button"
           aria-expanded={all}
           onClick={() => setAll((current) => !current)}
-          className="mt-1 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:min-h-11"
+          className="mt-1 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
         >
           {all ? 'Show less' : 'Show all'}
         </button>
@@ -746,13 +732,13 @@ function firstCorrection(feedback: RecallFeedback): { concept: string; line: Rea
 
 type Pointer = HelpAfterMiss['pointers'][number]
 
-const HELP_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text-accent underline underline-offset-2 hover:text-accent-hover max-sm:min-h-11'
+const HELP_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text-accent underline underline-offset-2 hover:text-accent-hover pointer-coarse:min-h-11'
 
 /** "Look again at p. 5": a real link to the reader at the idea's first passage; opening it records the instruction (spec 18.5). */
 function PointerLink({ pointer, label, testId = 'recall-pointer' }: { pointer: Pointer; label?: string; testId?: string }) {
   // The grader's pointer reads "Look again at p. 5: What does each bucket hold?": the place is the link, the question is plain text.
   const split = label?.match(/^(Look again at [^:]{1,40}):\s+(\S[\s\S]*)$/)
-  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${pointer.conceptName}`))
+  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${asTitle(pointer.conceptName)}`))
   return (
     <>
       {split ? <span className="mt-1 block"><MathText>{split[2]}</MathText></span> : null}
