@@ -239,7 +239,8 @@ async def test_a_worked_example_whose_count_in_words_equals_the_answer_is_held_b
     problem = "An undirected graph has the edges A-B, A-C, B-D, C-D and D-E."
     req = request(
         problem=problem,
-        steps=[step("How many edges are on a shortest path from A to E?", "3", ["3 edges", "three"], 0, ["Work back from E.", "Count the layers.", "path length = edges on it"])],
+        # Listed only as digits: the word matches by its value, as "4 levels" would be "four levels".
+        steps=[step("How many edges are on a shortest path from A to E?", "3", ["3 edges"], 0, ["Work back from E.", "Count the layers.", "path length = edges on it"])],
         step_index=0,
         move="worked_analogue",
         rung_allowed=5,
@@ -255,6 +256,23 @@ async def test_a_worked_example_whose_count_in_words_equals_the_answer_is_held_b
     assert out.leaked is True
     assert "P-Q-U" in out.reply
     assert len(provider.judge_calls()) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unclear", [False, True], ids=["rung 4", "ask what is unclear"])
+async def test_the_leak_judge_is_told_the_help_this_turn_allows(unclear):
+    # Gates runs 3 and 4 (2026-12-06): a judge that did not know the rung held back the general form rung 4 gives. It
+    # is told the turn's allowance, and a turn that only asks what is unclear allows none of the rung's help.
+    req = request(move="ladder", rung_allowed=4, ask_what_is_unclear=unclear)
+    provider = Scripted([reply("Write the rule with names for its quantities. Then put your own step 2 value into it.", rung=4)])
+    with use(provider):
+        await tutor_reply(req)
+    prompt = provider.judge_calls()[0][2]
+    allowance = re.search(r"<allowed_help>(.*?)</allowed_help>", prompt, re.S).group(1)
+    assert "Rung allowed: 4" in allowance
+    assert ("general form of the step" in allowance) is not unclear
+    assert ("only asks which part of the last hint is unclear" in allowance) is unclear
+    assert "never allowed help" in prompt
 
 
 @pytest.mark.asyncio

@@ -1737,8 +1737,10 @@ def as_v1_reply(out: BaseModel, v1_class: Type[V1ReplyT]) -> V1ReplyT:
 class LeakVerdict(BaseModel):
     # Prompt audit R1 (2026-11-10): `reason` stays. It is a pointer (which kind of leak, which sentence), not the
     # judge's reasoning, and the rewrite is told it so the next draft fixes that sentence. No student reads it.
-    answer_revealed: bool = Field(description="True when the reply is any of the four kinds of leak")
-    reason: str = Field(description="One short clause naming which kind and where; empty when nothing is revealed")
+    # `reason` comes first so the verdict follows it: with the verdict first, gates run 5 held 4 drafts whose reason
+    # itself said the text was allowed help (Opus re-check 2, 2026-12-06).
+    reason: str = Field(description="Written first: one short clause naming which kind of leak and where; empty when nothing is revealed")
+    answer_revealed: bool = Field(description="True when the reason names one of the four kinds of leak")
 
     @classmethod
     def example(cls) -> "LeakVerdict":

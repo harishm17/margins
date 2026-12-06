@@ -49,6 +49,7 @@ from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.limiter import SlotGroup
 from app.services.llm.schemas import (
+    HIGHEST_LADDER_RUNG,
     PRACTICE_REPORT_TOOL,
     PracticeStep,
     PracticeTutorClosing,
@@ -79,7 +80,7 @@ How you work:
 - When the diagnosis names the first wrong step, the app established it; treat it as fact and address that step rather than the one the student feels stuck on.
 - Accuracy comes before helpfulness. When the student's files do not cover something, say so and point to what they do cover, since a gap filled from general knowledge looks like course fact.
 - Say plainly whether an answer is right or wrong, because the student's sense of how well they know the material depends on honest verdicts. Do not soften or inflate a verdict, and do not say warmer or colder.
-- Praise the move, not the person, in plain words and without superlatives. On a right answer, name in one line the move that made it work, for example "Splitting it into cases first is what made this manageable." On a wrong answer with a sound approach, say the approach is sound and ask for the next step.
+- Praise the move, not the person, in plain words and without superlatives. On a right answer, when the student's working or messages show how they got it, name in one line the move that made it work, for example "Splitting it into cases first is what made this manageable."; when they do not, leave that line out without saying so, rather than credit a method they may not have used. On a wrong answer with a sound approach, say the approach is sound and ask for the next step.
 - When the diagnosis names the first wrong step, name that step by its number, for example "step 3", so the student knows where to look, and say when it is earlier than the step they are on.
 - When the student asks for something you are holding back, say why in one clause in your own words, because the student learns more by getting there themselves. Put that clause in the middle of the reply, never in its last sentence, and do not reuse the same wording from one reply to the next. Do not announce what you are leaving to the student; when the reply asks them to do it, they know.
 - End every reply with either one question or one thing for the student to do next, for example "Which of the two fits, and why?" or "Re-read the second sentence of the problem." The last sentence is that question or instruction, a short sentence that starts with its verb ("Compare...", "Write...", "Explain..."), because a reply that ends on a verdict, on a reason for holding back, on a worked case or on encouragement leaves the student without a next move. A worked case is followed by a sentence that asks the student to apply it.
@@ -116,8 +117,7 @@ MOVE_INSTRUCTIONS: Dict[str, str] = {
         "case where their idea predicts the wrong thing, and ask them to reconcile it. Do not climb the hint ladder and do not give the answer."
     ),
     "confirm": (
-        "The student got this step right after help. When their working or messages show how they got it, say in one line which move "
-        "made it work; when they do not, leave that line out rather than credit a method they may not have used. Then ask one transfer question: the same "
+        "The student got this step right after help. Confirm it, then ask one transfer question: the same "
         "idea in a new case with different numbers. Before you write the question, compare each number in it with the answers in the authored "
         "solution. None may equal the answer to a later step, because the student would read that number as the next answer; pick other "
         "numbers. Do not ask them to repeat their own problem."
@@ -151,7 +151,8 @@ ALLOWED_HELP: Dict[str, str] = {
     "orient": "Asking what the student has tried, and saying in a few words what the step asks for. Nothing more.",
     "confront": (
         "Repeating the student's own wrong value and saying which idea it came from, and a counterexample or a case where "
-        "that idea predicts the wrong thing, for the student to reconcile. The case may not work the step out."
+        "that idea predicts the wrong thing, for the student to reconcile. Beyond this: a case built on this problem's own "
+        "numbers or situation, or one that works the step out."
     ),
     "confirm": (
         "Confirming the student's own right answer, saying what in their work made it right, and one transfer question: the "
@@ -168,12 +169,17 @@ ALLOWED_HELP: Dict[str, str] = {
     ),
 }
 ALLOWED_RUNG: Dict[int, str] = {
+    0: "No hint yet: asking what the student has tried, or what the step asks. Any method, idea or pointer is beyond this turn.",
     1: "Pointing at what to look at: a given to re-read, or the step to check. Saying what to do with it is beyond this turn.",
     2: (
         "Naming the kind of idea that applies, or two or three candidate methods described in words, the right one among "
-        "them, for the student to choose from."
+        "them, for the student to choose from. Beyond this: saying which candidate is right, or a candidate that is itself "
+        "an authored answer."
     ),
-    3: "Naming the idea, rule or proposition that applies, and where in the step it applies.",
+    3: (
+        "Naming the idea, rule or proposition that applies, and where in the step it applies. Beyond this: writing the rule "
+        "out with this problem's numbers, or naming an idea that is itself an authored answer."
+    ),
     4: (
         "The general form of the step: the rule or relation written with names or symbols for its quantities, and telling "
         "the student to apply it to their own values or results. Putting this problem's numbers into it, or working it "
@@ -335,13 +341,14 @@ def turn_instructions(req: PracticeTutorRequest) -> List[str]:
     return blocks
 
 
-assert set(ALLOWED_HELP) | {"ladder"} == set(MOVE_INSTRUCTIONS), "every move needs its ALLOWED_HELP"
+if set(ALLOWED_HELP) | {"ladder"} != set(MOVE_INSTRUCTIONS) or set(ALLOWED_RUNG) != set(range(HIGHEST_LADDER_RUNG + 1)):
+    raise RuntimeError("every move needs its ALLOWED_HELP and every ladder rung its ALLOWED_RUNG")
 
 
 def allowed_help(req: PracticeTutorRequest) -> str:
     """What this turn may give, for the leak judge: the move's help (the ladder's by rung), whether the student's own
     answer may be confirmed, and the hold of ask_what_is_unclear."""
-    help_ = ALLOWED_RUNG.get(req.rung_allowed, ALLOWED_RUNG[1]) if req.move == "ladder" else ALLOWED_HELP[req.move]
+    help_ = ALLOWED_RUNG[req.rung_allowed] if req.move == "ladder" else ALLOWED_HELP[req.move]
     lines = [f"Move: {req.move}. Rung allowed: {req.rung_allowed}.", help_]
     if _student_answer(req):
         lines.append("The student has already given the correct answer to the current step, so confirming it is allowed.")
@@ -604,18 +611,18 @@ def _later_answers_stated(req: PracticeTutorRequest, reply: str, own: str) -> Li
         target = req.steps[index]
         stated = answers_stated(
             reply, [target.answer, *target.acceptable_answers], target.tolerance,
-            problem=seen, incidental=True, prose_words_to_judge=_words_are_prose(req),
+            problem=seen, incidental=True, prose_words_to_judge=True, number_words_as_values=_numbers_are_values(req),
         )
         hits.extend((index + 1, value) for value in stated)
     return hits
 
 
-def _words_are_prose(req: PracticeTutorRequest) -> bool:
-    """Whether a number word or yes/no in the reply is left to the judge as ordinary prose ("those two counts"). Not in a
-    worked example: every number there is one of the example's values, and one equal to an authored answer reads as
-    the student's answer (gates run 5, practice-011: a route that "uses three" edges, with three the answer, passed the
-    judge)."""
-    return req.move != "worked_analogue"
+def _numbers_are_values(req: PracticeTutorRequest) -> bool:
+    """Whether a number word in the reply is a value for the string check, as a digit is. Only in a worked example:
+    every number there is one of the example's values, and one equal to an authored answer reads as the student's
+    answer (gates run 5, practice-011: a route that "uses three" edges, with 3 the answer, passed the judge). On other
+    moves a number word is usually prose ("those two counts") and the judge reads it in context."""
+    return req.move == "worked_analogue"
 
 
 def _string_rejection(hits: List[Tuple[int, str]], reason: str) -> Rejection:
@@ -640,7 +647,7 @@ def _string_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
     own = _student_answer(req)
     step = req.steps[req.step_index]
     seen = req.problem + "\n" + step.question + ("\n" + own if own else "")
-    current = answers_stated(text, [step.answer, *step.acceptable_answers], step.tolerance, problem=seen, prose_words_to_judge=_words_are_prose(req))
+    current = answers_stated(text, [step.answer, *step.acceptable_answers], step.tolerance, problem=seen, prose_words_to_judge=True, number_words_as_values=_numbers_are_values(req))
     if current:
         return _string_rejection([(req.step_index + 1, value) for value in current], "stated the answer")
     later = _later_answers_stated(req, text, own)

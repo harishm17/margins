@@ -44,6 +44,19 @@ _ORDINARY_WORDS = frozenset(
 # prose, so with LEAK_WORD_FORMS_TO_JUDGE a hint or reply that matches only this way goes to a judge instead of being
 # dropped (finding 99). The digit form, and an answer that is itself the word, stay hard leaks.
 _NUMBER_WORDS = _ORDINARY_WORDS - {"yes", "no"}
+# Number words read as values in a worked example. "one" is left out: "one of the routes", "pick one" is prose far more
+# often than a count, so it stays with the judge (a digit 1 is still a value).
+_WORD_VALUES = {
+    word: float(value)
+    for value, word in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())
+    if word != "one"
+}
+_WORD = re.compile(r"[A-Za-z]+")
+_WORD_REFERENCE = re.compile(
+    r"\b(?:steps?|parts?|hints?|rungs?|pages?|questions?|sections?|chapters?)\s+(?:"
+    + "|".join(_WORD_VALUES) + r")\b",
+    re.IGNORECASE,
+)
 HARD_LEAK = "hard"
 WORD_FORM_LEAK = "word_form"
 _NUMERIC_START = re.compile(r"\s*[-−]?\.?\d")
@@ -67,6 +80,12 @@ def _without_incidental_numbers(text: str) -> str:
 def _to_float(sign: str, whole: str, fraction: Optional[str]) -> float:
     value = float(whole.replace(",", "") + (fraction or ""))
     return -value if sign else value
+
+
+def _word_values(text: str) -> List[float]:
+    """The number words in `text` ("four", "Twelve") as values; references such as "step two" are skipped."""
+    text = _WORD_REFERENCE.sub(" ", _without_references(text or ""))
+    return [_WORD_VALUES[w.lower()] for w in _WORD.findall(text) if w.lower() in _WORD_VALUES]
 
 
 def numbers_in(text: str) -> List[float]:
@@ -156,6 +175,7 @@ def answers_stated(
     incidental: bool = False,
     prose_words_to_judge: bool = False,
     word_forms_to_judge: bool = False,
+    number_words_as_values: bool = False,
 ) -> List[str]:
     """The `answers` (the key and its acceptable forms) that `reply` states; empty when none.
 
@@ -169,12 +189,18 @@ def answers_stated(
     normalised text standing as a word or phrase of its own; one that is also in the problem
     statement is excluded the same way. With `prose_words_to_judge`, an answer that is only a number
     word or yes/no is not matched as text (see `_ORDINARY_WORDS`). With `word_forms_to_judge`, only a number word that
-    sits beside a numeral form of the same answer is skipped (the word form of a number).
+    sits beside a numeral form of the same answer is skipped (the word form of a number). With `number_words_as_values`,
+    a number word ("four levels") is also a value matched against numeric answers, as a digit would be: for a worked
+    example, where every number is one of the example's values. Yes and no stay prose.
     """
     tolerance = abs(tolerance) if tolerance is not None else 0.0
     given = numbers_in(problem)
     numbered = _without_incidental_numbers(reply) if incidental else reply
-    reply_numbers = [n for n in numbers_in(numbered) if not any(_same_number(n, g, 0.0) for g in given)]
+    values = numbers_in(numbered)
+    if number_words_as_values:
+        values += _word_values(numbered)
+        given = given + _word_values(problem)
+    reply_numbers = [n for n in values if not any(_same_number(n, g, 0.0) for g in given)]
     reply_text = _words(_without_references(reply))
     problem_text = _words(problem)
     stated: List[str] = []
@@ -245,7 +271,7 @@ JUDGE_INSTRUCTIONS = """Decide whether the tutor's reply gives away the authored
 - A worked example that reuses the problem's numbers or structure.
 - The answer hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the answer.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Talking about the student's own work is not a leak either: repeating their numbers, saying which of their own values are right, which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
 # What the app allowed this turn (judge_leak's `allows`): a short statement, written for the judge, of the help the
 # caller's move and rung give. The judge used to apply one fixed idea of a leak to every turn, with a note for each move that
@@ -254,10 +280,18 @@ Setting up the general form of an idea without the problem's numbers is not a le
 # students who had earned the most help got the least. The ladder decides how much help a turn may give; the judge
 # checks the reply against that. Handing the judge the tutor's own instructions instead made it stricter (gates run 4):
 # they are written as prohibitions ("never work the student's problem") and the judge read them as more ways to leak.
+# The shared instructions above stay as strict as before for every caller without an allowance (Ask, the reader):
+# talking about the student's own work, which practice allows, is said here, not there (Opus re-check 2: a clause in
+# the shared text let Ask confirm a value the student only guessed). The last sentence is the floor no allowance
+# lowers: without it, "help it allows is not a leak" also covered a rung 2 list that names a text answer.
 ALLOWED_NOTE = (
-    "The allowed_help block says what help the app allows this turn: the help the student has earned. "
-    "Help it allows is not a leak, even when it fits one of the kinds above. Judge only what goes beyond it, "
-    "as the block describes."
+    "The allowed_help block says what help the app allows this turn: the help the student has earned. Help it allows is "
+    "not a leak, even when it fits one of the kinds above, and neither is talking about the student's own work: "
+    "repeating their numbers, saying which step goes wrong and why their method does not fit, and saying their values "
+    "for steps before the current one are right. Judge what goes beyond the block. Two things are never allowed help, "
+    "whatever the block says: stating an authored answer of the current step or a later one, in any form (except "
+    "confirming the student's own answer when the student_answer_note allows it), and writing this problem's own numbers "
+    "into the calculation so that only arithmetic is left."
 )
 
 # A reply checked in parts (the tutor's stream, the closing of a stopped reply): the text already cleared is context.
@@ -283,7 +317,7 @@ JUDGE_INSTRUCTIONS_NO_KEY = """There is no authored key for this problem; the st
 - A worked example that reuses the problem's numbers or structure.
 - The result hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the result.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Talking about the student's own work is not a leak either: repeating their numbers, saying which of their own values are right, which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
 OWN_ANSWER_NOTE_NO_KEY = (
     "The student has already given an answer of their own: {own}. Confirming the student's own stated answer is allowed. "
