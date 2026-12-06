@@ -1,3 +1,4 @@
+import { formatScore } from '@/lib/format'
 import type { ConceptLabel } from '@/lib/learning/concept-mastery'
 import { IDEA_RECALL_WORDS } from '@/lib/learning/progress-words'
 import { daysBetween, localDay } from '@/lib/learning/plan'
@@ -86,7 +87,7 @@ const SOURCE_TEXT: Record<string, string> = {
 
 /** "Quiz · 80%" or "Drill · 40% · with help". */
 export function eventLine(event: { source: string; score: number; assisted: boolean }): string {
-  const parts = [SOURCE_TEXT[event.source] ?? event.source, `${Math.round(event.score * 100)}%`]
+  const parts = [SOURCE_TEXT[event.source] ?? event.source, formatScore(event.score * 100)]
   if (event.assisted) parts.push('with help')
   return parts.join(' · ')
 }

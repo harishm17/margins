@@ -77,6 +77,7 @@ import {
 } from '@/lib/voice/teach-back'
 import { asksForHelp } from '@/lib/voice/utterance'
 import { assembled, assembledReply, graderLedVoice, type ReplyFacts, type SpokenNext } from '@/lib/voice/assembled-reply'
+import { asTitle } from '@/lib/format'
 
 export type TeachToolContext = {
   sessionId: string
@@ -1038,11 +1039,11 @@ export async function loadReadingClaims(topic: OwnedTopic): Promise<ReadingClaim
 
 /** The check after a claim told before the coach has chosen one: the student says it back in their own words. */
 export function defaultCheckQuestion(conceptName: string): string {
-  return `In your own words, what do your pages say about "${conceptName}"?`
+  return `In your own words, what do your pages say about ${asTitle(conceptName)}?`
 }
 
 export function predictionPrompt(conceptName: string): string {
-  return `What do you expect your pages say about "${conceptName}"?`
+  return `What do you expect your pages say about ${asTitle(conceptName)}?`
 }
 
 /** Where the reading is: the claim served last, found by its id when the session has one (else by the position kept). */

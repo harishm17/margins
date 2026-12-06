@@ -38,7 +38,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
   const [level, setLevel] = React.useState<ConfidenceId | undefined>(undefined)
   const [revealed, setRevealed] = React.useState<Revealed | null>(null)
   const [settled, setSettled] = React.useState<Settled | null>(check.grade ? { grade: check.grade, counted: true } : null)
-  const [busy, setBusy] = React.useState<'reveal' | 'grade' | null>(null)
+  const [busy, setBusy] = React.useState<'reveal' | 'idk' | 'grade' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const headingId = React.useId()
   const cardRef = React.useRef<HTMLDivElement>(null)
@@ -64,7 +64,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
 
   async function reveal(unknown: boolean) {
     if (busy) return
-    setBusy('reveal')
+    setBusy(unknown ? 'idk' : 'reveal')
     setError(null)
     try {
       const found = await apiFetch<Revealed>('/api/ask-checks/reveal', {
@@ -147,14 +147,14 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
             <Button
               size="sm"
               variant="secondary"
-              disabled={!ready}
-              aria-describedby={ready ? undefined : whyId}
+                            aria-describedby={ready ? undefined : whyId}
               loading={busy === 'reveal'}
+              disabled={!ready || busy !== null}
               onClick={() => void reveal(false)}
             >
               Show the answer
             </Button>
-            <Button size="sm" variant="ghost" disabled={busy === 'reveal'} onClick={() => void reveal(true)}>
+            <Button size="sm" variant="ghost" loading={busy === 'idk'} disabled={busy !== null} onClick={() => void reveal(true)}>
               I don&apos;t know
             </Button>
           </div>

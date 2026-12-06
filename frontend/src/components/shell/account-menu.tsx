@@ -46,7 +46,7 @@ export function AccountMenu({ rail }: { rail?: boolean }) {
         // The name starts with the visible text (WCAG 2.5.3), then says what the button is.
         aria-label={`${label}, account menu`}
         className={cn(
-          'flex h-11 w-full items-center gap-2.5 rounded-control px-2 text-left text-body-strong text-fg',
+          'flex min-h-11 w-full items-center gap-2.5 rounded-control px-2 py-1 text-left text-body-strong text-fg',
           'transition-colors duration-120 hover:bg-surface-2 data-[state=open]:bg-surface-2',
           'rail:justify-center rail:px-0'
         )}

@@ -81,7 +81,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
   }
   const [dontKnow, setDontKnow] = React.useState(false)
   const [source, setSource] = React.useState<Source | null>(null)
-  const [busy, setBusy] = React.useState<'reveal' | 'grade' | null>(null)
+  const [busy, setBusy] = React.useState<'reveal' | 'idk' | 'grade' | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const headingId = `check-${check.claimId}`
   const whyId = React.useId()
@@ -90,7 +90,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
 
   async function reveal(unknown: boolean) {
     if (busy) return
-    setBusy('reveal')
+    setBusy(unknown ? 'idk' : 'reveal')
     setError(null)
     try {
       const found = await apiFetch<Source>(`/api/topics/${topicId}/reader-checks?claimId=${encodeURIComponent(check.claimId)}`)
@@ -204,14 +204,14 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={!ready}
-                  aria-describedby={ready ? undefined : whyId}
+                                    aria-describedby={ready ? undefined : whyId}
                   loading={busy === 'reveal'}
+                  disabled={!ready || busy !== null}
                   onClick={() => void reveal(false)}
                 >
                   Show the source
                 </Button>
-                <Button size="sm" variant="ghost" disabled={busy === 'reveal'} onClick={() => void reveal(true)}>
+                <Button size="sm" variant="ghost" loading={busy === 'idk'} disabled={busy !== null} onClick={() => void reveal(true)}>
                   I don&apos;t know
                 </Button>
                 <Button size="sm" variant="ghost" className="text-fg-2" onClick={skip}>

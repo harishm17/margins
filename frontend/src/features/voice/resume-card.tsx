@@ -65,7 +65,7 @@ export function ResumeCard({ courseId, scope, starting, onContinue }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
-          disabled={starting}
+          loading={starting}
           onClick={() => {
             startResume(snapshot)
             setSnapshot(null)

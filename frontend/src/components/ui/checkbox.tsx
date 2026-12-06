@@ -23,7 +23,7 @@ export function Checkbox({ className, label, description, trailing, id, ...props
       className={cn(
         'relative mt-px grid size-4 shrink-0 place-items-center rounded-[5px] border border-control bg-surface text-accent-fg',
         // A 24px hit area around the 16px box (WCAG 2.5.8) that does not move anything.
-        'after:absolute after:-inset-1 after:content-[""] max-sm:after:-inset-3',
+        'after:absolute after:-inset-1 after:content-[""] pointer-coarse:after:-inset-3',
         'transition-colors duration-120',
         'data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=indeterminate]:border-accent data-[state=indeterminate]:bg-accent',
         'disabled:border-border-strong disabled:bg-surface-3 disabled:text-fg-3',

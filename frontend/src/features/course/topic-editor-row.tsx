@@ -50,7 +50,7 @@ function Keywords({ keywords }: { keywords: string[] }) {
     <span className="flex flex-wrap items-center gap-1.5">
       <span className="text-caption font-normal text-fg-3">Keywords:</span>
       {shown.map((keyword) => (
-        <Badge key={keyword} className="max-w-[160px] break-words">
+        <Badge key={keyword} className="max-w-[160px] whitespace-normal py-0.5 text-left break-words">
           {keyword}
         </Badge>
       ))}
@@ -280,7 +280,7 @@ export function TopicEditorRow({
         onKeyDown={onHandleKey}
         onPointerDown={() => onArm(true)}
         onPointerUp={() => onArm(false)}
-        className="mt-0.5 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded-chip text-fg-3 hover:bg-surface-2 hover:text-fg active:cursor-grabbing max-sm:hidden"
+        className="mt-0.5 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded-chip text-fg-3 hover:bg-surface-2 hover:text-fg active:cursor-grabbing pointer-coarse:hidden"
         hidden={selectMode}
       >
         <DotsSixVertical aria-hidden="true" weight="bold" className="size-4" />

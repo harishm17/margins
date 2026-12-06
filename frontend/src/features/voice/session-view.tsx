@@ -111,7 +111,7 @@ export function SessionView({ state, orb, controller, courseId, title, hasQuesti
       className="max-md:fixed max-md:inset-0 max-md:z-modal max-md:overflow-y-auto max-md:bg-canvas"
     >
       <div className="flex w-full max-w-[720px] flex-col px-4 max-md:h-full max-md:min-h-[28rem] md:px-0">
-        <header className="flex items-center justify-between gap-4 border-b border-border max-md:h-14 max-md:shrink-0 md:border-b-0 md:pb-2">
+        <header className="flex items-center justify-between gap-4 border-b border-border max-md:min-h-14 max-md:shrink-0 md:border-b-0 md:pb-2">
           <p className="tabular min-w-0 break-words text-small text-fg-2" data-testid="voice-progress">
             {question ? `Question ${question.index} of ${question.total}` : title}
           </p>

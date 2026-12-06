@@ -594,7 +594,7 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, can
             <Button variant="ghost" className="text-fg-2" onClick={() => void send('idk')} loading={submitting === 'idk'} disabled={!!submitting}>
               I don&apos;t know
             </Button>
-            <CheckAnswerButton variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting} picked={isPickedQuestion(item.question.question_type)}>
+            <CheckAnswerButton variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting} picked={isPickedQuestion(item.question.question_type)} disabledReason={submitting ? '' : undefined}>
               Check answer
             </CheckAnswerButton>
           </div>

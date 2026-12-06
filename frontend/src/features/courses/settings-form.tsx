@@ -27,6 +27,7 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
   const [error, setError] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deleteError, setDeleteError] = React.useState<string | null>(null)
   const [typedName, setTypedName] = React.useState('')
   const [copied, setCopied] = React.useState(false)
 
@@ -72,10 +73,11 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
   }
 
   async function onDelete() {
+    setDeleteError(null)
     try {
       await apiFetch(`/api/projects/${course.id}`, { method: 'DELETE' })
     } catch {
-      toast.error("Couldn't delete the course. Try again.")
+      setDeleteError("Couldn't delete the course. Try again.")
       throw new Error('delete failed')
     }
     toast.success('Course deleted')
@@ -141,6 +143,7 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
         onTypedChange={setTypedName}
         matches={(typed) => typed.trim() === course.name}
         onConfirm={onDelete}
+        error={deleteError}
         aboveField={
           // The name to match, on its own line: selectable, and one tap to copy it into the field. Matching stays exact.
           <div>

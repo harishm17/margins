@@ -81,6 +81,7 @@ export function CitationPill({ source, marker }: { source: ChatSource | undefine
         <HoverCardTrigger asChild>
           <button
             type="button"
+            data-inline-hit=""
             aria-label={`Source ${marker}: ${sourceLabel(source)}`}
             onClick={() => setOpen(true)}
             className={cn(
@@ -88,7 +89,7 @@ export function CitationPill({ source, marker }: { source: ChatSource | undefine
               'bg-accent-soft font-mono text-[12px] font-medium leading-none text-accent-soft-fg',
               'transition-colors duration-120 hover:bg-accent hover:text-accent-fg',
               // A larger tap area on touch screens without growing the pill.
-              'before:absolute before:-inset-2 max-sm:before:-inset-3.5 before:content-[""]'
+              'before:absolute before:-inset-2 pointer-coarse:before:-inset-3.5 before:content-[""]'
             )}
           >
             {marker}

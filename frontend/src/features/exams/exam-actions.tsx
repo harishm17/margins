@@ -180,8 +180,8 @@ export function DisagreeButton({
   const pending = asked || disabled
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <Button size="sm" variant="ghost" icon={<ArrowClockwise />} loading={busy} disabled={pending} onClick={ask}>
-        {pending ? 'Grading again' : 'Disagree? Grade again'}
+      <Button size="sm" variant="ghost" icon={<ArrowClockwise />} loading={busy || pending} disabled={pending} onClick={ask}>
+        Disagree? Grade again
       </Button>
       <span className="text-caption font-normal text-fg-3">Re-reads every written answer.</span>
     </div>

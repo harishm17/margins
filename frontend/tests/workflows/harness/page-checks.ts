@@ -20,7 +20,8 @@ export async function repeatedSentences(region: Locator): Promise<string[]> {
 
 /**
  * SW6: elements whose text is cut off with an ellipsis or a line clamp, and whose full text is in neither their
- * title nor their accessible name (theirs or an ancestor's within three levels).
+ * title nor their accessible name (theirs or an ancestor's within three levels). An element that a collapsed toggle
+ * controls (aria-expanded="false" and aria-controls its id) is skipped: its full form is one tap away.
  */
 export async function cutOffText(scope: Page | Locator): Promise<string[]> {
   const root = 'locator' in scope && !('goto' in scope) ? scope : (scope as Page).locator('body')
@@ -32,6 +33,8 @@ export async function cutOffText(scope: Page | Locator): Promise<string[]> {
       const ellipsis = style.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1
       const clamped = style.webkitLineClamp !== 'none' && style.webkitLineClamp !== '' && el.scrollHeight > el.clientHeight + 1
       if (!ellipsis && !clamped) continue
+      // Controlled by a collapsed toggle: the full form is one tap away.
+      if (el.id && document.querySelector(`[aria-expanded="false"][aria-controls~="${CSS.escape(el.id)}"]`)) continue
       const full = (el.textContent ?? '').trim().replace(/\s+/g, ' ')
       if (!full) continue
       let named = false

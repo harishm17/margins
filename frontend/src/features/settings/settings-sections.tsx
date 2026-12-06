@@ -190,13 +190,7 @@ export function DeleteAccount({ email }: { email: string }) {
         matches={confirmsDeletion}
         onConfirm={onConfirm}
         inputProps={{ autoCapitalize: 'characters', spellCheck: false }}
-        belowField={
-          failed ? (
-            <InlineAlert tone="danger">
-              Your account couldn&apos;t be deleted completely. Try again. If it keeps failing, email {CONTACT_EMAIL}.
-            </InlineAlert>
-          ) : null
-        }
+        error={failed ? <>Your account couldn&apos;t be deleted completely. Try again. If it keeps failing, email {CONTACT_EMAIL}.</> : null}
       />
     </>
   )

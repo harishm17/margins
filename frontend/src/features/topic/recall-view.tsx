@@ -686,15 +686,17 @@ function FeedbackView({
 /** What the student wrote, as the feedback's first line: two lines of it, and the rest on "Show all". */
 function SubmittedAnswer({ text }: { text: string }) {
   const [all, setAll] = React.useState(false)
+  const answerId = React.useId()
   const long = text.length > 110 || text.includes('\n')
   return (
     <div data-testid="recall-submitted" className="rounded-control border border-border bg-surface-2 px-3 py-2">
       <p className="text-caption text-fg-3">Your answer</p>
-      <p className={cn('mt-0.5 whitespace-pre-wrap break-words text-small text-fg', !all && '')}>{text}</p>
+      <p id={answerId} className={cn('mt-0.5 whitespace-pre-wrap break-words text-small text-fg', long && !all && 'line-clamp-2')}>{text}</p>
       {long ? (
         <button
           type="button"
           aria-expanded={all}
+          aria-controls={answerId}
           onClick={() => setAll((current) => !current)}
           className="mt-1 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
         >

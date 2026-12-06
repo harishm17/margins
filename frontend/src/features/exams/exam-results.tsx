@@ -22,6 +22,7 @@ import { calibrationLine, examCalibration, isSureAndWrong } from '@/lib/exams/re
 import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { isWaitingForAi } from '@/lib/jobs/poll-job'
 import { cn } from '@/lib/utils'
+import { touchInlineHit } from '@/components/ui/styles'
 import type { ExamResult } from '@/server/queries/mock-exams'
 import { DisagreeButton, GradeAgainButton, PracticeMissedButton, StartExamButton } from './exam-actions'
 import { formatScore } from './exam-options'
@@ -148,7 +149,17 @@ function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId:
         {topics.map((topic, index) => (
           <React.Fragment key={topic.topicId ?? topic.topicName}>
             {index > 0 ? ', ' : null}
-            {topic.linkable && topic.topicId ? <Link href={`/courses/${courseId}/topics/${topic.topicId}`}>{topic.topicName}</Link> : topic.topicName}
+            {topic.linkable && topic.topicId ? (
+              <Link
+                href={`/courses/${courseId}/topics/${topic.topicId}`}
+                data-inline-hit=""
+                className={cn('underline decoration-border-strong underline-offset-[3px] hover:decoration-fg-3', touchInlineHit)}
+              >
+                {topic.topicName}
+              </Link>
+            ) : (
+              topic.topicName
+            )}
           </React.Fragment>
         ))}
       </p>

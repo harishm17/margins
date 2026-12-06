@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { ConfirmDialog } from './confirm-dialog'
 import { Field } from './field'
+import { InlineAlert } from './inline-alert'
 import { Input } from './input'
 
 type ConfirmByTypingDialogProps = {
@@ -23,8 +24,10 @@ type ConfirmByTypingDialogProps = {
   onConfirm: () => void | Promise<void>
   /** Content between the description and the field, such as the name to match. */
   aboveField?: React.ReactNode
-  /** Content under the field, such as a failure notice. */
+  /** Content under the field. */
   belowField?: React.ReactNode
+  /** Why the last confirm failed, announced as an alert under the field; null when there is none. */
+  error?: React.ReactNode
   /** Props for the text field (a code to type in capitals turns capitalisation on and spell check off). */
   inputProps?: Pick<React.ComponentProps<typeof Input>, 'autoCapitalize' | 'spellCheck'>
 }
@@ -46,6 +49,7 @@ export function ConfirmByTypingDialog({
   onConfirm,
   aboveField,
   belowField,
+  error,
   inputProps,
 }: ConfirmByTypingDialogProps) {
   return (
@@ -66,6 +70,11 @@ export function ConfirmByTypingDialog({
           <Input autoComplete="off" value={typed} onChange={(event) => onTypedChange(event.target.value)} {...inputProps} />
         </Field>
         {belowField}
+        {error ? (
+          <InlineAlert tone="danger" role="alert">
+            {error}
+          </InlineAlert>
+        ) : null}
       </div>
     </ConfirmDialog>
   )

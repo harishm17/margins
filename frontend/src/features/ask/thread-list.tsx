@@ -118,7 +118,7 @@ export function ThreadPicker({
             type="button"
             // The name starts with the visible title (WCAG 2.5.3) and then says what the button opens.
             aria-label={`${shown}, conversations`}
-            className="flex h-[34px] min-w-0 flex-1 items-center gap-2 rounded-control border border-control bg-surface px-3 text-body-strong text-fg transition-colors duration-120 hover:bg-surface-2 pointer-coarse:h-11"
+            className="flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-control border border-control bg-surface px-3 py-1 text-body-strong text-fg transition-colors duration-120 hover:bg-surface-2 pointer-coarse:min-h-11"
           >
             <ChatCircleText aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
             <span className="min-w-0 flex-1 break-words text-left">{shown}</span>

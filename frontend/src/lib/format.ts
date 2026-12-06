@@ -138,12 +138,13 @@ export function initials(name: string | null | undefined, email?: string | null)
 
 /**
  * A 0..100 score as a whole percent ("72%"). The one rule for every score a student sees (results, lobby,
- * lists, overview, rings, badges), so a figure reads the same everywhere. Anything short of full marks never
- * reads as 100%.
+ * lists, overview, rings, badges, the map), so a figure reads the same everywhere. A score above zero never reads
+ * as 0% and one short of full marks never reads as 100%.
  */
 export function formatScore(score: number): string {
   const whole = Math.round(score)
-  return `${score < 100 ? Math.min(whole, 99) : whole}%`
+  const shown = score > 0 ? Math.max(1, whole) : whole
+  return `${score < 100 ? Math.min(shown, 99) : shown}%`
 }
 
 /**

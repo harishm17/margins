@@ -15,7 +15,7 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
   if (crumbs.length === 0) return <div className="min-w-0 flex-1" />
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-      {/* Phones: the page name with the course (and unit) above it, each cut only at its end. */}
+      {/* Phones: the page name with the course (and unit) above it, wrapping when long; the header grows to hold them. */}
       <div className="flex min-w-0 flex-col justify-center sm:hidden">
         {mobile.context ? <p className="break-words text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
         <p aria-current="page" className="break-words text-body-strong text-fg">
@@ -79,7 +79,7 @@ export function Topbar() {
       // During a study attempt the phone shows the attempt bar alone; the notch gap stays so nothing sits under it.
       className={cn(
         attemptActive && 'max-lg:h-[env(safe-area-inset-top,0px)] max-lg:overflow-hidden max-lg:border-0 max-lg:p-0 max-lg:[&>*]:hidden',
-        'sticky top-0 z-topbar flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-transparent pt-[env(safe-area-inset-top)] px-4 md:px-6 lg:px-8',
+        'sticky top-0 z-topbar flex min-h-(--topbar-height) shrink-0 items-center py-1.5 gap-2 border-b border-transparent pt-[env(safe-area-inset-top)] px-4 md:px-6 lg:px-8',
         'transition-[background-color,border-color,backdrop-filter] duration-180',
         'data-[scrolled]:border-border data-[scrolled]:bg-canvas data-[scrolled]:backdrop-blur-md'
       )}
