@@ -14,7 +14,9 @@ from app.db.connection import UTC_NOW, execute_in_transaction
 from app.services.content_generator.context import (
     NoSourceMaterialError,
     attach_sources,
+    block_identity,
     content_messages,
+    map_identity,
     do_not_repeat_block,
     fetch_concepts,
     fetch_confusable_neighbours,
@@ -112,8 +114,9 @@ async def generate_warmup(topic_id: str) -> Dict:
 
     async def ask(count: int, mix: str, avoid: str = "") -> tuple[List[Dict], int]:
         with llm_slot(
-            "warmup", topic=context.topic["name"], files=source_digest(chunks), count=count, mix=mix,
-            map=digest(context.course_map), concepts=digest(format_concept_block(concepts, neighbours)), attempt=2 if avoid else 1,
+            "warmup", topic=context.topic["name"], about=digest(context.topic.get("description") or ""), files=source_digest(chunks),
+            count=count, mix=mix, map=map_identity(context.course_map),
+            concepts=block_identity(format_concept_block(concepts, neighbours)), attempt=2 if avoid else 1,
         ):
             result = await LLMFactory.get_provider().generate_structured(
                 warmup_messages(

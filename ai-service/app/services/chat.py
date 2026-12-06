@@ -996,6 +996,20 @@ def _earlier(history: Sequence[LLMMessage]) -> str:
     return digest(*(f"{message.role}: {message.content}" for message in history))
 
 
+def asked_identity(route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem]) -> str:
+    """What the turn's situation (`situation_for`) is made of, for the slot: the route's fields, not the situation's
+    fixed rule text, which a wording edit changes without changing what the turn is."""
+    if route is None:
+        return ""
+    intent = route.intent if route.intent in INTENTS else "lookup"
+    return digest(
+        intent, understand_mode_for(route, tutor) if intent == "understand" else "", f"rung={tutor.rung}" if intent in JUDGED_INTENTS else "",
+        f"final={tutor.final_allowed}" if intent in JUDGED_INTENTS else "", f"wants={route.wants_answer}" if intent == "solve" else "",
+        f"broad={route.broad}", "|".join(route.concepts) if intent == "understand" else "",
+        reviewed.block() if route.reviewed_item and reviewed is not None else f"unclear={tutor.ask_what_is_unclear}",
+    )
+
+
 def asked_text(question: str, route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem] = None) -> str:
     """The user message of an answer: the student's words, then the turn's situation (lookup and logistics have one too)."""
     if route is None:
@@ -1035,6 +1049,7 @@ async def _judged_answer(
     route: RouteResult,
     tutor: TutorParams,
     question: str,
+    reviewed: Optional[ReviewedItem] = None,
 ) -> AsyncIterator[Dict[str, Any]]:
     """The answer to a message that is judged (see `is_judged`), sent only once the leak judge has cleared it.
 
@@ -1047,7 +1062,7 @@ async def _judged_answer(
     for attempt in (1, 2):
         notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=digest(asked), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
             events = [
                 event
                 async for event in translate_answer(
@@ -1134,10 +1149,10 @@ async def _stream_answer(
     asked = asked_text(question, route, tutor, reviewed)
     try:
         if route is not None and is_judged(route, question, history):
-            async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question):
+            async for event in _judged_answer(provider, chunks, asked, history, route, tutor, question, reviewed):
                 yield event
             return
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=digest(asked), earlier=_earlier(history), files=source_digest(chunks), attempt=1):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=1):
             async for event in translate_answer(
                 provider.stream_cited_answer(**answer_request(asked, history, chunks)),
                 chunks,

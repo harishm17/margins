@@ -20,7 +20,9 @@ from app.services.content_generator.context import (
     attach_sources,
     content_messages,
     do_not_reuse_block,
+    block_identity,
     existing_content_digest,
+    map_identity,
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
@@ -149,6 +151,13 @@ def _format_requests(wanted: List[Dict[str, Any]], known: Dict[str, Dict[str, An
         )
         blocks.append(f"<request {attrs}>\n" + "\n".join(lines) + "\n</request>")
     return "\n<requests>\n" + "\n".join(blocks) + "\n</requests>\n"
+
+
+def _asked_identity(request: Dict[str, Any], known: Dict[str, Dict[str, Any]], partners: Dict[str, List[Dict[str, Any]]]) -> str:
+    """One request as a slot states it: the concept, mode and difficulty, and the twins a discrimination request names
+    (by name and summary; ids differ from run to run)."""
+    twins = partners.get(request["concept_id"], [])[:2] if request["mode"] == "discrimination" else []
+    return "|".join([known[request["concept_id"]]["name"], request["mode"], request["difficulty"], *(f'{t["name"]}: {t["summary"]}' for t in twins)])
 
 
 def _normalised_text(item: Dict[str, Any]) -> str:
@@ -287,9 +296,11 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
         for start in range(0, len(requests), BATCH_SIZE):
             batch = requests[start:start + BATCH_SIZE]
             with llm_slot(
-                "review_items", topic=context.topic["name"], files=source_digest(chunks), batch=start // BATCH_SIZE,
-                asked=digest(*(f'{known[r["concept_id"]]["name"]}|{r["mode"]}|{r["difficulty"]}|{r.get("count")}' for r in batch)),
-                map=digest(context.course_map), seen=digest(seen_text), concepts=set_digest(concept["name"] for concept in concepts),
+                "review_items", topic=context.topic["name"], about=digest(context.topic.get("description") or ""),
+                files=source_digest(chunks), batch=start // BATCH_SIZE,
+                asked=digest(*(_asked_identity(r, known, partners) for r in batch)),
+                map=map_identity(context.course_map), seen=block_identity(seen_text),
+                concepts=block_identity(format_concept_block(concepts, neighbours)),
             ):
                 result = await LLMFactory.get_provider().generate_structured(
                     review_messages(

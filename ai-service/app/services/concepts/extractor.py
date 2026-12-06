@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 from app.db.connection import execute_query
 from app.services.concepts.store import map_legacy_items, store_graph
 from app.services.concepts.validate import ValidatedGraph, validate_extraction
-from app.services.content_generator.context import NoSourceMaterialError, _pages, fetch_topic_context
+from app.services.content_generator.context import NoSourceMaterialError, _pages, fetch_topic_context, map_identity
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.prompt_revision import prompts_v2
@@ -210,9 +210,10 @@ async def _prior_concepts(prerequisite_ids: List[str]) -> Dict[str, dict]:
         return {}
     rows = await execute_query(
         """
-        SELECT id, name, summary, topic_id FROM concepts
-        WHERE topic_id = ANY($1::text[]) AND status = 'active'
-        ORDER BY topic_id, order_index, id
+        SELECT c.id, c.name, c.summary, c.topic_id FROM concepts c
+        JOIN topics t ON t.id = c.topic_id
+        WHERE c.topic_id = ANY($1::text[]) AND c.status = 'active'
+        ORDER BY t.order_index, t.name, c.order_index, c.name, c.id
         """,
         list(prerequisite_ids),
     )
@@ -236,7 +237,11 @@ async def extract_concepts(topic_id: str) -> ExtractionSummary:
     prior = await _prior_concepts(list(topic.get("prerequisite_ids") or []))
     order = await _course_order(topic["project_id"])
 
-    with llm_slot("extract_concepts", topic=topic["name"], files=source_digest(chunks), map=digest(context.course_map), objectives=digest(*objectives)):
+    with llm_slot(
+        "extract_concepts", topic=topic["name"], about=digest(topic.get("description") or ""), files=source_digest(chunks),
+        map=map_identity(context.course_map), objectives=digest(*objectives),
+        prior=digest(*(f'{c["name"]}: {c["summary"]}' for c in prior.values())),
+    ):
         raw = await LLMFactory.get_provider().generate_structured(
             extraction_messages(topic, chunks, context.course_map, objectives, prior),
             ConceptExtractionV2 if v2 else ConceptExtraction,

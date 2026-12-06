@@ -15,12 +15,14 @@ from app.services.content_generator.context import (
     attach_sources,
     content_messages,
     do_not_repeat_block,
+    block_identity,
     do_not_reuse_block,
     existing_content_digest,
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
     format_concept_block,
+    map_identity,
     name_in_instructions,
     resolve_concept_ids,
 )
@@ -271,8 +273,10 @@ Difficulty: {difficulty}. {guidance}
             questions it keeps."""
             mix = ", ".join(f"{n} {q_type}" for q_type, n in asked.items())
             with llm_slot(
-                "exam_questions", topic=topic["name"], files=source_digest(chunks), mix=mix, difficulty=difficulty,
-                style=digest(style or ""), seen=digest(existing), map=digest(context.course_map), attempt=2 if avoid else 1,
+                "exam_questions", topic=topic["name"], about=digest(topic.get("description") or ""), files=source_digest(chunks),
+                mix=mix, difficulty=difficulty, style=digest(style or ""), seen=block_identity(existing),
+                concepts=block_identity(format_concept_block(concepts, neighbours)), map=map_identity(context.course_map),
+                attempt=2 if avoid else 1,
             ):
                 result = await self.llm.generate_structured(
                     self.exam_questions_messages(topic, chunks, asked, difficulty, style, concepts, neighbours, existing, avoid, context.course_map),

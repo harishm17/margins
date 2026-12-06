@@ -10,7 +10,9 @@ from enum import Enum
 from app.services.content_generator.context import (
     NoSourceMaterialError,
     attach_sources,
+    block_identity,
     content_messages,
+    map_identity,
     fetch_concepts,
     fetch_topic_context,
     focus_line,
@@ -160,7 +162,7 @@ Difficulty: {difficulty_level}. {guidance}
         messages = self.solved_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = SolvedExampleSetV2
         cap = output_cap("solved_examples")
-        fields = dict(topic=topic_name, files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=digest(course_map), concepts=digest(concepts))
+        fields = dict(topic=topic_name, about=digest(topic_description), files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=map_identity(course_map), concepts=block_identity(concepts))
         with llm_slot("solved_examples", **fields, attempt=1):
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
@@ -232,7 +234,7 @@ Difficulty: {difficulty_level}. {guidance}
         messages = self.interactive_examples_messages(topic_name, topic_description, chunks, count, difficulty_level, focus, cache_excerpts, course_map, concepts)
         schema = InteractiveExampleSetV2
         cap = output_cap("interactive_examples")
-        fields = dict(topic=topic_name, files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=digest(course_map), concepts=digest(concepts))
+        fields = dict(topic=topic_name, about=digest(topic_description), files=source_digest(chunks), count=count, difficulty=difficulty_level, focus=digest(focus or ""), map=map_identity(course_map), concepts=block_identity(concepts))
         with llm_slot("interactive_examples", **fields, attempt=1):
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]

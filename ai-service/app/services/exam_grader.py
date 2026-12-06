@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from datetime import UTC, datetime
 
 from app.services.ai_status import PROVIDER_DOWN_CODES, TRANSIENT_CODES
+from app.db.connection import execute_query
 from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMBusyError, LLMError, LLMMessage
 from app.services.llm.factory import LLMFactory
@@ -102,6 +103,20 @@ def parse_numeric_answer(value: Any) -> Optional[float]:
         return None
     number = float(match.group(0))
     return number if math.isfinite(number) else None
+
+
+async def _concept_names(concept_ids: List[str]) -> str:
+    """The names of the concepts the prompt lists by id, in the prompt's order: the answer may blame one of them by
+    its place in that list, and a name is the same from run to run where an id is not."""
+    if not concept_ids:
+        return ""
+    try:
+        rows = await execute_query("SELECT id, name FROM concepts WHERE id = ANY($1::text[])", concept_ids)
+    except Exception as exc:  # a slot never stops a grade
+        logger.warning("grade_short_answer slot: concept names not read: %s", exc)
+        return digest(*concept_ids)
+    names = {row["id"]: row["name"] for row in rows}
+    return digest(*(names.get(concept_id, "") for concept_id in concept_ids))
 
 
 class ExamGrader:
@@ -324,7 +339,11 @@ If the answer states a specific wrong idea, give it in misconception as the idea
         concept_ids = [c for c in (question.get('concept_ids') or []) if isinstance(c, str) and c]
 
         try:
-            with llm_slot("grade_short_answer", question=digest(question["question_text"]), said=digest(student_answer, student_thinking or "")):
+            with llm_slot(
+                "grade_short_answer", question=digest(question["question_text"]), sample=digest(question.get('sample_answer', '')),
+                key_points=digest(*key_points), points=max_points, concepts=await _concept_names(concept_ids),
+                said=digest(student_answer, student_thinking or ""),
+            ):
                 grade = await self.llm.generate_structured(
                     messages,
                     ShortAnswerGrade,

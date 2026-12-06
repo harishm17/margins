@@ -647,12 +647,12 @@ def order_units_messages(units: List[ValidUnit], syllabus_text: str) -> List[LLM
     return [LLMMessage(role="system", content=ORDER_SYSTEM), LLMMessage(role="user", content=prompt)]
 
 
-async def order_units(units: List[ValidUnit], syllabus_text: str) -> List[ValidUnit]:
+async def order_units(units: List[ValidUnit], syllabus_text: str, syllabus_id: str = "") -> List[ValidUnit]:
     """One cheap call that puts the units of a plan made in groups into teaching order."""
     if len(units) < 2:
         return units
     llm = LLMFactory.get_provider()
-    with llm_slot("order_units", units=set_digest(unit.title for unit in units)):
+    with llm_slot("order_units", units=set_digest(unit.title for unit in units), syllabus=syllabus_id or digest(syllabus_text)):
         result = await llm.generate_structured(
             order_units_messages(units, syllabus_text),
             UnitOrder,
@@ -677,12 +677,14 @@ async def plan_sections(
     existing_topic_keys: Sequence[str] = (),
     existing_unit_keys: Sequence[str] = (),
     existing_identity: str = "",
+    syllabus_id: str = "",
 ) -> ValidPlan:
     """Plan `sections`: one call, or one per group of files when the outline is too big.
 
     `existing_identity` (see `existing_identity_of`) says which plan the sections are added to: it is part of the slot,
-    since the same new files placed into another existing plan are another answer."""
-    state = dict(exams=set_digest(exam_names), syllabus=bool(syllabus_text.strip()), existing=existing_identity)
+    since the same new files placed into another existing plan are another answer. `syllabus_id` (see `_syllabus_id`)
+    is the byte hash of the syllabus files; without it the slot holds a digest of the text."""
+    state = dict(exams=set_digest(exam_names), syllabus=syllabus_id or digest(syllabus_text), existing=existing_identity)
     too_big = (
         len(sections) > settings.PLANNER_MAX_SECTIONS_PER_CALL
         or sum(section.tokens for section in sections) > settings.PLANNER_MAX_SOURCE_TOKENS_PER_CALL
@@ -731,7 +733,7 @@ async def plan_sections(
             additions.setdefault(key, []).extend(ids)
         for name, value in valid.stats.items():
             stats[name] = stats.get(name, 0) + value
-    units = await order_units(units, syllabus_text)
+    units = await order_units(units, syllabus_text, syllabus_id)
     # After the cross-file order, a prerequisite must still come earlier.
     position = {topic.key: index for index, topic in enumerate(topic for unit in units for topic in unit.topics)}
     for unit in units:
@@ -833,6 +835,16 @@ def existing_context_text(topics: Sequence[ExistingTopic], units: Sequence[Exist
     return "\n".join(lines)
 
 
+async def _syllabus_id(project_id: str) -> str:
+    """The syllabus files by their byte hashes (the slot's identity for them; the text the planner reads follows the
+    text extraction, which a fix changes without changing the file)."""
+    rows = await execute_query(
+        f"SELECT {FILE_ID} AS file_id FROM materials m WHERE m.project_id = $1 AND m.validation_status = 'valid' AND m.role = 'syllabus'",
+        project_id,
+    )
+    return set_digest(row["file_id"] for row in rows) if rows else ""
+
+
 async def _syllabus_text(project_id: str) -> str:
     rows = await execute_query(
         f"""
@@ -917,6 +929,7 @@ async def plan_course(project_id: str) -> PlanJob:
         )
     all_sections = build_outline([dict(row) for row in chunk_rows])
     syllabus = await _syllabus_text(project_id)
+    syllabus_id = await _syllabus_id(project_id)
 
     topic_rows = await execute_query(
         f"""
@@ -942,7 +955,7 @@ async def plan_course(project_id: str) -> PlanJob:
     confirmed = [row for row in topic_rows if row["user_confirmed"]]
 
     if not confirmed:
-        plan = await plan_sections(course_name, all_sections, syllabus_text=syllabus, exam_names=exam_names)
+        plan = await plan_sections(course_name, all_sections, syllabus_text=syllabus, exam_names=exam_names, syllabus_id=syllabus_id)
         return PlanJob(project_id, "full", plan, all_sections, [], [], inputs)
 
     # Confirmed topics exist: place only the sections they do not cover. A project planned before
@@ -987,6 +1000,7 @@ async def plan_course(project_id: str) -> PlanJob:
         existing_topic_keys=[t.key for t in topics],
         existing_unit_keys=[u.key for u in context_units],
         existing_identity=existing_identity_of(topics, context_units),
+        syllabus_id=syllabus_id,
     )
     return PlanJob(project_id, "incremental", plan, new_sections, topics, context_units, inputs)
 

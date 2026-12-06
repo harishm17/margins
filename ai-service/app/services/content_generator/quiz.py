@@ -19,8 +19,10 @@ from app.services.content_generator.context import (
     fetch_concepts,
     fetch_confusable_neighbours,
     fetch_topic_context,
+    block_identity,
     focus_line,
     format_concept_block,
+    map_identity,
     name_in_instructions,
     resolve_concept_ids,
 )
@@ -30,7 +32,7 @@ from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import QuestionSetV2
 from app.services.llm.caps import output_cap
-from app.services.llm.slot import digest, llm_slot, source_digest
+from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
 
 
 logger = logging.getLogger(__name__)
@@ -193,6 +195,7 @@ class QuizGenerator:
                 prerequisite_instructions(prerequisite_name, topic_name, review, question_count + SUPPORT_SPARE_QUESTIONS)
                 if review else ""
             ),
+            review_key=digest(prerequisite_name, str(review)) if review else "",
         )
         if review:
             self._tag_prerequisite_questions(questions, own_count, len(chunks), prerequisite_name)
@@ -279,6 +282,7 @@ Use only these question types, spread across them: {types_str}.
         already_seen: str = "",
         concepts: str = "",
         review_instructions: str = "",
+        review_key: str = "",
     ) -> tuple[List[Dict], int, int]:
         """Generate and validate quiz questions; return them, how many the support check dropped and how many a
         refill (SUPPORT_REFILL) added."""
@@ -286,9 +290,10 @@ Use only these question types, spread across them: {types_str}.
 
         async def ask(asked: int, review: str, avoid: str = "") -> tuple[List[Dict], int]:
             with llm_slot(
-                "topic_quiz", topic=topic_name, files=source_digest(chunks), count=asked, difficulty=difficulty_level,
-                focus=digest(focus or ""), seen=digest(already_seen), map=digest(course_map), concepts=digest(concepts),
-                review=digest(review), attempt=2 if avoid else 1,
+                "topic_quiz", topic=topic_name, about=digest(topic_description), files=source_digest(chunks), count=asked,
+                difficulty=difficulty_level, types=set_digest(qt.value for qt in question_types), focus=digest(focus or ""),
+                seen=block_identity(already_seen), map=map_identity(course_map), concepts=block_identity(concepts),
+                review=review_key if review else "", attempt=2 if avoid else 1,
             ):
                 result = await self.llm.generate_structured(
                     self.quiz_messages(

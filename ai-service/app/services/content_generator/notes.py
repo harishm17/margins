@@ -12,6 +12,7 @@ from app.services.content_generator.context import (
     content_messages,
     fetch_topic_context,
     focus_line,
+    map_identity,
 )
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
@@ -182,8 +183,10 @@ class NotesGenerator:
 
     async def _generate_with_llm(self, **request: Any) -> str:
         with llm_slot(
-            "section_notes", topic=request["topic_name"], files=source_digest(request["chunks"]),
-            map=digest(request.get("course_map") or ""), concepts=digest(request.get("concepts") or ""),
+            "section_notes", topic=request["topic_name"], about=digest(request["topic_description"]),
+            files=source_digest(request["chunks"]), detail=request["detail_level"], examples=bool(request["include_examples"]),
+            focus=digest(request.get("focus") or ""), objectives=bool(request.get("has_objectives")),
+            map=map_identity(request.get("course_map") or ""),
         ):
             response = await self.llm.generate_text(self.notes_messages(**request), max_tokens=12000, purpose="section_notes")
         return response.content
