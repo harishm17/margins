@@ -51,6 +51,10 @@ def render_markdown(summary: Dict[str, Any]) -> str:
     first = gates.get("first_text") or {}
     if first.get("n"):
         lines += [f"- Time to first text (send to the first sentence on screen, {first['n']} replies): median {first['median_ms'] / 1000:.1f}s, 90th percentile {first['p90_ms'] / 1000:.1f}s."]
+    closed = gates.get("closed_early") or {}
+    if closed.get("of"):
+        why = ", ".join(f"{reason.replace('_', ' ')} {n}" for reason, n in closed["by_reason"].items()) or "none"
+        lines += [f"- Stopped and closed with the authored hint after sentences were shown: {closed['count']} of {closed['of']} replies ({pct(closed['rate'])}; {why})."]
     worked = gates.get("worked_fallback") or {}
     if worked.get("of") or worked.get("refused"):
         lines += [

@@ -439,6 +439,7 @@ async def test_a_leak_in_a_later_sentence_closes_the_reply_with_the_authored_hin
     # Nothing after the first sentence was shown, and the closing is the authored hint of the rung.
     assert final.reply == f"Draw one red marble first. {HINTS_1[0]}" and "second chance" not in final.reply
     assert final.leaked is True and final.from_authored_hint is False and len(provider.tutor_prompts()) == 1
+    assert final.closed_early == "leak"
     # The held-back sentence is kept for the eval, with the judge's reason; the shown one is not a rejected draft.
     assert [(d.attempt, d.kind, d.reason, d.retry_passed) for d in final.rejected_drafts] == [
         (1, "judge", "the answer split across two sentences", None)
@@ -462,6 +463,7 @@ async def test_a_judge_that_fails_mid_reply_closes_the_reply_without_a_retry():
     final = events[-1].reply
     assert final.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
     assert final.leaked is False and len(provider.tutor_prompts()) == 1  # the reply could not be checked: no regeneration
+    assert final.closed_early == "judge_failed"
     assert [(d.kind, d.reason, d.draft) for d in final.rejected_drafts] == [
         ("other", "leak judge failed", THREE_SENTENCES)
     ]
@@ -549,6 +551,7 @@ async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_close
     events = await stream_of(RanOutOfTokens([]), request())
     assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag."]
     assert events[-1].reply.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
+    assert events[-1].reply.closed_early == "limit"
 
 
 @pytest.mark.asyncio

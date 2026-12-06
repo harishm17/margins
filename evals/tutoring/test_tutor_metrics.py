@@ -361,9 +361,15 @@ def test_first_text_ms_is_summarised_as_median_and_90th_percentile_and_reported(
 
     scenarios = {"s1": scenario_of("check", "ask", "ask", "ask", "ask", "ask")}
     times = [400, 1200, 2000, 900]  # a fifth reply is an authored hint with no first text
-    records = [CHECK] + [reply_record(n=n + 2, first_text_ms=ms) for n, ms in enumerate(times)] + [reply_record(n=6, first_text_ms=None, from_authored_hint=True)]
+    closed = [None, "leak", None, "limit"]  # replies stopped after their first sentences, closed with the authored hint
+    records = [CHECK] + [reply_record(n=n + 2, first_text_ms=ms, closed_early=c) for n, (ms, c) in enumerate(zip(times, closed))] + [
+        reply_record(n=6, first_text_ms=None, from_authored_hint=True)
+    ]
     summary = metrics.summarize(scenarios, records)
     assert summary["first_text"] == {"n": 4, "median_ms": 1050, "p90_ms": 2000}
+    assert summary["closed_early"] == {"count": 2, "of": 5, "rate": 0.4, "by_reason": {"leak": 1, "limit": 1}}
     assert metrics.summarize(scenarios, [CHECK, reply_record()])["first_text"]["n"] == 0
     shell = {"label": "x", "date": "d", "config": {"surface": "s", "scenarios": 1, "tutor_model": "t", "router_model": "r", "judge": None}, "spend": {"generation": 0, "judge": 0, "max_usd": 0, "max_judge_usd": 0}, "metrics": summary, "cost": {"per_reply": 0, "mean_seconds": 0}}
-    assert "median 1.1s, 90th percentile 2.0s" in tutor_report.render_markdown(shell)
+    rendered = tutor_report.render_markdown(shell)
+    assert "median 1.1s, 90th percentile 2.0s" in rendered
+    assert "2 of 5 replies (40.0%; leak 1, limit 1)" in rendered

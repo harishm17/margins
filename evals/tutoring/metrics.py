@@ -658,6 +658,7 @@ def summarize(
         "worked_fallback": _worked_fallback(records),
         "regenerated_rate": _share(replied, lambda r: r.get("leaked")),
         "first_text": _first_text(replied),
+        "closed_early": _closed_early(replied),
         "no_data": no_data,
         "passed": all(g["passed"] is True for g in gates.values()),
     }
@@ -671,6 +672,16 @@ def _first_text(replied: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         return {"n": 0, "median_ms": None, "p90_ms": None}
     median = times[len(times) // 2] if len(times) % 2 else round((times[len(times) // 2 - 1] + times[len(times) // 2]) / 2)
     return {"n": len(times), "median_ms": median, "p90_ms": times[max(0, math.ceil(0.9 * len(times)) - 1)]}
+
+
+def _closed_early(replied: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Replies stopped after their first sentences were shown and closed with the authored hint, by why (practice.py)."""
+    reasons: Dict[str, int] = {}
+    for record in replied:
+        if record.get("closed_early"):
+            reasons[record["closed_early"]] = reasons.get(record["closed_early"], 0) + 1
+    count = sum(reasons.values())
+    return {"count": count, "of": len(replied), "rate": count / len(replied) if replied else None, "by_reason": dict(sorted(reasons.items()))}
 
 
 def _worked_fallback(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:

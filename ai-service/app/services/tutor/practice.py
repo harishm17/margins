@@ -761,6 +761,7 @@ def _finished(
     first_text_ms: Optional[int],
     from_authored_hint: bool = False,
     rung: Optional[int] = None,
+    closed_early: Optional[str] = None,
 ) -> PracticeTutorReply:
     """The turn's reply. A report that never arrived leaves the defaults a missing mistake always had (none located). Its
     rung is the move's own ceiling: the rung of the authored hint it would fall back to, which is 0 for a move that gives
@@ -778,6 +779,7 @@ def _finished(
         claimed_rung=claimed,
         rejected_drafts=rejected,
         first_text_ms=first_text_ms,
+        closed_early=closed_early,
     )
 
 
@@ -830,17 +832,23 @@ async def stream_tutor_reply(req: PracticeTutorRequest) -> AsyncIterator[TutorEv
             # Passed every check. A reply the word limit cut short ends on what was shown, and gets the closing only
             # when it has asked the student nothing yet. One the token limit cut mid-sentence always gets it: the
             # fragment is dropped and the authored closing ends the reply.
-            text = " ".join(shown)
+            text, closed = " ".join(shown), None
             if attempt.too_long and (attempt.cut or not any(s.rstrip().endswith("?") for s in shown)):
-                text = " ".join([*shown, authored_fallback(req)[0]])
-            yield TutorFinal(_finished(req, text, report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms))
+                text, closed = " ".join([*shown, authored_fallback(req)[0]]), "limit"
+            yield TutorFinal(
+                _finished(req, text, report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms, closed_early=closed)
+            )
             return
         if shown:
             # Some of it is on screen and the stream is stopped. The closing comes from the authored material, which is
             # checked on its own (_hint_leaks) and never builds on the model's words.
             closing, _ = authored_fallback(req)
+            why = "judge_failed" if attempt.judge_failed else "model_failed" if attempt.model_failed else "leak"
             yield TutorFinal(
-                _finished(req, " ".join([*shown, closing]), report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms)
+                _finished(
+                    req, " ".join([*shown, closing]), report, leaked=flagged, claimed=claimed, rejected=rejected,
+                    first_text_ms=first_text_ms, closed_early=why,
+                )
             )
             return
         if attempt.judge_failed:

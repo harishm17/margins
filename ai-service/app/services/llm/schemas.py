@@ -1622,7 +1622,7 @@ class TutorMistake(BaseModel):
 
 def _without_service_fields(schema: Dict[str, Any]) -> None:
     """The model writes the fields of the class; `leaked` and `from_authored_hint` are set in code."""
-    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts", "first_text_ms"):
+    for name in ("leaked", "from_authored_hint", "claimed_rung", "rejected_drafts", "first_text_ms", "closed_early"):
         schema.get("properties", {}).pop(name, None)
 
 
@@ -1664,6 +1664,10 @@ class PracticeTutorReply(BaseModel):
     # Milliseconds from the start of the turn to the first sentence released to the student (None when the reply was the
     # authored hint). For the tutoring eval's time to first text only, like the two fields above.
     first_text_ms: Optional[int] = Field(default=None, exclude=True)
+    # Why a reply whose first sentences were shown ends with the authored closing instead of the model's own words: a
+    # leak found in a later sentence, a judge or a model that failed part way, or the word or token limit. None when the
+    # reply is the model's to its end, or is the authored hint alone. For the tutoring eval only, like the fields above.
+    closed_early: Optional[Literal["leak", "judge_failed", "model_failed", "limit"]] = Field(default=None, exclude=True)
 
     model_config = ConfigDict(json_schema_extra=_without_service_fields)
 

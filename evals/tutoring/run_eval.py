@@ -288,6 +288,8 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
                 "rejected_drafts": body.get("rejected_drafts", []),
                 # Milliseconds from the send to the first sentence the student could read (None for an authored hint).
                 "first_text_ms": body.get("first_text_ms"),
+                # Why shown sentences were closed with the authored hint (practice.py), or None.
+                "closed_early": body.get("closed_early"),
             }
         )
     return records
@@ -395,7 +397,7 @@ def print_plan(args: argparse.Namespace, plan: Dict[str, Any], judge_spec) -> No
     log(f"  surface: {args.surface}   scenarios: {plan['scenarios']}   tutor replies: {plan['replies']}")
     if plan.get("prompts"):
         log(f"  prompts: PROMPTS_V2={plan['prompts']['PROMPTS_V2']!r} -> {plan['prompts']['areas']}; tutor schema {plan['request'].get('schema')}, system prompt {plan['request'].get('system_sha')}")
-    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (one call per sentence of a reply)")
+    log(f"  tutor {plan['tutor_model']}: about ${plan['tutor_usd']:.2f}   leak judge {plan['router_model']}: about ${plan['router_usd']:.2f} (the first sentence, then the rest of the reply)")
     if judge_spec is not None:
         log(f"  model judge {judge_spec.label}: about ${plan['judge_usd']:.2f} for {plan['judged']} scenarios")
     total = generation + plan["judge_usd"]
