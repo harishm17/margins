@@ -159,7 +159,7 @@ async def check_support(items: List[Dict[str, Any]], chunks: List[Dict[str, Any]
         return [], 0
     cited = [_cited(item, len(chunks)) for item in items]
     shown = _shown(cited, len(chunks))
-    with llm_slot("support_check", files=source_digest(chunks), items=digest(*(_question_text(item) for item in items))):
+    with llm_slot("support_check", files=source_digest(chunks), items=digest(*(f"{_question_text(item)}\n{_answer_key(item)}" for item in items))):
         report = await LLMFactory.get_provider().generate_structured(
             _messages(items, cited, chunks, shown), SupportReport, max_tokens=output_cap("support_check"), purpose="router"
         )

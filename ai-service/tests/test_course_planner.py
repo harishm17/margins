@@ -212,7 +212,7 @@ def fake_model(monkeypatch):
     model = FakeModel()
     monkeypatch.setattr(planner, "_plan_call", model.plan)
 
-    async def reorder(units, syllabus):
+    async def reorder(units, syllabus, syllabus_id=""):
         model.order_calls += 1
         return list(reversed(units)) if model.order == "reverse" else units
 

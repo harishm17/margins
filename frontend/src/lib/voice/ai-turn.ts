@@ -32,6 +32,8 @@ export type ModelTurnRequest = {
   projectId: string
   sessionId: string
   system: string
+  /** What the turn's context is made from (`coachContextIdentity`): the service's slot for the call. */
+  contextIdentity?: string
   messages: VoiceMessage[]
   tools: unknown[]
 }
@@ -47,6 +49,7 @@ export function requestModelTurn(request: ModelTurnRequest, signal?: AbortSignal
       project_id: request.projectId,
       session_id: request.sessionId,
       system: request.system,
+      context_identity: request.contextIdentity,
       messages: request.messages,
       tools: request.tools,
       // R9: the AI service refuses the call (409 PROMPTS_MISMATCH) when its own voice flag differs from this one.

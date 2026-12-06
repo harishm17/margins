@@ -359,8 +359,8 @@ async def _check_reply(req: ReaderTutorRequest) -> ReaderCheckReply:
     guarded = guarded_claims(req.check_question, req.claims)
     reason: Optional[str] = None
     for attempt in (1, 2):
-        with llm_slot("tutor_reader", turn="check", said=digest(req.check_question, req.student_answer), dont_know=req.dont_know,
-                      claims=digest(*(c.text for c in req.claims)), attempt=attempt):
+        with llm_slot("tutor_reader", turn="check", passage=digest(req.passage), take=digest(req.student_take),
+                      said=digest(req.check_question, req.student_answer), dont_know=req.dont_know, attempt=attempt):
             out = await provider.generate_structured(
                 build_messages(req, reason),
                 ReaderCheckReplyV2,
@@ -396,8 +396,9 @@ async def reader_reply(req: ReaderTutorRequest) -> Union[ReaderTutorReply, Reade
     guarded = guarded_claims(req.student_take, req.claims)
     reason: Optional[str] = None
     for attempt in (1, 2):
-        with llm_slot("tutor_reader", turn=req.turn, said=digest(req.student_take, req.check_question), rung=req.rung,
-                      claims=digest(*(c.text for c in req.claims)), attempt=attempt):
+        with llm_slot("tutor_reader", turn=req.turn, passage=digest(req.passage), said=digest(req.student_take),
+                      rung=RESTATE_RUNG if restating else _rung(req), cant_parse=False if restating else bool(req.cant_parse),
+                      claims="" if restating else digest(*(c.text for c in guarded)), attempt=attempt):
             out = await provider.generate_structured(
                 build_messages(req, reason),
                 ReaderTutorReplyV2,

@@ -4,6 +4,7 @@ Only the file's content can make a material invalid. A storage, download or netw
 raises instead (`StorageError` and friends), so the caller fails the job as retryable and
 leaves the material's validation status alone.
 """
+import asyncio
 import hashlib
 import logging
 from typing import Any, List, Optional, Tuple
@@ -186,7 +187,7 @@ async def validate_material(
         )
 
     async with local_copy(storage_path) as local_path:
-        sha = hash_file(local_path)
+        sha = await asyncio.to_thread(hash_file, local_path)  # a large upload must not stall the event loop
         try:
             extracted = await parse_document(local_path, filename, markdown=False)
         except (UnreadableDocumentError, ParseRefused) as exc:
@@ -240,7 +241,7 @@ async def validate_material(
         if unavailable is not None:
             raise unavailable
         llm = LLMFactory.get_provider()
-        with llm_slot("validate_material", filename=filename, file=sha):
+        with llm_slot("validate_material", file=sha, filename=filename, category=category, pages=page_count):
             check = await llm.generate_structured(
                 messages,
                 schema,
@@ -263,7 +264,7 @@ async def validate_material(
         notes = VALIDATION_NOTES["llm_unavailable"]
 
     return ValidationResult(
-            file_sha256=sha,
+        file_sha256=sha,
         status="valid" if is_valid else "invalid",
         notes=notes + page_note,
         page_count=page_count,

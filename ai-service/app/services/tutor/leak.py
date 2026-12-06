@@ -299,7 +299,10 @@ async def judge_leak(
     `transfer_question` the tutor was asked to pose a transfer question after a solved step (the
     confirm move), and a new case with new numbers is not read as a worked example."""
     messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, transfer_question)
-    with llm_slot("leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply)):
+    with llm_slot(
+        "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
+        own=digest(own_answer), no_key=no_key, passages=digest(passages), transfer=transfer_question,
+    ):
         return await LLMFactory.get_provider().generate_structured(
             messages,
             LeakVerdict,

@@ -165,7 +165,16 @@ async def link_unit(unit_id: str) -> int:
         return 0
 
     topic_names = {row["id"]: row["name"] for row in topics}
-    with llm_slot("link_concepts", unit=unit["title"], topics=set_digest(row["name"] for row in topics), concepts=set_digest(f'{c["name"]}|{topic_names[c["topic_id"]]}' for c in concepts.values())):
+    def named(concept_id: str) -> str:
+        return f'{concepts[concept_id]["name"]}|{topic_names[concepts[concept_id]["topic_id"]]}'
+
+    # What the prompt shows: the concepts that are in a pair, and the pairs, each by name and topic (never by id).
+    shown = {concept_id for pair in pairs for concept_id in pair}
+    with llm_slot(
+        "link_concepts", unit=unit["title"], topics=set_digest(row["name"] for row in topics),
+        concepts=set_digest(named(concept_id) for concept_id in shown),
+        pairs=set_digest(" / ".join(sorted(named(concept_id) for concept_id in pair)) for pair in pairs),
+    ):
         raw = await LLMFactory.get_provider().generate_structured(
             link_messages(concepts, topic_names, quotes, pairs),
             ConceptLinksV2 if prompts_v2("ingest") else ConceptLinks,

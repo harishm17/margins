@@ -142,6 +142,9 @@ class VoiceTurnRequest(BaseModel):
     messages: List[Dict[str, Any]] = Field(min_length=1, max_length=100)
     # Anthropic tool definitions. Empty for a plain conversation.
     tools: List[Dict[str, Any]] = Field(default_factory=list, max_length=10)
+    # What the coach prompt was made from (course, topic, mode, style, language, terms, focus, notes), as the web app
+    # formatted it: the call's slot, so an edit to the coach's rule text does not change which recording answers it.
+    context_identity: Optional[str] = Field(default=None, max_length=40_000)
     # The web app's voice prompt flag (prompt audit R9); a call that disagrees with this service's is refused.
     prompts_v2_voice: Optional[bool] = None
 
@@ -212,7 +215,8 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
     try:
         with llm_slot(
             "voice_turn", turn=len(payload.messages), said=digest(*_student_words(payload.messages)),
-            asked=digest(*_tool_results(payload.messages)), system=digest(payload.system), tools=len(payload.tools),
+            asked=digest(*_tool_results(payload.messages)), context=digest(payload.context_identity or payload.system),
+            tools=digest(*(str(tool.get("name", "")) for tool in payload.tools)),
         ):
             async for event in provider.stream_turn(**turn_request(payload)):
                 if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
@@ -397,7 +401,7 @@ async def generate_concept_drill(
     async with billed(payload.user_id, payload.project_id, "drill", payload.topic_id):
         with llm_slot(
             "voice_drill", topic=topic_label, difficulty=payload.difficulty, count=payload.count,
-            notes=digest(payload.notes), concepts=set_digest(concept["name"] for concept in concepts),
+            notes=digest(payload.notes), concepts=digest(*(f'{concept["name"]}: {concept["summary"]}' for concept in concepts)),
         ):
             work = LLMFactory.get_provider().generate_structured(
                 messages,

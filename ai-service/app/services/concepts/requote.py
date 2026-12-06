@@ -16,11 +16,11 @@ from app.db.connection import execute_query
 from app.services.concepts.extractor import EXTRACTION_SYSTEM_PROMPT, format_excerpts
 from app.services.concepts.store import store_requoted_claims
 from app.services.concepts.validate import validate_claims
-from app.services.content_generator.context import NoSourceMaterialError, fetch_topic_context
+from app.services.content_generator.context import NoSourceMaterialError, fetch_topic_context, map_identity
 from app.services.llm.base import LLMMessage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import ConceptRequote, ExtractedClaim
-from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
+from app.services.llm.slot import digest, llm_slot, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -134,8 +134,9 @@ async def propose_quotes(topic_id: str) -> RequotePlan:
         return plan
 
     with llm_slot(
-        "requote_concepts", topic=context.topic["name"], files=source_digest(chunks), map=digest(context.course_map),
-        concepts=set_digest(concept["name"] for concept in plan.concepts),
+        "requote_concepts", topic=context.topic["name"], about=digest(context.topic.get("description") or ""),
+        files=source_digest(chunks), map=map_identity(context.course_map),
+        concepts=digest(*(f'{concept["name"]}: {concept["summary"]}' for concept in plan.concepts)),
     ):
         raw = await LLMFactory.get_provider().generate_structured(
             requote_messages(context.topic, chunks, context.course_map, plan.concepts),
