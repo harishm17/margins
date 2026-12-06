@@ -115,7 +115,8 @@ jobs:
       - name: Dependency audit (the locked runtime requirements; accepted findings are in audit-ignore.txt)
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/req.txt" > /dev/null
-          ignores=$(grep -v '^#' audit-ignore.txt | grep . | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+          # One sed, not grep | grep: under pipefail a grep that matches nothing (no accepted findings) fails the step.
+          ignores=$(sed -n '/^[^#]/s/^/--ignore-vuln /p' audit-ignore.txt | tr '\n' ' ')
           uvx pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip $ignores
       - name: Migrations only add, and the AI service names the newest one
         run: python3 ../scripts/check_migrations.py
