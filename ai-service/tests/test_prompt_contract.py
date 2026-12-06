@@ -20,7 +20,8 @@ from typing import Any, Callable, Dict, List
 
 import pytest
 
-from app.api.routes.voice import VoiceTurnRequest, drill_request, turn_request
+from app.api.routes.voice import drill_request
+from app.config import settings
 from app.services import chat
 from app.services.chat import ReviewedItem, RouteResult, TutorParams
 from app.services.concepts.extractor import extraction_messages
@@ -160,12 +161,6 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
 FIELDS: Dict[str, Callable[[], Dict[str, Any]]] = {
     "ask_answer": lambda: _answer_kwargs(),
     "ask_answer after a leak": lambda: _answer_kwargs(leak="stated the final value"),
-    "voice_turn": lambda: turn_request(
-        VoiceTurnRequest(
-            user_id="u1", project_id="p1", session_id="s1", system="You are the coach.",
-            messages=[{"role": "user", "content": "Quiz me on sorting."}], tools=[{"name": "grade"}],
-        )
-    ),
 }
 
 # The pinned requests. Update one on purpose when its prompt is changed on purpose (see the docstring).
@@ -202,8 +197,17 @@ EXPECTED: Dict[str, str] = {
     "tutor_reader explain": "f55eca9d29f3a37d",
     "tutor_reader restate": "b2cfd403860df2f8",
     "validate_material": "dd68dbb0f5dff76f",
-    "voice_turn": "f41a464c27d5e2ff",
     "warmup": "d9b9a51314bde238",
+}
+
+# Where PROMPTS_V2=all gives another request than the unset default, the request it gives.
+EXPECTED_V2: Dict[str, str] = {
+    "drill_questions": "fd6b38fb264d05cc",
+    "extract_concepts": "df082172a7169d93",
+    "link_concepts": "1e9912708a4115e8",
+    "order_units": "e5003cd650b7537d",
+    "plan": "7e74694afc586497",
+    "validate_material": "69714e7b07424148",
 }
 
 # Which pinned requests each `llm_slot` task sends. A task with none fails the test below.
@@ -234,22 +238,28 @@ COVERS: Dict[str, List[str]] = {
     "leak_judge": ["leak_judge"],
     "ask_route": ["ask_route"],
     "ask_answer": ["ask_answer", "ask_answer after a leak"],
-    "voice_turn": ["voice_turn"],
     "voice_drill": ["drill_questions"],
 }
 
 # Requests that are pinned but are shared building blocks, not a task of their own.
 BLOCKS = {"content v1", "content v2"}
+# Tasks whose request the service passes on as the web app sent it (the coach prompt and tools are built in the web
+# app, frontend/src/lib/voice/coach-prompt.ts, and pinned there): nothing here to pin.
+PASS_THROUGH = {"voice_turn"}
 
 
 def _request(name: str) -> str:
     return _digest(MESSAGES[name]()) if name in MESSAGES else _digest_kwargs(FIELDS[name]())
 
 
+@pytest.mark.parametrize("v2", [False, True], ids=["PROMPTS_V2 unset", "PROMPTS_V2=all"])
 @pytest.mark.parametrize("name", sorted({*MESSAGES, *FIELDS}))
-def test_a_prompt_builder_gives_the_request_the_recordings_were_made_for(name):
-    assert name in EXPECTED, f"{name}: {_request(name)}"
-    assert _request(name) == EXPECTED[name], f"the {name} prompt changed: its recordings no longer match"
+def test_a_prompt_builder_gives_the_request_the_recordings_were_made_for(name, v2, monkeypatch):
+    """Both settings of PROMPTS_V2: the ingest and voice builders differ between them, and production runs either."""
+    monkeypatch.setattr(settings, "PROMPTS_V2", "all" if v2 else "")
+    expected = {**EXPECTED, **(EXPECTED_V2 if v2 else {})}
+    assert name in expected, f"{name}: {_request(name)}"
+    assert _request(name) == expected[name], f"the {name} prompt changed: its recordings no longer match"
 
 
 def _slot_tasks() -> set:
@@ -264,9 +274,130 @@ def _slot_tasks() -> set:
 
 def test_every_slot_task_has_a_pinned_request_so_a_new_prompt_cannot_be_added_without_one():
     tasks = _slot_tasks()
-    assert tasks - set(COVERS) == set(), f"no contract for the task(s) {sorted(tasks - set(COVERS))}: add its request to this file"
-    assert set(COVERS) - tasks == set(), f"COVERS names a task that no call site states: {sorted(set(COVERS) - tasks)}"
+    assert tasks - set(COVERS) - PASS_THROUGH == set(), f"no contract for the task(s) {sorted(tasks - set(COVERS) - PASS_THROUGH)}: add its request to this file"
+    assert (set(COVERS) | PASS_THROUGH) - tasks == set(), f"COVERS names a task that no call site states: {sorted((set(COVERS) | PASS_THROUGH) - tasks)}"
     pinned = {*MESSAGES, *FIELDS}
     named = {name for names in COVERS.values() for name in names}
     assert named <= pinned, f"COVERS names a request that is not built here: {sorted(named - pinned)}"
     assert pinned - named - BLOCKS == set(), f"a pinned request no task claims: {sorted(pinned - named - BLOCKS)}"
+
+
+# What each call asks for besides the request: the model, the output cap and the answer's schema, read from the call
+# sites. A different cap or schema changes the answer a recording holds just as a different prompt does.
+APP = Path(__file__).resolve().parents[1] / "app"
+CALL_METHODS = {"generate_structured", "generate_text", "stream_cited_answer", "stream_turn"}
+
+
+def _cap_of(node: ast.AST) -> str:
+    """The max_tokens a call site passes, as a number where it can be worked out (a literal, or `output_cap(..)`)."""
+    from app.services.llm.caps import output_cap
+
+    if isinstance(node, ast.Constant):
+        return str(node.value)
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "output_cap" and node.args and isinstance(node.args[0], ast.Constant):
+        v1 = node.args[1].value if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) else None
+        return str(output_cap(node.args[0].value, v1) if v1 is not None else output_cap(node.args[0].value))
+    return ast.unparse(node)
+
+
+def _call_params() -> Dict[str, List[str]]:
+    from app.services.llm.models import resolve_model
+
+    found: Dict[str, set] = {}
+    for path in sorted(APP.rglob("*.py")):
+        if "services/llm/" in path.as_posix():
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in CALL_METHODS):
+                continue
+            keywords = {k.arg: k.value for k in node.keywords}
+            purpose = keywords.get("purpose")
+            if not (isinstance(purpose, ast.Constant) and isinstance(purpose.value, str)):
+                continue  # a purpose passed on from the caller: the caller's own call site is read
+            schema = ast.unparse(node.args[1]) if node.func.attr == "generate_structured" and len(node.args) > 1 else "-"
+            cap = _cap_of(keywords["max_tokens"]) if "max_tokens" in keywords else "-"
+            found.setdefault(purpose.value, set()).add(f"{node.func.attr} {schema} max_tokens={cap}")
+    return {purpose: [resolve_model(purpose).model, *sorted(sites)] for purpose, sites in sorted(found.items())}
+
+
+@pytest.mark.parametrize("v2", [False, True], ids=["PROMPTS_V2 unset", "PROMPTS_V2=all"])
+def test_each_call_pins_its_model_its_cap_and_its_schema(v2, monkeypatch):
+    monkeypatch.setattr(settings, "PROMPTS_V2", "all" if v2 else "")
+    assert _call_params() == EXPECTED_CALLS[v2]
+
+
+# Every field of a response schema that looks like a reference to something in the request must be one replay knows how
+# to move (llm/anchors.py REFERENCE_FIELDS) or one that is not a reference (OWN_FIELDS): a new kind cannot be added
+# silently, since a recording of it would be mapped by position.
+def test_every_reference_field_of_a_response_schema_has_an_anchor():
+    import inspect
+    import re
+
+    from pydantic import BaseModel
+
+    from app.services.llm import schemas
+    from app.services.llm.anchors import OWN_FIELDS, REFERENCE_FIELDS
+
+    looks_like_one = re.compile(r"(^id$|_id$|_ids$|^index$|_index$|_indexes$|_key$|_keys$|^key$|^order$|^exam$|excerpt)")
+    unknown = sorted(
+        {
+            f"{name}.{field}"
+            for name, cls in vars(schemas).items()
+            if inspect.isclass(cls) and issubclass(cls, BaseModel) and cls.__module__ == schemas.__name__
+            for field in cls.model_fields
+            if looks_like_one.search(field) and field not in REFERENCE_FIELDS and field not in OWN_FIELDS
+        }
+    )
+    assert unknown == [], f"a response field may point into the request and replay has no anchor for it: {unknown}"
+
+
+EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
+    False: {  # PROMPTS_V2 unset
+        'exam_questions': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
+        'exam_style': ['claude-opus-5-5', 'generate_structured relevance_schema() max_tokens=12000', 'generate_structured style_schema() max_tokens=8000'],
+        'extract_concepts': ['claude-opus-5-5', 'generate_structured ConceptExtractionV2 if v2 else ConceptExtraction max_tokens=16000'],
+        'extract_topics': ['claude-opus-5-5', 'generate_structured CoursePlan max_tokens=16000', 'generate_structured CoursePlanV2 max_tokens=16000'],
+        'gap_explainer': ['claude-opus-5-5', 'generate_structured GapExplanationSetV2 max_tokens=12000'],
+        'grade_short_answer': ['claude-haiku-5-5', 'generate_structured ShortAnswerGrade max_tokens=2000'],
+        'interactive_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
+        'link_concepts': ['claude-opus-5-5', "generate_structured ConceptLinksV2 if prompts_v2('ingest') else ConceptLinks max_tokens=8000"],
+        'order_units': ['claude-haiku-5-5', 'generate_structured UnitOrder max_tokens=2000'],
+        'read_page': ['claude-haiku-5-5', 'generate_structured PageRead max_tokens=8000'],
+        'read_scan': ['claude-opus-5-5', 'generate_structured PageRead max_tokens=8000'],
+        'recall_grading': ['claude-sonnet-5-5', 'generate_structured schema max_tokens=8000'],
+        'requote_concepts': ['claude-opus-5-5', 'generate_structured ConceptRequote max_tokens=16000'],
+        'review_items': ['claude-opus-5-5', 'generate_structured ReviewItemSetV2 max_tokens=24000'],
+        'router': ['claude-haiku-5-5', 'generate_structured LeakVerdict max_tokens=3000', 'generate_structured RouteDecision max_tokens=2000', 'generate_structured SupportReport max_tokens=16000'],
+        'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
+        'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
+        'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=2000'],
+        'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=8000'],
+        'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],
+    },
+    True: {  # PROMPTS_V2=all
+        'exam_questions': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
+        'exam_style': ['claude-opus-5-5', 'generate_structured relevance_schema() max_tokens=12000', 'generate_structured style_schema() max_tokens=8000'],
+        'extract_concepts': ['claude-opus-5-5', 'generate_structured ConceptExtractionV2 if v2 else ConceptExtraction max_tokens=24000'],
+        'extract_topics': ['claude-opus-5-5', 'generate_structured CoursePlan max_tokens=16000', 'generate_structured CoursePlanV2 max_tokens=32000'],
+        'gap_explainer': ['claude-opus-5-5', 'generate_structured GapExplanationSetV2 max_tokens=12000'],
+        'grade_short_answer': ['claude-haiku-5-5', 'generate_structured ShortAnswerGrade max_tokens=2000'],
+        'interactive_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
+        'link_concepts': ['claude-opus-5-5', "generate_structured ConceptLinksV2 if prompts_v2('ingest') else ConceptLinks max_tokens=16000"],
+        'order_units': ['claude-haiku-5-5', 'generate_structured UnitOrder max_tokens=4000'],
+        'read_page': ['claude-haiku-5-5', 'generate_structured PageRead max_tokens=12000'],
+        'read_scan': ['claude-opus-5-5', 'generate_structured PageRead max_tokens=12000'],
+        'recall_grading': ['claude-sonnet-5-5', 'generate_structured schema max_tokens=8000'],
+        'requote_concepts': ['claude-opus-5-5', 'generate_structured ConceptRequote max_tokens=16000'],
+        'review_items': ['claude-opus-5-5', 'generate_structured ReviewItemSetV2 max_tokens=24000'],
+        'router': ['claude-haiku-5-5', 'generate_structured LeakVerdict max_tokens=3000', 'generate_structured RouteDecision max_tokens=2000', 'generate_structured SupportReport max_tokens=16000'],
+        'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
+        'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
+        'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=4000'],
+        'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=12000'],
+        'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],
+    },
+}

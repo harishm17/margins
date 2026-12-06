@@ -172,6 +172,21 @@ _INT_KEYS = {
 _STR_KEYS = {
     "section_ids": "section", "existing_unit_key": "unit_key", "topic_key": "topic_key", "topic_keys": "topic_key",
 }
+# `prerequisite_keys` mixes references to the topics the course already has (`E3`) with the plan's own new keys: only the
+# first kind is moved, the other kind is the answer's own and stays.
+_MIXED_KEYS = {"prerequisite_keys": "topic_key"}
+
+# Every field of a response schema (llm/schemas.py) that points at something in the request, and the class it points
+# into; tests/test_prompt_contract.py fails for a field that looks like a reference and is in neither this table nor
+# OWN_FIELDS, so a new kind of reference cannot be added without an anchor for it.
+REFERENCE_FIELDS: Dict[str, str] = {
+    **_INT_KEYS, **_STR_KEYS, **_MIXED_KEYS,
+    "source_excerpts": "excerpt", "index": "excerpt", "id": "item",
+    "chunk_id": "id", "claim_id": "id", "concept_id": "id", "concept_ids": "id", "blamed_concept_id": "id",
+    "confusable_concept_id": "id",
+}
+# Fields that look like references and are not: the model's own labels for things it writes, the caller's own ids.
+OWN_FIELDS = {"key", "concept_key", "step_number", "step_index", "user_id", "project_id", "session_id"}
 
 
 def remap(answer: Any, recorded: Anchors, new: Anchors) -> Any:
@@ -191,6 +206,10 @@ def remap(answer: Any, recorded: Anchors, new: Anchors) -> Any:
         if isinstance(value, list):
             return [walk(v, key, parent) for v in value]
         if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and key in _MIXED_KEYS:
+            if value.strip().upper() in recorded.by_ref.get(_MIXED_KEYS[key], {}):
+                return move(_MIXED_KEYS[key], value, False)
             return value
         if isinstance(value, int):
             if "excerpt" in key or (key == "index" and "quote" in parent):
