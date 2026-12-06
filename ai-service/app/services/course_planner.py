@@ -815,6 +815,8 @@ def _spans_text(sources: Sequence[Dict[str, Any]]) -> str:
 def existing_identity_of(topics: Sequence[ExistingTopic], units: Sequence[ExistingUnit]) -> str:
     """The identity of the plan being added to: its units and topics by title and position (not their ids, and not
     where each is taught from, which follows the text extraction)."""
+    if not slots_enabled():
+        return ""
     parts = [f"U|{unit.order_index}|{unit.week_label or ''}|{unit.title}" for unit in units]
     for topic in topics:
         unit = next((u.title for u in units if u.id == topic.unit_id), "")

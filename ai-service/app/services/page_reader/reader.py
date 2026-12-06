@@ -39,7 +39,7 @@ from app.services.page_reader.check import check_read
 from app.services.page_reader.markdown import blocks_to_markdown
 from app.services.page_reader.prompt import PAGE_READ_PROMPT as PROMPT
 from app.services.page_reader.schema import PageRead
-from app.services.llm.slot import llm_slot
+from app.services.llm.slot import bytes_digest, llm_slot
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ async def read_image(
 ) -> PageRead:
     """One model call: the blocks of one page. `layer_text` is the typed page's text layer, None for a scan."""
     messages = build_messages(image, label, layer_text)
-    with llm_slot("read_page" if layer_text is not None else "read_scan", page=label, image=hashlib.sha256(image.data).hexdigest()[:16]):
+    with llm_slot("read_page" if layer_text is not None else "read_scan", page=label, image=bytes_digest(image.data)):
         if layer_text is not None:
             return await llm.generate_structured(messages, PageRead, purpose="read_page", max_tokens=output_cap("read_page", 8000))
         return await llm.generate_structured(messages, PageRead, purpose="read_scan", max_tokens=output_cap("read_page", 8000))

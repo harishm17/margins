@@ -57,7 +57,7 @@ from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text
-from app.services.llm.slot import digest, llm_slot, set_digest, source_digest
+from app.services.llm.slot import digest, enabled, llm_slot, set_digest, source_digest
 
 logger = logging.getLogger(__name__)
 
@@ -993,13 +993,15 @@ def _fallback_events(route: RouteResult, usage: Dict[str, Any], retrieved: int) 
 
 def _earlier(history: Sequence[LLMMessage]) -> str:
     """What was said before this turn, for the slot: the same words after another conversation are another call."""
+    if not enabled():
+        return ""
     return digest(*(f"{message.role}: {message.content}" for message in history))
 
 
 def asked_identity(route: Optional[RouteResult], tutor: TutorParams, reviewed: Optional[ReviewedItem]) -> str:
     """What the turn's situation (`situation_for`) is made of, for the slot: the route's fields, not the situation's
     fixed rule text, which a wording edit changes without changing what the turn is."""
-    if route is None:
+    if route is None or not enabled():
         return ""
     intent = route.intent if route.intent in INTENTS else "lookup"
     return digest(

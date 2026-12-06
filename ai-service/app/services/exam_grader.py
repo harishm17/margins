@@ -6,6 +6,7 @@ Grades multiple-choice, true/false and numerical answers by rule, and short answ
 import asyncio
 import logging
 import math
+import uuid
 import re
 from typing import Any, Dict, List, Optional
 from datetime import UTC, datetime
@@ -115,7 +116,7 @@ async def _concept_names(concept_ids: List[str]) -> str:
         rows = await execute_query("SELECT id, name FROM concepts WHERE id = ANY($1::text[])", concept_ids)
     except Exception as exc:  # a slot never stops a grade
         logger.warning("grade_short_answer slot: concept names not read: %s", exc)
-        return digest(*concept_ids)
+        return uuid.uuid4().hex  # no names, no identity: this slot matches nothing
     names = {row["id"]: row["name"] for row in rows}
     return digest(*(names.get(concept_id, "") for concept_id in concept_ids))
 

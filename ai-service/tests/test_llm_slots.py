@@ -147,7 +147,7 @@ class TestSlotsAreOffInProduction:
     async def test_with_replay_and_strict_off_a_call_builds_no_slot_and_asks_the_database_nothing(self, monkeypatch):
         from app.config import settings
         from app.services import course_planner, exam_grader
-        from app.services.llm.slot import current_slot, source_digest
+        from app.services.llm.slot import bytes_digest, current_slot, source_digest
 
         monkeypatch.setattr(slot, "_forced", None)
         monkeypatch.setattr(slot, "STRICT", False)
@@ -161,7 +161,7 @@ class TestSlotsAreOffInProduction:
         assert not slot.enabled()
         with llm_slot("t", topic="x") as stated:
             assert stated == {} and current_slot() is None
-        assert digest("a") == set_digest(["a"]) == source_digest([{"filename": "a.pdf", "file_id": "h"}]) == ""
+        assert digest("a") == set_digest(["a"]) == source_digest([{"filename": "a.pdf", "file_id": "h"}]) == bytes_digest(b"page") == ""
         assert await course_planner._syllabus_id("p1") == "" and await exam_grader._concept_names(["c1"]) == ""
         assert require_slot("text purpose=x") is None
 

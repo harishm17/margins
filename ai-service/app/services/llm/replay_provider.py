@@ -27,8 +27,10 @@ A call is found in two steps, and only two. Nothing else stands in for a recordi
    every quote it holds must be found in the text it quotes: in the excerpt it cites when it cites one (any object
    with a quote and `source_excerpts` or an `index`), in the request otherwise. An exact hit is replayed as recorded.
 
-   Dates and emails stay where they are on a slot hit, filled by their number in the new request, and are not
-   anchored: no answer in the 345 recordings of the first corpus holds one (an answer points at things by id, number
+   A reference resolves by content alone: nothing maps by the place it sits (three reviews found a wrong replay in each
+   such place), and two references of one answer that land on the same new thing are refused. Anchors are read in the
+   request's real dates and emails, so a file name with a date in it is that name. Dates and emails in an answer stay
+   where they are on a slot hit, filled by their number in the new request, and are not anchored: no answer in the 345 recordings of the first corpus holds one (an answer points at things by id, number
    and key, and copies text, never a date or an address as a reference), and a copied one is a quote the check above
    holds to the request's own text.
 
@@ -37,17 +39,15 @@ A call is found in two steps, and only two. Nothing else stands in for a recordi
 
    - id: a concept id, a claim id, a chunk id (`⟨idN⟩`; the claim ids of a gap and of a recall grading, the chunk
      ids of an extraction and of a cited answer's `chunk:<id>`, an id only a voice tool result names). A concept: its
-     name and its topic's name. A chunk: its file name, page label, section heading and a digest of its text; where
-     that is not found (a fixed extraction rewrote the text), its place among the chunks of that file, pages and
-     section, only while that place holds as many in both requests. A claim: its concept's name and a digest of its
-     text. A concept listed by its id alone (the grader's `<concepts>`): its place in that list, which the call's slot
-     fixes. An id only a tool result names: a digest of that result with its ids taken out, and its place among them.
+     name and its topic's name. A chunk: its file name, page label, section heading and a digest of its text. A claim:
+     its concept's name and a digest of its text. A concept listed by its id alone (the grader's `<concepts>`): its
+     place in that list, which the call's slot fixes (it states the names in that order). An id only a tool result
+     names: a digest of that result with its ids taken out, and the words just before the id.
    - excerpt: a number in `source_excerpts`, a support citation's `index`. Anchor as a chunk; an excerpt shown without a
      source is its text digest.
    - item: the `id` of a support-check verdict. Its question text.
    - objective: `objective_indexes`, `objective_index`. A digest of the objective's text.
-   - section: a plan's `section_ids` (`S3`). The outline line's file name, page label and heading; where that is not
-     found, its place among the lines of that file and pages, only while that place holds as many in both requests.
+   - section: a plan's `section_ids` (`S3`). The outline line's file name, page label and heading.
    - unit_key, topic_key: the existing unit (`U2`) or topic (`E4`) a plan adds to, and the exam topics (`T3`) a
      question tests. The unit title, or the topic name.
    - exam: the exam file number of an exam question. The file name.
@@ -62,8 +62,9 @@ A call with neither is a miss (LLMReplayMissError, LLM_REPLAY_MISS=error): it is
 looks similar. With LLM_REPLAY_MISS=record it calls the real model and stores the answer with its slot. A recording
 found by its exact key that is an invalid fixture, or no longer fits the schema or the event types, is dropped from the
 folder and made again. A recording found by slot that does not fit this request stays (it is still the exact answer of
-its own request) and the call is recorded alongside it. A stream that was stopped is not replayed in record mode: the
-call is made again, so the consumer gets a stream that finishes.
+its own request), but loses the slot (on disk too), and the call is recorded with the slot in its place: the slot has one
+recording, no conflict. A stream its consumer closed is replayed in record mode to a consumer that stops there too; one
+that was cancelled (a browser that went away) is made again, so the consumer gets a stream that finishes.
 
 - A request is recorded once. Every repeat replays that answer, in this run and later ones: each workflow signs up
   a fresh user and builds the same course, and the recording run pays for it once. (A regenerate whose prompt is
@@ -169,7 +170,7 @@ class _Request:
     @property
     def anchors(self) -> Anchors:
         if self._anchors is None:
-            self._anchors = anchors_of(self.text)
+            self._anchors = anchors_of(self.text, self.values)
         return self._anchors
 
     @property
@@ -209,7 +210,7 @@ class _Entry:
     @property
     def anchors(self) -> Anchors:
         if self._anchors is None:
-            self._anchors = anchors_of(self.data["request"])
+            self._anchors = anchors_of(self.data["request"], self.data.get("recorded_values"))
         return self._anchors
 
     @property
@@ -346,8 +347,10 @@ class ReplayProvider(LLMProvider):
                     raise
                 if not by_slot:
                     self._drop(entry)  # stale for its own request: the call is made again and its answer takes the place
-                # A slot hit that does not fit is still the exact answer of its own request: it stays, and the call is
-                # recorded alongside it.
+                else:
+                    # A slot hit that does not fit is still the exact answer of its own request: it stays, without the
+                    # slot, and the call is recorded with it (so the slot has one recording and no conflict).
+                    self._unslot(entry)
             else:
                 logger.info("replay %s %s key=%s -> %s", "slot hit" if by_slot else "hit", request.describe(), request.key[:12], entry.path.name)
                 self._seed(request, entry)
@@ -367,8 +370,11 @@ class ReplayProvider(LLMProvider):
         LLMReplayInvalidError naming the slot and the reason."""
         problem: Optional[str] = None
         answer: Any = entry.payload
-        if self.on_miss == "record" and entry.data["response"].get("stopped") is not None:
-            problem = "it is the recording of a stream that was stopped"  # the call is made again, and finishes
+        stopped = entry.data["response"].get("stopped")
+        if self.on_miss == "record" and stopped is not None and stopped.get("reason") != "closed":
+            # A stream its consumer closed is replayed to a consumer that stops there too; one that was cancelled (a
+            # browser that went away) says nothing about what a consumer wants, so the call is made again and finishes.
+            problem = "it is the recording of a stream that was cancelled"
         elif by_slot and (names_clash(request.slot) or names_clash(entry.data.get("slot"))):
             problem = "a file name in the request stands for more than one file, so no excerpt or section can be told apart by file"
         elif by_slot:
@@ -396,6 +402,18 @@ class ReplayProvider(LLMProvider):
                     self._by_slot[entry.logical] = other
                     break
         entry.path.unlink(missing_ok=True)
+
+    def _unslot(self, entry: _Entry) -> None:
+        """Take the slot off a recording, on disk and in the index. What is on disk is read again, so a recording read
+        under an older volatile-token rule is not rewritten in its new keys."""
+        logical = entry.logical
+        if logical is not None and self._by_slot.get(logical) is entry:
+            del self._by_slot[logical]
+        with contextlib.suppress(OSError, ValueError):
+            stored = json.loads(entry.path.read_text())
+            stored.pop("slot", None)
+            self._write_entry(entry.path, stored)
+        entry.data.pop("slot", None)
 
     def _seed(self, request: _Request, entry: _Entry) -> None:
         """In seeding mode (LLM_REPLAY_WRITE_SLOTS) the recording that served the call is also written to the new
@@ -566,14 +584,17 @@ class ReplayProvider(LLMProvider):
         """The recorded events of a stream (already checked against the event types, so a stale one failed before the
         first event went out). A recording of a stream that was stopped (see `_record_stream`) gives the events the
         consumer got and then raises LLMReplayStoppedError when asked for more: a consumer that stopped there before
-        stops there again, and one that reads on is told so, never given a finish that did not happen. (In record mode a
-        stopped recording is not replayed at all: see `_replayable`.)"""
+        stops there again, and one that reads on is told so, never given a finish that did not happen. In record mode a
+        recording that was cancelled is not replayed (see `_replayable`), and a closed one is dropped when a consumer
+        reads past its stop, so that the next call is recorded again.)"""
         for event in events:
             if isinstance(event, done_type):
                 record_usage(event.usage)
             yield event
         stopped = answer.get("stopped")
         if stopped is not None:
+            if self.on_miss == "record":
+                self._drop(entry)  # a consumer that reads past where the original stopped: the next call is recorded again
             # What the original reported before it was stopped: a call that reported nothing is billed as a call that
             # was cut off (billing.py), the same as it was then.
             if stopped.get("partial_usage"):
@@ -601,18 +622,26 @@ class ReplayProvider(LLMProvider):
                 events.append(event.model_dump(mode="json"))
                 yield event
             self._store(request, {"events": self._encode(request, events)})
-        except (asyncio.CancelledError, GeneratorExit):
+        except (asyncio.CancelledError, GeneratorExit) as exc:
             seen = capture.seen
             marker = {
                 "after_events": len(events),
                 "last_event": events[-1]["type"] if events else None,
                 "partial_usage": seen.model_dump() if seen is not None else None,
+                "reason": "cancelled" if isinstance(exc, asyncio.CancelledError) or _cancelling() else "closed",
             }
             self._store(request, {"events": self._encode(request, events), "stopped": marker})
             raise
         finally:
             with contextlib.suppress(Exception):
                 await stream.aclose()  # type: ignore[attr-defined]
+
+
+def _cancelling() -> bool:
+    """Whether the task running this is being cancelled: a stream is closed, not cancelled, when its consumer simply stops
+    reading, and the closing reaches the recorder as a GeneratorExit either way."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
 
 
 def _events_of(kinds: Dict[str, Type[BaseModel]]) -> Callable[[Any], List[Any]]:
@@ -652,7 +681,8 @@ def _answer_problem(request: _Request, answer: Any) -> Optional[str]:
 
     An id the answer names must be in the request; and a quote it gives must be in the text the request holds, with the
     app's own rule for quotes (concepts/validate.py): in the text of the excerpt it cites when it cites one (a cited
-    answer's `cited_text` by its `ref`; any other object that holds a quote and `source_excerpts` or an `index`), and
+    answer's `cited_text` by its `ref`; an extracted claim by its `chunk_id`; any other object that holds a quote and
+    `source_excerpts` or an `index`), and
     anywhere in the request when it cites none."""
     from app.services.concepts.validate import normalize_for_match, quote_in
 
@@ -666,9 +696,12 @@ def _answer_problem(request: _Request, answer: Any) -> Optional[str]:
     if isinstance(body.get("excerpts"), list):
         shown = {str(e.get("ref")): str(e.get("text") or "") for e in body["excerpts"] if isinstance(e, dict)}
     numbered: Dict[int, str] = {}
+    by_chunk: Dict[str, str] = {}
     for attrs, inner in tags_of("\n".join(strings_of(body)), "excerpt"):
         if attrs.get("index", "").isdigit():
             numbered[int(attrs["index"])] = inner
+        if attrs.get("chunk_id"):
+            by_chunk[attrs["chunk_id"]] = inner
     haystack: Optional[str] = None
 
     def cited_text(node: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
@@ -676,6 +709,9 @@ def _answer_problem(request: _Request, answer: Any) -> Optional[str]:
         if "ref" in node and str(node.get("ref", "")):
             cited = shown.get(_UUID.sub(lambda m: by_value.get(m.group(0).lower(), m.group(0)), str(node["ref"])))
             return (normalize_for_match(cited), None) if cited is not None else (None, None)
+        if isinstance(node.get("chunk_id"), str) and node["chunk_id"]:  # an extracted claim cites its chunk
+            chunk = by_chunk.get(_UUID.sub(lambda m: by_value.get(m.group(0).lower(), m.group(0)), node["chunk_id"]))
+            return (normalize_for_match(chunk), None) if chunk is not None else (None, f"it cites chunk {node['chunk_id']}, which this request does not show")
         numbers = [n for n in (node.get("source_excerpts") or []) if isinstance(n, int) and not isinstance(n, bool)]
         if isinstance(node.get("index"), int) and not isinstance(node.get("index"), bool):
             numbers.append(node["index"])

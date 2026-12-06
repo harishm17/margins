@@ -138,6 +138,13 @@ def digest(*parts: Any) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
+def bytes_digest(data: bytes) -> str:
+    """A short hash of bytes (a page image) for a slot. "" when slots are off: no production call hashes an image."""
+    if not enabled():
+        return ""
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
 def set_digest(names: Iterable[Any]) -> str:
     """The identity of a set by its members' names, whatever order they arrive in."""
     if not enabled():

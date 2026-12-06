@@ -1,6 +1,7 @@
 """Tests for the record/replay provider: record a real run once, replay it for free."""
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import uuid
@@ -417,8 +418,10 @@ class TestSlotHitsMoveTheirReferences:
     @pytest.mark.parametrize("recorded, new, expected", [
         ("Beta", (("a.pdf", "p. 1", "Beta"), ("a.pdf", "p. 1", "Alpha")), [1]),  # the chunks of a page arrive the other way round
         ("Beta", (("a.pdf", "p. 1", "Beta"),), [1]),  # a chunk of the page went away
-        ("Beta", (("a.pdf", "p. 1", "Alpha, fixed"), ("a.pdf", "p. 1", "Beta, fixed")), [2]),  # the text changed, the count did not
-        ("Beta", (("a.pdf", "p. 1", "Alpha, fixed"), ("a.pdf", "p. 1", "Beta, fixed"), ("a.pdf", "p. 1", "Gamma")), None),  # no telling
+        # Nothing maps by place: where the cited text is gone the reference is unresolvable, whatever the count.
+        ("Beta", (("a.pdf", "p. 1", "Alpha, fixed"), ("a.pdf", "p. 1", "Beta, fixed")), None),  # the text changed, the count did not
+        ("Beta", (("a.pdf", "p. 1", "Beta, fixed"), ("a.pdf", "p. 1", "Alpha")), None),  # Review A (re-check 2): [X,Y] -> [Y',X]
+        ("Beta", (("a.pdf", "p. 1", "Alpha, fixed"), ("a.pdf", "p. 1", "Beta, fixed"), ("a.pdf", "p. 1", "Gamma")), None),
     ])
     async def test_excerpts_of_one_page_are_told_apart_by_their_text(self, tmp_path, recorded, new, expected):
         first = (("a.pdf", "p. 1", "Alpha"), ("a.pdf", "p. 1", "Beta"))
@@ -426,7 +429,7 @@ class TestSlotHitsMoveTheirReferences:
             await _recorder(tmp_path, _Pointing(source_excerpts=[2])).generate_structured(_pointing("first", excerpts=first), Pointed, purpose="warmup")
             replay = _replayer(tmp_path).generate_structured(_pointing("second", excerpts=new), Pointed, purpose="warmup")
             if expected is None:
-                with pytest.raises(LLMReplayInvalidError, match="cannot place"):
+                with pytest.raises(LLMReplayInvalidError, match="no longer has"):
                     await replay
             else:
                 assert (await replay).source_excerpts == expected
@@ -445,6 +448,28 @@ class TestSlotHitsMoveTheirReferences:
             with pytest.raises(LLMReplayInvalidError, match="not in the excerpt it cites"):
                 await _replayer(tmp_path / "other").generate_structured(_pointing("second", excerpts=first[::-1]), Cited, purpose="warmup")
 
+    async def test_an_extracted_claim_must_quote_the_chunk_it_cites(self, tmp_path):
+        """Re-check 2 (A, sibling): a claim cites by `chunk_id`, which the quote check did not read."""
+
+        class Claim(BaseModel):
+            quote: str
+            chunk_id: str
+
+        def request(ids, reverse=False):
+            chunks = [("Alpha text about heaps.", ids[0]), ("Beta text about stacks.", ids[1])]
+            chunks = chunks[::-1] if reverse else chunks
+            body = "\n".join(f'<excerpt chunk_id="{cid}" source="a.pdf" location="p. 1" section="s">\n{text}\n</excerpt>' for text, cid in chunks)
+            return [LLMMessage(role="system", content="Extract."), LLMMessage(role="user", content=body)]
+
+        with llm_slot("extract", n=1):
+            await _recorder(tmp_path / "ok", _Pointing(quote="Beta text", chunk_id=TOPIC_B)).generate_structured(request([TOPIC_A, TOPIC_B]), Claim, purpose="warmup")
+            await _recorder(tmp_path / "bad", _Pointing(quote="Alpha text", chunk_id=TOPIC_B)).generate_structured(request([TOPIC_A, TOPIC_B]), Claim, purpose="warmup")
+            assert (await _replayer(tmp_path / "ok").generate_structured(request([NEW_A, NEW_B]), Claim, purpose="warmup")).chunk_id == NEW_B
+            reordered = request([NEW_A, NEW_B], reverse=True)  # the same chunks in the other order
+            assert (await _replayer(tmp_path / "ok").generate_structured(reordered, Claim, purpose="warmup")).chunk_id == NEW_B
+            with pytest.raises(LLMReplayInvalidError, match="not in the excerpt it cites"):
+                await _replayer(tmp_path / "bad").generate_structured(reordered, Claim, purpose="warmup")
+
     async def test_a_file_name_that_stands_for_two_files_maps_nothing(self, tmp_path):
         """Review I2 (2026-12-05): two `notes.pdf` swapped places and the answer followed the wrong one."""
         files = [("notes.pdf", "hash-one"), ("notes.pdf", "hash-two")]
@@ -456,6 +481,27 @@ class TestSlotHitsMoveTheirReferences:
         with llm_slot("pointing", files=files_digest(files[:1])):  # one file of that name: nothing to confuse
             await _recorder(tmp_path / "one", _Pointing(source_excerpts=[1])).generate_structured(_pointing("first", excerpts=both[:1]), Pointed, purpose="warmup")
             assert await _replayer(tmp_path / "one").generate_structured(_pointing("second", excerpts=both[:1], concepts=("Hashing", "Sorting")), Pointed, purpose="warmup")
+
+    async def test_files_with_dates_in_their_names_keep_their_own_excerpts_when_they_arrive_the_other_way_round(self, tmp_path):
+        """Review C (re-check 2): the dates in two file names were numbered by place, so a reorder swapped them."""
+        first = (("notes 2026-09-01.pdf", "p. 1", "Week one."), ("notes 2026-09-08.pdf", "p. 1", "Week two."))
+        with llm_slot("pointing", n=1):
+            await _recorder(tmp_path, _Pointing(source_excerpts=[1])).generate_structured(_pointing("first", excerpts=first), Pointed, purpose="warmup")
+            same = await _replayer(tmp_path).generate_structured(_pointing("second", excerpts=first[::-1]), Pointed, purpose="warmup")
+            assert same.source_excerpts == [2]
+            fixed = (("notes 2026-09-08.pdf", "p. 1", "Week two, fixed."), ("notes 2026-09-01.pdf", "p. 1", "Week one, fixed."))
+            with pytest.raises(LLMReplayInvalidError):
+                await _replayer(tmp_path).generate_structured(_pointing("second", excerpts=fixed), Pointed, purpose="warmup")
+
+    async def test_a_record_run_that_stored_beside_a_misfit_leaves_no_conflict_for_the_next_load(self, tmp_path):
+        """Review B (re-check 2): the misfit kept its slot, so every load counted a conflict."""
+        with llm_slot("pointing", n=1):
+            await _recorder(tmp_path, _Pointing(source_excerpts=[2])).generate_structured(_pointing("first"), Pointed, purpose="warmup")
+            await _recorder(tmp_path, _Pointing(source_excerpts=[1])).generate_structured(
+                _pointing("second", excerpts=(("a.pdf", "p. 1", "Other."),)), Pointed, purpose="warmup")
+            loaded = _replayer(tmp_path)
+            assert loaded.conflicts == []
+            assert (await loaded.generate_structured(_pointing("first"), Pointed, purpose="warmup")).source_excerpts == [2]  # its exact request
 
     async def test_an_id_that_only_a_tool_result_names_follows_the_result(self, tmp_path):
         def turn(concept_id, system):
@@ -556,10 +602,36 @@ class TestStoppedStreams:
         assert [e.type for e in replayed] == ["text", "text", "done"]
 
 
-    async def test_in_record_mode_a_stopped_recording_is_made_again_for_the_current_consumer(self, tmp_path):
+    async def test_in_record_mode_a_stream_its_consumer_closed_replays_to_a_consumer_that_stops_there_too(self, tmp_path):
         await self._record_stopped(tmp_path)
-        recorder = _recorder(tmp_path, _StoppingModel())
-        assert [e.type async for e in self._turn(recorder)] == ["text", "text", "done"]  # finished now, not LLM_REPLAY_STOPPED
+        model = _StoppingModel()
+        stream = self._turn(_recorder(tmp_path, model))
+        assert (await stream.__anext__()).text == "Let's che"
+        await stream.aclose()
+        assert model.calls == 0  # no paid call to see the same stop again
+        stream = self._turn(_recorder(tmp_path, model))  # a consumer that reads on is told, and the call is recorded again
+        await stream.__anext__()
+        with pytest.raises(LLMReplayStoppedError):
+            await stream.__anext__()
+        assert [e.type async for e in self._turn(_recorder(tmp_path, model))] == ["text", "text", "done"]
+        assert model.calls == 1
+
+    async def test_in_record_mode_a_cancelled_stream_is_made_again_for_the_current_consumer(self, tmp_path):
+        started = asyncio.Event()
+
+        async def consume():
+            async for _ in self._turn(_recorder(tmp_path, _StoppingModel())):
+                started.set()
+                await asyncio.sleep(10)
+
+        task = asyncio.ensure_future(consume())
+        await started.wait()
+        task.cancel()  # a browser that went away
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        model = _StoppingModel()
+        assert [e.type async for e in self._turn(_recorder(tmp_path, model))] == ["text", "text", "done"]  # finished now
+        assert model.calls == 1
         assert [e.type async for e in self._turn(_replayer(tmp_path))] == ["text", "text", "done"]
 
 

@@ -29,7 +29,7 @@ from app.services.concepts.validate import MIN_LINK_CONFIDENCE
 from app.services.embeddings.search import NON_CONTENT_ROLES, hybrid_search_chunks
 from app.services.embeddings.topic_mapping import ensure_topic_mappings
 from app.services.llm import untrusted
-from app.services.llm.slot import digest
+from app.services.llm.slot import digest, enabled
 from app.services.llm.base import LLMMessage
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker, model_text
 from app.services.file_order import FILE_ID, FILE_ORDER
@@ -260,6 +260,8 @@ FIXED_WORDING = ()  # filled below, once every constant exists
 def map_identity(course_map: str) -> str:
     """A course map's identity for a slot (llm/slot.py): the topics, units and objectives it lists, without the wording
     of its headings, which is the prompt's business and not something the answer depends on."""
+    if not enabled():
+        return ""
     text = course_map
     for wording, token in ((OBJECTIVES_HEADING, "#objectives "), (PREREQUISITES_HEADING, "#prerequisites "), (MAP_HEADING, "#map"), (THIS_TOPIC, " *")):
         text = text.replace(wording, token)
@@ -269,6 +271,8 @@ def map_identity(course_map: str) -> str:
 def block_identity(block: str) -> str:
     """A prompt block (concepts, the already-seen material) for a slot: its content, not the fixed rule text around it
     and not the ids it carries (digest normalises those)."""
+    if not enabled():
+        return ""
     text = block
     for wording in FIXED_WORDING:
         text = text.replace(wording, " ")
