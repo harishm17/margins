@@ -9,6 +9,7 @@
  *   the body says why (error.details.code). A miss comes back with what to read next (`help`).
  *   A request that accepts application/x-ndjson gets the tutor's reply sentence by sentence once the first one is ready: `sentence`
  *   events, then `done` with the JSON body above or `error` with its status and code. Before the first sentence it is the JSON answer.
+ *   PRACTICE_TUTOR_STREAM=false is the off switch: every request gets the JSON answer, from the same tutor code read to its end.
  */
 
 import { logServerError } from '@/lib/ops/log'
@@ -76,7 +77,8 @@ async function handlePOST(request: NextRequest, { params }: { params: Promise<{ 
       : undefined
     const timeZone = await studentTimeZone()
     const run = (onSentence?: (text: string) => void) => runPracticeTutor(userId, topic, parsed.data, { timeZone, admit, onSentence })
-    if (!(request.headers.get('accept') ?? '').includes('application/x-ndjson')) return resultResponse(await run())
+    const streamed = process.env.PRACTICE_TUTOR_STREAM !== 'false' && (request.headers.get('accept') ?? '').includes('application/x-ndjson')
+    if (!streamed) return resultResponse(await run())
 
     // The tutor's reply is sent as it is released: sentence events, then the same body the JSON answer has. A request that ends
     // before the first sentence is answered exactly as above, with its status code.

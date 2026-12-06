@@ -46,7 +46,7 @@ from app.services.llm.replay_provider import normalise
 from app.services.page_reader.reader import build_messages as page_messages
 from app.services.recall_grader import build_messages as recall_messages
 from app.services.tutor.leak import judge_messages
-from app.services.tutor.practice import Rejection, build_messages as practice_messages
+from app.services.tutor.practice import Rejection, turn_request as practice_turn
 from app.services.tutor.reader import build_messages as reader_messages
 from tests.test_prompts_v2_tutor import check_request, practice_request, reader_request, recall_request
 
@@ -147,8 +147,6 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "tutor_reader explain": lambda: reader_messages(reader_request()),
     "tutor_reader check": lambda: reader_messages(check_request()),
     "tutor_reader restate": lambda: reader_messages(reader_request(turn="restate")),
-    "tutor_practice": lambda: practice_messages(practice_request()),
-    "tutor_practice after a leak": lambda: practice_messages(practice_request(), Rejection(kind="string", reason="stated the answer", values=["3/28"], steps=[2])),
     "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "", False),
     "ask_route": lambda: chat.router_messages(
         "How does merge sort work?", _history(), ["Merge sort", "Hash table"], ReviewedItem(question="Why O(n log n)?", correct_answer="Halving.")
@@ -157,10 +155,13 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "validate_material": lambda: material_check_request("lecture_notes", "lecture-2.pdf", ".pdf", 12, "Merge sort splits the list in half.")[0],
 }
 
-# Requests that are fields, not a message list: the cited answer of Ask and the coach turn of the voice session.
+# Requests that are fields, not a message list: the cited answer of Ask, and the practice tutor's streamed turn (its
+# prompt and the report tool it calls after the text).
 FIELDS: Dict[str, Callable[[], Dict[str, Any]]] = {
     "ask_answer": lambda: _answer_kwargs(),
     "ask_answer after a leak": lambda: _answer_kwargs(leak="stated the final value"),
+    "tutor_practice": lambda: practice_turn(practice_request()),
+    "tutor_practice after a leak": lambda: practice_turn(practice_request(), Rejection(kind="string", reason="stated the answer", values=["3/28"], steps=[2])),
 }
 
 # The pinned requests. Update one on purpose when its prompt is changed on purpose (see the docstring).
@@ -191,8 +192,8 @@ EXPECTED: Dict[str, str] = {
     "solved_examples": "1b2c6629b9db5dc9",
     "support_check": "c6350008fff27c35",
     "topic_quiz": "7b4b6be93d046536",
-    "tutor_practice": "d9c3891a54f3bc80",
-    "tutor_practice after a leak": "4893e1acf0e6a596",
+    "tutor_practice": "6124c5bccfe302cb",
+    "tutor_practice after a leak": "0e0fbe1cc7c94537",
     "tutor_reader check": "0ab3dd58bea9b261",
     "tutor_reader explain": "f55eca9d29f3a37d",
     "tutor_reader restate": "b2cfd403860df2f8",
@@ -332,7 +333,7 @@ def test_each_call_pins_its_model_its_cap_and_its_schema(v2, monkeypatch):
 EXPECTED_GENERATED: Dict[str, str] = {
     "relevance_schema()": "7d09d395bb790e29",
     "style_schema()": "a45e6904231abf9c",
-    "reply_schema()": "63b70bbb018ba1b2",
+    "reply_schema()": "765f7158d0424dde",
     "MaterialCheck": "dfb22e4a13573eb1",
     "MaterialCheckV2": "b265b2ce6e41244b",
     "DrillQuestionSet": "d0b2409609ed42d7",
@@ -410,7 +411,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=2000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=8000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],
@@ -434,7 +435,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'generate_structured reply_schema() max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=4000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=12000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],

@@ -250,7 +250,7 @@ def reply_schema():
 REPORT_TOOL = {
     "name": PRACTICE_REPORT_TOOL,
     "description": "Report the rung, the mistake and your own leak check for the reply you just wrote. Call it once, after the reply.",
-    "input_schema": PracticeTutorReport.model_json_schema(),
+    "input_schema": reply_schema().model_json_schema(),
 }
 
 
@@ -558,13 +558,13 @@ def _parse_report(raw: object) -> Optional[PracticeTutorReport]:
         return None
 
 
-def _turn_arguments(req: PracticeTutorRequest, rejection: Optional[Rejection]) -> Dict[str, object]:
+def turn_request(req: PracticeTutorRequest, rejection: Optional[Rejection] = None) -> Dict[str, object]:
+    """The streamed call's request: the prompt of build_messages and the report tool (the prompt contract pins it)."""
     system, user = build_messages(req, rejection)
     return {
         "system": system.content,
         "messages": [{"role": "user", "content": user.content}],
         "tools": [REPORT_TOOL],
-        "max_tokens": output_cap("practice_tutor"),
     }
 
 
@@ -638,7 +638,7 @@ async def _stream_attempt(
         try:
             # The slot is set in the reader task itself, the context the stream runs in.
             with llm_slot("tutor_practice", **_tutor_fields(req), attempt=number):
-                async with aclosing(provider.stream_turn(**_turn_arguments(req, rejection), purpose="tutor")) as events:
+                async with aclosing(provider.stream_turn(**turn_request(req, rejection), max_tokens=output_cap("practice_tutor"), purpose="tutor")) as events:
                     async for event in events:
                         if isinstance(event, TurnText):
                             text += event.text

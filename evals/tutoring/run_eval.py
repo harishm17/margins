@@ -323,8 +323,8 @@ async def play_all(scenarios: List[Dict[str, Any]], call_tutor, stop: Dict[str, 
 
 # The leak judge's prompt: the problem, the guarded answers, the reply and the instructions.
 LEAK_JUDGE_PROMPT_TOKENS = 900
-# The judge reads the reply after every sentence, and a reply of about 60 words is three to five sentences.
-JUDGE_CALLS_PER_REPLY = 4
+# The judge reads a reply twice: its first sentence, then the rest once it is written (practice.py _stream_attempt).
+JUDGE_CALLS_PER_REPLY = 2
 JUDGE_PROMPT_BASE_TOKENS = 1800
 JUDGE_PROMPT_TOKENS_PER_REPLY = 220
 
