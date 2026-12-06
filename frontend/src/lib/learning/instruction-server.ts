@@ -3,6 +3,7 @@
  * "what do I show after a miss" that every surface uses (spec 18.3). Server only.
  */
 
+import { asTitle } from '@/lib/format'
 import { prisma } from '@/lib/db/prisma'
 import { studentTimeZone } from './student-time-zone'
 import type { InstructionKind } from './evidence-types'
@@ -94,7 +95,7 @@ export async function helpAfterMiss(
       easierStep = {
         kind: 'prerequisite',
         href: reviewSessionHref(topic.projectId, { conceptId: prerequisiteId, topicId: input.topicId }),
-        label: `Practice ${prerequisite?.name ?? 'what it builds on'} first`,
+        label: prerequisite?.name ? `Practice ${asTitle(prerequisite.name)} first` : 'Practice what it builds on first',
       }
     } else if (input.surface === 'practice') {
       easierStep = { kind: 'easier_problem', href: `${topicBase(topic.projectId, input.topicId)}?view=practice`, label: 'Try an easier problem' }

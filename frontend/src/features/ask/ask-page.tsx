@@ -1,5 +1,6 @@
 'use client'
 
+import { asTitle } from '@/lib/format'
 import * as React from 'react'
 import { toast } from '@/components/ui/toaster'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -135,7 +136,7 @@ export default function AskPage({
     [topics]
   )
   const examples = React.useMemo(() => {
-    if (concept) return [`Ask me to explain ${concept.name} in my own words, then check what I say`, `What should I look for before I read about ${concept.name}?`]
+    if (concept) return [`Ask me to explain ${asTitle(concept.name)} in my own words, then check what I say`, `What should I look for before I read about ${asTitle(concept.name)}?`]
     const focus = scope === ALL_MATERIALS ? topics.map((t) => t.name) : topics.filter((t) => t.id === scope).map((t) => t.name)
     return exampleQuestions(focus, 4)
   }, [topics, scope, concept])
