@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import uuid
 from typing import Any, AsyncIterator, List
 from unittest.mock import patch
 
@@ -25,7 +27,6 @@ from app.services.llm.base import (
 )
 from app.services.llm.factory import LLMFactory
 from app.services.llm.replay_provider import (
-    LLMReplayDuplicateError,
     LLMReplayInvalidError,
     LLMReplayMissError,
     LLMReplayStoppedError,
@@ -47,10 +48,19 @@ class Linked(BaseModel):
 
 
 def _messages(first: str, second: str, extra: str = "") -> List[LLMMessage]:
+    """Two concepts, each described by its name, as the app's prompts list them."""
     return [
         LLMMessage(role="system", content="You link ideas to topics."),
-        LLMMessage(role="user", content=f"Topics: {first} (Sorting), {second} (Hashing). {extra}Pick the one about sorting."),
+        LLMMessage(
+            role="user",
+            content=f'{extra}<concepts>\n<concept id="{first}">Sorting: puts items in order</concept>\n'
+            f'<concept id="{second}">Hashing: maps keys to buckets</concept>\n</concepts>\nPick the one about sorting.',
+        ),
     ]
+
+
+def _first_id(messages: List[LLMMessage]) -> str:
+    return messages[-1].content.split('<concept id="')[1].split('"')[0]
 
 
 def _excerpts(locations: List[str], extra: str = "") -> List[LLMMessage]:
@@ -61,7 +71,7 @@ def _excerpts(locations: List[str], extra: str = "") -> List[LLMMessage]:
     )
     return [
         LLMMessage(role="system", content="You write warm-ups."),
-        LLMMessage(role="user", content=f"Topics: {TOPIC_A} (Sorting), {TOPIC_B} (Hashing).\n{extra}Supporting excerpts:\n{blocks}"),
+        LLMMessage(role="user", content=f'<concept id="{TOPIC_A}">Sorting: orders lists</concept>\n<concept id="{TOPIC_B}">Hashing: maps keys</concept>\n{extra}Supporting excerpts:\n{blocks}'),
     ]
 
 
@@ -83,8 +93,7 @@ class FakeModel(LLMProvider):
     async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
         self.calls += 1
         record_usage(self._usage(purpose))
-        first_id = messages[-1].content.split("Topics: ")[1].split(" ")[0]
-        return schema(topic_id=first_id, reason=f"call {self.calls}")
+        return schema(topic_id=_first_id(messages), reason=f"call {self.calls}")
 
     async def stream_cited_answer(self, *, system, history, question, excerpts, max_tokens=4000, purpose="chat", cache_system=False) -> AsyncIterator[Any]:
         self.calls += 1
@@ -117,6 +126,33 @@ class TestNormalise:
         text, found = normalise(f"{TOPIC_B} then {TOPIC_A} then {TOPIC_B.upper()}")
         assert text == "⟨id1⟩ then ⟨id2⟩ then ⟨id1⟩"
         assert found == {"⟨id1⟩": TOPIC_B, "⟨id2⟩": TOPIC_A}
+
+    def test_an_id_or_date_right_after_an_escaped_newline_is_replaced_too(self):
+        """Review I3 (2026-12-05): after json.dumps a newline is the two characters backslash-n, and an id or date at the
+        start of a line kept its raw value, so the request's key changed on every run (and every day)."""
+        text, found = normalise(json.dumps(f"first line\n{TOPIC_A}\n2026-12-05 and {TOPIC_A}\n\t2026-12-06"))
+        assert TOPIC_A not in text and "2026-12" not in text
+        assert text.count("⟨id1⟩") == 2 and set(found) == {"⟨id1⟩", "⟨date1⟩", "⟨date2⟩"}
+
+    async def test_a_recording_made_under_the_old_rule_still_matches_by_exact_key(self, tmp_path):
+        """The old rule left an id after a backslash-n raw, and numbered the placeholders without it. The recording is
+        re-keyed as it is read, so a request made now (all ids replaced) finds it, and its answer has the new ids."""
+        messages = _messages(TOPIC_A, TOPIC_B, extra=f"Earlier note:\n{TOPIC_B} was asked before.\n")
+        old_text = json.dumps({"messages": [{"content": m.content, "role": m.role} for m in messages]}, sort_keys=True, ensure_ascii=False)
+        old_text = old_text.replace(f"\\n{TOPIC_B} was", "\\n@@RAW@@ was").replace(TOPIC_A, "⟨id1⟩").replace(TOPIC_B, "⟨id2⟩").replace("@@RAW@@", TOPIC_B)
+        assert TOPIC_B in old_text  # the stored text has one raw id, as the old rule left it
+        path = tmp_path / "structured" / "concepts" / "old.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({
+            "key": "0" * 64, "method": "structured", "purpose": "concepts", "schema": "Linked", "request": old_text,
+            "recorded_values": {"⟨id1⟩": TOPIC_A, "⟨id2⟩": TOPIC_B},
+            "response": {"result": {"topic_id": "⟨id1⟩", "reason": "old"}, "usage": []},
+        }))
+        replayed = await _replayer(tmp_path).generate_structured(
+            _messages(NEW_A, NEW_B, extra=f"Earlier note:\n{NEW_B} was asked before.\n"), Linked, purpose="concepts"
+        )
+        assert replayed == Linked(topic_id=NEW_A, reason="old")
+
 
 class TestStructured:
     async def test_a_recorded_answer_replays_with_the_new_requests_ids(self, tmp_path):
@@ -204,12 +240,14 @@ class QuotingModel(FakeModel):
     async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
         self.calls += 1
         record_usage(self._usage(purpose))
-        first_id = messages[-1].content.split("Topics: ")[1].split(" ")[0]
-        return schema(topic_id=first_id, quote=self.quote)
+        return schema(topic_id=_first_id(messages), quote=self.quote)
 
 
 def _quote_request(topic: str, text: str) -> List[LLMMessage]:
-    return [LLMMessage(role="system", content="Quote it."), LLMMessage(role="user", content=f"Topics: {topic} (Sorting).\nPassage: {text}")]
+    return [
+        LLMMessage(role="system", content="Quote it."),
+        LLMMessage(role="user", content=f'<concept id="{topic}">Sorting: puts items in order</concept>\nPassage: {text}'),
+    ]
 
 
 class TestLogicalKeys:
@@ -239,16 +277,17 @@ class TestLogicalKeys:
                 await _replayer(tmp_path).generate_structured(_quote_request(NEW_A, "Hashing maps keys to buckets."), Quoted, purpose="requote")
         assert raised.value.code == "LLM_REPLAY_INVALID" and isinstance(raised.value, LLMReplayMissError)
 
-    async def test_two_recordings_of_one_slot_stop_the_load_naming_both(self, tmp_path):
+    async def test_two_recordings_of_one_slot_do_not_stop_the_load(self, tmp_path):
+        """Calls that ran at once can record one slot twice with different bytes. The first (by path) is the slot's
+        answer, the other still answers its exact request, and the load reports the conflict instead of failing."""
         with llm_slot("link_concepts", unit="Sorting"):
-            await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-        (original,) = tmp_path.rglob("*.json")
-        copy = json.loads(original.read_text())
-        copy["key"] = "f" * 64
-        (original.parent / "copy.json").write_text(json.dumps(copy))
-        with pytest.raises(LLMReplayDuplicateError) as raised:
-            _replayer(tmp_path)
-        assert original.name in str(raised.value) and "copy.json" in str(raised.value)
+            await _recorder(tmp_path / "a").generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
+            await _recorder(tmp_path / "b").generate_structured(_messages(TOPIC_A, TOPIC_B, extra="Other bytes. "), Linked, purpose="concepts")
+        shutil.copytree(tmp_path / "a", tmp_path / "both")
+        shutil.copytree(tmp_path / "b", tmp_path / "both", dirs_exist_ok=True)
+        replayer = _replayer(tmp_path / "both")
+        assert len(replayer.conflicts) == 1 and "link_concepts" in replayer.conflicts[0]
+        assert (await replayer.generate_structured(_messages(NEW_A, NEW_B, extra="Other bytes. "), Linked, purpose="concepts")).reason == "call 1"
 
     async def test_seeding_writes_the_served_recording_with_its_slot_into_the_new_folder(self, tmp_path):
         old, new = tmp_path / "old", tmp_path / "new"
@@ -260,6 +299,118 @@ class TestLogicalKeys:
             )
         assert replayed.reason == "call 1"
         assert '"slot"' not in next(old.rglob("*.json")).read_text()  # the old folder is never edited
+
+    async def test_seeding_lists_a_conflict_once_across_restarts_and_copies_what_has_a_slot(self, tmp_path):
+        old, new = tmp_path / "old", tmp_path / "new"
+        await _recorder(old).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
+        await _recorder(old).generate_structured(_messages(TOPIC_A, TOPIC_B, extra="Other. "), Linked, purpose="concepts")
+        with llm_slot("link_concepts", unit="Hashing"):
+            await _recorder(old).generate_structured(_messages(TOPIC_A, TOPIC_B, extra="Third. "), Linked, purpose="concepts")  # has a slot
+        for _ in range(2):  # the service restarts between the runs
+            with llm_slot("link_concepts", unit="Sorting"):
+                seeding = ReplayProvider(old, on_miss="error", write_slots=new)
+                for extra in ("", "Other. ", "Third. "):
+                    await seeding.generate_structured(_messages(NEW_A, NEW_B, extra=extra), Linked, purpose="concepts")
+        assert len((new / "_conflicts.jsonl").read_text().splitlines()) == 1
+        assert len(list(new.rglob("*.json"))) == 2  # the slotted one as it is, and the first of the two that shared a slot
+
+
+class Pointed(BaseModel):
+    concept_ids: List[str] = []
+    source_excerpts: List[int] = []
+    objective_indexes: List[int] = []
+    section_ids: List[str] = []
+
+
+class _Pointing(FakeModel):
+    """Answers with the references it was given, the way a model points at what a request lists."""
+
+    def __init__(self, **answer):
+        super().__init__()
+        self.answer = answer
+
+    async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
+        self.calls += 1
+        record_usage(self._usage(purpose))
+        return schema(**self.answer)
+
+
+_IDS = {"first": {"Sorting": TOPIC_A, "Hashing": TOPIC_B, "Heaps": "0b6f1c1e-5555-4e5e-8e8e-000000000005"},
+        "second": {"Sorting": NEW_A, "Hashing": NEW_B, "Heaps": "9d9d9d9d-6666-4f6f-8f8f-000000000006"}}
+
+
+def _pointing(run: str, *, concepts=("Sorting", "Hashing"), excerpts=(("a.pdf", "p. 1"), ("b.pdf", "p. 5")),
+              objectives=("Define a problem", "Prove it"), sections=(("a.pdf", "p. 1"), ("b.pdf", "p. 3"))) -> List[LLMMessage]:
+    """One request listing concepts, excerpts, objectives and outline sections in the order given."""
+    ids = _IDS[run]
+    # a name listed twice gets a second id, so "two concepts it cannot tell apart" are two concepts
+    lines = [f'<concept id="{ids[name] if concepts.index(name) == n else str(uuid.uuid5(uuid.NAMESPACE_DNS, run + name + str(n)))}">{name}: about {name.lower()}</concept>' for n, name in enumerate(concepts)]
+    lines += [f'<excerpt index="{n}" source="{file}" location="{page}" section="s">\ntext of {file} {page}\n</excerpt>' for n, (file, page) in enumerate(excerpts, 1)]
+    lines += [f'<objective index="{n}">{text}</objective>' for n, text in enumerate(objectives)]
+    lines += [f'S{n} | {file} | {page}, 100 tokens | heading | "start"' for n, (file, page) in enumerate(sections, 1)]
+    return [LLMMessage(role="system", content="Point at things."), LLMMessage(role="user", content="\n".join(lines))]
+
+
+_REVERSED = dict(concepts=("Hashing", "Sorting"), excerpts=(("b.pdf", "p. 5"), ("a.pdf", "p. 1")),
+                 objectives=("Prove it", "Define a problem"), sections=(("b.pdf", "p. 3"), ("a.pdf", "p. 1")))
+
+
+class TestSlotHitsMoveTheirReferences:
+    """Review C1 (2026-12-05): a slot hit used to hand back the old answer's positions, so the same plan replayed for
+    files that arrived the other way round put each topic on the other file's sections. Each reference class of the
+    module docstring is moved by what it labels, or the recording is an invalid fixture."""
+
+    @pytest.mark.parametrize("name, recorded, request_kwargs, expected", [
+        ("a concept", dict(concept_ids=[TOPIC_B]), _REVERSED, dict(concept_ids=[NEW_B])),
+        ("an excerpt number", dict(source_excerpts=[2]), _REVERSED, dict(source_excerpts=[1])),
+        ("an objective index", dict(objective_indexes=[1]), _REVERSED, dict(objective_indexes=[0])),
+        ("an outline section", dict(section_ids=["S2"]), _REVERSED, dict(section_ids=["S1"])),
+        ("everything at once", dict(concept_ids=[TOPIC_A, TOPIC_B], source_excerpts=[1, 2], section_ids=["S1", "S2"]), _REVERSED,
+         dict(concept_ids=[NEW_A, NEW_B], source_excerpts=[2, 1], section_ids=["S2", "S1"])),
+        ("the same order", dict(source_excerpts=[2], section_ids=["S2"]), {}, dict(source_excerpts=[2], section_ids=["S2"])),
+    ])
+    async def test_a_reference_follows_what_it_labels(self, tmp_path, name, recorded, request_kwargs, expected):
+        with llm_slot("pointing", n=1):
+            await _recorder(tmp_path, _Pointing(**recorded)).generate_structured(_pointing("first"), Pointed, purpose="warmup")
+            replayed = await _replayer(tmp_path).generate_structured(_pointing("second", **request_kwargs), Pointed, purpose="warmup")
+        assert replayed == Pointed(**{**Pointed().model_dump(), **expected}), name
+
+    @pytest.mark.parametrize("recorded, request_kwargs", [
+        (dict(source_excerpts=[2]), dict(excerpts=(("a.pdf", "p. 1"),))),  # the excerpt it cites is gone
+        (dict(concept_ids=[TOPIC_B]), dict(concepts=("Sorting", "Heaps"))),  # the concept it names is gone
+        (dict(section_ids=["S2"]), dict(sections=(("a.pdf", "p. 1"), ("c.pdf", "p. 9")))),  # the section is another file's
+        (dict(concept_ids=[TOPIC_A]), dict(concepts=("Sorting", "Sorting"))),  # two concepts it cannot tell apart
+    ])
+    async def test_a_reference_that_cannot_be_moved_is_an_invalid_fixture(self, tmp_path, recorded, request_kwargs):
+        with llm_slot("pointing", n=1):
+            await _recorder(tmp_path, _Pointing(**recorded)).generate_structured(_pointing("first"), Pointed, purpose="warmup")
+            with pytest.raises(LLMReplayInvalidError, match="does not fit this request"):
+                await _replayer(tmp_path).generate_structured(_pointing("second", **request_kwargs), Pointed, purpose="warmup")
+            inner = _Pointing(**recorded)
+            await _recorder(tmp_path, inner).generate_structured(_pointing("second", **request_kwargs), Pointed, purpose="warmup")
+        assert inner.calls == 1  # record mode drops the stale recording and asks again
+
+    async def test_a_recording_that_no_longer_fits_its_schema_is_invalid_and_made_again_in_record_mode(self, tmp_path):
+        await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
+        (path,) = tmp_path.rglob("*.json")
+        data = json.loads(path.read_text())
+        del data["response"]["result"]["reason"]
+        path.write_text(json.dumps(data))
+        with pytest.raises(LLMReplayInvalidError, match="does not fit this request"):
+            await _replayer(tmp_path).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
+        inner = FakeModel()
+        await _recorder(tmp_path, inner).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
+        assert inner.calls == 1
+
+    async def test_a_replayed_stream_event_that_fails_validation_is_an_llm_error(self, tmp_path):
+        recorder = _recorder(tmp_path)
+        _ = [e async for e in recorder.stream_turn(system="Coach.", messages=[], tools=[])]
+        (path,) = tmp_path.rglob("*.json")
+        data = json.loads(path.read_text())
+        data["response"]["events"][0] = {"type": "text"}
+        path.write_text(json.dumps(data))
+        with pytest.raises(LLMReplayInvalidError):
+            _ = [e async for e in _replayer(tmp_path).stream_turn(system="Coach.", messages=[], tools=[])]
 
 
 class _StoppingModel(FakeModel):
@@ -319,6 +470,18 @@ class TestStoppedStreams:
         _ = [e async for e in self._turn(_recorder(tmp_path, _StoppingModel()))]
         replayed = [e async for e in self._turn(_replayer(tmp_path))]
         assert [e.type for e in replayed] == ["text", "text", "done"]
+
+
+    async def test_a_stopped_recording_is_made_again_in_record_mode_when_the_consumer_reads_past_it(self, tmp_path):
+        await self._record_stopped(tmp_path)
+        recorder = _recorder(tmp_path, _StoppingModel())
+        stream = self._turn(recorder)
+        await stream.__anext__()
+        with pytest.raises(LLMReplayStoppedError):
+            await stream.__anext__()
+        assert not list(tmp_path.rglob("*.json"))  # the stale recording is gone
+        assert [e.type async for e in self._turn(recorder)] == ["text", "text", "done"]  # and the call is recorded again
+        assert [e.type async for e in self._turn(_replayer(tmp_path))] == ["text", "text", "done"]
 
 
 class TestWiring:
