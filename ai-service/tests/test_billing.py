@@ -21,7 +21,7 @@ from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMMessage, LLMProvider, LLMUnavailableError, LLMUsage
 from app.services.llm.factory import LLMFactory
 from app.services.llm.mock_provider import MockProvider
-from app.services.llm.limiter import llm_slot
+from app.services.llm.limiter import call_limit
 from app.services.llm.usage import note_request_sent, record_usage
 from tests.billing_helpers import UsageProvider, install_billed
 from tests.db_helpers import seed_voice_session, seed_project, seed_usage, seed_user
@@ -196,17 +196,17 @@ async def test_a_call_cancelled_while_it_waits_for_a_model_slot_is_not_billed(db
 
         async def generate_structured(self, messages, schema, *, purpose, max_tokens=16000):
             waiting.set()
-            async with llm_slot():
+            async with call_limit():
                 await asyncio.sleep(60)
 
         async def stream_turn(self, **kwargs):
             waiting.set()
-            async with llm_slot():
+            async with call_limit():
                 await asyncio.sleep(60)
             yield "never"
 
     async def hold():
-        async with llm_slot():
+        async with call_limit():
             holding.set()
             await asyncio.sleep(60)
 

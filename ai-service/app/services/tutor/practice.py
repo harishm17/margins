@@ -7,17 +7,18 @@ The reply is shown sentence by sentence while the model is still writing it, and
 answer away. The model streams its words as plain text; the app splits them into sentences and releases a
 sentence only once the leak checks (leak.py) pass on everything released so far plus that sentence. The checks
 run on the cumulative text, never on the sentence alone, because a leak can be spread across sentences: first
-the deterministic ones, then the small-model judge. They run while the model keeps writing, in order, and a
-sentence never goes out before an earlier one. The model then reports `rung_used`, `mistake` and its own
+the deterministic ones, then the small-model judge, which reads the first sentence as soon as it is written and
+the rest in one call once the reply is written (points set by the text alone, so a recording replays). They run
+while the model keeps writing, in order, and a sentence never goes out before an earlier one. The model then reports `rung_used`, `mistake` and its own
 `reveals_answer` by calling one tool after the text; the last sentence waits for that report.
 
 When a check fails:
 - before anything was shown, the reply is written again once with the reason named (for a string hit, the
   authored values the reply must not state and why); a second failure, or a judge that cannot run, sends the
   authored hint of the rung instead (`authored_fallback`);
-- after some sentences were shown, the model's stream is stopped at once, the failing sentence is never shown,
-  and the reply ends with the authored hint of the rung (`authored_fallback`) as its safe closing.
-A turn makes at most MAX_ATTEMPTS tutor calls, and one judge call per sentence that passes the string checks.
+- after some sentences were shown, the model's stream is stopped if it is still writing, nothing from the failing
+  sentence on is shown, and the reply ends with the authored hint of the rung (`authored_fallback`) as its safe closing.
+A turn makes at most MAX_ATTEMPTS tutor calls, and at most two judge calls for each.
 Every sentence held back is kept in `rejected_drafts` for the eval; it is never serialised to the student.
 
 `stream_tutor_reply` is the one implementation; `tutor_reply` consumes it and returns the final reply.
@@ -56,8 +57,8 @@ from app.services.llm.slot import digest, llm_slot
 logger = logging.getLogger(__name__)
 
 MAX_REPLY_WORDS = 80
-# Tutor calls per turn: the draft and one retry. Each attempt that passes the string checks also costs one
-# leak judge call, so a turn makes at most 2 * MAX_ATTEMPTS model calls.
+# Tutor calls per turn: the draft and one retry. Each attempt that passes the string checks also costs at most two
+# leak judge calls (its first sentence, then the rest), so a turn makes at most 3 * MAX_ATTEMPTS model calls.
 MAX_ATTEMPTS = 2
 
 # No analysis scratchpad (thinking replaces it), no self-correction clause (every request is a single message with no
@@ -567,16 +568,16 @@ def _turn_arguments(req: PracticeTutorRequest, rejection: Optional[Rejection]) -
     }
 
 
-def _tutor_slot(req: PracticeTutorRequest, number: int):
-    """What a tutor call is about, for replay: the request's meaning, not its wording."""
-    return llm_slot(
-        "tutor_practice", problem=digest(req.problem), step=req.step_index, move=req.move, rung=req.rung_allowed,
+def _tutor_fields(req: PracticeTutorRequest) -> Dict[str, object]:
+    """What a tutor call is about, for replay's slot: the request's meaning, not its wording."""
+    return dict(
+        problem=digest(req.problem), step=req.step_index, move=req.move, rung=req.rung_allowed,
         said=digest(req.working, *req.attempts),
         steps=digest(*(f"{s.question}|{s.answer}|{'; '.join(s.acceptable_answers)}" for s in req.steps)),
         wrong_step=req.first_wrong_step, unclear=bool(req.ask_what_is_unclear), hints=digest(*req.hints_shown),
         claims=digest(*(f"{c.page}|{c.text}|{c.quote}" for c in req.claims)),
         weak=digest(req.weak_prerequisite.name, req.weak_prerequisite.page) if req.weak_prerequisite else "",
-        confusable=digest(req.confusable.name, req.confusable.summary) if req.confusable else "", attempt=number,
+        confusable=digest(req.confusable.name, req.confusable.summary) if req.confusable else "",
     )
 
 
@@ -591,15 +592,18 @@ async def _stream_attempt(
     """One tutor call: yields each sentence once it is cleared, and leaves what happened in `attempt`.
 
     A reader task takes the model's words and splits them into sentences. Each sentence goes through the string checks
-    at once, on the reply up to and including it. One judge task then reads the longest run of sentences that passed
-    those and are not yet cleared (its text holds every earlier one too), so a turn has one judge call in flight, and
-    one pass clears the whole run. When the judge fails a run, only its first sentence is held back: the leak is
-    somewhere in the run, nothing in it was shown, and judging again sentence by sentence would cost more calls for the
-    sake of a sentence or two. This generator waits for the verdicts in order. Closing it (a leak found, or the student
-    left) stops the model's stream and the judge."""
+    at once, on the reply up to and including it. A judge task reads the reply at two points fixed by its text alone:
+    the first sentence as soon as it is written (the student's first text waits on that call), then every sentence
+    after it once the reply is written, in one call (a reply is at most MAX_REPLY_WORDS, so the model has usually
+    finished by the time the first verdict is back). Each call's text holds every earlier sentence too. Points chosen
+    by when the judge happened to be free made judge requests that depended on the model's speed, so no recording could
+    be replayed and no two runs made the same calls. When the judge fails a run, only its first sentence is held back:
+    the leak is somewhere in the run and nothing in it was shown. This generator waits for the verdicts in order.
+    Closing it (a leak found, or the student left) stops the model's stream and the judge."""
     queue: "asyncio.Queue[object]" = asyncio.Queue()
     items: List[_Queued] = []
-    wake = asyncio.Event()
+    first_written = asyncio.Event()
+    written = asyncio.Event()  # the reader is done: the model finished, failed or was stopped by a check
     provider = LLMFactory.get_provider()
 
     async def read() -> None:
@@ -628,12 +632,12 @@ async def _stream_attempt(
                 item.draft = joined
                 item.check.set_result(found)
             queue.put_nowait(item)
-            wake.set()
+            first_written.set()
             return found is None
 
         try:
             # The slot is set in the reader task itself, the context the stream runs in.
-            with _tutor_slot(req, number):
+            with llm_slot("tutor_practice", **_tutor_fields(req), attempt=number):
                 async with aclosing(provider.stream_turn(**_turn_arguments(req, rejection), purpose="tutor")) as events:
                     async for event in events:
                         if isinstance(event, TurnText):
@@ -663,33 +667,35 @@ async def _stream_attempt(
             raise
         except Exception as exc:
             queue.put_nowait(_ModelFailed(exc))
+        finally:
+            written.set()
 
     async def judge() -> None:
         cleared = 0
-        while True:
-            await wake.wait()
-            wake.clear()
-            while True:
-                n = cleared
-                while n < len(items) and not items[n].check.done():
-                    n += 1
-                if n == cleared:
-                    break
-                first = items[cleared]
-                prefix = " ".join(i.sentence for i in items[:n])
-                try:
-                    found = await _judge_reason(req, prefix)
-                except JudgeUnavailable as exc:
-                    first.draft = prefix
-                    first.check.set_exception(exc)
-                    return
-                if found is not None:
-                    first.draft = prefix
-                    first.check.set_result(found)
-                    return
-                for item in items[cleared:n]:
-                    item.check.set_result(None)
-                cleared = n
+        await first_written.wait()
+        for whole in (False, True):
+            if whole:
+                await written.wait()
+            n = cleared
+            while n < len(items) and not items[n].check.done() and (whole or n < 1):
+                n += 1
+            if n == cleared:
+                return  # a string check stopped the reply here, or nothing follows
+            first = items[cleared]
+            prefix = " ".join(i.sentence for i in items[:n])
+            try:
+                found = await _judge_reason(req, prefix)
+            except JudgeUnavailable as exc:
+                first.draft = prefix
+                first.check.set_exception(exc)
+                return
+            if found is not None:
+                first.draft = prefix
+                first.check.set_result(found)
+                return
+            for item in items[cleared:n]:
+                item.check.set_result(None)
+            cleared = n
 
     with slot_group():  # the judge may use a slot beside the stream's own (limiter.py)
         reader = asyncio.ensure_future(read())

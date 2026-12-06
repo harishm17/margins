@@ -16,7 +16,7 @@
    shielded from cancellation, so a student who closes the tab or a job that is killed still pays for the calls
    already made. A stream that is cut off is billed for the usage it had reported so far (the input tokens at least),
    and a call cancelled before it returned (the student left, the job was killed) for an estimate of its input: the
-   request was sent, so it is paid for. A call cancelled while it still waited for a model slot (limiter.llm_slot) was
+   request was sent, so it is paid for. A call cancelled while it still waited for a model slot (limiter.call_limit) was
    never sent and is not billed: its reservation is released.
 
 `unbilled(reason)` is for evals, replay recording, scripts and tests: no check and no row. Production code under app/

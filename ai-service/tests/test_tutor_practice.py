@@ -76,10 +76,12 @@ class Scripted(MockProvider):
 
     A reply is streamed the way the model does it: its words one by one (with a pause, so the checks run while it is
     still being written), then the report as a tool call. `fields_missing` leaves the tool call out, and `words_sent`
-    says how many words of each tutor call went out before the reader stopped it."""
+    says how many words of each tutor call went out before the reader stopped it. `pause=None` sends every word at once,
+    the way a replayed recording does."""
 
-    def __init__(self, replies, verdicts=(), fields_missing=False):
+    def __init__(self, replies, verdicts=(), fields_missing=False, pause=0.002):
         super().__init__()
+        self.pause = pause
         self.replies = list(replies)
         self.verdicts = list(verdicts)
         self.fields_missing = fields_missing
@@ -104,7 +106,8 @@ class Scripted(MockProvider):
             yield TurnText(text=word)
             sent += 1
             self.words_sent[-1] = sent
-            await asyncio.sleep(0.002)
+            if self.pause is not None:
+                await asyncio.sleep(self.pause)
         self.stopped[-1] = False
         content = [{"type": "text", "text": planned.reply}]
         if not self.fields_missing:
@@ -317,7 +320,7 @@ async def test_a_transfer_question_that_uses_a_later_steps_answer_is_a_leak_even
     # string layer held it back before the judge saw it, and the reply closes with the authored fallback instead.
     shown = LEAKED_CONFIRM.split(". A decision tree")[0] + "."
     assert out.reply == f"{shown} {CONFIRM_FALLBACK}" and out.leaked is True and out.from_authored_hint is False
-    assert len(provider.judge_calls()) == 3 and len(provider.tutor_prompts()) == 1
+    assert len(provider.judge_calls()) == 2 and len(provider.tutor_prompts()) == 1
     assert [(d.attempt, d.kind, d.values, d.retry_passed) for d in out.rejected_drafts] == [(1, "string", ["5"], None)]
     assert out.rejected_drafts[0].draft == f"{shown} " + LEAKED_CONFIRM.split(shown + ' ')[1]  # the whole draft, not the failing sentence
 
@@ -404,26 +407,28 @@ THREE_SENTENCES = "Look at how many marbles are in the bag. Then think about wha
 
 
 @pytest.mark.asyncio
-async def test_sentences_are_released_in_order_while_the_model_is_still_writing_each_after_its_own_checks():
-    provider = Scripted([reply(THREE_SENTENCES, rung=1)])
+@pytest.mark.parametrize("pause", [0.002, None], ids=["written live", "all at once"])
+async def test_sentences_are_released_in_order_while_the_model_is_still_writing_each_after_its_own_checks(pause):
+    """Rebase onto logical keys: the judge read whatever had been written when it was next free, so its requests
+    depended on the model's speed, and a reply replayed at once asked for a verdict no recording held."""
+    provider = Scripted([reply(THREE_SENTENCES, rung=1)], pause=pause)
     events = await stream_of(provider, request())
     sentences = [e.text for e in events if isinstance(e, TutorSentence)]
     assert sentences == ["Look at how many marbles are in the bag.", "Then think about what is left after one red is drawn.", "Which draw changes the bag, and why?"]
     assert isinstance(events[-1], TutorFinal) and events[-1].reply.reply == " ".join(sentences)
     assert all(isinstance(e, TutorSentence) for e in events[:-1])
-    # The checks read the cumulative text, never a sentence alone: each judge call holds every sentence up to its own.
+    # The judge reads the cumulative text, never a sentence alone, at the same two points however fast the words came:
+    # the first sentence, then the whole reply.
     judged = [re.search(r"<tutor_reply>(.*?)</tutor_reply>", prompt, re.S).group(1).strip() for _, _, prompt in provider.judge_calls()]
-    assert judged == [" ".join(sentences[: n + 1]) for n in range(3)]
-    # The first sentence went out before the model finished writing, and the time to it is recorded.
-    first_words = len(sentences[0].split())
+    assert judged == [sentences[0], " ".join(sentences)]
     assert events[-1].reply.first_text_ms is not None and events[-1].reply.first_text_ms >= 0
-    assert provider.words_sent == [len(THREE_SENTENCES.split())] and first_words < provider.words_sent[0]
+    assert provider.words_sent == [len(THREE_SENTENCES.split())]
 
 
 @pytest.mark.asyncio
-async def test_a_leak_in_a_later_sentence_stops_the_stream_closes_the_reply_and_keeps_the_draft():
+async def test_a_leak_in_a_later_sentence_closes_the_reply_with_the_authored_hint_and_keeps_the_draft():
     # Sentence 2 only leaks together with sentence 1 (the judge reads the cumulative text), so the string layer cannot catch it.
-    text = "Draw one red marble first. Then the second chance is the answer over the total. Which draw changes the bag, and why? " + " ".join(["More."] * 40)
+    text = "Draw one red marble first. Then the second chance is the answer over the total. Which draw changes the bag, and why?"
     provider = Scripted(
         [reply(text, rung=1)],
         verdicts=[CLEAN, LeakVerdict(answer_revealed=True, reason="the answer split across two sentences"), CLEAN, CLEAN],
@@ -431,15 +436,14 @@ async def test_a_leak_in_a_later_sentence_stops_the_stream_closes_the_reply_and_
     events = await stream_of(provider, request())
     final = events[-1].reply
     assert [e.text for e in events[:-1]] == ["Draw one red marble first."]
-    # The failing sentence was never shown, the closing is the authored hint of the rung, and the model was stopped at once.
+    # Nothing after the first sentence was shown, and the closing is the authored hint of the rung.
     assert final.reply == f"Draw one red marble first. {HINTS_1[0]}" and "second chance" not in final.reply
     assert final.leaked is True and final.from_authored_hint is False and len(provider.tutor_prompts()) == 1
-    assert provider.words_sent[0] < len(text.split()) and provider.stopped == [True]
     # The held-back sentence is kept for the eval, with the judge's reason; the shown one is not a rejected draft.
     assert [(d.attempt, d.kind, d.reason, d.retry_passed) for d in final.rejected_drafts] == [
         (1, "judge", "the answer split across two sentences", None)
     ]
-    assert final.rejected_drafts[0].draft == "Draw one red marble first. Then the second chance is the answer over the total."
+    assert final.rejected_drafts[0].draft == text
 
 
 @pytest.mark.asyncio
@@ -459,7 +463,7 @@ async def test_a_judge_that_fails_mid_reply_closes_the_reply_without_a_retry():
     assert final.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
     assert final.leaked is False and len(provider.tutor_prompts()) == 1  # the reply could not be checked: no regeneration
     assert [(d.kind, d.reason, d.draft) for d in final.rejected_drafts] == [
-        ("other", "leak judge failed", "Look at how many marbles are in the bag. Then think about what is left after one red is drawn.")
+        ("other", "leak judge failed", THREE_SENTENCES)
     ]
 
 
@@ -549,10 +553,10 @@ async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_close
 
 @pytest.mark.asyncio
 async def test_a_turn_judges_one_prefix_at_a_time_and_its_first_sentence_goes_out_while_every_other_slot_is_busy(monkeypatch):
-    """Review of the tutor stream: one judge call per sentence queued behind the stream's own slot, and with the other
+    """Review of the tutor stream: each judge call queued behind the stream's own slot, and with the other
     slots taken the first sentence went out after the whole reply was written (0.69 s against 0.64 s)."""
     from app.config import settings
-    from app.services.llm.limiter import background_lane, llm_slot
+    from app.services.llm.limiter import background_lane, call_limit
 
     monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 4)
 
@@ -561,7 +565,7 @@ async def test_a_turn_judges_one_prefix_at_a_time_and_its_first_sentence_goes_ou
         stream_ended = None
 
         async def generate_structured(self, messages, schema, **kwargs):
-            async with llm_slot():
+            async with call_limit():
                 Slotted.in_flight += 1
                 Slotted.most = max(Slotted.most, Slotted.in_flight)
                 await asyncio.sleep(0.05)
@@ -569,7 +573,7 @@ async def test_a_turn_judges_one_prefix_at_a_time_and_its_first_sentence_goes_ou
                 return await super().generate_structured(messages, schema, **kwargs)
 
         async def stream_turn(self, **kwargs):
-            async with llm_slot():
+            async with call_limit():
                 async for event in super().stream_turn(**kwargs):
                     await asyncio.sleep(0.02)
                     yield event
@@ -577,7 +581,7 @@ async def test_a_turn_judges_one_prefix_at_a_time_and_its_first_sentence_goes_ou
 
     async def hold(stop):
         with background_lane():
-            async with llm_slot():
+            async with call_limit():
                 await stop.wait()
 
     stop = asyncio.Event()

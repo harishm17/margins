@@ -56,7 +56,7 @@ class _Group:
         self.companion = False
 
 
-_group: ContextVar[Optional[_Group]] = ContextVar("llm_slot_group", default=None)
+_group: ContextVar[Optional[_Group]] = ContextVar("llm_call_group", default=None)
 
 
 @contextmanager

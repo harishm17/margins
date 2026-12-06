@@ -61,7 +61,7 @@ def note_partial_usage(usage: LLMUsage) -> None:
 
 
 def note_request_sent() -> None:
-    """A provider calls this once the request is about to leave: it holds its slot (limiter.llm_slot does this for every
+    """A provider calls this once the request is about to leave: it holds its slot (limiter.call_limit does this for every
     provider). A call cancelled before this (still waiting for a slot) cost nothing, so billing writes no estimate for it."""
     sink = _billing_sink.get()
     if sink is not None:

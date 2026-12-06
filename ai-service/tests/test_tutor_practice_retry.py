@@ -61,15 +61,20 @@ async def test_a_retry_that_states_the_value_again_falls_back_and_keeps_both_dra
     assert out.rejected_drafts[1].draft == again
 
 
+FIRST_DRAFT = "Multiply 3 over 8 by 2 over 7. Then write down what you get for each of the two draws in turn. Which one is larger, and why?"
+
+
 @pytest.mark.asyncio
 async def test_a_judge_verdict_gets_the_same_one_retry_and_then_the_fallback():
     provider = Scripted(
-        [reply("Multiply 3 over 8 by 2 over 7.", rung=1), reply("Now multiply the two fractions.", rung=1)],
+        [reply(FIRST_DRAFT, rung=1), reply("Now multiply the two fractions.", rung=1)],
         verdicts=[LeakVerdict(answer_revealed=True, reason="plugs the numbers in"), LeakVerdict(answer_revealed=True, reason="still plugs them in")],
     )
     with use(provider):
         out = await tutor_reply(request())
     assert out.from_authored_hint is True and out.reply == HINTS_1[0]
+    # The verdict on the first sentence stopped the model there: the retry does not wait for the rest of the draft.
+    assert provider.stopped[0] is True and provider.words_sent[0] < len(FIRST_DRAFT.split())
     # The bound: two tutor calls and two judge calls, never more.
     assert len(provider.tutor_prompts()) == practice.MAX_ATTEMPTS == 2 and len(provider.judge_calls()) == 2
     assert "plugs the numbers in" in provider.tutor_prompts()[1]
