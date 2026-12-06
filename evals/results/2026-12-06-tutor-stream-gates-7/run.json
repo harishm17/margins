@@ -1,0 +1,21 @@
+{
+  "label": "tutor-stream-gates-7",
+  "date": "2026-12-06",
+  "prompts": {
+    "PROMPTS_V2": "",
+    "areas": {
+      "tutor": "v2"
+    },
+    "revision": "v2"
+  },
+  "patterns": null,
+  "limit": null,
+  "scenarios": "/home/harish/code/margins-wt/tutor-stream/evals/tutoring/scenarios/practice-original.jsonl",
+  "stopped": "judge spend cap reached: $0.2226 spent, next call estimated at $0.0301, cap $0.25",
+  "spend": {
+    "generation": 0.3231,
+    "judge": 0.2226,
+    "max_usd": 0.7,
+    "max_judge_usd": 0.25
+  }
+}
