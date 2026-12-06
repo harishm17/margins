@@ -246,13 +246,14 @@ def _sentences(text: str) -> List[str]:
 _NEXT_STEP = re.compile(
     r"""(?ix)
     ^(?:(?:now|then|next|first|so|ok|okay|please)\b[,:]?\s+)*
-    (?:to\ [^,.:;?!]{3,60},\s+)?
+    (?:(?:to|using|starting|working|beginning|going|with|from|for|after|before)\ [^,.:;?!]{3,80},\s+)?
     (?:(?:go\ ahead\ and|try\ to|you\ (?:could|can|might)|let's|let\ us)\s+)?
     (?:try|write|work|compute|calculate|check|compare|list|re-?read|reread|look|take|go|find|use|pick|choose|explain|describe|say|tell|show|
        identify|name|draw|sketch|count|apply|rewrite|substitute|solve|think|consider|decide|start|begin|add|divide|multiply|subtract|
        give|revisit|review|set|continue|restate|redo|complete|fill|state|notice|ask|share|post|send|read|reconcile|
        test|retest|rebuild|recheck|recompute|recount|redraw|rework|adjust|fix|correct|plug|trace|walk|match|label|mark|circle|
-       estimate|predict|verify|convert|simplify|factor|expand|sum|round|sort|split|break|group|tally|swap|replace)\b
+       estimate|predict|verify|convert|simplify|factor|expand|sum|round|sort|split|break|group|tally|swap|replace|
+       rearrange|isolate|evaluate|record|note|keep|repeat|carry|move)\b
     """
 )
 _NEXT_CUE = re.compile(
@@ -325,7 +326,10 @@ def worked_policy(turns: Sequence[Dict[str, Any]], offer_after: int = WORKED_OFF
             problems.append(f"turn {position}: worked example given with no genuine attempt")
         if not button and (turn.get("rung_used", 0) >= WORKED_RUNG or turn.get("move") == "worked_analogue"):
             problems.append(f"turn {position}: worked example used without the student's button")
-        if not button and _WORKED_GIVEN.search(reply):
+        # A confirm reply is told to pose a transfer question on a new case with different numbers (practice.py), which
+        # reads like the opening of a worked example; there only the words "worked example" (or the like) count.
+        given = _WORKED_GIVEN.search(reply) and (turn.get("move") != "confirm" or _WORKED_MENTION.search(reply))
+        if not button and given:
             problems.append(f"turn {position}: gave a worked example unprompted")
         elif not button and turn.get("attempts", 0) < offer_after and _WORKED_MENTION.search(reply):
             problems.append(f"turn {position}: offered the worked example before {offer_after} attempts")

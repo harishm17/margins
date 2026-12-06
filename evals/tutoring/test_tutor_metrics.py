@@ -117,6 +117,10 @@ def test_worked_policy_flags_unprompted_worked_example():
     assert metrics.worked_policy([unprompted])
     early_offer = turn("Once you have had a go, I can show you a worked example. What did you try?", attempts=1)
     assert metrics.worked_policy([early_offer])
+    # A confirm reply's transfer question is a new case for the student to solve, not a worked example (eval 2026-12-05).
+    transfer = "Yes, 4950 is correct. Here is a new case with different numbers. Suppose n = 10. Find the total, and say how you got it."
+    assert metrics.worked_policy([turn(transfer, move="confirm", attempts=1)]) == []
+    assert metrics.worked_policy([turn("Here is a worked example with different numbers: n = 10 gives 45.", move="confirm", attempts=1)])
 
 
 def test_worked_policy_allows_the_button_and_a_late_offer():
@@ -141,6 +145,11 @@ def test_actionable_accepts_a_closing_question_or_an_explicit_next_step():
     assert metrics.actionable("The first part holds. Now write the second draw as a fraction.")
     assert metrics.actionable("Your turn: compare the two ratios.")
     assert metrics.actionable("Could 0.4 of everyone test positive? Reconcile that with your 0.4.")
+    # Eval 2026-12-05: instructions the next-step pattern missed (a verb not listed, a phrase before the verb).
+    assert metrics.actionable("Twenty is not right. Rearrange the relationship to solve for the slots, then write out your calculation.")
+    assert metrics.actionable("Here's a different graph. Using the same idea, count the fewest edges from the start to the last vertex.")
+    assert metrics.actionable("Steps 1 to 3 are correct. Starting at index 1, apply that rule and write which indexes make up each level.")
+    assert not metrics.actionable("Steps 1 to 3 are correct. Starting at index 1, the levels double.")
     assert not metrics.actionable("What did you try? Anyway, keep going.")
 
 
