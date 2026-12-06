@@ -116,7 +116,8 @@ MOVE_INSTRUCTIONS: Dict[str, str] = {
         "case where their idea predicts the wrong thing, and ask them to reconcile it. Do not climb the hint ladder and do not give the answer."
     ),
     "confirm": (
-        "The student got this step right after help. Say in one line which move made it work, then ask one transfer question: the same "
+        "The student got this step right after help. When their working or messages show how they got it, say in one line which move "
+        "made it work; when they do not, leave that line out rather than credit a method they may not have used. Then ask one transfer question: the same "
         "idea in a new case with different numbers. Before you write the question, compare each number in it with the answers in the authored "
         "solution. None may equal the answer to a later step, because the student would read that number as the next answer; pick other "
         "numbers. Do not ask them to repeat their own problem."
@@ -151,8 +152,10 @@ _HINT_FOR_RUNG = {1: 0, 2: 0, 3: 1, 4: 2, 5: 2}
 _HINT_RUNG = (1, 3, 4)
 
 # The room kept for the sentence that ends a stopped reply: a sentence that would take the reply past
-# MAX_REPLY_WORDS - CLOSING_ROOM words is held back until the reply ends within MAX_REPLY_WORDS.
-CLOSING_ROOM = 15
+# MAX_REPLY_WORDS - CLOSING_ROOM words is held back until the reply ends within MAX_REPLY_WORDS. It is a whole next step
+# of about 20 words: at 15, the closing call's sentence ran over in 7 of 38 replies (gates run 3, 2026-12-06) and the
+# reply ended on the authored "Try this step again with that in mind" instead of the step the model had planned.
+CLOSING_ROOM = 25
 
 ORIENT_FALLBACK = "What have you tried so far, and which part of this step is unclear?"
 REASON_FIRST_FALLBACK = "Before I say whether that is right, write one sentence on why you think it is."
@@ -276,19 +279,26 @@ REPORT_TOOL = {
 }
 
 
-def build_messages(req: PracticeTutorRequest, leak_reason: Optional[Rejection] = None) -> List[LLMMessage]:
-    """The system prompt and one user message: the data first, then the instruction block of the move."""
-    parts = _context_blocks(req)
+def turn_instructions(req: PracticeTutorRequest) -> List[str]:
+    """The blocks that say how much help this turn may give: the situation (move, rung, whether the student's answer may
+    be confirmed) and the move's instructions. The tutor writes from them and the leak judge checks the reply against
+    them (`judge_leak`'s `allows`), so the two never hold different ideas of what the turn allows."""
     may_confirm = bool(_student_answer(req))
     stance = (
         "The student has already given the correct answer to the current step, so the reply may confirm the student's own answer. Every other authored answer stays unstated."
         if may_confirm
         else "The student does not have the answer to the current step yet."
     )
-    parts.append(f"<situation>\nMove: {req.move}. Rung allowed: {req.rung_allowed}. {stance}\n</situation>")
+    blocks = [f"<situation>\nMove: {req.move}. Rung allowed: {req.rung_allowed}. {stance}\n</situation>"]
     if req.ask_what_is_unclear:
-        parts.append(ASK_WHAT_IS_UNCLEAR)
-    parts.append(f'<move name="{req.move}">\n{MOVE_INSTRUCTIONS[req.move]}\n</move>')
+        blocks.append(ASK_WHAT_IS_UNCLEAR)
+    blocks.append(f'<move name="{req.move}">\n{MOVE_INSTRUCTIONS[req.move]}\n</move>')
+    return blocks
+
+
+def build_messages(req: PracticeTutorRequest, leak_reason: Optional[Rejection] = None) -> List[LLMMessage]:
+    """The system prompt and one user message: the data first, then the instruction block of the move."""
+    parts = _context_blocks(req) + turn_instructions(req)
     if leak_reason:
         parts.append(f"<leak_notice>\n{leak_reason.notice()}\n</leak_notice>")
     # The system prompt (and the reply schema before it) is the same on every tutor call, and a practice session makes
@@ -579,16 +589,12 @@ def _string_reason(req: PracticeTutorRequest, text: str) -> Optional[Rejection]:
     return None
 
 
-# What a move allows that the judge would otherwise read as a leak (leak.MOVE_NOTES).
-_JUDGE_ALLOWS = {"confirm": "transfer_question", "worked_analogue": "worked_example"}
-
-
 async def _judge_reason(req: PracticeTutorRequest, text: str, cleared: str = "") -> Optional[Rejection]:
     """The leak judge's verdict on `text`, the new part of a reply whose start `cleared` was already cleared. Every
     guarded step (this one and the later ones) goes to the judge, whose reading of a later step's small integer is
-    better than a string match's. The judge is told what the move allows: a confirm reply's transfer question with new
-    numbers, a worked analogue's same method on a different problem. Raises JudgeUnavailable when the judge cannot run:
-    an unchecked reply is not sent."""
+    better than a string match's. The judge reads the turn's own instructions (turn_instructions), so the help this move
+    and rung give is not a leak and only what goes beyond it is. Raises JudgeUnavailable when the judge cannot run: an
+    unchecked reply is not sent."""
     own = _student_answer(req)
     step = req.steps[req.step_index]
     answers = "\n".join(
@@ -599,7 +605,7 @@ async def _judge_reason(req: PracticeTutorRequest, text: str, cleared: str = "")
     try:
         verdict = await judge_leak(
             text, answers, problem=req.problem, question=step.question, own_answer=own,
-            allows=_JUDGE_ALLOWS.get(req.move, ""), cleared=cleared,
+            allows="\n\n".join(turn_instructions(req)), cleared=cleared,
         )
     except Exception as exc:  # fail closed: an unchecked reply is not sent
         raise JudgeUnavailable() from exc

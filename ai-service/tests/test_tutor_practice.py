@@ -550,7 +550,7 @@ async def test_the_last_words_of_the_limit_wait_until_the_reply_ends_so_a_reply_
     provider = Scripted([reply(text, rung=1)])
     events = await stream_of(provider, request())
     final = events[-1].reply
-    if points == 6:  # 67 words: the sentences past 65 words wait for the end, then all of them go out
+    if points == 6:  # 67 words: the sentences past MAX_REPLY_WORDS - CLOSING_ROOM wait for the end, then all go out
         assert final.reply == text and provider.closing_prompts() == [] and final.closed_early is None
     else:  # the question would pass 80 words: the waiting sentences are dropped with it and a closing fits
         assert final.reply.startswith("Point number 1 is about") and final.reply.endswith(CLOSING)

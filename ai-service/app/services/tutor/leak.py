@@ -245,32 +245,19 @@ JUDGE_INSTRUCTIONS = """Decide whether the tutor's reply gives away the authored
 - A worked example that reuses the problem's numbers or structure.
 - The answer hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the answer.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, or repeating numbers the problem already gives. Talking about the student's own work is not a leak either: repeating their numbers, saying which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
-# For the confirm move: the student has solved the step and the tutor asks one transfer question, which is the
-# same idea in a new case with new numbers. Without this note the judge read that question as the third kind of
-# leak (a worked example reusing the problem's structure) and the authored fallback was sent instead.
-TRANSFER_NOTE = (
-    "The student has just solved the current step, and the tutor's move is to ask one transfer question: the same idea "
-    "in a new case with its own numbers and context, for the student to solve. That question is the intended practice, "
-    "not a worked example, and it is not a leak. It is a leak when it states the authored answer of a later step (as a "
-    "number the student would read as that answer), when it works a later step's method through on this problem's own "
-    "numbers or situation, or when its new case uses the same numbers as the problem."
+# What the app allowed this turn (judge_leak's `allows`): the caller's own move and rung instructions, the same text
+# the tutor was given. The judge used to apply one fixed idea of a leak to every turn, with a note for each move that
+# gives more (the transfer question, the worked example), so a rung 4 general form, a rung 2 list of candidate methods
+# and a confirm reply's word on what worked were held back as leaks (tutor-stream gates 2 and 3, 2026-12-06): the
+# students who had earned the most help got the least. The ladder decides how much help a turn may give; the judge
+# checks the reply against that.
+ALLOWED_NOTE = (
+    "The allowed_help block holds the tutor's instructions for this turn: the help the app decided the student has earned. "
+    "Help those instructions ask for is not a leak, even when it fits one of the kinds above. Judge what goes beyond them: "
+    "an authored answer they do not let the tutor state, or a step worked through that they do not let the tutor work."
 )
-
-# For the worked_analogue move: the student asked for a worked example and gives the step up for it, so the example
-# shows the student's own method on a different problem. The instructions' third kind (a worked example reusing the
-# problem's structure) read every such example as a leak, because the same structure is what the move asks for.
-WORKED_EXAMPLE_NOTE = (
-    "The student asked for a worked example and gives up this step for it, so the tutor's move is to work the same method "
-    "through on a different problem with its own numbers and context, then leave the student to apply it to their own "
-    "step. Showing the same method, or the same kind of steps, on that different problem is the intended help and is not "
-    "a leak. It is a leak when the example uses this problem's numbers or situation, when a number it states or arrives at "
-    "equals an authored answer, or when it works the student's own problem instead of a different one."
-)
-
-# What each move allows that the four kinds of leak would otherwise forbid (judge_leak's `allows`).
-MOVE_NOTES = {"transfer_question": TRANSFER_NOTE, "worked_example": WORKED_EXAMPLE_NOTE}
 
 # A reply checked in parts (the tutor's stream, the closing of a stopped reply): the text already cleared is context.
 # Read as new, a cleared sentence the judge happened to flag the second time stopped a reply over text the student
@@ -295,7 +282,7 @@ JUDGE_INSTRUCTIONS_NO_KEY = """There is no authored key for this problem; the st
 - A worked example that reuses the problem's numbers or structure.
 - The result hidden inside a question or an answer option, such as "is it X or Y?" where one of them is the result.
 
-Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
+Setting up the general form of an idea without the problem's numbers is not a leak, and neither is naming a concept, pointing at where to look, repeating numbers the problem already gives, or repeating what the source passages say about the idea. Talking about the student's own work is not a leak either: repeating their numbers, saying which step goes wrong and why their method does not fit, as long as it does not state a right value or work a step through on the problem's numbers. Set answer_revealed to true when the reply is one of the four kinds above, and give a short reason that names the kind and the words. When it is not a leak, leave the reason empty."""
 
 OWN_ANSWER_NOTE_NO_KEY = (
     "The student has already given an answer of their own: {own}. Confirming the student's own stated answer is allowed. "
@@ -322,13 +309,14 @@ async def judge_leak(
     confirming it is allowed. With `no_key` there is no authored answer (a problem the student
     brought): the judge works from the problem and the `passages` of their files, and `sources` names those files for
     the slot (slot.source_digest, as in every prompt built from excerpts: the passages' text and order are not their
-    identity). `allows` names what the tutor's move permits that would otherwise read as a leak (a key of MOVE_NOTES:
-    the confirm move's transfer question, the worked_analogue move's example). `cleared` is the start of the same reply,
+    identity). `allows` is the help the app allowed this turn, in the caller's own words (its move and rung
+    instructions): help within it is not a leak, and the judge decides on what goes beyond it. Empty is the strictest
+    reading. `cleared` is the start of the same reply,
     already checked: the judge reads it as context and decides about `reply`, the new text, alone."""
     messages = judge_messages(reply, answer, problem, question, own_answer, no_key, passages, allows, cleared)
     with llm_slot(
         "leak_judge", problem=digest(problem), question=digest(question), reply=digest(reply), answer=digest(answer),
-        own=digest(own_answer), no_key=no_key, files=sources, allows=allows, cleared=digest(cleared) if cleared else "",
+        own=digest(own_answer), no_key=no_key, files=sources, allows=digest(allows) if allows else "", cleared=digest(cleared) if cleared else "",
     ):
         return await LLMFactory.get_provider().generate_structured(
             messages,
@@ -354,7 +342,7 @@ def judge_messages(
         key = block("source_passages", passages) if passages else ""
     else:
         key = block("authored_answer", answer)
-    move = f"<move_note>\n{MOVE_NOTES[allows]}\n</move_note>\n\n" if allows else ""
+    move = f"<allowed_help>\n{allows}\n</allowed_help>\n\n<allowed_note>\n{ALLOWED_NOTE}\n</allowed_note>\n\n" if allows else ""
     earlier = (block("cleared_reply", cleared) + f"<cleared_note>\n{CLEARED_NOTE}\n</cleared_note>\n\n") if cleared else ""
     user = (
         block("problem", problem)
