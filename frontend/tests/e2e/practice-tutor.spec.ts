@@ -124,7 +124,7 @@ test.describe('the practice tutor', () => {
     await expect.poll(async () => (await tutorRows(email, topicId)).map((row) => [row.attempts, row.scopeKey.split(':').slice(1).join(':')])).toEqual([[2, '0:0']])
   })
 
-  test('a reply the leak check stops part way shows its first sentence and closes with an authored hint', async ({ page }) => {
+  test('a reply the leak check stops part way shows its first sentence and a closing that tells the student what to do next', async ({ page }) => {
     test.setTimeout(120_000)
     await open(page, 'tutor-stopped')
     await check(page, '5')
@@ -136,7 +136,8 @@ test.describe('the practice tutor', () => {
     await askButton(page).click()
     const body = await (await answered).text()
     const tutorText = async () => (await thread(page).innerText()).split('Tutor').pop() ?? ''
-    await expect.poll(tutorText).toMatch(/Start from what the step asks\.\s+(Look at the number\.|Squaring is repeated product\.|n times n\.)/)
+    // The closing call ends the reply from what was shown (the mock's closing: PracticeTutorClosing.example).
+    await expect.poll(tutorText).toMatch(/Start from what the step asks\.\s+Write down what this step asks you to find, in your own words\./)
     // The held-back sentence never reached the browser, on screen or on the wire.
     expect(await tutorText()).not.toContain('MOCK_LLM_LEAK')
     expect(body).not.toContain('The answer is')

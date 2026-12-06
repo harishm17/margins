@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from contextlib import aclosing
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple, Union
 
 from fastapi import APIRouter, Request
@@ -218,23 +219,25 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
             asked=digest(*_tool_results(payload.messages)), context=digest(payload.context_identity or payload.system),
             tools=digest(*(str(tool.get("name", "")) for tool in payload.tools)),
         ):
-            async for event in provider.stream_turn(**turn_request(payload)):
-                if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
-                    first_token_ms = round((time.perf_counter() - started) * 1000)
-                if isinstance(event, TurnText):
-                    yield {"type": "text", "delta": event.text}
-                elif isinstance(event, TurnToolUse):
-                    yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
-                elif isinstance(event, TurnDone):
-                    timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
-                    logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
-                    yield {
-                        "type": "done",
-                        "stop_reason": event.stop_reason,
-                        "content": event.content,
-                        "usage": usage_payload(event.usage),
-                        "timing": timing,
-                    }
+            # aclosing: a caller that leaves mid-turn closes the model's stream now, in this task, not at garbage collection.
+            async with aclosing(provider.stream_turn(**turn_request(payload))) as events:
+                async for event in events:
+                    if first_token_ms is None and isinstance(event, (TurnText, TurnToolUse)):
+                        first_token_ms = round((time.perf_counter() - started) * 1000)
+                    if isinstance(event, TurnText):
+                        yield {"type": "text", "delta": event.text}
+                    elif isinstance(event, TurnToolUse):
+                        yield {"type": "tool_use", "id": event.id, "name": event.name, "input": event.input}
+                    elif isinstance(event, TurnDone):
+                        timing = {"ttft_ms": first_token_ms, "total_ms": round((time.perf_counter() - started) * 1000)}
+                        logger.info("Voice call session=%s ttft_ms=%s total_ms=%s", payload.session_id, timing["ttft_ms"], timing["total_ms"])
+                        yield {
+                            "type": "done",
+                            "stop_reason": event.stop_reason,
+                            "content": event.content,
+                            "usage": usage_payload(event.usage),
+                            "timing": timing,
+                        }
     except LLMError as exc:
         logger.warning("Voice turn failed: %s", describe_exception(exc))
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": exc.retryable}

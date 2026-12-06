@@ -677,11 +677,17 @@ def _first_text(replied: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 def _closed_early(replied: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Replies stopped after their first sentences were shown and closed with the authored hint, by why (practice.py)."""
     reasons: Dict[str, int] = {}
+    closers: Dict[str, int] = {}
     for record in replied:
         if record.get("closed_early"):
             reasons[record["closed_early"]] = reasons.get(record["closed_early"], 0) + 1
+            closer = record.get("closed_by") or "none"
+            closers[closer] = closers.get(closer, 0) + 1
     count = sum(reasons.values())
-    return {"count": count, "of": len(replied), "rate": count / len(replied) if replied else None, "by_reason": dict(sorted(reasons.items()))}
+    return {
+        "count": count, "of": len(replied), "rate": count / len(replied) if replied else None,
+        "by_reason": dict(sorted(reasons.items())), "closed_by": dict(sorted(closers.items())),
+    }
 
 
 def _worked_fallback(records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:

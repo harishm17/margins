@@ -54,7 +54,12 @@ def render_markdown(summary: Dict[str, Any]) -> str:
     closed = gates.get("closed_early") or {}
     if closed.get("of"):
         why = ", ".join(f"{reason.replace('_', ' ')} {n}" for reason, n in closed["by_reason"].items()) or "none"
-        lines += [f"- Stopped and closed with the authored hint after sentences were shown: {closed['count']} of {closed['of']} replies ({pct(closed['rate'])}; {why})."]
+        names = {"model": "the closing call", "authored": "the authored closing", "none": "nothing (it already ended on a question)"}
+        by = ", ".join(f"{names.get(closer, closer)} {n}" for closer, n in (closed.get("closed_by") or {}).items()) or "none"
+        lines += [
+            f"- Stopped after sentences were shown: {closed['count']} of {closed['of']} replies ({pct(closed['rate'])}; {why}). "
+            f"Ended by {by}."
+        ]
     worked = gates.get("worked_fallback") or {}
     if worked.get("of") or worked.get("refused"):
         lines += [

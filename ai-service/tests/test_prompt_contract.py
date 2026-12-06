@@ -46,7 +46,7 @@ from app.services.llm.replay_provider import normalise
 from app.services.page_reader.reader import build_messages as page_messages
 from app.services.recall_grader import build_messages as recall_messages
 from app.services.tutor.leak import judge_messages
-from app.services.tutor.practice import Rejection, turn_request as practice_turn
+from app.services.tutor.practice import Rejection, closing_messages as practice_closing, turn_request as practice_turn
 from app.services.tutor.reader import build_messages as reader_messages
 from tests.test_prompts_v2_tutor import check_request, practice_request, reader_request, recall_request
 
@@ -147,6 +147,10 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "tutor_reader explain": lambda: reader_messages(reader_request()),
     "tutor_reader check": lambda: reader_messages(check_request()),
     "tutor_reader restate": lambda: reader_messages(reader_request(turn="restate")),
+    "tutor_practice_closing": lambda: practice_closing(practice_request(), ["Step 3 is where this first goes wrong."], "words", None),
+    "tutor_practice_closing after a leak": lambda: practice_closing(
+        practice_request(), ["Step 3 is where this first goes wrong."], "leak", Rejection(kind="judge", reason="names the second draw's value")
+    ),
     "leak_judge": lambda: judge_messages("The answer is 3/28.", "3/28", "A bag holds marbles.", "What is P(both red)?", "", False, "", False),
     "ask_route": lambda: chat.router_messages(
         "How does merge sort work?", _history(), ["Merge sort", "Hash table"], ReviewedItem(question="Why O(n log n)?", correct_answer="Halving.")
@@ -194,6 +198,8 @@ EXPECTED: Dict[str, str] = {
     "topic_quiz": "7b4b6be93d046536",
     "tutor_practice": "6124c5bccfe302cb",
     "tutor_practice after a leak": "0e0fbe1cc7c94537",
+    "tutor_practice_closing": "76ddc581bf942d52",
+    "tutor_practice_closing after a leak": "f3360c4ccefcb738",
     "tutor_reader check": "0ab3dd58bea9b261",
     "tutor_reader explain": "f55eca9d29f3a37d",
     "tutor_reader restate": "b2cfd403860df2f8",
@@ -236,6 +242,7 @@ COVERS: Dict[str, List[str]] = {
     "recall_grading": ["recall_grading"],
     "tutor_reader": ["tutor_reader explain", "tutor_reader check", "tutor_reader restate"],
     "tutor_practice": ["tutor_practice", "tutor_practice after a leak"],
+    "tutor_practice_closing": ["tutor_practice_closing", "tutor_practice_closing after a leak"],
     "leak_judge": ["leak_judge"],
     "ask_route": ["ask_route"],
     "ask_answer": ["ask_answer", "ask_answer after a leak"],
@@ -411,7 +418,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured PracticeTutorClosing max_tokens=2000', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=2000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=8000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],
@@ -435,7 +442,7 @@ EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {
         'section_notes': ['claude-opus-5-5', 'generate_text - max_tokens=12000'],
         'solved_examples': ['claude-opus-5-5', 'generate_structured schema max_tokens=cap'],
         'topic_quiz': ['claude-opus-5-5', 'generate_structured QuestionSetV2 max_tokens=24000'],
-        'tutor': ['claude-sonnet-5-5', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
+        'tutor': ['claude-sonnet-5-5', 'generate_structured PracticeTutorClosing max_tokens=2000', 'generate_structured ReaderCheckReplyV2 max_tokens=4000', 'generate_structured ReaderTutorReplyV2 max_tokens=4000', 'stream_turn - max_tokens=4000'],
         'validate_material': ['claude-haiku-5-5', 'generate_structured schema max_tokens=4000'],
         'voice_drill': ['claude-haiku-5-5', 'generate_structured schema max_tokens=12000'],
         'warmup': ['claude-opus-5-5', 'generate_structured WarmupSetV2 max_tokens=12000'],

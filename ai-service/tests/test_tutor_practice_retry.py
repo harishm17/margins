@@ -10,7 +10,7 @@ from app.main import app
 from app.services.llm.schemas import LeakVerdict
 from app.services.tutor import practice
 from app.services.tutor.practice import tutor_reply
-from tests.test_tutor_practice import HINTS_1, THREE_STEPS, Scripted, request, reply, step, use
+from tests.test_tutor_practice import CLOSING, HINTS_1, THREE_STEPS, Scripted, request, reply, step, use
 
 LATER_ANSWER_CONFIRM = "Yes, 0.1071 is right, so scale it up: a bag has 99 marbles, what do you get?"
 CLEAN_CONFIRM = "Yes, 0.1071 is right. Try the same idea on a bag of 4 red and 6 blue: what is P(both red)?"
@@ -150,8 +150,8 @@ def test_the_streamed_route_sends_sentences_then_the_reply_and_never_a_held_back
         response = TestClient(app).post("/tutor/practice/stream", json=body)
     assert response.status_code == 200 and response.headers["content-type"].startswith("application/x-ndjson")
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert [e["type"] for e in events] == ["sentence", "done"]
-    assert events[0]["text"].startswith("Yes, 0.1071 is right")
-    done = events[1]["reply"]
-    assert done["reply"] == f"{events[0]['text']} {practice.CONFIRM_FALLBACK}" and done["leaked"] is True
+    assert [e["type"] for e in events] == ["sentence", "sentence", "done"]
+    assert events[0]["text"].startswith("Yes, 0.1071 is right") and events[1]["text"] == CLOSING
+    done = events[2]["reply"]
+    assert done["reply"] == f"{events[0]['text']} {CLOSING}" and done["leaked"] is True
     assert "rejected_drafts" not in done and "99 marbles" not in response.text

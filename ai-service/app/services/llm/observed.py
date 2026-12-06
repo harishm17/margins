@@ -4,6 +4,7 @@ shared AI status (app/services/ai_status.py).
 Wrapping the provider, rather than each caller, means every model call (jobs, chat, voice turns,
 drills, grading) feeds the same status, and a new call site cannot forget to.
 """
+from contextlib import aclosing
 from typing import Any, AsyncIterator, List, Optional, Type
 
 from app.services import ai_status
@@ -55,8 +56,10 @@ class ObservedProvider(LLMProvider):
 
     async def stream_cited_answer(self, **kwargs: Any) -> AsyncIterator[AnswerEvent]:
         try:
-            async for event in self.inner.stream_cited_answer(**kwargs):
-                yield event
+            # aclosing: a consumer that stops early closes the inner stream here, in this task, not at garbage collection.
+            async with aclosing(self.inner.stream_cited_answer(**kwargs)) as events:
+                async for event in events:
+                    yield event
         except LLMError as exc:
             await ai_status.record_failure(exc)
             raise
@@ -64,8 +67,9 @@ class ObservedProvider(LLMProvider):
 
     async def stream_turn(self, **kwargs: Any) -> AsyncIterator[TurnEvent]:
         try:
-            async for event in self.inner.stream_turn(**kwargs):
-                yield event
+            async with aclosing(self.inner.stream_turn(**kwargs)) as events:
+                async for event in events:
+                    yield event
         except LLMError as exc:
             await ai_status.record_failure(exc)
             raise

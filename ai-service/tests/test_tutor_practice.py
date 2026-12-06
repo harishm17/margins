@@ -14,6 +14,7 @@ from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import (
     LeakVerdict,
     PracticeStep,
+    PracticeTutorClosing,
     PracticeTutorReply,
     PracticeTutorReport,
     PracticeTutorRequest,
@@ -21,7 +22,9 @@ from app.services.llm.schemas import (
 )
 from app.services.tutor.practice import (
     CONFIRM_FALLBACK,
+    MAX_REPLY_WORDS,
     SYSTEM_PROMPT,
+    authored_closing,
     TutorFinal,
     TutorSentence,
     limit_reply,
@@ -71,6 +74,15 @@ def reply(text, *, rung=1, reveals=False, kind="execution", where="the second dr
     )
 
 
+CLOSING = "Write which draw changes the bag in one line."
+
+
+def closing(text=CLOSING, *, rung=1, kind="execution", where="the second draw"):
+    return PracticeTutorClosing(
+        closing=text, report=PracticeTutorReport(rung_used=rung, mistake=TutorMistake(located=True, where=where, kind=kind), reveals_answer=False)
+    )
+
+
 class Scripted(MockProvider):
     """Plays the tutor replies and judge verdicts a test sets, in order; records every prompt.
 
@@ -79,11 +91,12 @@ class Scripted(MockProvider):
     says how many words of each tutor call went out before the reader stopped it. `pause=None` sends every word at once,
     the way a replayed recording does."""
 
-    def __init__(self, replies, verdicts=(), fields_missing=False, pause=0.002):
+    def __init__(self, replies, verdicts=(), fields_missing=False, pause=0.002, closings=()):
         super().__init__()
         self.pause = pause
         self.replies = list(replies)
         self.verdicts = list(verdicts)
+        self.closings = list(closings)  # a closing call's answers (an exception is raised); CLOSING once they run out
         self.fields_missing = fields_missing
         self.calls = []
         self.words_sent = []
@@ -94,6 +107,11 @@ class Scripted(MockProvider):
         self.calls.append((schema, kwargs, prompt))
         if schema is LeakVerdict:
             return self.verdicts.pop(0) if self.verdicts else LeakVerdict(answer_revealed=False, reason="")
+        if schema is PracticeTutorClosing:
+            answer = self.closings.pop(0) if self.closings else closing()
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         raise AssertionError(f"the tutor asked for {schema.__name__} instead of streaming its reply")
 
     async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
@@ -121,6 +139,12 @@ class Scripted(MockProvider):
 
     def judge_calls(self):
         return [call for call in self.calls if call[0] is LeakVerdict]
+
+    def closing_prompts(self):
+        return [prompt for schema, _, prompt in self.calls if schema is PracticeTutorClosing]
+
+    def judged(self):
+        return [re.search(r"<tutor_reply>(.*?)</tutor_reply>", prompt, re.S).group(1).strip() for _, _, prompt in self.judge_calls()]
 
 
 def use(provider):
@@ -317,10 +341,10 @@ async def test_a_transfer_question_that_uses_a_later_steps_answer_is_a_leak_even
     with use(provider):
         out = await tutor_reply(req)
     # The first three sentences passed and were shown; the fourth poses height 5, whose answer (5) is step 4's, so the
-    # string layer held it back before the judge saw it, and the reply closes with the authored fallback instead.
+    # string layer held it back before the judge saw it, and the closing call ends the reply instead.
     shown = LEAKED_CONFIRM.split(". A decision tree")[0] + "."
-    assert out.reply == f"{shown} {CONFIRM_FALLBACK}" and out.leaked is True and out.from_authored_hint is False
-    assert len(provider.judge_calls()) == 2 and len(provider.tutor_prompts()) == 1
+    assert out.reply == f"{shown} {CLOSING}" and out.leaked is True and out.from_authored_hint is False
+    assert len(provider.judge_calls()) == 3 and len(provider.tutor_prompts()) == 1 and len(provider.closing_prompts()) == 1
     assert [(d.attempt, d.kind, d.values, d.retry_passed) for d in out.rejected_drafts] == [(1, "string", ["5"], None)]
     assert out.rejected_drafts[0].draft == f"{shown} " + LEAKED_CONFIRM.split(shown + ' ')[1]  # the whole draft, not the failing sentence
 
@@ -426,25 +450,35 @@ async def test_sentences_are_released_in_order_while_the_model_is_still_writing_
 
 
 @pytest.mark.asyncio
-async def test_a_leak_in_a_later_sentence_closes_the_reply_with_the_authored_hint_and_keeps_the_draft():
+@pytest.mark.parametrize("closing_passes", [True, False], ids=["the model's closing", "a closing that leaks too"])
+async def test_a_leak_in_a_later_sentence_stops_the_reply_and_a_closing_written_from_what_was_shown_ends_it(closing_passes):
+    """Tutor eval 2026-12-05: a reply stopped part way ended with the authored hint of the rung, often a bare formula
+    ("max height = h(peak time)"), so 45% of replies ended without a question or a next step and ran past 80 words."""
     # Sentence 2 only leaks together with sentence 1 (the judge reads the cumulative text), so the string layer cannot catch it.
     text = "Draw one red marble first. Then the second chance is the answer over the total. Which draw changes the bag, and why?"
+    leak = LeakVerdict(answer_revealed=True, reason="the answer split across two sentences")
     provider = Scripted(
         [reply(text, rung=1)],
-        verdicts=[CLEAN, LeakVerdict(answer_revealed=True, reason="the answer split across two sentences"), CLEAN, CLEAN],
+        verdicts=[CLEAN, leak, CLEAN if closing_passes else LeakVerdict(answer_revealed=True, reason="the closing names it")],
+        closings=[closing(rung=1, kind="misconception", where="the second draw")],
     )
     events = await stream_of(provider, request())
     final = events[-1].reply
-    assert [e.text for e in events[:-1]] == ["Draw one red marble first."]
-    # Nothing after the first sentence was shown, and the closing is the authored hint of the rung.
-    assert final.reply == f"Draw one red marble first. {HINTS_1[0]}" and "second chance" not in final.reply
+    end = CLOSING if closing_passes else authored_closing(request())
+    assert [e.text for e in events[:-1]] == ["Draw one red marble first.", end]
+    assert final.reply == f"Draw one red marble first. {end}" and "second chance" not in final.reply
     assert final.leaked is True and final.from_authored_hint is False and len(provider.tutor_prompts()) == 1
-    assert final.closed_early == "leak"
-    # The held-back sentence is kept for the eval, with the judge's reason; the shown one is not a rejected draft.
-    assert [(d.attempt, d.kind, d.reason, d.retry_passed) for d in final.rejected_drafts] == [
-        (1, "judge", "the answer split across two sentences", None)
-    ]
-    assert final.rejected_drafts[0].draft == text
+    assert (final.closed_early, final.closed_by) == ("leak", "model" if closing_passes else "authored")
+    # The closing call sees what the student sees and why the reply stopped; its sentence is judged with the rest.
+    [prompt] = provider.closing_prompts()
+    assert "<reply_so_far>\nDraw one red marble first.\n</reply_so_far>" in prompt and "the answer split across two sentences" in prompt
+    assert provider.judged()[-1] == f"Draw one red marble first. {CLOSING}"
+    # The stopped stream never reported: the closing call's report stands in.
+    assert final.mistake.kind == "misconception"
+    # Every sentence held back is kept for the eval with its reason; the shown one is not a rejected draft.
+    drafts = [(d.attempt, d.kind, d.reason, d.draft) for d in final.rejected_drafts]
+    assert drafts[0] == (1, "judge", "the answer split across two sentences", text)
+    assert drafts[1:] == ([] if closing_passes else [(1, "judge", "the closing names it", f"Draw one red marble first. {CLOSING}")])
 
 
 @pytest.mark.asyncio
@@ -461,9 +495,10 @@ async def test_a_judge_that_fails_mid_reply_closes_the_reply_without_a_retry():
     provider = JudgeDiesOnSecondCall([reply(THREE_SENTENCES, rung=1), reply("unused")])
     events = await stream_of(provider, request())
     final = events[-1].reply
-    assert final.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
+    assert final.reply == f"Look at how many marbles are in the bag. {authored_closing(request())}"
     assert final.leaked is False and len(provider.tutor_prompts()) == 1  # the reply could not be checked: no regeneration
-    assert final.closed_early == "judge_failed"
+    assert provider.closing_prompts() == []  # nor could a closing the model wrote
+    assert (final.closed_early, final.closed_by) == ("judge_failed", "authored")
     assert [(d.kind, d.reason, d.draft) for d in final.rejected_drafts] == [
         ("other", "leak judge failed", THREE_SENTENCES)
     ]
@@ -492,19 +527,28 @@ async def test_the_models_own_leak_flag_on_the_last_sentence_holds_it_back():
     provider = Scripted([reply(THREE_SENTENCES, rung=1, reveals=True)])
     events = await stream_of(provider, request())
     final = events[-1].reply
-    assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag.", "Then think about what is left after one red is drawn."]
-    assert final.reply.endswith(HINTS_1[0]) and "Which draw changes" not in final.reply
+    assert [e.text for e in events[:-2]] == ["Look at how many marbles are in the bag.", "Then think about what is left after one red is drawn."]
+    assert final.reply.endswith(CLOSING) and "Which draw changes" not in final.reply
     assert [(d.kind, d.draft) for d in final.rejected_drafts] == [("self_report", THREE_SENTENCES)]
 
 
 @pytest.mark.asyncio
-async def test_a_reply_past_the_word_limit_stops_before_the_sentence_that_would_pass_it():
-    lead = " ".join(f"Point number {n} is about the draws in the bag." for n in range(1, 9))  # 80 words
-    provider = Scripted([reply(lead + " Which draw changes the bag, and why?", rung=1)])
+@pytest.mark.parametrize("points", [6, 8], ids=["ends within the limit", "runs past it"])
+async def test_the_last_words_of_the_limit_wait_until_the_reply_ends_so_a_reply_stopped_at_the_limit_has_room_to_close(points):
+    """Tutor eval 2026-12-05: replies stopped at 80 words got a closing on top and ended at 82 to 88 words."""
+    lead = " ".join(f"Point number {n} is about the draws in the bag." for n in range(1, points + 1))  # 10 words each
+    text = lead + " Which draw changes the bag, and why?"
+    provider = Scripted([reply(text, rung=1)])
     events = await stream_of(provider, request())
     final = events[-1].reply
-    assert len(final.reply.split()) <= 80 + len(HINTS_1[0].split())
-    assert final.reply.startswith("Point number 1 is about") and final.reply.endswith(HINTS_1[0])
+    if points == 6:  # 67 words: the sentences past 65 words wait for the end, then all of them go out
+        assert final.reply == text and provider.closing_prompts() == [] and final.closed_early is None
+    else:  # the question would pass 80 words: the waiting sentences are dropped with it and a closing fits
+        assert final.reply.startswith("Point number 1 is about") and final.reply.endswith(CLOSING)
+        assert len(final.reply.split()) <= MAX_REPLY_WORDS and "Point number 7" not in final.reply
+        assert "reached the length limit" in provider.closing_prompts()[0]
+        assert (final.closed_early, final.closed_by) == ("limit", "model")
+    assert final.reply == " ".join(e.text for e in events[:-1])
     assert final.leaked is False and final.rejected_drafts == []
 
 
@@ -517,9 +561,12 @@ async def test_a_stopped_reply_with_no_report_records_the_moves_own_rung_not_the
     """A stopped clarify reply (too long, so the model's report never came) was recorded as rung 3, the whole rung
     allowed, and the student was charged a hint the move never gives."""
     long_reply = "The step asks you to find a chance. " + " ".join(["It means the same thing in other words here."] * 10) + " What does the step ask?"
+    from app.services.llm.base import LLMUnavailableError
+
     req = request(move=move, rung_allowed=3, final_allowed=move == "confirm", own_answer="3/28" if move == "confirm" else "")
-    events = await stream_of(Scripted([reply(long_reply, rung=0, kind=None)]), req)
-    assert events[-1].reply.rung_used == 0
+    # The closing call fails too, so no report ever comes, and the reply ends with the authored closing.
+    events = await stream_of(Scripted([reply(long_reply, rung=0, kind=None)], closings=[LLMUnavailableError("down")]), req)
+    assert events[-1].reply.rung_used == 0 and events[-1].reply.reply.endswith(authored_closing(req))
 
 
 @pytest.mark.asyncio
@@ -539,7 +586,7 @@ async def test_a_report_from_a_rejected_first_draft_does_not_carry_into_the_retr
 
 
 @pytest.mark.asyncio
-async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_closes_with_the_authored_hint():
+async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_a_closing_ends_it():
     class RanOutOfTokens(Scripted):
         async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
             text = "Look at how many marbles are in the bag. Then think about what is left after one"
@@ -548,10 +595,11 @@ async def test_a_reply_cut_by_the_token_limit_never_shows_its_fragment_and_close
                 await asyncio.sleep(0.002)
             yield TurnDone(stop_reason="max_tokens", content=[{"type": "text", "text": text}], usage=LLMUsage(model="mock", purpose=purpose))
 
-    events = await stream_of(RanOutOfTokens([]), request())
-    assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag."]
-    assert events[-1].reply.reply == f"Look at how many marbles are in the bag. {HINTS_1[0]}"
-    assert events[-1].reply.closed_early == "limit"
+    provider = RanOutOfTokens([])
+    events = await stream_of(provider, request())
+    assert [e.text for e in events[:-1]] == ["Look at how many marbles are in the bag.", CLOSING]
+    assert events[-1].reply.reply == f"Look at how many marbles are in the bag. {CLOSING}"
+    assert events[-1].reply.closed_early == "limit" and "part way through a sentence" in provider.closing_prompts()[0]
 
 
 @pytest.mark.asyncio

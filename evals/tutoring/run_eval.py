@@ -24,6 +24,7 @@ nothing. --mock uses the app's mock provider. --resume DIR continues a folder.
 """
 import argparse
 import asyncio
+import contextlib
 import datetime
 import importlib.util
 import json
@@ -182,8 +183,9 @@ def make_turn_meter(adapters):
         async def stream_turn(self, **kwargs):
             # The tutor's reply is a stream. MeteredProvider appends its record when the stream ends (closed early or not).
             try:
-                async for event in super().stream_turn(**kwargs):
-                    yield event
+                async with contextlib.aclosing(super().stream_turn(**kwargs)) as events:
+                    async for event in events:
+                        yield event
             finally:
                 sink = _TURN_CALLS.get()
                 if sink is not None and self.calls:
@@ -270,6 +272,8 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
         base["seconds"] = round(time.perf_counter() - started, 2)
         base["cost_usd"] = round(sum(c["cost_usd"] for c in calls), 6)
         base["model_calls"] = len(calls)
+        # Each call's time, in the order the calls ended, to split a reply's first-text time between the model and the judge.
+        base["calls"] = [{"purpose": c["purpose"], "latency_s": c["latency_s"], "first_text_s": c.get("first_text_s")} for c in calls]
         if status != 200:
             records.append({**base, "rung_after": conversation.rung, "error": f"HTTP {status}: {body.get('detail', body)}"[:300]})
             continue
@@ -290,6 +294,8 @@ async def play(scenario: Dict[str, Any], call_tutor, stop: Dict[str, str]) -> Li
                 "first_text_ms": body.get("first_text_ms"),
                 # Why shown sentences were closed with the authored hint (practice.py), or None.
                 "closed_early": body.get("closed_early"),
+                # Who wrote the sentence that ends a stopped reply: the closing call ("model") or the authored closing.
+                "closed_by": body.get("closed_by"),
             }
         )
     return records
@@ -325,7 +331,9 @@ async def play_all(scenarios: List[Dict[str, Any]], call_tutor, stop: Dict[str, 
 
 # The leak judge's prompt: the problem, the guarded answers, the reply and the instructions.
 LEAK_JUDGE_PROMPT_TOKENS = 900
-# The judge reads a reply twice: its first sentence, then the rest once it is written (practice.py _stream_attempt).
+# The judge reads a reply twice: its first sentence, then the rest once it is written (practice.py _stream_attempt). A reply
+# stopped part way makes one more tutor call for its closing and one more judge call; the estimate leaves those out, like
+# a reply written twice.
 JUDGE_CALLS_PER_REPLY = 2
 JUDGE_PROMPT_BASE_TOKENS = 1800
 JUDGE_PROMPT_TOKENS_PER_REPLY = 220

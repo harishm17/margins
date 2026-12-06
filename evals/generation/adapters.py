@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import time
+import contextlib
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -297,15 +298,23 @@ class MeteredProvider(LLMProvider):
         started = time.perf_counter()
         error: Optional[BaseException] = None
         written: List[str] = []
+        first_text: Optional[float] = None  # seconds from the request to the model's first words
         stopped_early = True
         from app.services.llm.usage import track_llm_usage
 
         with track_llm_usage() as usages, pinned_model(self.spec):
             try:
-                async for event in self.inner.stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose):
-                    if getattr(event, "type", None) == "text":
-                        written.append(event.text)
-                    yield event
+                # aclosing: when the consumer stops early the inner stream is closed here, in this context. Left to
+                # garbage collection it would close in another task and fail to reset the context variables above.
+                async with contextlib.aclosing(
+                    self.inner.stream_turn(system=system, messages=messages, tools=tools, max_tokens=max_tokens, purpose=purpose)
+                ) as events:
+                    async for event in events:
+                        if getattr(event, "type", None) == "text":
+                            if not written:
+                                first_text = time.perf_counter() - started
+                            written.append(event.text)
+                        yield event
                 stopped_early = False
             except Exception as exc:  # recorded, then raised
                 error = exc
@@ -322,6 +331,7 @@ class MeteredProvider(LLMProvider):
                     "model": self._model_id(purpose),
                     "effort": self.spec.effort if self.spec else app_resolve_model(purpose).effort,
                     "latency_s": round(latency, 2),
+                    "first_text_s": round(first_text, 2) if first_text is not None else None,
                     "estimate_usd": round(estimate, 5),
                     "cost_usd": round(cost, 6),
                     "input_tokens": sum(u.input_tokens for u in usages),

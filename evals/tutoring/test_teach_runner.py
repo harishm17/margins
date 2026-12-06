@@ -1,6 +1,7 @@
 """Tests for the teach-back runner: the app's side of the conversation (tools answered from the mirror), the coach's tool
 loop with a scripted provider, the spend stop, the estimate and a whole mock run. No database, no model, no network."""
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -268,8 +269,9 @@ def test_the_coach_is_given_the_result_as_tagged_data_after_the_students_words()
     class Watching(ScriptedCoach):
         async def stream_turn(self, **kwargs):
             seen.append(json.loads(json.dumps(kwargs["messages"][-1])))
-            async for event in super().stream_turn(**kwargs):
-                yield event
+            async with contextlib.aclosing(super().stream_turn(**kwargs)) as events:
+                async for event in events:
+                    yield event
 
     play(scenario, Watching(scenario, calm))
     content = seen[2]["content"]  # the first student message (the opening took two calls)

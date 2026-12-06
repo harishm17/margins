@@ -55,6 +55,7 @@ async def practice(payload: PracticeTutorRequest, request: Request) -> Union[Pra
                 "rejected_drafts": [d.model_dump() for d in reply.rejected_drafts],
                 "first_text_ms": reply.first_text_ms,
                 "closed_early": reply.closed_early,
+                "closed_by": reply.closed_by,
             }
         )
     return reply

@@ -16,9 +16,14 @@ When a check fails:
 - before anything was shown, the reply is written again once with the reason named (for a string hit, the
   authored values the reply must not state and why); a second failure, or a judge that cannot run, sends the
   authored hint of the rung instead (`authored_fallback`);
-- after some sentences were shown, the model's stream is stopped if it is still writing, nothing from the failing
-  sentence on is shown, and the reply ends with the authored hint of the rung (`authored_fallback`) as its safe closing.
-A turn makes at most MAX_ATTEMPTS tutor calls, and at most two judge calls for each.
+- after some sentences were shown, the model's stream is stopped if it is still writing and nothing from the failing
+  sentence on is shown. One short call (`_close`) then writes the sentence that ends the reply, following on from what
+  the student sees, with the report the stopped stream never sent; it gets the same checks. When it cannot run or does
+  not pass, the reply ends with an authored next step (`authored_closing`). The word and question limits stop a reply
+  the same way, and the last CLOSING_ROOM words of the limit are held back until the reply ends, so a stopped reply
+  always has room for its closing.
+A turn makes at most MAX_ATTEMPTS tutor calls and at most two judge calls for each, plus a closing call and its
+judge call when a reply is stopped part way.
 Every sentence held back is kept in `rejected_drafts` for the eval; it is never serialised to the student.
 
 `stream_tutor_reply` is the one implementation; `tutor_reply` consumes it and returns the final reply.
@@ -44,6 +49,7 @@ from app.services.llm.limiter import slot_group
 from app.services.llm.schemas import (
     PRACTICE_REPORT_TOOL,
     PracticeStep,
+    PracticeTutorClosing,
     PracticeTutorReply,
     PracticeTutorReport,
     PracticeTutorRequest,
@@ -139,6 +145,10 @@ ASK_WHAT_IS_UNCLEAR = (
 # Authored hint index for each rung: hints[0] locate (rung 1), hints[1] connect (rung 3), hints[2] structure (rung 4).
 _HINT_FOR_RUNG = {1: 0, 2: 0, 3: 1, 4: 2, 5: 2}
 _HINT_RUNG = (1, 3, 4)
+
+# The room kept for the sentence that ends a stopped reply: a sentence that would take the reply past
+# MAX_REPLY_WORDS - CLOSING_ROOM words is held back until the reply ends within MAX_REPLY_WORDS.
+CLOSING_ROOM = 15
 
 ORIENT_FALLBACK = "What have you tried so far, and which part of this step is unclear?"
 REASON_FIRST_FALLBACK = "Before I say whether that is right, write one sentence on why you think it is."
@@ -386,6 +396,110 @@ def authored_fallback(req: PracticeTutorRequest) -> tuple[str, int]:
     return ORIENT_FALLBACK, 0
 
 
+def authored_closing(req: PracticeTutorRequest) -> str:
+    """The authored last sentence of a reply stopped part way, when the model's own closing cannot be used: the student's
+    next move as an instruction (the reply may already have asked its one question) that names no value, so it needs
+    no check. An authored hint would not do here: it is written to stand alone, and is often a bare formula."""
+    if req.move == "confirm":
+        return CONFIRM_FALLBACK
+    if req.move == "reason_first":
+        return REASON_FIRST_FALLBACK
+    if req.move == "clarify":
+        return "Read the step again with that in mind, then try it."
+    if req.move == "orient":
+        return "Tell me what you have tried so far on this step."
+    if req.move == "worked_analogue":
+        return "Apply the same move to your own problem, one step at a time."
+    where = f"step {req.first_wrong_step + 1}" if req.first_wrong_step is not None else "this step"
+    return f"Try {where} again with that in mind, and tell me what you get."
+
+
+# Why the app stopped a reply part way, as the closing call is told.
+_STOPPED_BECAUSE = {
+    "words": "it reached the length limit",
+    "question": "its next sentence asked a second question",
+    "cut": "it ran out of room part way through a sentence",
+    "leak": "its next sentence gave too much away",
+    "model_failed": "the rest of it was lost on the way",
+}
+
+
+def closing_messages(req: PracticeTutorRequest, shown: List[str], stop: str, rejection: Optional[Rejection]) -> List[LLMMessage]:
+    """The closing call's prompt: the tutor's own prompt (a leak named in its notice), the sentences the student sees and
+    the closing task. Its system prompt is the stream's, so the cached prefix is shared."""
+    system, user = build_messages(req, rejection)
+    room = MAX_REPLY_WORDS - sum(len(s.split()) for s in shown)
+    asked = any(s.rstrip().endswith("?") for s in shown)
+    form = (
+        'The reply has already asked its one question, so the closing is an instruction that starts with its verb, for example "Compare..." or "Write...".'
+        if asked
+        else 'It is one question, or one instruction that starts with its verb, for example "Which of the two fits, and why?" or "Re-read the second sentence of the problem."'
+    )
+    task = (
+        f"<reply_so_far>\n{_data_text(' '.join(shown))}\n</reply_so_far>\n\n"
+        "<closing_task>\n"
+        f"You wrote the reply so far for this move, and the student already sees it. The app stopped it there because {_STOPPED_BECAUSE[stop]}. "
+        "Write the one sentence that ends the reply, so the student knows what to do next. "
+        f"{form} It follows on from the reply so far without repeating it, and uses at most {room} words. "
+        "It gives no more help than the rung allows and keeps the authored values out, because the student reads it as part of the same reply. "
+        "If the reply so far already ends with a question or an instruction for the student, leave the closing empty. "
+        "Answer in the format asked for instead of calling the report tool: the closing, then your report on the whole reply, "
+        "the sentences shown and the closing together.\n"
+        "</closing_task>"
+    )
+    return [system, LLMMessage(role="user", content=user.content + "\n\n" + task)]
+
+
+@dataclass
+class _Closed:
+    """What `_close` came to: the sentence that ends the reply ("" when the shown sentences already end on the student's
+    next move), who wrote it, the model's report when its call returned, and a model closing the checks held back."""
+
+    text: str
+    by: str
+    report: Optional[PracticeTutorReport] = None
+    held: Optional["Rejection"] = None
+    draft: str = ""
+
+
+async def _close(req: PracticeTutorRequest, shown: List[str], stop: str, rejection: Optional["Rejection"], number: int) -> _Closed:
+    """The sentence that ends a reply stopped after `shown` was shown: one call that sees what the student sees, checked
+    on the whole reply like any sentence. The authored closing when the call fails or its sentence does not pass."""
+    provider = LLMFactory.get_provider()
+    try:
+        with llm_slot("tutor_practice_closing", **_tutor_fields(req), shown=digest(*shown), stop=stop, attempt=number):
+            out = await provider.generate_structured(
+                closing_messages(req, shown, stop, rejection), PracticeTutorClosing,
+                max_tokens=output_cap("practice_tutor_closing"), purpose="tutor",
+            )
+    except Exception as exc:  # the student already reads part of the reply: end it the authored way
+        logger.warning("event=tutor_closing_failed move=%s kind=%s", req.move, type(exc).__name__)
+        return _Closed(authored_closing(req), "authored")
+    closing = " ".join(out.closing.split())
+    report = out.report
+    if not closing:
+        return _Closed("", "model", report)
+    whole = " ".join([*shown, closing])
+    asked = any(s.rstrip().endswith("?") for s in shown)
+    held: Optional[Rejection] = None
+    if len(whole.split()) > MAX_REPLY_WORDS or (asked and "?" in closing) or not _complete(closing):
+        held = Rejection("other", "wrote a closing over the word limit, a second question or an unfinished sentence")
+    if held is None:
+        held = _string_reason(req, whole)
+    if held is None and report.reveals_answer and not _student_answer(req):
+        held = Rejection("self_report", "gave the answer away (your own check said so)")
+    if held is None:
+        try:
+            held = await _judge_reason(req, whole)
+        except JudgeUnavailable:
+            logger.warning("event=tutor_closing_unjudged move=%s", req.move)
+            return _Closed(authored_closing(req), "authored", report.model_copy(update={"reveals_answer": False}))
+    if held is not None:
+        # The model's closing is not sent, so its own leak flag does not describe the reply the student gets.
+        return _Closed(authored_closing(req), "authored", report.model_copy(update={"reveals_answer": False}), held, closing)
+    return _Closed(closing, "model", report)
+
+
 class JudgeUnavailable(Exception):
     """The leak judge could not run, so the reply cannot be cleared."""
 
@@ -518,11 +632,11 @@ class _EndOfReply:
 
 @dataclass
 class _TooLong:
-    """This sentence would pass the word limit or ask a second question, or it is the unfinished end of a reply the
-    model's token limit cut: the reply stops before it."""
+    """This sentence would pass the word limit ("words") or ask a second question ("question"), or it is the unfinished
+    end of a reply the model's token limit cut ("cut"): the reply stops before it."""
 
     sentence: str
-    cut: bool = False
+    why: str
 
 
 @dataclass
@@ -542,7 +656,7 @@ class _Attempt:
     draft: str = ""  # the whole cumulative text a failing check read; empty when `held` plus what was shown is it
     judge_failed: bool = False
     too_long: bool = False
-    cut: bool = False  # the token limit ended the reply mid-sentence
+    limit: str = ""  # which limit stopped it: _TooLong.why
     model_failed: bool = False
 
     @property
@@ -619,7 +733,7 @@ async def _stream_attempt(
             count = len(sentence.split())
             is_question = sentence.rstrip().endswith("?")
             if words + count > MAX_REPLY_WORDS or (is_question and asked):
-                queue.put_nowait(_TooLong(sentence))
+                queue.put_nowait(_TooLong(sentence, "words" if words + count > MAX_REPLY_WORDS else "question"))
                 return False
             words += count
             asked = asked or is_question
@@ -660,7 +774,7 @@ async def _stream_attempt(
                     return
             if stop_reason == "max_tokens" and not _complete(tail[-1]):
                 # The model ran out of room mid-sentence: that fragment is never shown.
-                queue.put_nowait(_TooLong(tail[-1], cut=True))
+                queue.put_nowait(_TooLong(tail[-1], "cut"))
                 return
             enqueue(tail[-1], report, final=True)
         except asyncio.CancelledError:
@@ -700,6 +814,10 @@ async def _stream_attempt(
     with slot_group():  # the judge may use a slot beside the stream's own (limiter.py)
         reader = asyncio.ensure_future(read())
         judge_task = asyncio.ensure_future(judge())
+    # Cleared sentences past MAX_REPLY_WORDS - CLOSING_ROOM words wait here until the reply ends within the limit: if it
+    # does not, they are dropped with the rest, and the closing has room.
+    waiting: List[str] = []
+    released_words = 0
     try:
         while True:
             item = await queue.get()
@@ -712,11 +830,14 @@ async def _stream_attempt(
                 return
             if isinstance(item, _TooLong):
                 attempt.too_long = True
-                attempt.cut = item.cut
-                attempt.held = item.sentence
+                attempt.limit = item.why
+                attempt.held = " ".join([*waiting, item.sentence])
                 return
             if isinstance(item, _EndOfReply):
                 attempt.report = item.report
+                for sentence in waiting:
+                    attempt.released.append(sentence)
+                    yield sentence
                 if not attempt.released:
                     attempt.rejection = Rejection("other", "was empty")
                 return
@@ -737,8 +858,14 @@ async def _stream_attempt(
                 attempt.held = item.sentence
                 attempt.draft = item.draft
                 return
-            attempt.released.append(item.sentence)
-            yield item.sentence
+            if not item.final and (waiting or released_words + len(item.sentence.split()) > MAX_REPLY_WORDS - CLOSING_ROOM):
+                waiting.append(item.sentence)
+                continue
+            for sentence in [*waiting, item.sentence]:
+                attempt.released.append(sentence)
+                released_words += len(sentence.split())
+                yield sentence
+            waiting.clear()
             if item.final:
                 return
     finally:
@@ -762,6 +889,7 @@ def _finished(
     from_authored_hint: bool = False,
     rung: Optional[int] = None,
     closed_early: Optional[str] = None,
+    closed_by: Optional[str] = None,
 ) -> PracticeTutorReply:
     """The turn's reply. A report that never arrived leaves the defaults a missing mistake always had (none located). Its
     rung is the move's own ceiling: the rung of the authored hint it would fall back to, which is 0 for a move that gives
@@ -780,6 +908,7 @@ def _finished(
         rejected_drafts=rejected,
         first_text_ms=first_text_ms,
         closed_early=closed_early,
+        closed_by=closed_by,
     )
 
 
@@ -813,7 +942,7 @@ async def stream_tutor_reply(req: PracticeTutorRequest) -> AsyncIterator[TutorEv
                     "event=tutor_rung_above_allowed claimed=%s allowed=%s move=%s", attempt.report.rung_used, req.rung_allowed, req.move
                 )
         if attempt.too_long and not shown:
-            attempt.rejection = Rejection("other", "had a first sentence over the word limit or a second question")
+            attempt.rejection = Rejection("other", "ran past the word limit or asked a second question before any of it could be shown")
         if rejected and rejected[-1].attempt == number - 1:
             rejected[-1].retry_passed = attempt.clean
 
@@ -828,26 +957,34 @@ async def stream_tutor_reply(req: PracticeTutorRequest) -> AsyncIterator[TutorEv
             rejected.append(RejectedDraft(attempt=number, draft=whole_draft, kind=held.kind, reason=held.reason, values=list(held.values)))
             _log_leak(req, number, held.kind)
 
-        if attempt.clean:
-            # Passed every check. A reply the word limit cut short ends on what was shown, and gets the closing only
-            # when it has asked the student nothing yet. One the token limit cut mid-sentence always gets it: the
-            # fragment is dropped and the authored closing ends the reply.
-            text, closed = " ".join(shown), None
-            if attempt.too_long and (attempt.cut or not any(s.rstrip().endswith("?") for s in shown)):
-                text, closed = " ".join([*shown, authored_fallback(req)[0]]), "limit"
-            yield TutorFinal(
-                _finished(req, text, report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms, closed_early=closed)
-            )
+        if attempt.clean and not attempt.too_long:
+            yield TutorFinal(_finished(req, " ".join(shown), report, leaked=flagged, claimed=claimed, rejected=rejected, first_text_ms=first_text_ms))
             return
         if shown:
-            # Some of it is on screen and the stream is stopped. The closing comes from the authored material, which is
-            # checked on its own (_hint_leaks) and never builds on the model's words.
-            closing, _ = authored_fallback(req)
-            why = "judge_failed" if attempt.judge_failed else "model_failed" if attempt.model_failed else "leak"
+            # Some of it is on screen and the stream is stopped: the reply still needs its last sentence, the student's
+            # next move. A reply a limit stopped on its question has it already.
+            why = "judge_failed" if attempt.judge_failed else "model_failed" if attempt.model_failed else "limit" if attempt.clean else "leak"
+            closing, closed_by = "", None
+            if why == "judge_failed":
+                closing, closed_by = authored_closing(req), "authored"  # nothing could check a closing the model wrote
+            elif not (why == "limit" and shown[-1].rstrip().endswith("?")):
+                stop = attempt.limit if why == "limit" else why
+                closed = await _close(req, shown, stop, attempt.rejection if why == "leak" else None, number)
+                closing, closed_by = closed.text, closed.by
+                report = closed.report or report
+                if closed.held is not None:
+                    flagged = True
+                    rejected.append(RejectedDraft(
+                        attempt=number, draft=" ".join([*shown, closed.draft]), kind=closed.held.kind, reason=closed.held.reason,
+                        values=list(closed.held.values),
+                    ))
+                    _log_leak(req, number, closed.held.kind, event="tutor_closing_held")
+            if closing:
+                yield TutorSentence(closing)
             yield TutorFinal(
                 _finished(
-                    req, " ".join([*shown, closing]), report, leaked=flagged, claimed=claimed, rejected=rejected,
-                    first_text_ms=first_text_ms, closed_early=why,
+                    req, " ".join([*shown, closing]) if closing else " ".join(shown), report, leaked=flagged, claimed=claimed,
+                    rejected=rejected, first_text_ms=first_text_ms, closed_early=why, closed_by=closed_by,
                 )
             )
             return
