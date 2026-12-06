@@ -29,10 +29,10 @@ A call is found in two steps, and only two. Nothing else stands in for a recordi
 
    A reference resolves by content alone: nothing maps by the place it sits (three reviews found a wrong replay in each
    such place), and two references of one answer that land on the same new thing are refused. Anchors are read in the
-   request's real dates and emails, so a file name with a date in it is that name. Dates and emails in an answer stay
-   where they are on a slot hit, filled by their number in the new request, and are not anchored: no answer in the 345 recordings of the first corpus holds one (an answer points at things by id, number
-   and key, and copies text, never a date or an address as a reference), and a copied one is a quote the check above
-   holds to the request's own text.
+   request's real dates and emails, so a file name with a date in it is that name. A date or email in an answer is not a
+   reference (an answer points at things by id, number and key): on a slot hit it is the value recorded, and the
+   recording does not fit unless the new request holds that value too. Filled by its number it could name another
+   file's date once the files come in another order, and no quote check would see it.
 
    The reference classes (every response schema of llm/schemas.py and every request builder was read for this list;
    tests/test_prompt_contract.py fails when one is added without an anchor), and the anchor of each:
@@ -42,7 +42,8 @@ A call is found in two steps, and only two. Nothing else stands in for a recordi
      name and its topic's name. A chunk: its file name, page label, section heading and a digest of its text. A claim:
      its concept's name and a digest of its text. A concept listed by its id alone (the grader's `<concepts>`): its
      place in that list, which the call's slot fixes (it states the names in that order). An id only a tool result
-     names: a digest of that result with its ids taken out, and the words just before the id.
+     names: a digest of that result with its ids taken out, the key path it sits at (no list places) and the plain
+     values beside it; two ids that sit alike are refused.
    - excerpt: a number in `source_excerpts`, a support citation's `index`. Anchor as a chunk; an excerpt shown without a
      source is its text digest.
    - item: the `id` of a support-check verdict. Its question text.
@@ -63,8 +64,10 @@ looks similar. With LLM_REPLAY_MISS=record it calls the real model and stores th
 found by its exact key that is an invalid fixture, or no longer fits the schema or the event types, is dropped from the
 folder and made again. A recording found by slot that does not fit this request stays (it is still the exact answer of
 its own request), but loses the slot (on disk too), and the call is recorded with the slot in its place: the slot has one
-recording, no conflict. A stream its consumer closed is replayed in record mode to a consumer that stops there too; one
-that was cancelled (a browser that went away) is made again, so the consumer gets a stream that finishes.
+recording, no conflict; any other recording that states the slot loses it as well. A stream that was stopped is
+replayed as stopped only when no model can be called; record mode makes the call again. Whether its consumer stopped it
+or went away cannot be told from the stream: a consumer cancelled while it waits on something else leaves the stream to
+be closed later, from another task.
 
 - A request is recorded once. Every repeat replays that answer, in this run and later ones: each workflow signs up
   a fresh user and builds the same course, and the recording run pays for it once. (A regenerate whose prompt is
@@ -371,10 +374,9 @@ class ReplayProvider(LLMProvider):
         problem: Optional[str] = None
         answer: Any = entry.payload
         stopped = entry.data["response"].get("stopped")
-        if self.on_miss == "record" and stopped is not None and stopped.get("reason") != "closed":
-            # A stream its consumer closed is replayed to a consumer that stops there too; one that was cancelled (a
-            # browser that went away) says nothing about what a consumer wants, so the call is made again and finishes.
-            problem = "it is the recording of a stream that was cancelled"
+        if self.on_miss == "record" and stopped is not None:
+            # Nothing says whether this consumer stops at the same place (module docstring): the call is made again.
+            problem = "it is the recording of a stream that was stopped"
         elif by_slot and (names_clash(request.slot) or names_clash(entry.data.get("slot"))):
             problem = "a file name in the request stands for more than one file, so no excerpt or section can be told apart by file"
         elif by_slot:
@@ -382,6 +384,8 @@ class ReplayProvider(LLMProvider):
                 answer = remap(answer, entry.anchors, request.anchors)
             except Unmappable as moved:
                 problem = str(moved)
+        if problem is None and by_slot:
+            answer, problem = _recorded_values_kept(answer, entry.data["recorded_values"], request.values)
         if problem is None:
             answer = json.loads(filled(json.dumps(answer, ensure_ascii=False), request.values, entry.data["recorded_values"]))
             problem = _answer_problem(request, answer) if by_slot else None
@@ -404,16 +408,18 @@ class ReplayProvider(LLMProvider):
         entry.path.unlink(missing_ok=True)
 
     def _unslot(self, entry: _Entry) -> None:
-        """Take the slot off a recording, on disk and in the index. What is on disk is read again, so a recording read
-        under an older volatile-token rule is not rewritten in its new keys."""
+        """Take the slot off a recording, and off every other recording that states it (a conflict the folder already
+        held), on disk and in the index, so the call recorded next is the slot's one recording. What is on disk is read
+        again, so a recording read under an older volatile-token rule is not rewritten in its new keys."""
         logical = entry.logical
-        if logical is not None and self._by_slot.get(logical) is entry:
-            del self._by_slot[logical]
-        with contextlib.suppress(OSError, ValueError):
-            stored = json.loads(entry.path.read_text())
-            stored.pop("slot", None)
-            self._write_entry(entry.path, stored)
-        entry.data.pop("slot", None)
+        if logical is not None:
+            self._by_slot.pop(logical, None)
+        for other in [entry] if logical is None else [e for e in self._entries.values() if e.logical == logical]:
+            with contextlib.suppress(OSError, ValueError):
+                stored = json.loads(other.path.read_text())
+                stored.pop("slot", None)
+                self._write_entry(other.path, stored)
+            other.data.pop("slot", None)
 
     def _seed(self, request: _Request, entry: _Entry) -> None:
         """In seeding mode (LLM_REPLAY_WRITE_SLOTS) the recording that served the call is also written to the new
@@ -584,17 +590,14 @@ class ReplayProvider(LLMProvider):
         """The recorded events of a stream (already checked against the event types, so a stale one failed before the
         first event went out). A recording of a stream that was stopped (see `_record_stream`) gives the events the
         consumer got and then raises LLMReplayStoppedError when asked for more: a consumer that stopped there before
-        stops there again, and one that reads on is told so, never given a finish that did not happen. In record mode a
-        recording that was cancelled is not replayed (see `_replayable`), and a closed one is dropped when a consumer
-        reads past its stop, so that the next call is recorded again.)"""
+        stops there again, and one that reads on is told so, never given a finish that did not happen. Record mode never
+        replays one (see `_replayable`)."""
         for event in events:
             if isinstance(event, done_type):
                 record_usage(event.usage)
             yield event
         stopped = answer.get("stopped")
         if stopped is not None:
-            if self.on_miss == "record":
-                self._drop(entry)  # a consumer that reads past where the original stopped: the next call is recorded again
             # What the original reported before it was stopped: a call that reported nothing is billed as a call that
             # was cut off (billing.py), the same as it was then.
             if stopped.get("partial_usage"):
@@ -622,26 +625,18 @@ class ReplayProvider(LLMProvider):
                 events.append(event.model_dump(mode="json"))
                 yield event
             self._store(request, {"events": self._encode(request, events)})
-        except (asyncio.CancelledError, GeneratorExit) as exc:
+        except (asyncio.CancelledError, GeneratorExit):
             seen = capture.seen
             marker = {
                 "after_events": len(events),
                 "last_event": events[-1]["type"] if events else None,
                 "partial_usage": seen.model_dump() if seen is not None else None,
-                "reason": "cancelled" if isinstance(exc, asyncio.CancelledError) or _cancelling() else "closed",
             }
             self._store(request, {"events": self._encode(request, events), "stopped": marker})
             raise
         finally:
             with contextlib.suppress(Exception):
                 await stream.aclose()  # type: ignore[attr-defined]
-
-
-def _cancelling() -> bool:
-    """Whether the task running this is being cancelled: a stream is closed, not cancelled, when its consumer simply stops
-    reading, and the closing reaches the recorder as a GeneratorExit either way."""
-    task = asyncio.current_task()
-    return task is not None and task.cancelling() > 0
 
 
 def _events_of(kinds: Dict[str, Type[BaseModel]]) -> Callable[[Any], List[Any]]:
@@ -673,6 +668,29 @@ class _Capture:
 
 _QUOTES = {"quote", "evidence_quote", "student_quote", "cited_text"}
 _UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+
+
+def _recorded_values_kept(answer: Any, recorded: Dict[str, str], current: Dict[str, str]) -> Tuple[Any, Optional[str]]:
+    """A slot hit's answer with each date and email placeholder put back to the value recorded (module docstring), and
+    why it does not fit when this request does not hold that value. Ids are left for `filled`: the remap has already
+    moved them onto this request."""
+    held = {value.lower() for value in current.values()}
+    missing: List[str] = []
+
+    def kept(match: re.Match) -> str:
+        placeholder = match.group(0)
+        if placeholder.startswith("⟨id"):
+            return placeholder
+        value = recorded.get(placeholder)
+        if value is None or value.lower() not in held:
+            missing.append(placeholder)
+            return placeholder
+        return json.dumps(value, ensure_ascii=False)[1:-1]
+
+    text = PLACEHOLDER.sub(kept, json.dumps(answer, ensure_ascii=False))
+    if missing:
+        return answer, f"it names a date or email this request does not hold ({', '.join(sorted(set(missing)))})"
+    return json.loads(text), None
 
 
 def _answer_problem(request: _Request, answer: Any) -> Optional[str]:

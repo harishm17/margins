@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 
 _ID = re.compile(r"⟨id\d+⟩")
@@ -91,6 +91,59 @@ class Anchors:
         if len(found) > 1:
             raise Unmappable(f"it points at {kind} {ref}, which this request cannot tell from another")
         return found[0]
+
+
+def _result_identity(text: str) -> str:
+    """A tool result's digest with its ids taken out; for JSON, with its lists in a fixed order too, so the same things
+    listed the other way round are the same result."""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return digest(text)
+    return digest(json.dumps(_canonical(parsed), sort_keys=True, ensure_ascii=False))
+
+
+def _canonical(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _canonical(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return sorted((_canonical(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True, ensure_ascii=False))
+    return _ID.sub("⟨id⟩", value) if isinstance(value, str) else value
+
+
+def _ids_in_result(text: str) -> Iterator[Tuple[str, str]]:
+    """(id, where it sits) for each id in a tool result. A result is JSON (the voice tools'): an id sits at its key path
+    with no list places, beside the plain values of its object (a concept's name), so a list of ids in another order maps
+    by what each one is, and ids in a bare list are alike. Other text: the 40 characters before the id, read with ids
+    folded, so the numbering of the ids before it does not move them."""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        for match in _ID.finditer(text):
+            yield match.group(0), _ID.sub("⟨id⟩", text[: match.start()])[-40:]
+        return
+    yield from _json_ids(parsed, "")
+
+
+def _plain(item: Any) -> bool:
+    """A value that says what its object is: a number, a flag, or text without an id."""
+    return isinstance(item, (int, float, bool)) or (isinstance(item, str) and not _ID.search(item))
+
+
+def _json_ids(value: Any, path: str) -> Iterator[Tuple[str, str]]:
+    if isinstance(value, dict):
+        beside = json.dumps({key: item for key, item in value.items() if _plain(item)}, sort_keys=True, ensure_ascii=False)
+        items: List[Tuple[str, Any]] = [(f"{path}.{key}", item) for key, item in value.items()]
+    elif isinstance(value, list):
+        beside, items = "", [(f"{path}[]", item) for item in value]
+    else:
+        return
+    for where, item in items:
+        if isinstance(item, str):
+            for match in _ID.finditer(item):
+                yield match.group(0), f"{where}|{beside}|{_ID.sub('⟨id⟩', item)}"
+        else:
+            yield from _json_ids(item, where)
 
 
 def _tool_results(value: Any) -> List[str]:
@@ -178,13 +231,13 @@ def anchors_of(request_text: str, values: Optional[Dict[str, str]] = None) -> An
     for match in re.finditer(r"(?m)^(\d+)\. (.+?) \(topics: ", prose):
         found.add("unit_number", match.group(1), f"unit:{digest(match.group(2))}")
 
-    # an id that only a tool result names (a voice turn's `get_concept_to_explain`): the result with its ids taken out, and
-    # the words just before the id (the key it sits under); two ids under one key are not told apart
+    # an id that only a tool result names (a voice turn's `get_concept_to_explain`): the result (`_result_identity`), and
+    # where the id sits in it (`_ids_in_result`); two ids that sit alike share an anchor and map nothing
     for text in _tool_results(body):
-        base = f"tool:{digest(text)}"
-        for match in _ID.finditer(text):
-            if match.group(0) not in found.by_ref.get("id", {}):
-                found.add("id", match.group(0), f"{base}|{digest(text[max(0, match.start() - 40):match.start()])}")
+        base = f"tool:{_result_identity(text)}"
+        for ref, where in _ids_in_result(text):
+            if ref not in found.by_ref.get("id", {}):
+                found.add("id", ref, f"{base}|{digest(where)}")
     return found
 
 
