@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every run step under bash with pipefail: without `shell:`, GitHub runs `bash -e`, where a failing command piped into
-# another (npm test | tee) does not fail the step.
+# another (npm test | tee) does not fail the step. A job with its own `defaults: run:` names the shell again.
 defaults:
   run:
     shell: bash
@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        # A job's run defaults replace the workflow's, so the shell is named here too.
+        shell: bash
         working-directory: frontend
     # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
     # test step below fails if any test skipped.
@@ -75,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        # A job's run defaults replace the workflow's, so the shell is named here too.
+        shell: bash
         working-directory: ai-service
     # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
     # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it

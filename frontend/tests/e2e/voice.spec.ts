@@ -169,7 +169,7 @@ test('guided reading: predict first, then the claim on the board with its page, 
   // Then the claim, drawn with its maths, linked to the page it came from, with the check question under it.
   await expect(board).toHaveAttribute('data-kind', 'claim', { timeout: 30_000 })
   await expect(board.locator('.katex').first()).toBeVisible()
-  await expect(board.getByTestId('voice-board-check')).toContainText('In your own words, what do your pages say about "Load factor"?')
+  await expect(board.getByTestId('voice-board-check')).toContainText('In your own words, what do your pages say about \u201CLoad factor\u201D?')
   const link = board.getByTestId('voice-board-source')
   await expect(link).toHaveText('p. 6')
   await expect(link).toHaveAttribute('href', /\/api\/materials\/[^/]+\/file#page=6$/)
