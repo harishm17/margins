@@ -106,10 +106,10 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
   const href = topic.linkable && topic.topicId ? `/courses/${courseId}/topics/${topic.topicId}` : null
   return (
     <li className="relative flex items-center gap-4 border-b border-border py-3">
-      <span className="min-w-0 flex-1 truncate text-body text-fg">
+      <span className="min-w-0 flex-1 break-words text-body text-fg">
         {/* The whole row opens the topic. The one recommended first step, for the weakest topic, is the button under the score. */}
         {href ? (
-          <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+          <Link href={href} className="after:absolute after:inset-0 after:content-[''] focus-visible:after:rounded-chip max-sm:inline-flex pointer-coarse:min-h-11 max-sm:items-center">
             {topic.topicName}
           </Link>
         ) : (
@@ -132,6 +132,26 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
         </>
       ) : null}
       <span className="flex w-6 shrink-0 justify-end">{href ? <CaretRight aria-hidden="true" className="size-4 text-fg-3" /> : null}</span>
+    </li>
+  )
+}
+
+/**
+ * The topics the exam got nothing answered on, as one row: a "Not answered" row for each topic never opened would bury
+ * the few that were tested. Each name still opens its topic.
+ */
+function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId: string }) {
+  return (
+    <li className="relative border-b border-border py-3">
+      <p className="text-small text-fg-3">Not answered in this exam</p>
+      <p className="mt-1 text-body text-fg">
+        {topics.map((topic, index) => (
+          <React.Fragment key={topic.topicId ?? topic.topicName}>
+            {index > 0 ? ', ' : null}
+            {topic.linkable && topic.topicId ? <Link href={`/courses/${courseId}/topics/${topic.topicId}`}>{topic.topicName}</Link> : topic.topicName}
+          </React.Fragment>
+        ))}
+      </p>
     </li>
   )
 }
@@ -189,7 +209,7 @@ function QuestionRow({
           <Badge tone={word.tone} className="shrink-0">
             {word.label}
           </Badge>
-          <span className="min-w-0 flex-1 truncate text-small text-fg-2">
+          <span className="min-w-0 flex-1 break-words text-small text-fg-2">
             <MathText>{preview}</MathText>
           </span>
           {/* The open review says the points itself. */}
@@ -246,6 +266,10 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   // Topics with at least one answered question: a topic left blank was not tested, so it is not the weakest.
   const answeredTopics = new Set(result.questions.filter(isAnswered).map((q) => q.topicId))
   const isTopicAnswered = (topic: Graded['topics'][number]) => !!topic.topicId && answeredTopics.has(topic.topicId)
+  // Two or more topics left blank share one row under "Where to focus".
+  const tested = result.topics.filter(isTopicAnswered)
+  const untested = result.topics.filter((topic) => !isTopicAnswered(topic))
+  const foldUntested = untested.length > 1
   // The weakest tested topic that has a page to open and something left to learn (topics come weakest first).
   const openable = (topic: Graded['topics'][number]) => topic.linkable && topic.topicId && topic.percent < 100
   const reviewTopic = result.topics.find((topic) => openable(topic) && isTopicAnswered(topic)) ?? result.topics.find(openable) ?? null
@@ -393,9 +417,10 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             {result.topics.length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
           </div>
           <ul className="mt-3 border-t border-border">
-            {result.topics.map((topic) => (
+            {(foldUntested ? tested : result.topics).map((topic) => (
               <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} answered={isTopicAnswered(topic)} />
             ))}
+            {foldUntested ? <UntestedRow topics={untested} courseId={result.courseId} /> : null}
           </ul>
         </section>
       ) : null}
