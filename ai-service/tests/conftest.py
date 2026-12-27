@@ -203,6 +203,25 @@ def test_database_url():
     asyncio.run(_drop_test_database(name))
 
 
+async def _empty(pool, *tables: str) -> None:
+    """Empties `tables` and every table that references them, as TRUNCATE ... CASCADE does. TRUNCATE gives each of
+    about 45 tables new files on every call; these hold a few rows, so DELETE is far quicker."""
+    async with pool.acquire() as conn, conn.transaction():
+        # No foreign key or trigger runs, so the order does not matter.
+        await conn.execute("SET LOCAL session_replication_role = replica")
+        reached = await conn.fetch(
+            """
+            WITH RECURSIVE reached(oid) AS (
+                SELECT to_regclass(name)::oid FROM unnest($1::text[]) AS name
+                UNION SELECT conrelid FROM pg_constraint JOIN reached ON confrelid = reached.oid WHERE contype = 'f'
+            )
+            SELECT oid::regclass::text AS name FROM reached
+            """,
+            list(tables),
+        )
+        await conn.execute(";".join(f"DELETE FROM {row['name']}" for row in reached))
+
+
 @pytest.fixture
 async def db(test_database_url, monkeypatch):
     """The service's connection pool, pointed at the test database and emptied afterwards."""
@@ -217,7 +236,7 @@ async def db(test_database_url, monkeypatch):
     finally:
         # A test may have closed the pool it was given.
         pool = await connection.get_db_pool()
-        await pool.execute("TRUNCATE users, spend_accounts, deleted_accounts, voice_usage, llm_usage_events, llm_reservations CASCADE")
+        await _empty(pool, "users", "spend_accounts", "deleted_accounts", "voice_usage", "llm_usage_events", "llm_reservations")
         # The shared AI status is not tied to a user: a test that marked it down must not
         # refuse the next test's calls.
         await pool.execute("DELETE FROM ai_status")
