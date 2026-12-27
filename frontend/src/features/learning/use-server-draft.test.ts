@@ -416,12 +416,14 @@ test('offline while loading: shows the cache, retries the load, then pushes unsa
   await h.engine.start()
   assert.equal(h.last().status, 'offline')
   assert.deepEqual(h.last().value, { text: 'cache' })
-  // Typing before the retry does not call it off.
+  // Neither typing nor emptying the box before the retry calls it off.
   h.engine.set({ text: 'typed meanwhile' })
+  await h.engine.clear()
+  h.engine.set({ text: 'typed again' })
   h.script.get = { kind: 'ok', draft: null }
   await h.clock.advance(2000)
   assert.equal(h.log.gets, 2)
-  assert.deepEqual(h.log.puts.map((p) => p.payload), [{ text: 'typed meanwhile' }])
+  assert.deepEqual(h.log.puts.map((p) => p.payload), [{ text: 'typed again' }])
   assert.equal(h.last().status, 'saved')
 })
 

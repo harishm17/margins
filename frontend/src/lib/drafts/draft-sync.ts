@@ -421,7 +421,8 @@ export function createDraftEngine(options: EngineOptions) {
       const seq = editSeq
       const sent = value
       debouncer.cancel()
-      cancelRetry()
+      // As in set(): before the first load the waiting retry is that load.
+      if (loaded) cancelRetry()
       // What the server held is not known before the first load, and newer text could not be told from it.
       if (options.keepNewer && !disposed) await loading
       if (inflight) await inflight.catch(() => undefined)
