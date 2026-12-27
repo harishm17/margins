@@ -103,7 +103,7 @@ export function GradingFailed({ result }: { result: NotGraded }) {
 }
 
 /** A topic's row under "Where to focus". With one topic only, its score is the whole exam's, shown by the ring above. */
-function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['topics'][number]; courseId: string; showScore: boolean; answered: boolean }) {
+function FocusRow({ topic, courseId, showScore, instead }: { topic: Graded['topics'][number]; courseId: string; showScore: boolean; instead: string | null }) {
   const low = topic.percent < 60
   const href = topic.linkable && topic.topicId ? `/courses/${courseId}/topics/${topic.topicId}` : null
   return (
@@ -118,9 +118,9 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
           topic.topicName
         )}
       </span>
-      {showScore && !answered ? (
-        // A topic whose questions were all left blank was not tested: 0% would say the student knows nothing about it.
-        <span className="shrink-0 text-small text-fg-3">Not answered</span>
+      {showScore && instead ? (
+        // A topic left blank was not tested, and an answer that needs review has no points yet: 0% would say the student knows nothing about it.
+        <span className="shrink-0 text-small text-fg-3">{instead}</span>
       ) : showScore ? (
         <>
           {/* The track has an edge, and 0% is an empty track: a dot at 0% looked like a bar that had not drawn. */}
@@ -283,12 +283,26 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const untested = result.topics.filter((topic) => !isTopicAnswered(topic))
   const foldUntested = untested.length > 1
   const fullMarks = tested.filter((topic) => topic.percent >= 100)
-  const focus = (foldUntested ? tested : result.topics).filter((topic) => !fullMarks.includes(topic))
-  // The weakest tested topic that has a page to open and something left to learn (topics come weakest first).
-  const openable = (topic: Graded['topics'][number]) => topic.linkable && topic.topicId && topic.percent < 100
-  const reviewTopic = result.topics.find((topic) => openable(topic) && isTopicAnswered(topic)) ?? result.topics.find(openable) ?? null
-  // Several tested topics level at the lowest score: none of them is "the" weakest.
-  const reviewTied = !!reviewTopic && result.topics.filter((topic) => isTopicAnswered(topic) && topic.percent === reviewTopic.percent).length > 1
+  // An answer that needs review holds no points until it is graded, so its topic's score says nothing yet: it is never "the weakest".
+  const isUngraded = (topic: Graded['topics'][number]) => review.some((q) => (topic.topicId ? q.topicId === topic.topicId : q.topicName === topic.topicName))
+  const isScored = (topic: Graded['topics'][number]) => isTopicAnswered(topic) && !isUngraded(topic)
+  const listed = (foldUntested ? tested : result.topics).filter((topic) => !fullMarks.includes(topic))
+  const focus = [...listed.filter((topic) => !isUngraded(topic)), ...listed.filter(isUngraded)]
+  // The weakest fully graded topic that has a page to open and something left to learn (topics come weakest first), else one left
+  // blank, else one that waits for its grade.
+  const openable = result.topics.filter((topic) => topic.linkable && topic.topicId && topic.percent < 100)
+  const reviewTopic = openable.find(isScored) ?? openable.find((topic) => !isTopicAnswered(topic)) ?? openable[0] ?? null
+  // Several graded topics level at the lowest score: none of them is "the" weakest.
+  const reviewTied = !!reviewTopic && result.topics.filter((topic) => isScored(topic) && topic.percent === reviewTopic.percent).length > 1
+  const reviewReason = !reviewTopic
+    ? null
+    : !isTopicAnswered(reviewTopic)
+      ? 'Not answered in this exam.'
+      : reviewTied || !isScored(reviewTopic)
+        ? 'A good place to start.'
+        : review.length > 0
+          ? 'Your weakest topic among those fully graded.'
+          : 'Your weakest topic in this exam.'
   // The first miss to read: one the student was sure about if there is one, otherwise the first missed. The rest start collapsed.
   const firstMiss = result.questions.find(isSureAndWrong) ?? lostPoints[0] ?? null
   const [open, setOpen] = React.useState<Set<number>>(() => new Set(firstMiss ? [firstMiss.questionIndex] : []))
@@ -389,7 +403,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
                   <Button asChild variant="primary" size="lg" className="max-w-full">
                     <Link href={`/courses/${result.courseId}/topics/${reviewTopic.topicId}`}>{`Review ${reviewTopic.topicName}`}</Link>
                   </Button>
-                  <span className="text-small text-fg-2">{reviewTied ? 'A good place to start.' : isTopicAnswered(reviewTopic) ? 'Your weakest topic in this exam.' : 'Not answered in this exam.'}</span>
+                  <span className="text-small text-fg-2">{reviewReason}</span>
                 </div>
               ) : null}
               {result.practice ? (
@@ -428,11 +442,11 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             <h2 id="where-to-focus" className="text-heading text-fg">
               {focus.length > 0 || foldUntested ? 'Where to focus' : 'Topics in this exam'}
             </h2>
-            {focus.length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
+            {focus.filter(isScored).length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
           </div>
           <ul className="mt-3 border-t border-border">
             {focus.map((topic) => (
-              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} answered={isTopicAnswered(topic)} />
+              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} instead={!isTopicAnswered(topic) ? 'Not answered' : isUngraded(topic) ? 'Needs review' : null} />
             ))}
             {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
             {fullMarks.length > 0 ? <TopicNamesRow label="Full marks in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
