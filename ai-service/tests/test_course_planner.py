@@ -568,6 +568,27 @@ class TestActiveCourse:
         assert any(not t["user_confirmed"] for t in topics)  # week2's topics are new, waiting for review
         assert await db.fetchval("SELECT status FROM projects WHERE id = $1", course.project_id) == "active"
 
+    async def test_a_file_made_a_past_exam_while_topics_are_being_found_is_no_topic_source(self, course, monkeypatch):
+        db = course.db
+        await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))
+        final = await add_file(db, course.project_id, "final.pdf", lecture("Bayes", 3))
+        real_plan = jobs.plan_course
+        calls = {"n": 0}
+
+        async def plan_then_change_the_role(project_id):
+            plan = await real_plan(project_id)
+            calls["n"] += 1
+            if calls["n"] == 1:
+                await db.execute("UPDATE materials SET role = 'exam' WHERE id = $1", final)
+            return plan
+
+        monkeypatch.setattr(jobs, "plan_course", plan_then_change_the_role)
+        await run_extract(course)
+
+        assert calls["n"] == 2  # planned again without the exam
+        assert await db.fetchval("SELECT count(*) FROM topic_sources") == 3
+        assert await db.fetchval("SELECT count(*) FROM topic_sources WHERE material_id = $1", final) == 0
+
     async def test_write_plan_refuses_a_plan_made_before_the_confirmed_set_changed(self, course):
         db = course.db
         await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))

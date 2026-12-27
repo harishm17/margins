@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
+import { withPrisma } from './helpers/db'
 import { FIXTURE_PDF } from './helpers/seed-demo'
 import { createCourse, signUpAndIn, ZONE } from './helpers/loop'
 
@@ -16,6 +19,11 @@ test.describe('a course built to be edited', () => {
   const stamp = Date.now()
   const email = `structure-ui-${stamp}@example.com`
   let courseId = ''
+  const holdDir = join(process.env.E2E_RUN_DIR || join(process.cwd(), '..', '.e2e'), 'hold')
+  const gate = join(holdDir, 'validate_material.hold')
+
+  // A held check never outlives its test, whatever failed.
+  test.afterEach(() => rm(gate, { force: true }))
 
   const rows = (page: Page, unit: string) => page.getByRole('list', { name: `Topics in ${unit}` }).getByRole('listitem')
 
@@ -105,8 +113,11 @@ test.describe('a course built to be edited', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Spare' })).toHaveCount(0)
   })
 
-  test('a file role is changed from the file menu and kept', async ({ page }) => {
+  test('a file role is changed from the file menu while the file is being checked, and kept', async ({ page }) => {
     await signIn(page, email)
+    // The check is held before it is sent (the stack's E2E_HOLD_DIR hook, src/lib/tasks/dispatch.ts), so it ends after the choice.
+    await mkdir(holdDir, { recursive: true })
+    await writeFile(gate, '')
     const upload = await page.request.post(`/api/projects/${courseId}/materials?category=lecture_notes&filename=notes.pdf`, {
       data: readFileSync(FIXTURE_PDF),
       headers: { 'content-type': 'application/pdf' },
@@ -123,6 +134,13 @@ test.describe('a course built to be edited', () => {
     expect((await saved).ok()).toBeTruthy()
     await expect(row.getByText('Past exam', { exact: true }).filter({ visible: true })).toBeVisible()
 
+    const check = await withPrisma((prisma) => prisma.processingJob.findFirstOrThrow({ where: { projectId: courseId, jobType: 'validate_material' } }))
+    expect(check.status).toBe('pending')
+    await rm(gate, { force: true })
+    await writeFile(join(holdDir, `${check.id}.release`), '')
+    await expect
+      .poll(async () => (await withPrisma((prisma) => prisma.material.findFirstOrThrow({ where: { projectId: courseId } }))).validationStatus, { timeout: 60_000 })
+      .toBe('valid')
     await page.reload()
     await expect(page.getByRole('row', { name: /notes\.pdf/ }).getByText('Past exam', { exact: true }).filter({ visible: true })).toBeVisible()
     await page.getByRole('button', { name: 'Actions for notes.pdf' }).click()

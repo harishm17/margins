@@ -89,20 +89,34 @@ jobs:
         with:
           path: frontend/node_modules
           key: ${{ steps.packages.outputs.key }}
+      # ESLint's results, kept by each file's content, the rules and ESLint's version (npm run lint), so only changed
+      # files are checked again. A new lockfile or config starts from nothing.
+      - uses: actions/cache@v4
+        with:
+          path: frontend/.eslintcache
+          key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-
       - run: npm run db:generate
-      - run: npx prisma validate
-      - run: npm run lint
-      - run: npx tsc --noEmit
-      - name: Dependency audit (high and critical; accepted advisories are listed with reasons in the script)
-        run: node scripts/audit-gate.mjs
-      - run: npx prisma migrate deploy
-      - name: Tests, with none skipped (the database tests skip when the database is missing)
+      # Independent checks, at the same time. The build comes after the type check, which would otherwise read the route
+      # types while the build writes them.
+      - name: Schema, lint, dependency audit, types and build, tests, tutoring eval parity
         run: |
-          npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
-          grep -q '^ℹ skipped 0$' "$RUNNER_TEMP/test.log" || { echo "some tests were skipped"; exit 1; }
-      - name: Tutoring eval parity (the real tutor logic against the committed fixture)
-        run: npx tsx --test src/lib/tutor/eval-parity.test.ts src/lib/ask/eval-parity.test.ts src/lib/voice/eval-parity.test.ts
-      - run: npm run build
+          # Tests, with none skipped: the database tests skip when the database is missing.
+          tests() {
+            npx prisma migrate deploy
+            npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+            grep -q '^ℹ skipped 0$' "$RUNNER_TEMP/test.log" || { echo "some tests were skipped"; exit 1; }
+          }
+          export -f tests
+          # The audit covers high and critical; accepted advisories are listed with reasons in the script.
+          # Eval parity is the real tutor logic against the committed fixture.
+          ../scripts/side-by-side.sh \
+            "schema=npx prisma validate" \
+            "lint=npm run lint" \
+            "dependency audit=node scripts/audit-gate.mjs" \
+            "types and build=npx tsc --noEmit; npm run build" \
+            "tests=tests" \
+            "eval parity=npx tsx --test src/lib/tutor/eval-parity.test.ts src/lib/ask/eval-parity.test.ts src/lib/voice/eval-parity.test.ts"
 
   ai-service:
     runs-on: ubuntu-latest
@@ -142,25 +156,32 @@ jobs:
           enable-cache: true
           cache-dependency-glob: ai-service/uv.lock
       - run: uv sync --locked --python 3.14
+      # Before the tests, which write the same bytecode files.
       - run: uv run python -m compileall -q app
-      - name: Dependency audit (the locked runtime requirements; accepted findings are in audit-ignore.txt)
+      - name: Dependency audit, migrations, tests and eval tests
         run: |
-          uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/req.txt" > /dev/null
-          # One sed, not grep | grep: under pipefail a grep that matches nothing (no accepted findings) fails the step.
-          ignores=$(sed -n '/^[^#]/s/^/--ignore-vuln /p' audit-ignore.txt | tr '\n' ' ')
-          uvx pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip $ignores
-      - name: Migrations only add, and the AI service names the newest one
-        run: python3 ../scripts/check_migrations.py
-      - run: uv run pytest -q
-      - name: Eval tests (retrieval, generation and tutoring; the tutoring ones replay the parity fixture)
-        run: uv run pytest ../evals -q
+          # The locked runtime requirements; accepted findings are in audit-ignore.txt.
+          audit() {
+            uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/req.txt" > /dev/null
+            # One sed, not grep | grep: under pipefail a grep that matches nothing (no accepted findings) fails the step.
+            ignores=$(sed -n '/^[^#]/s/^/--ignore-vuln /p' audit-ignore.txt | tr '\n' ' ')
+            uvx pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps --disable-pip $ignores
+          }
+          export -f audit
+          # Migrations only add, and the AI service names the newest one. The tests run in four processes, one for each
+          # of the runner's processors, each with a database of its own (tests/conftest.py). The eval tests cover
+          # retrieval, generation and tutoring; the tutoring ones replay the parity fixture.
+          ../scripts/side-by-side.sh \
+            "dependency audit=audit" \
+            "migrations=python3 ../scripts/check_migrations.py" \
+            "tests=uv run pytest -q -n 4 --durations=5" \
+            "eval tests=uv run pytest ../evals -q"
 
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
-    # Split across three runners, each with its own stack and database (global-setup seeds each one). Setup takes
-    # about 4 minutes of each job. The limit stays at 40: a timed-out run on main makes Railway skip the deploy, and a
-    # slow runner once cut a 25-minute limit short.
+    # Split across three runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
+    # timed-out run on main makes Railway skip the deploy, and a slow runner once cut a 25-minute limit short.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -185,7 +206,6 @@ jobs:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret-ci-secret-ci-secret-32chars
       NEXTAUTH_URL: http://localhost:3000
-      PLAYWRIGHT_BASE_URL: http://localhost:3000
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
     steps:
@@ -221,45 +241,66 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npm ci
-      - name: Generate the database client and migrate the database
+      - name: Generate the database client
         working-directory: frontend
+        run: npx prisma generate
+      # The browser's system libraries come with the runner's image, which has Chrome; without them no spec could start.
+      # The frontend job type checks this commit, so this build does not.
+      - name: Build the web app, install the AI service and the browser, migrate the databases
         run: |
-          npx prisma generate
-          npx prisma migrate deploy
-      - name: Install the AI service, then fetch the embedding model and the tokenizer once
-        working-directory: ai-service
-        run: |
-          uv sync --locked --python 3.14
-          uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
-          uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
-      - name: Build the web app
-        working-directory: frontend
-        run: npm run build
-      - name: Install the browser
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
-      - name: Start the AI service and the web app
-        run: scripts/e2e-stack.sh start
+          ai_service() {
+            cd ai-service
+            uv sync --locked --python 3.14
+            # Fetched once here, not by both stacks when they start.
+            uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
+            uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+          }
+          export -f ai_service
+          scripts/side-by-side.sh \
+            "web app=cd frontend; E2E_BUILD_WITHOUT_TYPES=1 npm run build" \
+            "AI service, embedding model and tokenizer=ai_service" \
+            "browser=cd frontend; npx playwright install chromium" \
+            "databases=scripts/e2e-ci.sh migrate"
       - name: Playwright
-        working-directory: frontend
-        run: npx playwright test --shard=${{ matrix.shard }}/3
-      - name: Upload the Playwright report and the service logs
+        run: scripts/e2e-ci.sh test ${{ matrix.shard }} 3
+      - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.shard }}
           path: |
-            frontend/playwright-report
-            frontend/test-results
-            .e2e/*.log
+            e2e-ci/*/playwright-report
+            e2e-ci/*/test-results
+            e2e-ci/*/*.log
           retention-days: 7
           if-no-files-found: ignore
 
   frontend-image:
     runs-on: ubuntu-latest
+    env:
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f frontend/Dockerfile -t margins-frontend .
+      # npm ci in the image takes over a minute, so its stage (deps) is kept in the Actions cache; it runs again when
+      # the Node image, package.json or the lockfile changes. Everything after it is always built.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: frontend/Dockerfile
+          tags: margins-frontend
+          load: true
+          cache-from: type=gha,scope=frontend-deps
+      - name: Keep the image's packages for the next run
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: frontend/Dockerfile
+          target: deps
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=frontend-deps
+          cache-to: type=gha,scope=frontend-deps,mode=max
       - name: Image runs as a non-root user and serves the sign-in page
         run: |
           test "$(docker run --rm --entrypoint id margins-frontend -u)" != "0"

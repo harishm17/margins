@@ -1,9 +1,13 @@
 # Multi-stage build for the Next.js app. Built from the repository root (`docker build -f frontend/Dockerfile .`):
 # Railway builds every service from the root so every push to main deploys all of them (docs/deployment/RAILWAY.md).
 
-# Stage 1: Dependencies
-FROM node:24-slim AS deps
+# Every stage: Node with OpenSSL, which Prisma needs to install, to build and to run
+FROM node:24-slim AS base
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+
+# Stage 1: Dependencies (CI keeps this stage between its runs: .github/workflows/ci.yml, frontend-image)
+FROM base AS deps
 
 # Copy package files
 COPY frontend/package.json frontend/package-lock.json ./
@@ -11,15 +15,8 @@ COPY frontend/package.json frontend/package-lock.json ./
 # Install dependencies (Standard version)
 RUN npm ci
 
-# Stage 2: Builder
-FROM node:24-slim AS builder
-WORKDIR /app
-
-# Install OpenSSL for Prisma
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
-
-# Copy dependencies from deps stage
-COPY --from=deps /app/node_modules ./node_modules
+# Stage 2: Builder, on top of the dependencies (copying node_modules between stages took 8 to 10 seconds)
+FROM deps AS builder
 
 # Copy source code
 COPY frontend/ .
@@ -32,11 +29,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # Stage 3: Runner
-FROM node:24-slim AS runner
-WORKDIR /app
-
-# Install OpenSSL for Prisma (Required for runtime)
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+FROM base AS runner
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

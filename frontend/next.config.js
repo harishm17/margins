@@ -7,6 +7,8 @@ const nextConfig = {
   skipTrailingSlashRedirect: true,
   // The dev overlay badge sits on top of the sidebar account row.
   devIndicators: false,
+  // The build type checks, except in CI's e2e jobs, which build the commit that the frontend job type checks.
+  typescript: { ignoreBuildErrors: process.env.E2E_BUILD_WITHOUT_TYPES === '1' },
   experimental: {
     serverActions: {
       bodySizeLimit: '10mb',
