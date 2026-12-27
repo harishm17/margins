@@ -26,7 +26,7 @@ test('files are checked by extension and size', () => {
 test('review timing says due today or when the next review is', () => {
   const now = Date.parse('2026-10-20T15:00:00Z')
   assert.deepEqual(reviewTiming('2026-10-20T20:00:00Z', now), { due: true, text: 'Due today' })
-  assert.deepEqual(reviewTiming('2026-10-17T15:00:00Z', now), { due: true, text: 'Overdue 3d' })
+  assert.deepEqual(reviewTiming('2026-10-17T15:00:00Z', now), { due: true, text: 'Due 3 days ago' })
   assert.deepEqual(reviewTiming('2026-10-24T12:00:00Z', now), { due: false, text: 'Next review in 4 days' })
   assert.equal(reviewTiming(null, now), null)
 })

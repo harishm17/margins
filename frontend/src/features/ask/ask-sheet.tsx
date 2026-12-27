@@ -12,7 +12,7 @@ import { useAskChat } from './use-ask-chat'
 // The conversation (markdown, citations, composer) loads the first time the sheet opens.
 const Conversation = dynamic(() => import('./conversation').then((m) => m.Conversation), {
   loading: () => (
-    <div aria-busy="true" aria-label="Loading" className="flex flex-1 flex-col gap-6 p-5">
+    <div role="status" aria-busy="true" aria-label="Loading" className="flex flex-1 flex-col gap-6 p-5">
       <Skeleton className="ml-auto h-10 w-2/3 rounded-card" />
       <SkeletonText lines={4} />
     </div>

@@ -129,7 +129,7 @@ export function describePlanItem(item: PlanItem, courseId: string, context: Desc
     case 'full_mock':
       return {
         ...common,
-        reason: item.note ?? 'Timed, mixed-topic practice on the whole course.',
+        reason: item.note ? item.note.replace(/([^.!?])$/, '$1.') : 'Timed, mixed-topic practice on the whole course.',
         verb: item.done ? 'View' : 'Create',
       }
   }

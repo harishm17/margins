@@ -57,7 +57,8 @@ function startOfLocalDay(day: string, timeZone: string): Date {
   return zonedTimeToUtc({ year, month, day: dayOfMonth }, 0, 0, timeZone)
 }
 
-async function focusConcepts(userId: string, projectId: string, now: Date) {
+/** The ideas most worth another try, at most three: a live mix-up, then one that keeps failing, then the one closest to slipping. */
+export async function focusConcepts(userId: string, projectId: string, now: Date) {
   // In course order: ideas that tie below (one answer's mix-up is written to every idea it tags, at one moment) keep it.
   const rows = await prisma.conceptMemory.findMany({
     where: { userId, projectId, concept: { status: 'active', topic: { userConfirmed: true } } },

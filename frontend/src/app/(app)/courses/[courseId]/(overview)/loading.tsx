@@ -1,5 +1,5 @@
-import { OverviewSkeleton } from '@/features/shell/page-skeletons'
+import { TodaySkeleton } from '@/features/shell/page-skeletons'
 
-export default function OverviewLoading() {
-  return <OverviewSkeleton />
+export default function TodayLoading() {
+  return <TodaySkeleton />
 }

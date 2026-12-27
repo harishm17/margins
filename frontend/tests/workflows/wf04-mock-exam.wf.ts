@@ -227,21 +227,14 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
   await test.step('the exam on the other pages', async () => {
     await page.goto(`${courseUrl}/exams`)
     const row = main.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) }).first()
-    names.push({ surface: 'exam list', text: squash(await row.getByRole('heading', { level: 2 }).innerText()) })
+    full = squash(await row.getByRole('heading', { level: 2 }).innerText())
+    names.push({ surface: 'exam list', text: full })
     const rowText = squash(await row.innerText())
     scores.push({ surface: 'exam list', value: rowText.match(/Best score (\d+(?:\.\d+)?%)/)?.[1] ?? '(none)' })
     durations.push({ surface: 'exam list', value: rowText.match(DURATION)?.[0] ?? '(none)' })
 
     await page.goto(`${courseUrl}/exams/${examId}`)
     scores.push({ surface: 'lobby', value: squash(await main.innerText()).match(/\d+(?:\.\d+)?%/)?.[0] ?? '(none)' })
-
-    await page.goto(courseUrl)
-    await page.waitForLoadState('networkidle')
-    const recent = main.getByRole('region', { name: 'Recent mock exams' }).getByRole('listitem').first()
-    const recentLines = (await recent.innerText()).split('\n').map(squash).filter(Boolean)
-    full = recentLines[0] ?? ''
-    names.push({ surface: 'course overview', text: full })
-    scores.push({ surface: 'course overview', value: recentLines.find((line) => /^\d+(?:\.\d+)?%$/.test(line)) ?? '(none)' })
 
     await page.goto(`${courseUrl}/plan`)
     await page.waitForLoadState('networkidle')
@@ -250,10 +243,10 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
     names.push({ surface: 'plan', text: planLine ?? '(no line names the exam)' })
 
     await checks.check('WF4.one-exam-name', 'every page names the exam by its one short or full name (U7)', () => {
-      expect(full, 'the overview names the exam with its date').toContain(day)
+      expect(full, 'the exam list names the exam with its date').toContain(day)
       expectNone(nameProblems(names, short, full), 'other names')
     })
-    await checks.check('WF4.one-score-format', "the exam's score reads the same on the results, lobby, exam list and overview (SW4)", () =>
+    await checks.check('WF4.one-score-format', "the exam's score reads the same on the results, lobby and exam list (SW4)", () =>
       expectNone(differing(scores), 'scores')
     )
     await checks.check('WF4.one-duration-format', 'the time limit reads the same on the form, lobby and exam list (SW4)', () =>

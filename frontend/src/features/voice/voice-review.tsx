@@ -27,7 +27,7 @@ export type VoiceReviewProps = {
 
 function LobbySkeleton() {
   return (
-    <div className="flex max-w-[560px] flex-col gap-6" aria-busy="true" aria-label="Loading voice practice">
+    <div className="flex max-w-[560px] flex-col gap-6" role="status" aria-busy="true" aria-label="Loading voice practice">
       <div className="flex flex-col gap-2">
         <Skeleton className="h-6 w-40 rounded-chip" />
         <Skeleton className="h-4 w-72 rounded-chip" />

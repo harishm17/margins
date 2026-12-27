@@ -2,6 +2,6 @@
 
 import { ErrorPanel } from '@/components/shell/error-panel'
 
-export default function OverviewError(props: { error: Error & { digest?: string }; reset: () => void }) {
+export default function TodayError(props: { error: Error & { digest?: string }; reset: () => void }) {
   return <ErrorPanel {...props} />
 }

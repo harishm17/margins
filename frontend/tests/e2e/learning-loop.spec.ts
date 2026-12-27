@@ -117,7 +117,7 @@ test.describe('plan', () => {
     await expect(page.locator('section[aria-labelledby="not-scheduled-heading"]').getByRole('link').first()).toHaveAttribute('href', /\/topics\//)
   })
 
-  test('the overview asks "When is your exam?" until a date is set, and Up next reads today\'s plan', async ({ page, context }) => {
+  test('the overview asks "When is your exam?" until a date is set, and Today reads the plan', async ({ page, context }) => {
     await setZoneCookie(context)
     await signUpAndIn(page, 'prompt')
     // A course shows its Today view once it has a file, confirmed topics and some written content.
@@ -135,9 +135,9 @@ test.describe('plan', () => {
     await addContent(course.topics.Sorting, { section_notes: '# Sorting\n\nNotes.' })
 
     await page.goto(`/courses/${course.courseId}`)
-    const upNext = page.getByRole('region', { name: 'Up next' })
+    const upNext = page.getByRole('region', { name: 'Today', exact: true })
     await expect(upNext).toContainText('Sorting')
-    await expect(upNext.getByRole('link', { name: 'See the plan' })).toHaveAttribute('href', `/courses/${course.courseId}/plan`)
+    await expect(page.getByRole('link', { name: 'Whole plan' })).toHaveAttribute('href', `/courses/${course.courseId}/plan`)
     const card = page.getByRole('region', { name: 'When is your exam?' })
     await expect(card).toBeVisible()
 
@@ -159,7 +159,7 @@ test.describe('plan', () => {
     await expect(page.getByRole('region', { name: 'When is your exam?' })).toHaveCount(0)
     await page.reload()
     await expect(page.getByRole('region', { name: 'When is your exam?' })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Up next' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Today', exact: true })).toBeVisible()
   })
 
 })

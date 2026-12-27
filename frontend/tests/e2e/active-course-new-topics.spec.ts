@@ -34,9 +34,9 @@ test('new topics on an active course wait for review and join the plan when conf
     })
   })
 
-  // Overview: still the active course (Up next, topic tiles), with the new topics offered for review.
+  // Today: still the active course (today's tasks, the topics), with the new topics offered for review.
   await page.goto(base)
-  await expect(page.getByRole('region', { name: /Up next/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Today', exact: true })).toBeVisible()
   const notice = page.getByRole('status').filter({ hasText: '2 new topics to review' })
   await expect(notice).toBeVisible()
   await expect(notice.getByRole('link', { name: 'Review new topics' })).toHaveAttribute('href', `${base}/topics?edit=1`)

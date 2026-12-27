@@ -26,10 +26,9 @@ test.describe('one next step', () => {
     const base = `/courses/${course.courseId}`
 
     await page.goto(base)
-    await expect(page.getByText(/3 due for review/).first()).toBeVisible()
     // The sidebar badge, on a wide screen.
     await expect(page.getByRole('navigation', { name: 'Course' }).getByText('3 due for review').first()).toBeAttached()
-    const upNext = page.getByRole('region', { name: 'Up next' })
+    const upNext = page.getByRole('region', { name: 'Today', exact: true })
     await expect(upNext).toContainText('Review ')
     await expect(upNext).not.toContainText("That is everything for today")
 

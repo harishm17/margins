@@ -4,7 +4,6 @@ import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { WarningCircle } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toaster'
@@ -134,12 +133,12 @@ export function BuildingContent({ courseId, generation }: { courseId: string; ge
   if (active === 0 && generation.failures.length === 0) return null
 
   return (
-    <Card compact className="flex flex-col gap-3" aria-labelledby="building-heading" role="region">
-      <h2 id="building-heading" className="text-subheading text-fg">
+    <section className="flex flex-col gap-3" aria-labelledby="building-heading">
+      <h2 id="building-heading" className="text-heading text-fg">
         Building content
       </h2>
       {active > 0 ? <GenerationProgress readyNow={readyNow} total={total} /> : null}
       <FailureList failures={generation.failures} onRetried={refresh} />
-    </Card>
+    </section>
   )
 }

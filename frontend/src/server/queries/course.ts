@@ -3,8 +3,8 @@ import { logServerError } from '@/lib/ops/log'
 import { notFound } from 'next/navigation'
 import { areRecordIds } from '@/lib/ids'
 import { prisma } from '@/lib/db/prisma'
-import { getExamTitles } from '@/server/queries/exams'
 import { dueBoundary, isReviewDue, type NextStep } from '@/lib/learning/next-step'
+import { upcomingRows, type UpcomingRow } from '@/lib/learning/upcoming'
 import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/active-jobs'
 import { fitReadTime, type ReadTimeModel } from '@/lib/jobs/estimate'
 import {
@@ -14,7 +14,6 @@ import {
   type GenerationJobRow,
 } from '@/lib/jobs/failure-message'
 import { maxUploadMb } from '@/lib/storage/upload-limits'
-import { courseMastery, masteryLevel, countMasteryLevels, type MasteryCounts } from '@/lib/mastery'
 import { readRole, type MaterialRole } from '@/lib/materials/role'
 import { practiceDoneTopics } from '@/lib/learning/practice-done'
 import { mergeSources, type SourceRef } from '@/lib/topics/sources'
@@ -22,6 +21,7 @@ import { deriveSetupStep, filesStepDone, type CourseSetup, type TopicListState }
 import { getCourseShell, type CourseShell, type ShellTopic, type ShellUnit } from '@/server/queries/courses'
 import { getPlanData } from '@/server/queries/plan'
 import { nextStepOfPlan } from '@/server/queries/next-step'
+import { focusConcepts, type Progress } from '@/server/queries/progress'
 import { jobMaterialId, materialStatusOf } from '@/server/queries/material-status'
 import { materialInProgress, type MaterialStatus } from '@/lib/materials/status'
 import { backfillIfDue } from '@/lib/learning/backfill'
@@ -401,16 +401,7 @@ export async function getGenerationState(userId: string, course: CourseShell): P
 }
 
 // ---------------------------------------------------------------------------------------
-// Overview
-
-export type RecentExam = {
-  submissionId: string
-  examId: string
-  name: string
-  submittedAt: string
-  /** 0 to 100, or null while it is still being graded. */
-  score: number | null
-}
+// Today, or the setup guide
 
 export type TodayTopic = {
   id: string
@@ -422,16 +413,20 @@ export type TodayTopic = {
 }
 
 export type TodayData = {
+  /** The first topics to show, the due ones first, and how many the course has. */
+  topics: TodayTopic[]
   topicCount: number
-  counts: MasteryCounts
-  /** Course mastery (0..1): mean over all topics, not-started ones counting as 0. Null with no topics. */
-  averageMastery: number | null
-  tiles: TodayTopic[]
-  /** What to do next: the one function the home page, this card and the sidebar share. */
+  /** What to do next: the one function the home page, this page and the sidebar share. */
   next: NextStep
+  /** The exam date (YYYY-MM-DD) while it is ahead, and the days to it. */
+  exam: { date: string; days: number } | null
+  dailyMinutes: number
+  /** The plan after today, in a few rows. */
+  upcoming: UpcomingRow[]
+  /** Up to three ideas worth another try, picked as for the Review page (server/queries/progress.ts). */
+  focus: Progress['focus']
   /** Ask "When is your exam?": no date yet and the card was not dismissed. */
   examPrompt: boolean
-  recentExams: RecentExam[]
   generation: GenerationState
   /** Confirmed topics with some content not written yet, for "Prepare all topics now". */
   topicsToPrepare: number
@@ -457,16 +452,6 @@ export type SetupData = {
 export type CourseOverview =
   | { mode: 'today'; course: CourseShell; today: TodayData }
   | { mode: 'setup'; course: CourseShell; setup: SetupData }
-
-export function summarizeTopics(topics: ShellTopic[]) {
-  const confirmed = topics.filter((topic) => topic.confirmed)
-  const levels = confirmed.map((topic) => masteryLevel(topic.mastery))
-  return {
-    topicCount: confirmed.length,
-    counts: countMasteryLevels(levels),
-    averageMastery: courseMastery(confirmed.map((topic) => topic.mastery)),
-  }
-}
 
 /** Due topics first (most overdue first), the rest in course order. */
 function dueFirst<T extends { due: boolean; dueAt: string | null }>(topics: T[]): T[] {
@@ -516,20 +501,11 @@ export async function getCourseOverview(
     }
   }
 
-  const [planData, generation, submissions] = await Promise.all([
-    getPlanData(userId, courseId, timeZone),
+  const now = new Date()
+  const [planData, generation, focus] = await Promise.all([
+    getPlanData(userId, courseId, timeZone, now),
     getGenerationState(userId, course),
-    prisma.examSubmission.findMany({
-      where: { userId, status: 'submitted', sampleExam: { projectId: courseId, project: { userId } } },
-      orderBy: { submittedAt: 'desc' },
-      take: 3,
-      select: {
-        id: true,
-        submittedAt: true,
-        aiGrading: true,
-        sampleExam: { select: { id: true, name: true, createdAt: true } },
-      },
-    }),
+    focusConcepts(userId, courseId, now),
   ])
 
   if (!planData) return null
@@ -543,37 +519,26 @@ export async function getCourseOverview(
   // (Project.evidenceBackfillClaimedAt) expires and a later visit finishes it, so a failure here is only logged.
   void backfillIfDue(userId, courseId, { timeZone }).catch((error) => logServerError('Evidence backfill failed', error))
 
-  const examTitles = await getExamTitles(userId, courseId)
-  const now = new Date()
-  const summary = summarizeTopics(course.topics)
+  const { plan } = planData
+  const confirmed = course.topics.filter((topic) => topic.confirmed)
   const boundary = dueBoundary(now, timeZone)
   const next = await nextStepOfPlan(userId, planData, now)
   return {
     mode: 'today',
     course,
     today: {
-      ...summary,
-      tiles: dueFirst(
-        course.topics
-          .filter((topic) => topic.confirmed)
-          .map((topic) => ({ id: topic.id, name: topic.name, mastery: topic.mastery, dueAt: topic.dueAt, due: isReviewDue(topic.dueAt, boundary) }))
+      topicCount: confirmed.length,
+      topics: dueFirst(
+        confirmed.map((topic) => ({ id: topic.id, name: topic.name, mastery: topic.mastery, dueAt: topic.dueAt, due: isReviewDue(topic.dueAt, boundary) }))
       ).slice(0, 8),
       next,
+      exam: plan.status === 'ready' && plan.examDate && plan.daysToExam !== null && plan.daysToExam >= 0 ? { date: plan.examDate, days: plan.daysToExam } : null,
+      dailyMinutes: plan.dailyMinutes,
+      upcoming: upcomingRows(plan),
+      focus,
       examPrompt: course.examDate === null && !course.examPromptDismissed,
       generation,
-      topicsToPrepare: course.topics.filter(
-        (topic) => topic.confirmed && CORE_CONTENT_TYPES.some((type) => !topic.content.includes(type))
-      ).length,
-      recentExams: submissions.map((submission) => ({
-        submissionId: submission.id,
-        examId: submission.sampleExam.id,
-        name: examTitles.get(submission.sampleExam.id) ?? submission.sampleExam.name,
-        submittedAt: submission.submittedAt.toISOString(),
-        score:
-          isRecord(submission.aiGrading) && typeof submission.aiGrading.overall_score === 'number'
-            ? submission.aiGrading.overall_score
-            : null,
-      })),
+      topicsToPrepare: confirmed.filter((topic) => CORE_CONTENT_TYPES.some((type) => !topic.content.includes(type))).length,
     },
   }
 }

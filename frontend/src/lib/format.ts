@@ -67,16 +67,13 @@ export function formatRelative(value: DateInput, now: DateInput = new Date()): s
   return relative.format(Math.round(diff / DAY), 'day')
 }
 
-/** A review due by the end of today: "Due today", or "Overdue 2d" once it is a day or more late. */
+/** A review due by the end of today: "Due today", or "Due 2 days ago" once it is a day or more late. */
 export function formatDueLabel(dueAt: DateInput, now: DateInput = new Date()): string {
   const lateBy = toDate(now).getTime() - toDate(dueAt).getTime()
   if (lateBy < DAY) return 'Due today'
-  return `Overdue ${Math.floor(lateBy / DAY)}d`
+  const days = Math.floor(lateBy / DAY)
+  return days === 1 ? 'Due yesterday' : `Due ${days} days ago`
 }
-
-/** True once a review is a full day or more late. */
-export const isOverdue = (dueAt: DateInput, now: DateInput = new Date()): boolean =>
-  toDate(now).getTime() - toDate(dueAt).getTime() >= DAY
 
 /** A timer: "41:07", or "1:05:09" past an hour. */
 export function formatClock(totalSeconds: number): string {
