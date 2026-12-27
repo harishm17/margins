@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils'
  *  - sheet (1140): the two columns of components/ui/margin-sheet.ts. It sets no padding above or below, so the rule can run
  *    the whole height: the sheet's own root takes `min-h-(--page-fill)` and the padding.
  *
+ *  - step  (1216): a topic's study steps. Like the sheet it leaves the padding above and below to what is in it.
+ *
  * Every width starts at the same left edge (the narrower ones sit left inside the wide frame, they are not
  * centred), so the title stays put when the student moves from one page to the next. `default`, `medium`
  * and `narrow` are the old names, kept so a page not yet moved keeps working: they map to wide, focus and form.
@@ -23,6 +25,7 @@ const WIDTHS = {
   focus: 'max-w-[720px]',
   form: 'max-w-[640px]',
   sheet: '',
+  step: '',
   default: 'max-w-[1056px]',
   medium: 'max-w-[720px]',
   narrow: 'max-w-[640px]',
@@ -45,8 +48,9 @@ export function Page({
   return (
     <div
       className={cn(
-        'mx-auto w-full max-w-[1204px] px-4 md:px-6 lg:px-8',
-        width === 'sheet' ? '[--page-fill:calc(100dvh-var(--topbar-height)-var(--tabbar-height,0px))]' : 'pb-16 pt-4',
+        'mx-auto w-full px-4 md:px-6 lg:px-8',
+        width === 'step' ? 'max-w-[1280px]' : 'max-w-[1204px]',
+        width === 'sheet' || width === 'step' ? '[--page-fill:calc(100dvh-var(--topbar-height)-var(--tabbar-height,0px))]' : 'pb-16 pt-4',
         className
       )}
     >

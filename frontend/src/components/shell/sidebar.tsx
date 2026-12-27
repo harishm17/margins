@@ -342,7 +342,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
         <div className="flex-1" />
       )}
 
-      <div className="flex flex-col gap-0.5 border-t border-border p-3">
+      <div className="mt-auto flex flex-col gap-0.5 border-t border-border p-3">
         {rail ? (
           <Tooltip content="Search" side="right" shortcut={isMac ? 'Cmd K' : 'Ctrl K'}>
             {search}

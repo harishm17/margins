@@ -75,7 +75,7 @@ test.describe('recall: I don\'t remember', () => {
     await again.goto(`${topicUrl}?view=recall`)
     await expect(box(again)).toHaveValue(ANSWER)
     // Submitting deletes the draft.
-    await card(again).getByRole('button', { name: 'Check my answer' }).click()
+    await card(again).getByRole('button', { name: 'Check', exact: true }).click()
     await expect(card(again).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
     await withPrisma(async (prisma) => {
       expect(await prisma.studyDraft.count({ where: { topicId, surface: 'recall' } })).toBe(0)

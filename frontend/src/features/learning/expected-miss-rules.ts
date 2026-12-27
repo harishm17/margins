@@ -10,7 +10,6 @@ export const EXPECTED_MISS_SURFACES = [
   'practice_miss',
   'practice_none_solved',
   'recall_idk',
-  'recall_gaps',
   'review_summary',
   'quiz_results',
   'progress_early',

@@ -80,20 +80,28 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Practice.*next up/ })).toHaveAttribute('href', /view=practice/)
   await screenshotIfAsked(page, 'next-card-quiz-results-1440x900')
 
-  // The results and the header agree: one review date in the same words, and one mastery figure.
+  // The results and "About this topic" agree: one review date in the same words, and one mastery figure.
   const results = page.locator('[data-tab-panel]')
-  const header = page.locator('main header')
+  const about = page.getByRole('dialog')
+  const openAbout = async () => {
+    await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('menuitem', { name: 'About this topic' }).click()
+    await expect(about).toBeVisible()
+  }
   await expect(results.getByText(/Next review/)).toHaveCount(1)
   const said = ((await results.getByText(/Next review/).textContent()) ?? '').match(/Next review [A-Za-z0-9 ]+?(?=\.|$)/)?.[0]
   expect(said).toBeTruthy()
-  await expect(header.getByText(said!)).toBeVisible()
   await expect(results.getByText(/Mastery is/)).toHaveCount(0)
-  await expect(header.getByText(/Learning \d+%|Getting there \d+%|Strong \d+%/)).toHaveCount(1)
-  // The header shows the best score; the results do not repeat it when it is this attempt's own.
-  await expect(header.getByText(/Quiz score \(best\) \d+%/)).toBeVisible()
+  // The sheet has the best score; the results do not repeat it when it is this attempt's own.
   await expect(results.getByText(/Your best is/)).toHaveCount(0)
+  await openAbout()
+  await expect(about.getByText(said!)).toBeVisible()
+  await expect(about.getByText(/Learning \d+%|Getting there \d+%|Strong \d+%/)).toHaveCount(1)
+  await expect(about.getByText('Best quiz')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(about).toHaveCount(0)
 
-  // Rating how sure they felt moves the review date: the line and the header move together.
+  // Rating how sure they felt moves the review date: the line and the sheet move together.
   // The same four words as each question had, not a second 1 to 5 scale.
   const sure = results.getByRole('radiogroup', { name: 'How sure were you overall?' })
   await expect(sure.getByRole('radio')).toHaveText(['Guessing', 'Unsure', 'Fairly sure', 'Certain'])
@@ -101,8 +109,10 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   await page.setViewportSize(SIZES[0][1])
   await chooseConfidence(results, 'Guessing')
   await expect(results.getByText('Next review tomorrow').first()).toBeVisible()
-  await expect(header.getByText('Next review tomorrow')).toBeVisible()
   await screenshotIfAsked(page, 'next-card-quiz-results-rated-1440x900')
+  await openAbout()
+  await expect(about.getByText('Next review tomorrow')).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await page.setViewportSize(SIZES[1][1])
   await expectNoAxeViolations(page, 'quiz results with the next card, 390x844')

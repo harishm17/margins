@@ -27,9 +27,9 @@ test('expected miss shows once per surface per day', () => {
 
 test('expected miss counts the day in local time, not UTC', () => {
   const storage = memoryStorage()
-  markExpectedMissShown('recall_gaps', day(2, 23), storage)
-  assert.equal(shouldShowExpectedMiss('recall_gaps', day(2, 23), storage), false)
-  assert.equal(shouldShowExpectedMiss('recall_gaps', day(3, 0), storage), true)
+  markExpectedMissShown('recall_idk', day(2, 23), storage)
+  assert.equal(shouldShowExpectedMiss('recall_idk', day(2, 23), storage), false)
+  assert.equal(shouldShowExpectedMiss('recall_idk', day(3, 0), storage), true)
 })
 
 test('expected miss shows on a summary with half missed', () => {

@@ -78,7 +78,7 @@ const box = (page: Page, prompt = PROMPT_0) => page.getByRole('textbox', { name:
 
 async function answer(page: Page, text = ANSWER, prompt = PROMPT_0) {
   await box(page, prompt).fill(text)
-  await card(page, prompt).getByRole('button', { name: 'Check my answer' }).click()
+  await card(page, prompt).getByRole('button', { name: 'Check', exact: true }).click()
 }
 
 test('recall waits for claims', async ({ page }) => {
@@ -130,7 +130,7 @@ test('when grading fails because AI is down, the shared status learns of it and 
   await answer(page)
   // The banner and the button agree with the failure, and what was written is still there.
   await expect(page.getByRole('status').filter({ hasText: 'AI features are paused' })).toBeVisible()
-  await expect(card(page).getByRole('button', { name: 'Check my answer' })).toBeDisabled()
+  await expect(card(page).getByRole('button', { name: 'Check', exact: true })).toBeDisabled()
   await expect(box(page)).toHaveValue(ANSWER)
 })
 })
@@ -141,15 +141,14 @@ test('a recall answer is graded against the claims, with the student quoted firs
   await seedConcepts(email, topicId('Hash tables'))
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
 
-  await expect(page.getByRole('heading', { name: 'Close the book and say what you remember' })).toBeVisible()
-  // Nothing is graded yet: one sentence of instruction, the scoring text behind a button, and no card repeating the next step above the work.
-  await expect(page.getByText('Write what you can remember of each idea. Gaps are fine')).toBeVisible()
+  // Nothing is graded yet: the question first, the scoring text behind a button, and no card repeating the next step above the work.
+  await expect(card(page).getByRole('heading', { name: PROMPT_0 })).toBeVisible()
   await expect(page.getByRole('button', { name: 'How this is scored' })).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('link', { name: 'Skip recall for now' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Next on this topic' })).toHaveCount(0)
   // One prompt is open (the first); each of the others is one labelled row, not another box and another Check button.
   await expect(card(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Check my answer' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(1)
   for (const prompt of ['Explain what the load factor tells you.', 'Explain this topic in your own words: its main ideas and how they fit together.']) {
     await expect(card(page, prompt)).toHaveCount(0)
     const row = page.getByRole('button', { name: new RegExp(prompt.slice(0, 30)) })
@@ -166,37 +165,32 @@ test('a recall answer is graded against the claims, with the student quoted firs
   await expect(feedback).toBeVisible()
   // The text box is gone: a keyboard student lands on the feedback, not on the page.
   await expect(feedback).toBeFocused()
-  // In order: what they got (their own words), what is not right (the source's words and page), what they missed.
-  await expect(feedback.getByRole('heading')).toHaveText(['What you got', 'What is not right', 'What you missed'])
-  await expect(feedback.getByText('“A hash table sends each key”')).toBeVisible()
+  // In order: what was covered, what is not right (the source's words and page), what was missed, and what happens next.
+  await expect(feedback.getByRole('heading')).toHaveText([/covered/, /not right/, /missing/, /What happens now/])
+  // The student's answer is on the page once, unedited, with each quote the grader matched marked in place.
+  await expect(card(page).getByTestId('recall-submitted')).toContainText('A hash table sends each key (covered)')
+  expect(((await card(page).getByTestId('recall-submitted').textContent()) ?? '').replace(/^Your answer: | \((covered|not right)\)/g, '')).toBe(ANSWER)
   await expect(feedback.getByText('Page text for: Chaining keeps a list of entries per bucket.').locator('visible=true')).toBeVisible()
-  await expect(feedback.getByText('(p. 5)').locator('visible=true')).toBeVisible()
   // What was missed is a pointer, never the claim itself.
-  await expect(feedback.getByText(/Look again at p\. 5/).locator('visible=true')).toBeVisible()
+  await expect(feedback.getByText(/Look again at p\. 5/).first()).toBeVisible()
   await expect(page.getByText('A collision is two keys that land in one bucket.')).toHaveCount(0)
-  // The scoring text is behind one button, closed, and opens again on a tap.
-  const scored = page.getByRole('button', { name: 'How this is scored' })
-  await expect(scored).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('The reading stays closed while you answer.')).toBeHidden()
-  await scored.click()
-  await expect(page.getByText('The reading stays closed while you answer.')).toBeVisible()
-  await scored.click()
-  await expect(page.getByText('The reading stays closed while you answer.')).toBeHidden()
   // One clear next step: the topic's next activity is the primary button, and "Show me what I missed" is the quiet choice.
   // The answer held a wrong idea and failed the concept, so the topic's next activity is to read about it first (spec 18.5); the
   // drill that pairs it with its confusable comes after the instruction.
   // The first answer counts the topic as recalled, but the step is not finished: the page says how far it is and keeps
   // the other prompts as the thing to do, with moving on as the quiet choice (not the primary button).
-  await expect(page.getByTestId('recall-progress').locator('visible=true')).toHaveText(/^1 of \d+ prompts answered\. Answer the rest, or move on\.$/)
+  await expect(page.getByTestId('recall-progress')).toHaveText(/^Idea 1 of 3/)
   await expect(page.getByRole('link', { name: 'Go to Practice' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Read that part again' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Next on this topic' })).toHaveCount(0)
   // The feedback ends in one primary step, the next prompt; answering this one again is the quiet link beside it, and the
   // way on to Practice is the secondary button until every prompt has an answer.
-  await expect(feedback.getByRole('button', { name: 'Answer the next prompt' })).toBeVisible()
-  await expect(feedback.getByRole('button', { name: 'Answer again' })).toBeVisible()
-  await feedback.getByRole('button', { name: 'Answer the next prompt' }).click()
+  await expect(card(page).getByRole('button', { name: 'Next idea' })).toBeVisible()
+  await expect(card(page).getByRole('button', { name: 'Answer again' })).toBeVisible()
+  await card(page).getByRole('button', { name: 'Next idea' }).click()
   await expect(box(page, 'Explain what the load factor tells you.')).toBeFocused()
+  // The answered question is a row now, with how it went.
+  await expect(page.getByRole('button', { name: new RegExp(PROMPT_0.slice(0, 30)) })).toContainText('Look again')
   await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Recall/ }).getByRole('img', { name: 'Completed' })).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Recall/ })).toContainText(/1\/\d+/)
   await screenshotIfAsked(page, 'e4-recall-graded-1440x900')
@@ -212,10 +206,11 @@ test('a recall answer is graded against the claims, with the student quoted firs
     expect(events.every((e) => e.assistance === 0 && e.gradedBy === 'model')).toBeTruthy()
   })
 
-  // It is still there after a reload.
+  // After a reload the step opens on the next question, and the answer is a row away.
   await page.reload()
+  await expect(box(page, 'Explain what the load factor tells you.')).toBeVisible()
+  await page.getByRole('button', { name: new RegExp(PROMPT_0.slice(0, 30)) }).click()
   await expect(card(page).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
-  await expect(page.getByTestId('recall-progress').locator('visible=true')).toHaveText(/^1 of \d+ prompts answered/)
   await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Recall/ })).toContainText(/1\/\d+/)
 })
 
@@ -231,12 +226,11 @@ test('recall is shown finished only when every prompt has an answer', async ({ p
     await answer(page, ANSWER, prompt)
     await expect(card(page, prompt).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
     if (index < prompts.length - 1) {
-      await expect(page.getByTestId('recall-progress')).toHaveText(new RegExp(`^${index + 1} of ${prompts.length} prompts answered`))
       await expect(path.getByRole('img', { name: 'Completed' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Next idea' }).click()
     }
   }
-  // The last prompt answered: the count says so, the step ticks, and the way on is the primary button.
-  await expect(page.getByTestId('recall-progress')).toHaveText(`${prompts.length} of ${prompts.length} prompts answered`)
+  // The last prompt answered: the step ticks, and the way on is the primary button.
   await expect(path.getByRole('img', { name: 'Completed' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Read the explanation of your gaps' })).toBeVisible()
 })
@@ -268,6 +262,7 @@ test('show me what I missed records level 3', async ({ page }) => {
 
   // It stays revealed after a reload, without a second record.
   await page.reload()
+  await page.getByRole('button', { name: new RegExp(PROMPT_0.slice(0, 30)) }).click()
   await expect(card(page).getByRole('heading', { name: 'What your pages say' })).toBeVisible()
   await withPrisma(async (prisma) => {
     const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
@@ -353,7 +348,6 @@ test('teach-back of one concept grades that concept', async ({ page }) => {
   await seedConcepts(email, topicId('Hash tables'), { recallAt: true })
   const conceptId = await withPrisma(async (prisma) => (await prisma.concept.findFirstOrThrow({ where: { topicId: topicId('Hash tables'), name: 'Collision' }, select: { id: true } })).id)
   await page.goto(`${topicUrl('Hash tables')}?view=recall&mode=teach_back&concept=${conceptId}`)
-  await expect(page.getByRole('heading', { name: 'Explain it in your own words' })).toBeVisible()
   const prompt = 'Explain "Collision" in your own words, as if you were teaching it to a classmate.'
   await expect(card(page, prompt)).toBeVisible()
   await screenshotIfAsked(page, 'e4-teach-back-1440x900')

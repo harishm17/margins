@@ -146,15 +146,15 @@ test('WF11 outage: the AI fails during Ask, the tutor, grading, voice and genera
 
     await test.step('recall: an answer checked', async () => {
       await page.goto(`${topicUrl}?view=recall`)
-      const prompt = page.getByRole('region', { name: 'Close the book and say what you remember' }).getByRole('list').first().locator(':scope > li').first()
+      const prompt = page.locator('main [data-sheet] > section')
       const box = prompt.getByRole('textbox')
       await expect(box).toBeVisible({ timeout: 4 * 60_000 })
       await box.fill(TYPED.recall)
       seen.push(
         await throughOutage(page, 'recall grading', {
           area: prompt,
-          act: () => prompt.getByRole('button', { name: 'Check my answer' }).click(),
-          again: prompt.getByRole('button', { name: 'Check my answer' }),
+          act: () => prompt.getByRole('button', { name: 'Check', exact: true }).click(),
+          again: prompt.getByRole('button', { name: 'Check', exact: true }),
           draft: () => box.inputValue(),
           typed: TYPED.recall,
           answered: () => expect(prompt.getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 2 * 60_000 }),

@@ -126,12 +126,15 @@ export async function readSurfaces(page: Page, at: { courseUrl: string; topicUrl
 
   if (topicUrl) {
     await settle(topicUrl)
-    const main = squash(await page.locator('main').innerText())
-    const header = main.match(/Topic progress (.*?)(?= Details|$)/)?.[0] ?? ''
     const nextUp = page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /\(next up\)/ })
     const marked = (await nextUp.count()) ? await nameOf(nextUp.first()) : ''
+    // The topic's standing and its minutes are in "About this topic", behind its menu.
+    await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('menuitem', { name: 'About this topic' }).click()
+    const header = squash(await page.getByRole('dialog').innerText()).match(/Topic progress (.*?)(?= What these mean|$)/)?.[0] ?? ''
+    await page.keyboard.press('Escape')
     readings.push({
-      surface: 'topic header and path',
+      surface: 'topic path and About sheet',
       next: marked ? stepOf(marked) : undefined,
       said: marked || undefined,
       mastery: masteryOf(header),

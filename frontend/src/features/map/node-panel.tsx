@@ -205,7 +205,7 @@ export function NodePanel({
 
       {explaining ? (
         <div id="map-teach-back" className="mt-5 border-t border-border pt-5">
-          <TeachBackCard topicId={panel.topicId} projectId={courseId} card={card} onGraded={() => undefined} />
+          <TeachBackCard topicId={panel.topicId} projectId={courseId} card={card} />
         </div>
       ) : null}
 

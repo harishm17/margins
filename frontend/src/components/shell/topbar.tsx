@@ -3,12 +3,13 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { List, SidebarSimple } from '@phosphor-icons/react/dist/ssr'
+import { CaretRight, List, SidebarSimple } from '@phosphor-icons/react/dist/ssr'
 import { IconButton } from '@/components/ui/icon-button'
+import { isStudyPath } from '@/config/sidebar'
 import { cn } from '@/lib/utils'
 import { buildCrumbs, mobileContext, type MobileContext } from './breadcrumbs'
 import { useShell } from './shell-provider'
-import { setSidebarCollapsed, useSidebarCollapsed } from './sidebar-state'
+import { setSidebarCollapsed, useSidebarCollapsed, useSidebarForPage } from './sidebar-state'
 import { SlotTarget, useSlots, type Crumb } from './slots'
 
 function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContext }) {
@@ -17,7 +18,7 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
       {/* Phones: the page name with the course (and unit) above it, wrapping when long; the header grows to hold them. */}
       <div className="flex min-w-0 flex-col justify-center sm:hidden">
-        {mobile.context ? <p className="break-words text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
+        {mobile.context ? <p className="truncate text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
         <p aria-current="page" className="break-words text-body-strong text-fg">
           {mobile.title}
         </p>
@@ -40,9 +41,7 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
                 </span>
               )}
               {last ? null : (
-                <span aria-hidden="true" className="text-fg-3">
-                  /
-                </span>
+                <CaretRight aria-hidden="true" className="size-3.5 shrink-0 text-fg-3" />
               )}
             </li>
           )
@@ -55,12 +54,13 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
 /**
  * 56px, sticky. Transparent at the top of the page; once scrolled it gets a blurred canvas
  * background and a bottom hairline. Left: menu or collapse button and breadcrumbs. Right: the
- * page's actions.
+ * page's actions. What is in it sits in the same frame as the page under it (components/shell/page.tsx).
  */
 export function Topbar() {
   const { nav, setMobileNavOpen, attemptActive } = useShell()
   const { crumbs: override } = useSlots()
   const pathname = usePathname()
+  useSidebarForPage(pathname)
   const collapsed = useSidebarCollapsed()
   const [scrolled, setScrolled] = React.useState(false)
 
@@ -78,12 +78,13 @@ export function Topbar() {
       data-scrolled={scrolled || undefined}
       // During a study attempt the phone shows the attempt bar alone; the notch gap stays so nothing sits under it.
       className={cn(
-        attemptActive && 'max-lg:h-[env(safe-area-inset-top,0px)] max-lg:overflow-hidden max-lg:border-0 max-lg:p-0 max-lg:[&>*]:hidden',
-        'sticky top-0 z-topbar flex min-h-(--topbar-height) shrink-0 items-center py-1.5 gap-2 border-b border-transparent pt-[env(safe-area-inset-top)] px-4 md:px-6 lg:px-8',
+        attemptActive && 'max-sm:h-[env(safe-area-inset-top,0px)] max-sm:overflow-hidden max-sm:border-0 max-sm:p-0 max-sm:[&>*]:hidden',
+        'sticky top-0 z-topbar shrink-0 border-b border-transparent pt-[env(safe-area-inset-top)]',
         'transition-[background-color,border-color,backdrop-filter] duration-180',
         'data-[scrolled]:border-border data-[scrolled]:bg-canvas data-[scrolled]:backdrop-blur-md'
       )}
     >
+      <div className={cn('mx-auto flex min-h-(--topbar-height) w-full items-center gap-2 px-4 py-1.5 md:px-6 lg:px-8', isStudyPath(pathname) ? 'max-w-[1280px]' : 'max-w-[1204px]')}>
       <IconButton
         label="Open menu"
         icon={<List />}
@@ -95,10 +96,11 @@ export function Topbar() {
         icon={<SidebarSimple />}
         className="-ml-2 hidden lg:inline-flex"
         tooltipSide="bottom"
-        onClick={() => setSidebarCollapsed(!collapsed)}
+        onClick={() => setSidebarCollapsed(!collapsed, pathname)}
       />
-      <Breadcrumbs crumbs={crumbs} mobile={mobileContext(pathname, nav, crumbs)} />
+      <Breadcrumbs crumbs={crumbs} mobile={mobileContext(crumbs)} />
       <SlotTarget name="actions" className="flex shrink-0 items-center gap-2" />
+      </div>
     </header>
   )
 }

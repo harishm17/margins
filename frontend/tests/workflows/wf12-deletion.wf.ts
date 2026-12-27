@@ -49,9 +49,9 @@ test('WF12 deletion: a studied course deleted, then the account while a file is 
     await expect(step.getByRole('log', { name: 'Tutor conversation' }).getByText('Tutor', { exact: true }).first()).toBeVisible({ timeout: 2 * 60_000 })
 
     await page.goto(`${topicUrl}?view=recall`)
-    const prompt = page.getByRole('region', { name: 'Close the book and say what you remember' }).getByRole('list').first().locator(':scope > li').first()
+    const prompt = page.locator('main [data-sheet] > section')
     await prompt.getByRole('textbox').fill(TYPED.recall)
-    await prompt.getByRole('button', { name: 'Check my answer' }).click()
+    await prompt.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(prompt.getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 2 * 60_000 })
   })
 

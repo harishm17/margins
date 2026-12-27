@@ -7,7 +7,7 @@ import { AttemptBar } from '@/features/topic/attempt-bar'
 import { OnboardingCard } from '@/features/topic/onboarding-card'
 import { PracticeProgressSync } from '@/features/topic/practice-progress'
 import { StudyTabs } from '@/features/topic/study-tabs'
-import { TopicActions, TopicHeader } from '@/features/topic/topic-header'
+import { TopicActions, TopicHeading } from '@/features/topic/topic-header'
 import { noticeForCode, type GenerationNotice } from '@/features/topic/notice'
 import { TopicProvider } from '@/features/topic/topic-provider'
 import { CONTENT_KINDS, type ContentKind } from '@/features/topic/types'
@@ -62,27 +62,31 @@ export default async function TopicLayout({
       notesPresent={data.present.notes}
       next={data.next}
     >
-      <TopicActions courseId={courseId} topicId={topicId} name={topic.name} />
+      <TopicActions
+        courseId={courseId}
+        topicId={topicId}
+        name={topic.name}
+        previous={data.previous}
+        next={data.next}
+        about={{
+          courseId,
+          topicId,
+          description: topic.description,
+          mastery: topic.mastery,
+          started: data.begun || topic.progress.notes || topic.progress.examples || topic.progress.quizScore !== null,
+          earnedMastery: topic.earnedMastery,
+          dueAt: topic.dueAt,
+          daysUntilDue: topic.daysUntilDue,
+          nextReviewText: topic.dueAt && topic.daysUntilDue !== null && topic.daysUntilDue > 0 ? nextReviewLabel(topic.dueAt, new Date(), await getTimeZone()) : null,
+          bestQuiz: topic.progress.quizScore,
+          structure: topic.structure,
+          concepts: data.concepts,
+        }}
+      />
       <PracticeProgressSync topicId={topicId} server={data.practiceProgress} />
-      <Page width="wide" className="pt-3 sm:pt-6">
+      <Page width="step">
         <AttemptBar courseId={courseId} name={topic.name} />
-        <TopicHeader
-          courseId={courseId}
-          topicId={topicId}
-          name={topic.name}
-          description={topic.description}
-          mastery={topic.mastery}
-          started={data.begun || topic.progress.notes || topic.progress.examples || topic.progress.quizScore !== null}
-          earnedMastery={topic.earnedMastery}
-          dueAt={topic.dueAt}
-          daysUntilDue={topic.daysUntilDue}
-          nextReviewText={topic.dueAt && topic.daysUntilDue !== null && topic.daysUntilDue > 0 ? nextReviewLabel(topic.dueAt, new Date(), await getTimeZone()) : null}
-          bestQuiz={topic.progress.quizScore}
-          previous={data.previous}
-          next={data.next}
-          structure={topic.structure}
-          concepts={data.concepts}
-        />
+        <TopicHeading name={topic.name} />
         {data.showEffortIntro ? <OnboardingCard userId={user.id} /> : null}
         <StudyTabs
           courseId={courseId}
@@ -98,7 +102,8 @@ export default async function TopicLayout({
           nextActivity={data.nextActivity}
           preparingEntry={data.preparingEntry}
         />
-        <div data-tab-panel="" className="pt-5 group-data-[attempt]/topic:max-sm:pt-3 sm:pt-8">
+        {/* A step that draws its own two columns (`data-sheet`) starts right under the path, so its rule touches it; it brings its own padding. */}
+        <div data-tab-panel="" className="pb-16 pt-5 group-data-[attempt]/topic:max-sm:pb-24 group-data-[attempt]/topic:max-sm:pt-3 has-[>[data-sheet]]:py-0 sm:pt-9">
           {children}
         </div>
       </Page>
