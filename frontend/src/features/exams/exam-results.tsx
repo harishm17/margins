@@ -169,11 +169,11 @@ function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId:
 
 type RowStatus = ReturnType<typeof reviewStatus> | 'blank'
 
-const STATUS_WORD: Record<RowStatus, { label: string; tone: 'accent' | 'warning' | 'danger' | 'neutral' }> = {
+const STATUS_WORD: Record<RowStatus, { label: string; tone: 'accent' | 'warning' | 'neutral' }> = {
   blank: { label: 'Not answered', tone: 'neutral' },
   correct: { label: 'Correct', tone: 'accent' },
   partial: { label: 'Partly correct', tone: 'warning' },
-  incorrect: { label: 'Missed', tone: 'danger' },
+  incorrect: { label: 'Missed', tone: 'warning' },
   review: { label: 'Needs review', tone: 'neutral' },
 }
 

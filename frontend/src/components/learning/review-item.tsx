@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { ChatCircleText, CheckCircle, CircleHalf, Question, XCircle } from '@phosphor-icons/react/dist/ssr'
+import { ChatCircleText, CheckCircle, CircleHalf, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
@@ -36,13 +36,13 @@ const STATUS_LABEL: Record<ReviewStatus, string> = {
   review: 'Needs review',
 }
 
-/** "I don't know" is not a miss: nothing was attempted, so it gets a neutral mark and its own words (no red "Not quite"). */
+/** "I don't know" is not a miss: nothing was attempted, so it gets a neutral mark and its own words (no amber "Not quite"). */
 const statusLabel = (status: ReviewStatus, unknown: boolean, blank = false) =>
   blank ? 'Not answered' : unknown ? outcomeLabel({ idk: true }) : STATUS_LABEL[status]
 
 function StatusIcon({ status, unknown }: { status: ReviewStatus; unknown: boolean }) {
   const common = 'size-5 shrink-0'
-  // `unknown` also covers a blank: neither is a mistake, so neither gets the red cross.
+  // `unknown` also covers a blank: neither is a mistake, so neither gets the amber mark.
   if (unknown) return <Question aria-hidden="true" weight="fill" className={cn(common, 'text-fg-3')} />
   switch (status) {
     case 'correct':
@@ -52,7 +52,7 @@ function StatusIcon({ status, unknown }: { status: ReviewStatus; unknown: boolea
     case 'review':
       return <Question aria-hidden="true" weight="fill" className={cn(common, 'text-fg-3')} />
     default:
-      return <XCircle aria-hidden="true" weight="fill" className={cn(common, 'text-danger')} />
+      return <MinusCircle aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
   }
 }
 
@@ -112,7 +112,7 @@ function RubricMark({ result }: { result: RubricResult | null }) {
   const common = 'mt-0.5 size-4 shrink-0'
   if (result === 'met') return <CheckCircle aria-hidden="true" weight="fill" className={cn(common, 'text-accent')} />
   if (result === 'partly') return <CircleHalf aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
-  if (result === 'not_met') return <XCircle aria-hidden="true" weight="fill" className={cn(common, 'text-danger')} />
+  if (result === 'not_met') return <MinusCircle aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
   // No verdict recorded: a plain bullet, the line is still what the grader looked for.
   return <span aria-hidden="true" className="mt-2 ml-1.5 mr-1 size-1 shrink-0 rounded-full bg-fg-3" />
 }

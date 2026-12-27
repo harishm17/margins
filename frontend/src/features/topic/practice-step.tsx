@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import { canOpenHint } from '@/lib/learning/help-policy'
-import { outcomeLabel } from '@/lib/learning/outcome-words'
+import { outcomeLabel, withoutVerdict } from '@/lib/learning/outcome-words'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, availableHints } from '@/lib/learning/practice-evidence'
 import { cn } from '@/lib/utils'
@@ -234,6 +234,9 @@ export function ActiveStep({
         ? { stem: step.question, options: step.options }
         : splitChoices(step.question)
   const locked = feedback === 'correct' || feedback === 'revealed'
+  // The alert's title is the verdict, so a sentence that opens with it again is shown from its second word on.
+  const feedbackRight = withoutVerdict(step.feedbackCorrect)
+  const feedbackWrong = withoutVerdict(step.feedbackIncorrect)
   const missFeedback = feedback === 'incorrect' || feedback === 'idk'
   // Content from before hint rungs has the connect hint only. A hint is open once the step's stored
   // rung has reached it, so the hints stay open after a reload and the answer gate reads the same rung.
@@ -331,6 +334,7 @@ export function ActiveStep({
           value={answer}
           onChange={changeAnswer}
           disabled={!!feedback}
+          verdict={feedback === 'correct' ? 'right' : feedback === 'incorrect' ? 'wrong' : null}
           showPoints={false}
         />
       ) : (
@@ -398,9 +402,9 @@ export function ActiveStep({
       {feedback === 'correct' ? (
         <InlineAlert tone="accent" title="Correct" className="items-start">
           <div className="flex flex-col gap-2 text-current">
-            {step.feedbackCorrect ? (
+            {feedbackRight ? (
               <LazyMarkdown variant="compact" className="text-current!">
-                {step.feedbackCorrect}
+                {feedbackRight}
               </LazyMarkdown>
             ) : null}
             {step.explanation ? (
@@ -425,9 +429,9 @@ export function ActiveStep({
       {feedback === 'incorrect' ? (
         // A wrong answer is part of practice, not an error: the amber of Recall's gaps and the quiet mark of the warm-up, not the red of a failure.
         <InlineAlert tone="warning" title={outcomeLabel({})} icon={<MinusCircle weight="fill" />}>
-          {step.feedbackIncorrect ? (
+          {feedbackWrong ? (
             <LazyMarkdown variant="compact" className="text-current!">
-              {step.feedbackIncorrect}
+              {feedbackWrong}
             </LazyMarkdown>
           ) : (
             'That is not the answer. Try again, or look at the hint.'

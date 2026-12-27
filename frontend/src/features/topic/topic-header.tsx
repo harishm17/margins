@@ -194,7 +194,7 @@ export function TopicHeader({
     // While an attempt is open on a phone the small attempt bar stands in for this header (see AttemptBar).
     <header className="pb-4 group-data-[attempt]/topic:max-sm:hidden sm:pb-6">
       {structure.unit ? (
-        <p className="mb-1 text-small text-fg-3 max-sm:-my-3">
+        <p className="mb-1 text-small text-fg-3 max-sm:pointer-coarse:-my-3">
           {/* A standalone link: 44px high on a phone, pulled back by the margin so the header does not grow by that much. */}
           <Link
             href={`/courses/${courseId}/topics`}
