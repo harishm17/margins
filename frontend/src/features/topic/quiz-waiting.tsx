@@ -206,16 +206,21 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
     )
   }
 
+  // On the quiz's own page the graded part is listed under the wait; the card says it in a line.
+  const partialText =
+    item.partial && variant === 'card' ? <p className="mt-1.5 text-small text-fg-2">{partialLine(item.partial.summary)}</p> : null
   const waitingPanel = (
     <div role="status" aria-live="polite" className={frame}>
       {waiting ? (
         <>
           <h2 className="text-heading text-fg">{GRADING_WAITING_TITLE}</h2>
+          {partialText}
           <p className="mt-1.5 text-small text-fg-2">{gradingWaitingText(until)}</p>
         </>
       ) : (
         <>
           <h2 className="text-heading text-fg">Grading your quiz</h2>
+          {partialText}
           <p className="mt-1.5 text-small text-fg-2">
             {timedOut
               ? 'Still working in the background. You can leave this page and come back.'
@@ -236,14 +241,6 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
   if (item.partial && questions && courseId && variant === 'page') {
     return (
       <PartialResults courseId={courseId} topicId={topicId} questions={questions} partial={item.partial} waiting={waitingPanel} />
-    )
-  }
-  if (item.partial && variant === 'card') {
-    return (
-      <div className="flex flex-col gap-1">
-        <p className="max-w-[720px] text-small text-fg-2">{partialLine(item.partial.summary)}</p>
-        {waitingPanel}
-      </div>
     )
   }
   return waitingPanel

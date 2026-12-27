@@ -379,7 +379,13 @@ export function createDraftEngine(options: EngineOptions) {
      * agrees, or when it cannot be reached (the delete is then retried and the cache remembers it).
      */
     async clear() {
-      if (disposed) return
+      if (disposed) {
+        // The answer was saved after the student had left the page: its draft must not come back as unsent text.
+        if (inflight) await inflight.catch(() => undefined)
+        cache.write({ value: null, version, editedAt: timers.now(), dirty: false, tombstone: true })
+        if ((await transport.delete()).kind === 'ok' && cache.read()?.tombstone) cache.write(null)
+        return
+      }
       debouncer.cancel()
       cancelRetry()
       if (inflight) await inflight.catch(() => undefined)

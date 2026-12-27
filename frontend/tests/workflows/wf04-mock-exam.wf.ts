@@ -280,11 +280,11 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
         'never-opened topics due'
       )
     )
-    const fix = main.getByRole('button', { name: new RegExp(`^Fix it now for (${chosen.map(escape).join('|')})$`) })
+    const fix = main.getByRole('button', { name: new RegExp(`^(?:New questions on what you missed|Review with new questions) for (${chosen.map(escape).join('|')})$`) })
     const offered = (await fix.count()) > 0
-    // Since #78 a blank answer gives no evidence, so no never-opened topic is due and none offers "Fix it now": the check
+    // Since #78 a blank answer gives no evidence, so no never-opened topic is due and none offers new questions: the check
     // has nothing to click. It runs (and G6 is checked) when a change makes one due again.
-    if (!offered) console.log('note: Review offers "Fix it now" on no never-opened topic, so there is nothing to start')
+    if (!offered) console.log('note: Review offers new questions on no never-opened topic, so there is nothing to start')
 
     await page.goto(`${courseUrl}/exams/new`)
     const tiles: string[] = []
@@ -299,7 +299,7 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
     // Last, as opening a topic changes it. Its jobs are held and never let go: the run ends before they would be written.
     await page.goto(`${courseUrl}/review`)
     if (offered) await holdJobs('generate_content')
-    await checks.check('WF4.fix-it-now-warm-up', '"Fix it now" on a topic the student never opened starts it at its warm-up (G6)', async () => {
+    await checks.check('WF4.fix-it-now-warm-up', 'new questions on a topic the student never opened starts it at its warm-up (G6)', async () => {
       if (!offered) return
       await fix.first().click()
       await expect(page).toHaveURL(/\/topics\/[0-9a-f-]{36}/, { timeout: 30_000 })

@@ -138,8 +138,6 @@ export function ActiveStep({
     else draft.set({ answer: nextAnswer, working: nextWorking })
   }
   const changeAnswer = (value: string) => {
-    // After a miss the answer stays open: changing it is the next try.
-    if (missFeedback) onTryAgain()
     setAnswer(value)
     keep(value, working)
   }
@@ -234,7 +232,7 @@ export function ActiveStep({
             }}
             value={answer}
             onChange={changeAnswer}
-            disabled={locked}
+            disabled={!!feedback}
             verdict={feedback === 'correct' ? 'right' : feedback === 'incorrect' ? 'wrong' : null}
             showPoints={false}
             size="step"
@@ -252,6 +250,8 @@ export function ActiveStep({
               placeholder={step.answerType === 'multiple_choice' ? 'Type the letter or the answer' : 'Your answer'}
               value={answer}
               disabled={locked}
+              // After a miss the answer stands as it was given until "Try again", which starts the next try.
+              readOnly={missFeedback}
               onChange={(event) => changeAnswer(event.target.value)}
               className="text-ink"
               containerClassName="max-w-sm"

@@ -150,7 +150,7 @@ test('WF2 first topic: warm-up, reading, recall, practice, quiz', async ({ page,
       if (!step) {
         checks.skipped('WF2.practice-help-flow', 'help, a wrong try, then a worked example on a step with answer options', 'every pick was right, or no step with answer options was left: no wrong try to get help after')
       } else {
-        await expect(step.getByRole('alert')).toContainText('Not quite')
+        await expect(step.getByText('Not quite').first()).toBeVisible()
         await step.getByRole('button', { name: /^Show me a worked example/ }).click()
         await expect(step.getByText('Worked example', { exact: true })).toBeVisible({ timeout: 2 * 60_000 })
         await look('practice worked example')

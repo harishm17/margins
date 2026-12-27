@@ -72,6 +72,8 @@ function Rooms({ found }: { found: boolean }) {
   )
 }
 
+const EXPLANATION = "First you can reach 2 and 4. From there, the next new rooms are 3 and 7. That's how breadth-first search works."
+
 /** What the visitor said, then the way to the answer. The explanation is the same after any try, so no try is a dead end. */
 function Verdict({ attempt }: { attempt: Try }) {
   return (
@@ -86,7 +88,7 @@ function Verdict({ attempt }: { attempt: Try }) {
         ) : (
           <strong className="font-semibold">{attempt.result === 'wrong' ? 'Not quite, there are 2.' : 'There are 2.'}</strong>
         )}{' '}
-        First you can reach 2 and 4. From there, the next new rooms are 3 and 7. That&apos;s how breadth-first search works.
+        {EXPLANATION}
       </p>
       <p className="mt-2 text-[15px] leading-6 text-fg-2 max-lg:hidden">Page 4 is open, with the line you need marked.</p>
       <Button asChild variant="link" className="mt-2 px-0 text-[15px] lg:hidden">
@@ -183,6 +185,11 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
             <Rooms found={attempt !== null} />
           </div>
         </div>
+        <noscript>
+          <p className="mt-4 text-[15px] leading-6 text-fg lg:mt-0">
+            <strong className="font-semibold">The answer is {ANSWER_ROOMS.length}.</strong> {EXPLANATION}
+          </p>
+        </noscript>
         {attempt ? (
           <div ref={result} tabIndex={-1} className="mt-4 outline-none lg:mt-0">
             <Verdict attempt={attempt} />

@@ -138,7 +138,7 @@ test('mock exam: create, take, submit and read the results', async ({ page }) =>
 
   // Grading, then the score and the review.
   await expect(page.getByText('of ').first()).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByRole('heading', { name: 'Where to focus' })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByRole('region', { name: 'Your score' })).toBeVisible({ timeout: 120_000 })
   await expect(page.getByText(/You were sure about 1 answer and got [01] of them right\./)).toBeVisible()
   await page.getByRole('radio', { name: /^Lost points/ }).click()
   await expect(page.getByRole('heading', { name: 'Questions' })).toBeVisible()

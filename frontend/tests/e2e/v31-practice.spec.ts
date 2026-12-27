@@ -64,7 +64,7 @@ test.describe('practice: help after an attempt', () => {
     const { email, topicId } = await open(page, 'q-idk', [problem('Squares', 'medium')], true)
     await page.setViewportSize(DESKTOP)
     await button(page, "I don't know").click()
-    await expect(visible(page, "Here's what to learn")).toBeVisible()
+    await expect(visible(page, "You don't know this one yet")).toBeVisible()
     await expect(visible(page, 'Missing a step is part of practice. The next try, or a hint, is where it sticks.')).toBeVisible()
     await expect(button(page, /Show where to look/)).toBeEnabled()
     await openMoreHelp(page)
@@ -99,6 +99,65 @@ test.describe('practice: help after an attempt', () => {
     await check(page, '5')
     await expect(visible(page, 'Not quite')).toBeVisible()
     await expect(page.getByText('Missing a step is part of practice.')).toHaveCount(0)
+  })
+
+  test('a try is a check: after a miss the answer stands until Try again, and only checks are recorded', async ({ page }) => {
+    test.setTimeout(180_000)
+    // One problem per sequence, so each step's record stands alone.
+    const { email, topicId, url } = await open(page, 'q-retry', [problem('Change', 'medium'), problem('Reload', 'medium'), problem('Leave', 'medium')], true)
+    const contentId = await contentIdOf(topicId)
+    /** What the server holds on a problem's first step: checks, wrong checks, and [help level, score] per evidence row. */
+    const record = (index: number) =>
+      withPrisma(async (prisma) => {
+        const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
+        const state = await prisma.tutorState.findFirst({ where: { userId: user.id, scopeKey: `${contentId}:${index}:0` } })
+        const events = await prisma.evidenceEvent.findMany({ where: { userId: user.id, itemKey: `practice:${contentId}:${index}:0` }, orderBy: { createdAt: 'asc' } })
+        return { checks: state?.checks ?? 0, wrong: state?.wrongChecks ?? 0, evidence: events.map((row) => [row.assistance, row.score]) }
+      })
+    const openProblem = async (title: string) => {
+      await page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: new RegExp(title) }).click()
+      await expect(button(page, 'Check')).toBeVisible()
+    }
+    const oneMiss = { checks: 1, wrong: 1, evidence: [] }
+
+    // Miss, change, check: the missed answer cannot be changed in place; Try again empties the box, and the next check is the second try.
+    await check(page, '5')
+    await expect(visible(page, 'Not quite')).toBeVisible()
+    await expect(answerBox(page)).toHaveValue('5')
+    await expect(answerBox(page)).not.toBeEditable()
+    await expect(button(page, 'Check')).toHaveCount(0)
+    await expect.poll(() => record(0)).toEqual(oneMiss)
+    await button(page, 'Try again').click()
+    await expect(answerBox(page)).toHaveValue('')
+    await answerBox(page).fill('4')
+    expect(await record(0)).toEqual(oneMiss)
+    await page.getByRole('button', { name: 'Check', exact: true }).click()
+    await expect(page.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
+    await expect.poll(() => record(0)).toEqual({ checks: 2, wrong: 1, evidence: [[0, 0.6]] })
+
+    // Miss, type something else, put the first answer back, reload: still one check, and the same help is open.
+    await page.goto(url)
+    await openProblem('Reload')
+    await check(page, '5')
+    await expect(visible(page, 'Not quite')).toBeVisible()
+    await button(page, 'Try again').click()
+    await answerBox(page).fill('6')
+    await answerBox(page).fill('5')
+    await expect.poll(() => record(1)).toEqual(oneMiss)
+    await page.reload()
+    await openProblem('Reload')
+    await expect(answerBox(page)).toHaveValue('5')
+    await expect(button(page, "I don't know")).toHaveCount(0)
+    expect(await record(1)).toEqual(oneMiss)
+
+    // Miss, leave: one check.
+    await openProblem('Leave')
+    await check(page, '5')
+    await expect(visible(page, 'Not quite')).toBeVisible()
+    await expect.poll(() => record(2)).toEqual(oneMiss)
+    await page.goto(url)
+    await openProblem('Leave')
+    expect(await record(2)).toEqual(oneMiss)
   })
 
   test('typed working survives a reload in a new context', async ({ page, browser }) => {

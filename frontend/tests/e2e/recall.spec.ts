@@ -214,6 +214,59 @@ test('a recall answer is graded against the claims, with the student quoted firs
   await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Recall/ })).toContainText(/1\/\d+/)
 })
 
+test('an answer being checked survives going to another idea, and is sent once', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  const { email, topicUrl, topicId } = await world(page, 'rc-switch')
+  await seedConcepts(email, topicId('Hash tables'))
+  const PROMPT_1 = 'Explain what the load factor tells you.'
+  let sent = 0
+  let fail = true
+  let letGo = () => {}
+  await page.route(/\/api\/topics\/[0-9a-f-]{36}\/recall$/, async (route) => {
+    sent += 1
+    await new Promise<void>((resolve) => (letGo = resolve))
+    if (fail) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'INTERNAL', message: 'Your answer could not be graded' } }) })
+    return route.continue()
+  })
+  const row = (prompt: string) => page.getByRole('region', { name: 'The other ideas' }).getByRole('button', { name: prompt })
+  await page.goto(`${topicUrl('Hash tables')}?view=recall`)
+
+  // The check fails while another idea is open: the error and the text are there on return.
+  await answer(page)
+  await row(PROMPT_1).click()
+  await expect(row(PROMPT_0)).toContainText('Checking')
+  await row(PROMPT_0).click()
+  await expect(card(page).getByRole('button', { name: "I don't remember" })).toBeDisabled()
+  await row(PROMPT_1).click()
+  letGo()
+  await expect(row(PROMPT_0)).toContainText('Not checked yet')
+  await row(PROMPT_0).click()
+  await expect(card(page).getByText('Your answer is still here.')).toBeVisible()
+  await expect(box(page)).toHaveValue(ANSWER)
+
+  // It is graded while another idea is open: the feedback is there on return, and the text is no longer a draft.
+  fail = false
+  await card(page).getByRole('button', { name: 'Check', exact: true }).click()
+  await row(PROMPT_1).click()
+  letGo()
+  await expect(row(PROMPT_0)).toContainText('Look again', { timeout: 30_000 })
+  await row(PROMPT_0).click()
+  await expect(card(page).getByTestId('recall-submitted')).toContainText('A hash table sends each key')
+  await expect(card(page).getByRole('textbox')).toHaveCount(0)
+  expect(sent).toBe(2)
+  const draft = async () => (await (await page.request.get(`/api/drafts?surface=recall&key=${topicId('Hash tables')}:0`)).json()).draft
+  await expect.poll(draft).toBeNull()
+
+  // The page is left while an answer is being checked: once it is graded, its text does not come back as unsent.
+  await row(PROMPT_1).click()
+  await answer(page, 'Entries divided by buckets.', PROMPT_1)
+  await page.getByRole('link', { name: 'Topics', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible()
+  letGo()
+  await expect.poll(() => withPrisma((prisma) => prisma.recallAttempt.count({ where: { topicId: topicId('Hash tables') } }))).toBe(2)
+  await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables') } }))).toBe(0)
+})
+
 test('recall is shown finished only when every prompt has an answer', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize(DESKTOP)

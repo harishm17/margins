@@ -7,9 +7,9 @@ import { buttonLikeActions, ESTIMATE, expectNone } from './harness/page-checks'
 import { notStartedTopics } from './harness/surfaces'
 
 // WF3: review and drill. A studied topic comes due the next day: today's review with misses, a reload and a second
-// browser mid-session, the wait for fresh questions, the end screen, a drill, and "Fix it now" while the topic is due.
+// browser mid-session, the wait for fresh questions, the end screen, a drill, and new questions while the topic is due.
 
-test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, checks, browser }, testInfo) => {
+test('WF3 review and drill: new questions, a due review, a drill', async ({ page, checks, browser }, testInfo) => {
   const { courseUrl, email } = await readyCourse(page, 'WF3')
   await startStudying(page, courseUrl)
   const topicUrl = new URL(page.url()).pathname
@@ -52,15 +52,15 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     )
   })
 
-  await test.step('Fix it now on the due topic', async () => {
+  await test.step('New questions on the due topic', async () => {
     // While the topic is due: after today's review nothing is, and the button is gone.
     await page.goto(`${courseUrl}/review`)
     const letGo = await holdJobs('generate_content')
-    await main.getByRole('button', { name: /^Fix it now for / }).first().click()
+    await main.getByRole('button', { name: /^(New questions on what you missed|Review with new questions) for / }).first().click()
     await expect(page).toHaveURL(/view=quiz/)
     await expect(main.getByRole('progressbar', { name: /^(Writing|Preparing)/ }).first()).toBeVisible({ timeout: 60_000 })
     const waitText = await main.innerText()
-    await checks.check('WF3.fix-it-now-wait-estimate', 'the wait for a Fix it now set says about how long it takes (SW7)', () => expect(waitText).toMatch(ESTIMATE))
+    await checks.check('WF3.fix-it-now-wait-estimate', 'the wait for a set of new questions says about how long it takes (SW7)', () => expect(waitText).toMatch(ESTIMATE))
     await letGo()
     await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible({ timeout: 4 * 60_000 })
   })

@@ -21,11 +21,12 @@ export function outcomeLabel(outcome: Outcome, form: 'full' | 'short' = 'full'):
   return 'Not quite'
 }
 
-const LEADING_VERDICT = /^\s*(?:correct|right|that(?:'|\u2019)s right|that is right|yes|not quite|not right|incorrect|wrong|no)\s*[.!:]+\s+(?=\S)/i
+const LEADING_VERDICT = /^\s*(?:correct|right|that(?:'|\u2019)s right|that is right|not quite|not right|incorrect|wrong)\s*[.!:]+\s+(?=\S)/i
 
 /**
  * Written feedback without a verdict at its start ("Not quite. Think about..." becomes "Think about..."), for the places that
- * already show the verdict as a title. Only a verdict that is a sentence of its own goes; the rest is never touched.
+ * already show the verdict as a title. Only a verdict that is a sentence of its own goes; the rest is never touched. "Yes" and "No"
+ * stay: they can be the answer itself ("No. It has an odd cycle"), or an abbreviation ("No. of comparisons").
  */
 export function withoutVerdict<T extends string | null | undefined>(text: T): T {
   if (!text) return text

@@ -44,6 +44,9 @@ type Props = {
   voiceHref?: string
 }
 
+/** A check that has been asked for: on its way, or back without a grade (an error, or a question about the answer). */
+type Check = 'checking' | 'open'
+
 type Submitted =
   | { status: 'graded'; feedback: RecallFeedback }
   | { status: 'ungraded'; clarifyingQuestion: string }
@@ -94,6 +97,16 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
   const pathname = usePathname()
   const search = useSearchParams()
   const [feedbacks, setFeedbacks] = React.useState(() => new Map(state.cards.flatMap((card) => (card.latest ? [[card.key, card.latest] as const] : []))))
+  // A card whose answer is being checked, or whose check did not finish, stays mounted behind the one on screen: its result, its
+  // error and its busy button are still there when the student comes back to it.
+  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(() => new Map())
+  const hold = (key: string, check: Check | null) =>
+    setHeld((current) => {
+      const next = new Map(current)
+      if (check) next.set(key, check)
+      else next.delete(key)
+      return next
+    })
   const total = state.cards.length
   // The first graded answer counts as "recalled" for the topic (the learning model needs one), but the step is only
   // finished when every prompt has an answer.
@@ -108,7 +121,8 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
   const at = Math.max(0, state.cards.findIndex((card) => card.key === currentKey))
   const card = state.cards[at]
   const others = state.cards.filter((other) => other.key !== card.key)
-  const following = unanswered.find((other) => state.cards.indexOf(other) > at) ?? unanswered.find((other) => other.key !== card.key) ?? null
+  const waiting = unanswered.filter((other) => other.key !== card.key && held.get(other.key) !== 'checking')
+  const following = waiting.find((other) => state.cards.indexOf(other) > at) ?? waiting[0] ?? unanswered.find((other) => other.key !== card.key) ?? null
   const open = (key: string) => {
     setCurrentKey(key)
     requestAnimationFrame(() => {
@@ -132,54 +146,69 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
       </Link>
     </Button>
   )
+  const after = (
+    <>
+      {others.length > 0 ? (
+        <section aria-label="The other ideas">
+          <ul className="border-t border-border">
+            {others.map((other) => {
+              const feedback = feedbacks.get(other.key)
+              const check = held.get(other.key)
+              const graded = feedback ? (gapsIn(feedback) ? 'Look again' : 'Covered') : 'Not answered yet'
+              const status = check === 'checking' ? 'Checking…' : check === 'open' ? 'Not checked yet' : graded
+              return (
+                <li key={other.key} className="border-b border-border">
+                  <button type="button" onClick={() => open(other.key)} className="group flex min-h-12 w-full items-center justify-between gap-6 rounded-chip py-2.5 text-left text-body text-fg">
+                    <MathText className="min-w-0 decoration-border-strong underline-offset-[3px] group-hover:underline">{other.prompt}</MathText>
+                    <span className="shrink-0 text-small text-fg-3">{status}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1 empty:hidden">
+        {complete ? null : (
+          <Link href={nextHref} scroll={false} className={QUIET_LINK}>
+            {graded || teachBack ? nextLabel : 'Skip recall for now'}
+          </Link>
+        )}
+        {detour ? (
+          <Link href={nextHref} scroll={false} data-testid="recall-skip-explainer" className={QUIET_LINK}>
+            {teachBack ? nextLabel : 'Continue to Practice'}
+          </Link>
+        ) : null}
+        {voiceHref ? (
+          <Link href={voiceHref} data-testid="do-it-out-loud" className={QUIET_LINK}>
+            Do it out loud
+          </Link>
+        ) : null}
+      </div>
+      {complete && courseId ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
+    </>
+  )
   return (
     <div data-sheet="" className={cn(sheet.step.root, 'max-lg:pb-16 lg:min-h-[calc(var(--page-fill)-42px)] group-data-[attempt]/topic:max-sm:pb-24')}>
-      <Card
-        key={card.key}
-        layout="sheet"
-        topicId={topicId}
-        card={{ ...card, latest: feedbacks.get(card.key) ?? card.latest }}
-        label={total > 1 ? `Idea ${at + 1} of ${total}, book closed` : teachBack ? 'In your own words, book closed' : 'Book closed'}
-        attempt={complete ? undefined : { status: total > 1 ? `Recall, ${at + 1} of ${total}` : 'Recall' }}
-        onFeedback={(feedback) => setFeedbacks((current) => new Map(current).set(card.key, feedback))}
-        wayOn={wayOn}
-      >
-        {others.length > 0 ? (
-          <section aria-label="The other ideas">
-            <ul className="border-t border-border">
-              {others.map((other) => {
-                const feedback = feedbacks.get(other.key)
-                return (
-                  <li key={other.key} className="border-b border-border">
-                    <button type="button" onClick={() => open(other.key)} className="group flex min-h-12 w-full items-center justify-between gap-6 rounded-chip py-2.5 text-left text-body text-fg">
-                      <MathText className="min-w-0 decoration-border-strong underline-offset-[3px] group-hover:underline">{other.prompt}</MathText>
-                      <span className="shrink-0 text-small text-fg-3">{feedback ? (gapsIn(feedback) ? 'Look again' : 'Covered') : 'Not answered yet'}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ) : null}
-        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1 empty:hidden">
-          {complete ? null : (
-            <Link href={nextHref} scroll={false} className={QUIET_LINK}>
-              {graded || teachBack ? nextLabel : 'Skip recall for now'}
-            </Link>
-          )}
-          {detour ? (
-            <Link href={nextHref} scroll={false} data-testid="recall-skip-explainer" className={QUIET_LINK}>
-              {teachBack ? nextLabel : 'Continue to Practice'}
-            </Link>
-          ) : null}
-          {voiceHref ? (
-            <Link href={voiceHref} data-testid="do-it-out-loud" className={QUIET_LINK}>
-              Do it out loud
-            </Link>
-          ) : null}
-        </div>
-        {complete && courseId ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
-      </Card>
+      {state.cards.map((shown, index) => {
+        const current = shown.key === card.key
+        return current || held.has(shown.key) ? (
+          <Card
+            key={shown.key}
+            layout="sheet"
+            hidden={!current}
+            topicId={topicId}
+            card={{ ...shown, latest: feedbacks.get(shown.key) ?? shown.latest }}
+            label={total > 1 ? `Idea ${index + 1} of ${total}, book closed` : teachBack ? 'In your own words, book closed' : 'Book closed'}
+            attempt={complete ? undefined : { status: total > 1 ? `Recall, ${index + 1} of ${total}` : 'Recall' }}
+            onFeedback={(feedback) => setFeedbacks((existing) => new Map(existing).set(shown.key, feedback))}
+            onCheck={(check) => hold(shown.key, check)}
+            wayOn={wayOn}
+          >
+            {current ? after : null}
+          </Card>
+        ) : null
+      })}
     </div>
   )
 }
@@ -212,9 +241,11 @@ export function Card({
   projectId: course,
   card,
   layout = 'stack',
+  hidden = false,
   label,
   attempt,
   onFeedback,
+  onCheck,
   wayOn,
   children,
 }: {
@@ -224,12 +255,16 @@ export function Card({
   card: RecallCard
   /** `sheet` is the study step: the question and the answer on the left, what Margins says in the margin. `stack` is one column (the map's panel). */
   layout?: 'sheet' | 'stack'
+  /** Another idea is on screen: this one only waits for its check. */
+  hidden?: boolean
   /** The small line over the question. */
   label?: string
   /** The phone's focus view stays up between this question and the next. Without it, it is only up while the text box is open. */
   attempt?: { status: string }
   /** The feedback on this card, whenever it changes. */
   onFeedback?: (feedback: RecallFeedback) => void
+  /** An answer went to be checked, came back without a grade, or (null) was graded. */
+  onCheck?: (check: Check | null) => void
   /** The main button once the answer is checked. */
   wayOn?: React.ReactNode
   /** What comes after the question: the other questions, and the way past them. */
@@ -252,7 +287,7 @@ export function Card({
   const [answering, setAnswering] = React.useState(card.latest === null)
   // A prompt being answered is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // Exit leaves for the topics list, not the reading (opening the reading while an answer is open would void it); what was typed is a server draft, so it is still there on return.
-  useAttemptFocus(answering || !!attempt, { status: attempt?.status })
+  useAttemptFocus(!hidden && (answering || !!attempt), { status: attempt?.status })
   // What the student has typed since the page showed; until then the text is the stored draft.
   const [typed, setTyped] = React.useState<string | null>(null)
   const [voice, setVoice] = React.useState(false)
@@ -264,6 +299,10 @@ export function Card({
   const [listening, setListening] = React.useState(false)
   const recognizer = React.useRef<RecognitionLike | null>(null)
   const focus = useFocusRequest()
+  const hiddenRef = React.useRef(hidden)
+  React.useEffect(() => {
+    hiddenRef.current = hidden
+  })
   const { blocked, report } = useAiStatus()
 
   // The student's own typing, else the saved draft, else an older draft from this tab.
@@ -287,6 +326,10 @@ export function Card({
     setListening(false)
   }, [])
   React.useEffect(() => stopListening, [stopListening])
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (hidden) stopListening()
+  }, [hidden, stopListening])
 
   function change(value: string, dictated = false) {
     const next = value.slice(0, MAX_RECALL_ANSWER_CHARS)
@@ -326,6 +369,7 @@ export function Card({
     if ((!answer && !idk) || busy) return
     stopListening()
     setPending(idk ? 'idk' : 'check')
+    onCheck?.('checking')
     setError(null)
     setClarify(null)
     try {
@@ -344,6 +388,7 @@ export function Card({
       if (body.status === 'ungraded') {
         // The text stays: the student adds to it.
         setClarify(body.clarifyingQuestion)
+        onCheck?.('open')
         return
       }
       const store = storage()
@@ -354,11 +399,13 @@ export function Card({
       setTyped(null)
       setVoice(false)
       // The text box is gone: the student lands on the feedback.
-      focus.request('feedback')
+      if (!hiddenRef.current) focus.request('feedback')
+      onCheck?.(null)
       // The path ticks Recall and the next card moves on.
       React.startTransition(() => router.refresh())
     } catch (caught) {
       // The draft is saved already: the text is still in the box for another try.
+      onCheck?.('open')
       if (isApiError(caught)) report(caught.code)
       setError(isApiError(caught) ? caught.message : 'Your answer could not be graded. Try again.')
     } finally {
@@ -375,7 +422,7 @@ export function Card({
   const size = inSheet ? 'lg' : 'md'
   return (
     // The margin stands beside every block of the left column; the last row takes the height it needs, so the others keep their own.
-    <section aria-labelledby={headingId} className={cn(inSheet && [sheet.step.row, checked ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]'])}>
+    <section aria-labelledby={headingId} hidden={hidden} className={cn(inSheet && [sheet.step.row, checked ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]'])}>
       <div className={cn(inSheet && [sheet.step.print, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:pt-9'])}>
         {label ? (
           <p className="mb-2 text-small text-fg-3" data-testid="recall-progress">

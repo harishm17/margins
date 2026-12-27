@@ -94,10 +94,13 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
   const slot = projectId && key ? `${surface}|${key}|${projectId}|${topicId ?? ''}` : null
   const [state, setState] = React.useState<{ slot: string | null; snapshot: SyncSnapshot }>({ slot, snapshot: EMPTY })
   const engineRef = React.useRef<DraftEngine | null>(null)
+  // The engine of a surface that has gone: an answer still being checked then ends its draft through this.
+  const goneRef = React.useRef<DraftEngine | null>(null)
   const valueRef = React.useRef<T | null>(null)
 
   React.useEffect(() => {
     engineRef.current = null
+    goneRef.current = null
     if (!slot || !projectId || !key) return
     const engine = createDraftEngine({
       timers: realTimers,
@@ -125,6 +128,7 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
       engine.flushKeepalive()
       engine.dispose()
       if (engineRef.current === engine) engineRef.current = null
+      goneRef.current = engine
     }
   }, [slot, surface, key, projectId, topicId])
 
@@ -134,7 +138,7 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
     engine.set(typeof next === 'function' ? (next as (previous: T | null) => T)(valueRef.current) : next)
   }, [])
   const clear = React.useCallback(async () => {
-    await engineRef.current?.clear()
+    await (engineRef.current ?? goneRef.current)?.clear()
   }, [])
   const flush = React.useCallback(async () => {
     await engineRef.current?.flush()

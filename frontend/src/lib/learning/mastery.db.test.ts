@@ -157,3 +157,26 @@ dbTest('a converted topic is read from its concepts at read time, and a legacy u
   assert.equal(legacy.mastery, 0.6)
   assert.ok(legacy.dueAt)
 })
+
+dbTest("credit passed on from a related idea is not progress of the student's own", async () => {
+  const standing = await import('./topic-standing')
+  const w = await world()
+  await prisma.topic.update({ where: { id: w.withConcepts.id }, data: { evidenceBackfilledAt: new Date() } })
+  const covering = await prisma.concept.create({ data: { projectId: w.project.id, topicId: w.legacy.id, name: 'Covering idea', summary: 'It uses the other one.', kind: 'concept', orderIndex: 0 } })
+  await prisma.conceptEdge.create({
+    data: { projectId: w.project.id, sourceId: covering.id, targetId: w.concept.id, type: 'encompasses', weight: 1, confidence: 1, status: 'confirmed' },
+  })
+  const day = 24 * 60 * 60 * 1000
+  const answered = (n: number) => ({
+    userId: w.user.id, projectId: w.project.id, topicId: w.legacy.id, itemKey: `quiz:c:${n}`, conceptIds: [covering.id], source: 'quiz' as const,
+    score: 1, assistance: 0 as const, gradedBy: 'rule' as const, sessionKey: `quiz:c${n}`, at: new Date(Date.now() - (30 - 10 * n) * day),
+  })
+  for (const n of [0, 1, 2]) await evidence.recordEvidence([answered(n)], { timeZone: 'UTC' })
+  // The credit reached the idea, so it has a memory, but the student has answered nothing on its topic.
+  assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id, conceptId: w.concept.id, source: { not: 'implicit' } } }), 0)
+  assert.equal(await prisma.conceptMemory.count({ where: { userId: w.user.id, conceptId: w.concept.id } }), 1)
+  const got = await standing.topicStanding(w.user.id, w.withConcepts.id)
+  assert.equal(got.mastery, null)
+  // The plan and the reviews go on ranking the topic as they did.
+  assert.equal(typeof got.rankMastery, 'number')
+})
