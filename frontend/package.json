@@ -9,7 +9,7 @@
     "lint": "eslint . --cache --cache-strategy content",
     "test": "tsx --test \"src/**/*.test.ts\" \"tests/workflows/**/*.test.ts\"",
     "test:e2e": "playwright test",
-    "screens": "tsx scripts/capture-screens.ts",
+    "screens": "tsx --conditions=react-server scripts/capture-screens.ts",
     "backfill-evidence": "tsx scripts/backfill-evidence.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",

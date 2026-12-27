@@ -63,7 +63,7 @@ const jsonLd = {
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
       featureList: FEATURES,
-      screenshot: `${SITE_URL}/screens/plan-light.webp`,
+      screenshot: `${SITE_URL}/screens/today-light-1920.webp`,
       author: { '@id': ids.author },
       publisher: { '@id': ids.organization },
     },

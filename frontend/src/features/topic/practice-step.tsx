@@ -20,7 +20,7 @@ import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, availableHints } from '@/lib/learning/practice-evidence'
 import { cn } from '@/lib/utils'
 import { HintLadder } from './hint-ladder'
-import { missNote, splitChoices } from './practice-check'
+import { answerText, choicesOf, missNote } from './practice-check'
 import { type PracticeProgress } from './practice-keys'
 import { ConfirmPanel, TalkOffer, TutorActions, TutorThread, useStepTutor, type StepTutorConfig } from './practice-tutor'
 import { StepActions } from './step-actions'
@@ -169,16 +169,8 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
-  // Options are stored with the step; content written before that has them in the question text.
-  const choices =
-    step.answerType !== 'multiple_choice'
-      ? null
-      : step.options.length >= 2
-        ? { stem: step.question, options: step.options }
-        : splitChoices(step.question)
-  // A letter alone means looking back at the choices to see what it says.
-  const answerOption = choices?.options.find((option) => option.id.toLowerCase() === step.correctAnswer.trim().toLowerCase())
-  const answerWords = answerOption ? `${answerOption.id}. ${answerOption.text}` : step.correctAnswer
+  const choices = choicesOf(step)
+  const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'
   // The alert's title is the verdict, so a sentence that opens with it again is shown from its second word on.
   const feedbackRight = withoutVerdict(step.feedbackCorrect)

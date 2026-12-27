@@ -1,5 +1,5 @@
 /**
- * Refreshes the product screenshots on the landing page, the sign-in page and in the README
+ * Refreshes the product screenshots on the sign-in page, in the README and on the social card
  * from the real app: it seeds a showcase course (scripts/screens/seed-showcase.ts, written by hand, no model
  * output), signs in as that student, and captures each screen in light and dark as WebP.
  *
@@ -10,29 +10,28 @@
  * can run on the mock LLM because nothing is generated. It signs in with the local-only test sign-in
  * (ENABLE_TEST_LOGIN=true, which scripts/e2e-stack.sh sets), so only local stacks are accepted.
  *
- *   npm run screens -- --only plan,ask      capture some screens (names below)
+ *   npm run screens -- --only today,ask     capture some screens (names below)
  *   npm run screens -- --no-seed            reuse the showcase account already in the database
  *   npm run screens -- --out /tmp/screens   write somewhere else (default: public/screens)
  *   npm run screens -- --raw /tmp/raw       also keep each capture as PNG (the reference the WebP files are
  *                                           measured against)
  *
- * Image quality. Every screen is written at the widths its slots need (the 1x width, 2x of the largest desktop
- * slot, 3x of a 390px phone; see WIDTHS). The browser draws the page at each width's own density (1920px of a
+ * Image quality. Every screen is written at the widths its slots need (see WIDTHS). The browser draws the page at each width's own density (1920px of a
  * 928px crop is 2.07 device pixels per CSS pixel), so nothing is resampled, and each file is lossless WebP: text
  * and 1px coloured lines come out exactly as the browser drew them. A resampled screenshot has many more distinct
  * pixel values and comes out three to eight times larger as lossless WebP. The site serves these files as they
  * are (Shot in src/features/marketing/shot.tsx, no image optimizer), so nothing encodes them a second time.
  *
  * Output: public/screens/<name>-<light|dark>-<width>.webp, src/features/marketing/screens.json (the widths and
- * sizes Shot reads) and public/screens/plan-og.png for the social card. Pages are read in the UTC time zone so
- * "Today" in the plan matches the seed, and the run fails if the plan's Today is not the capture date.
+ * sizes Shot reads) and public/screens/today-og.png for the social card. Pages are read in the UTC time zone so
+ * "today" on the page matches the seed.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import sharp from 'sharp'
-import { clearExamAttempt, seedShowcase, startExamAttempt, type ShowcaseIds } from './screens/seed-showcase'
+import { seedShowcase, type ShowcaseIds } from './screens/seed-showcase'
 
 const args = process.argv.slice(2)
 const flag = (name: string) => args.includes(`--${name}`)
@@ -77,17 +76,14 @@ type Shot = {
   url: (ids: ShowcaseIds) => string
   /** Anything to do once the page has loaded: open a card, scroll, click. */
   prepare?: (page: Page, ids: ShowcaseIds) => Promise<void>
-  /**
-   * The part of the viewport to keep, in CSS pixels, or worked out from the page. Default: all of it (a phone
-   * shot: all of it above the tab bar).
-   */
+  /** The part of the viewport to keep, in CSS pixels, or worked out from the page. Default: all of it. */
   crop?: Crop | ((page: Page) => Promise<Crop>)
   /**
    * Make the crop this ratio (width / height) by adding the page's background under it, when the page ends
    * before the frame does.
    */
   padTo?: number
-  /** The widths to write, in pixels. Default: WIDTHS.desktop, or WIDTHS.phone for a `-mobile` shot. */
+  /** The widths to write, in pixels. Default: WIDTHS. */
   widths?: number[]
   /** Default: both. A screen only the README shows needs only the light version. */
   themes?: Theme[]
@@ -95,20 +91,12 @@ type Shot = {
   og?: { file: string; /** Write only the PNG, no WebP files and no manifest entry. */ only?: boolean }
 }
 
-/**
- * The widths written, in pixels; the slots are measured on the landing page (CSS px, light and dark the same):
- * - desktop crops are drawn at most 959px wide (the landing page at 768-1023px, where each step shows its
- *   desktop crop full width), 741px in the hero and 679px in the How it works frame above 1280px. 960 is the
- *   1x file, 1500 is 2x of the hero and the frame, 1920 is 2x of 959;
- * - phone shots are 390px pages drawn 356-418px wide: 1x, 2x and 3x (most phones are 3x screens).
- * Shots with other slots (the sign-in page's panel, the README-only ones) list their own.
- */
-const WIDTHS = { desktop: [960, 1500, 1920], phone: [390, 780, 1170] }
+/** The widths written for a README picture, in pixels: GitHub draws it at most 860px wide. Other slots list their own. */
+const WIDTHS = [960, 1920]
 /**
  * The largest a lossless file may be, in bits per pixel, before it is written near-lossless instead. Drawn at
- * their own density these screenshots come out at 0.1-0.8 bits per pixel (the densest is a 390px phone page at
- * 1x); 1.5 is about twice that, so only a screen that is mostly photo or noise goes over, where near-lossless
- * (lossless coding of a lightly quantised image, still no chroma subsampling) costs nothing visible. Lossy WebP,
+ * their own density these screenshots come out at 0.1-0.8 bits per pixel; 1.5 is about twice
+ * that, so only a screen that is mostly photo or noise goes over, where near-lossless (lossless coding of a lightly quantised image, still no chroma subsampling) costs nothing visible. Lossy WebP,
  * which halves the colour resolution, is never used.
  */
 const BITS_PER_PIXEL_BUDGET = 1.5
@@ -119,17 +107,12 @@ const SIDEBAR = 248
  * would show as a sliver at some densities) to 2px from the right edge. 928 is a multiple of 4, so 4:3 is exact.
  */
 const MAIN = { left: SIDEBAR + 2, width: 928 }
-/** A phone page. The course tab bar under it is cut off: in a picture on the landing page it looks tappable. */
-const PHONE_CONTENT = 700
-/** h-14 and its 1px top border. */
-const TAB_BAR = 57
-const PHONE = { width: 390, height: PHONE_CONTENT + TAB_BAR }
 /**
  * The top bar turns translucent once the page scrolls (bg-canvas/80 with a blur). In a still picture what shows
  * through it reads as a smudge, so the captures draw it opaque, as it looks before the page scrolls.
  */
 const STILL_CSS = 'header[data-scrolled] { background-color: var(--canvas) !important; backdrop-filter: none !important; }'
-/** The landing page's How it works and Sources frames are 4:3: the crops for them are exactly 4:3, so nothing is cut. */
+/** The README's pictures are 4:3. */
 const FRAME = 4 / 3
 const course = (ids: ShowcaseIds) => `/courses/${ids.courseId}`
 const topic = (ids: ShowcaseIds) => `${course(ids)}/topics/${ids.graphTopicId}`
@@ -154,103 +137,6 @@ async function openThread(page: Page) {
   if (!href) throw new Error('the showcase chat thread is missing')
   await page.goto(`${BASE}${href}`)
   await settle(page)
-}
-
-/** Opens the plan's folded days whose line carries one of these labels (the final review and exam day by default). */
-async function openLastDays(page: Page, labels = ['Final review', 'Exam day']) {
-  for (const label of labels) {
-    await page.locator('main details > summary', { hasText: label }).last().click()
-  }
-  // Park the pointer in a corner, so no row is drawn in its hover state.
-  await page.mouse.move(2, 2)
-  await page.waitForTimeout(300)
-}
-
-async function scrollMainTo(page: Page, where: 'bottom' | number) {
-  await page.evaluate((target) => {
-    const scrollers = Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
-      (element) => element.scrollHeight > element.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(element).overflowY)
-    )
-    const main = scrollers.sort((a, b) => b.scrollHeight - a.scrollHeight)[0] ?? document.scrollingElement
-    if (main) main.scrollTop = target === 'bottom' ? main.scrollHeight : target
-    window.scrollTo(0, target === 'bottom' ? document.body.scrollHeight : target)
-  }, where)
-  await page.waitForTimeout(400)
-}
-
-/**
- * The plan's Today must be the capture date (UTC, like the seed), or the hero shows a day that has already gone.
- * Fails the run instead of writing a stale picture.
- */
-async function assertToday(page: Page) {
-  const today = new Date().toISOString().slice(0, 10)
-  const id = await page.locator('li[aria-current="date"] h3').first().getAttribute('id')
-  if (id !== `day-${today}`) throw new Error(`the plan's Today is ${id ?? 'missing'}, not day-${today}: check the seed and the time zone`)
-}
-
-/**
- * Nudges the page's scroller so no line of text is cut by an edge of the picture: by default the top of what
- * scrolls (under the top bar, a sticky tab row, or the top of a scrolling panel), or the line `at` (CSS px from
- * the top of the viewport, the bottom of a crop). The cut line goes past the edge, out of the picture: up under
- * a top edge, down below a bottom one (the other way at the end or the start of the page). Once a direction is
- * taken it is kept, so it cannot swing back and forth.
- */
-async function clearEdge(page: Page, at?: number) {
-  let direction: 'up' | 'down' | null = null
-  let last = ''
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const moved: { way: 'up' | 'down'; text: string } | null = await page.evaluate(
-      ({ way, at }: { way: 'up' | 'down' | null; at: number | null }) => {
-        const scrollers = Array.from(document.querySelectorAll<HTMLElement>('*')).filter(
-          (node) => node.scrollHeight > node.clientHeight + 40 && /(auto|scroll)/.test(getComputedStyle(node).overflowY)
-        )
-        const main = scrollers.sort((a, b) => b.scrollHeight - a.scrollHeight)[0]
-        let edge = at ?? (main ? Math.max(0, main.getBoundingClientRect().top) : 0)
-        if (at === null) {
-          for (const element of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
-            if (!['sticky', 'fixed'].includes(getComputedStyle(element).position)) continue
-            const rect = element.getBoundingClientRect()
-            if (rect.height > 0 && rect.height < 200 && rect.top <= edge + 1 && rect.bottom > edge) edge = rect.bottom
-          }
-        }
-        const walker = document.createTreeWalker(main ?? document.body, NodeFilter.SHOW_TEXT)
-        let cut: { rect: DOMRect; text: string } | null = null
-        while (!cut && walker.nextNode()) {
-          const node = walker.currentNode
-          const parent = node.parentElement
-          // Text that scrolls and can be seen: not hidden (checkVisibility is false inside a closed <details>,
-          // whose text still has boxes), not in a pinned bar, not visually hidden (sr-only is 1px).
-          if (!node.textContent?.trim() || !parent || !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
-          let ancestor: Element | null = parent
-          while (ancestor && ancestor !== main && !['sticky', 'fixed'].includes(getComputedStyle(ancestor).position)) ancestor = ancestor.parentElement
-          if (ancestor && ancestor !== main) continue
-          const range = document.createRange()
-          range.selectNodeContents(node)
-          const rect = Array.from(range.getClientRects()).find((box) => box.height > 4 && box.width > 2 && box.top < edge - 0.5 && box.bottom > edge + 0.5)
-          if (rect) cut = { rect, text: `${node.textContent.trim().slice(0, 40)} (${Math.round(rect.top)}-${Math.round(rect.bottom)} across ${Math.round(edge)})` }
-        }
-        if (!cut) return null
-        const scroller = main ?? document.scrollingElement!
-        // Up moves the content up (scrollTop grows) until the line is above the edge; down, until it is below.
-        const deltas = { up: Math.ceil(cut.rect.bottom - edge) + 1, down: -(Math.ceil(edge - cut.rect.top) + 1) }
-        const order: ('up' | 'down')[] = way ? [way] : at === null ? ['up', 'down'] : ['down', 'up']
-        for (const option of order) {
-          const before = scroller.scrollTop
-          scroller.scrollTop += deltas[option]
-          // At the end (or start) of the page it cannot move, though scrollTop may change by a fraction of a pixel.
-          if (Math.abs(scroller.scrollTop - before) >= 1) return { way: option, text: cut.text }
-          scroller.scrollTop = before
-        }
-        return { way: order[0], text: `${cut.text}, and the page cannot scroll` }
-      },
-      { way: direction, at: at ?? null }
-    )
-    if (!moved) return
-    direction = moved.way
-    last = moved.text
-    await page.waitForTimeout(150)
-  }
-  throw new Error(`"${last}" is still cut at the edge of the picture`)
 }
 
 async function box(page: Page, locator: import('@playwright/test').Locator, what: string) {
@@ -290,15 +176,6 @@ function fitRatio(page: Page, content: Crop, ratio: number, limits: Partial<Boun
   return [x, y, width, height]
 }
 
-/** The bottom of the element just before `locator`'s element, in CSS px: where the space above it starts. */
-async function previousBottom(locator: import('@playwright/test').Locator) {
-  return locator.evaluate((element) => {
-    let node = element.previousElementSibling ?? element.parentElement?.previousElementSibling
-    while (node && node.getBoundingClientRect().height === 0) node = node.previousElementSibling
-    return node ? node.getBoundingClientRect().bottom : 0
-  })
-}
-
 /**
  * The bottom (CSS px) of the last whole list row that ends within `limit`, for a crop that stops on a row
  * boundary instead of cutting a row. Only top-level list items count (not the chips inside a row).
@@ -320,78 +197,34 @@ async function rowsCrop(page: Page, what: string, rows: string): Promise<Crop> {
 }
 
 const SHOTS: Shot[] = [
-  // The hero: the plan to the exam, with Today on top. Desktop keeps the sidebar, mobile keeps the top of the page.
-  // Its largest slot is the sign-in page's panel, drawn at 100vw - 626px above 1280px: 1294px on a 1920px screen,
-  // so 2592 is 2x of it there (and a little under 2x on wider screens).
+  // The sign-in page's panel, and the first picture of the README: the whole window.
+  // The panel is drawn at 100vw - 626px above 1280px: 1294px on a 1920px screen, so 2592 is 2x of it there.
   {
-    name: 'plan',
-    viewport: { width: 1024, height: 800 },
-    url: (ids) => `${course(ids)}/plan`,
-    // The window is made as tall as the second day's card ends (plus 6px, short of the next card), so Today and the day after it are both
-    // whole, and the sidebar's account row, pinned to the window's bottom, is the last thing in the picture.
+    name: 'today',
+    viewport: { width: 1180, height: 800 },
+    url: course,
+    // The window is made as tall as the page's last day needs, so the list up to the exam is whole.
     prepare: async (page) => {
-      await assertToday(page)
-      const next = await box(page, page.locator('li[aria-current="date"] + li').first(), 'the day after Today')
-      await page.setViewportSize({ width: 1024, height: Math.round(next.y + next.height + 6) })
+      const last = await box(page, page.locator('section[aria-labelledby="upcoming-heading"]'), 'the days up to the exam')
+      await page.setViewportSize({ width: 1180, height: Math.round(last.y + last.height + 24) })
       await page.waitForTimeout(300)
     },
-    crop: async (page) => [0, 0, 1024, page.viewportSize()!.height],
+    crop: async (page) => [0, 0, 1180, page.viewportSize()!.height],
     widths: [960, 1500, 1920, 2592],
   },
   {
-    // The social card (app/opengraph-image.tsx) draws this picture whole, 592px wide, beside the headline, at the
-    // height its own proportions give. It is the plan's main column (no sidebar: the card has the brand) from the top
-    // bar down to the bottom of Today's card, so nothing is cut at any edge. 1184px is 2x of what the card draws.
-    name: 'plan-og',
-    viewport: { width: 1024, height: 800 },
-    url: (ids) => `${course(ids)}/plan`,
-    prepare: assertToday,
+    // The social card (app/opengraph-image.tsx) draws this picture whole, 592px wide, beside the headline: today's
+    // tasks from the top bar down to the last of them. No sidebar: the card has the brand. 1184px is 2x of the card's.
+    name: 'today-og',
+    viewport: { width: 1024, height: 900 },
+    url: course,
     crop: async (page) => {
-      const today = await box(page, page.locator('li[aria-current="date"]').first(), 'Today')
-      return [250, 0, 774, Math.round(today.y + today.height + 12)]
+      const tasks = await box(page, page.locator('section[aria-labelledby="today-heading"]'), "today's tasks")
+      return [SIDEBAR + 2, 0, 774, Math.round(tasks.y + tasks.height + 12)]
     },
     widths: [1184],
     themes: ['light'],
-    og: { file: 'plan-og.png', only: true },
-  },
-  {
-    name: 'plan-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/plan`,
-    prepare: assertToday,
-  },
-  {
-    name: 'plan-exam-day',
-    viewport: { width: 1180, height: 1000 },
-    url: (ids) => `${course(ids)}/plan`,
-    // The last week before the exam, with the full mock exam day and exam day opened (the list fills the 4:3 frame). The page ends under exam day, so the crop is
-    // shorter than 4:3 and `padTo` fills the rest with the page's own background.
-    prepare: async (page) => {
-      await openLastDays(page, ['Full mock exam', 'Exam day'])
-      await scrollMainTo(page, 'bottom')
-    },
-    crop: async (page) => {
-      const heading = await box(page, page.getByRole('heading', { name: / to / }).last(), 'the last week of the plan')
-      const exam = await box(page, page.locator('main details', { hasText: 'Exam day' }).last(), 'exam day')
-      const top = Math.round(heading.y - 24)
-      const height = Math.round(exam.y + exam.height + 24) - top
-      if (height > MAIN.width / FRAME) throw new Error('the last week no longer fits in 4:3')
-      return [MAIN.left, top, MAIN.width, height]
-    },
-    padTo: FRAME,
-  },
-  {
-    name: 'materials',
-    viewport: { width: 1180, height: 760 },
-    url: (ids) => `${course(ids)}/materials`,
-    // From the top of the page down to the bottom of the last whole file row.
-    crop: async (page) => {
-      const height = Math.round(MAIN.width / FRAME)
-      const rows = await page.locator('main tbody tr').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().bottom))
-      // A short list (the file roles now come first) still fills the frame from the top of the page.
-      const bottom = Math.max(height, Math.round(Math.max(...rows.filter((value) => value <= height + 24))))
-      return fitRatio(page, [MAIN.left, Math.max(0, bottom - height), MAIN.width, height], FRAME, { bottom })
-    },
+    og: { file: 'today-og.png', only: true },
   },
   {
     name: 'topics-edit',
@@ -400,67 +233,18 @@ const SHOTS: Shot[] = [
     // From the top of the page to the last whole topic row, on the page's background down to 4:3.
     crop: (page) => rowsCrop(page, 'the topic list', 'main li:not(li li)'),
     padTo: FRAME,
+    themes: ['light'],
   },
-  // The Read step of a topic: the try-first note, the study path, and the student's own pages with their links to
-  // the original. (The generated notes this shot used to show became the Explainer, opened after recall.)
+  // The Read step of a topic: the student's own pages with their links to the original.
   {
     name: 'notes-detail',
-    viewport: { width: 1180, height: 1000 },
+    viewport: { width: 1180, height: 790 },
     url: (ids) => `${topic(ids)}?view=read`,
-    prepare: async (page) => {
-      await scrollTo(page.getByText('Margins asks you to try before it helps.').first(), 72)
-    },
-    crop: async (page) => {
-      const note = await box(page, page.getByText('Margins asks you to try before it helps.').first(), 'the try-first note')
-      const top = Math.round(note.y - 20)
-      return fitRatio(page, [MAIN.left, top, MAIN.width, Math.round((MAIN.width * 3) / 4)], FRAME, { left: MAIN.left, top })
-    },
+    themes: ['light'],
   },
-  {
-    name: 'exam-new',
-    viewport: { width: 1180, height: 860 },
-    url: (ids) => `${course(ids)}/exams/new`,
-    // From "Questions" down to the Match my past exams choice (and the Create exam button when it fits). The form is
-    // centred in the crop (a crop from the sidebar edge left an empty gutter on the left).
-    prepare: async (page) => {
-      // The form opens on its preset; the shot shows the settings under it, with Match my past exams.
-      await page.getByRole('button', { name: /Change settings/ }).click()
-      await scrollTo(page.getByRole('heading', { name: 'Questions', exact: true }), 120)
-    },
-    crop: async (page) => {
-      const label = page.getByRole('heading', { name: 'Questions', exact: true })
-      const heading = await box(page, label, 'the new exam form')
-      const create = await box(page, page.getByRole('button', { name: 'Create exam' }), 'the Create exam button')
-      const style = await box(page, page.getByText('Match my past exams').locator('xpath=ancestor::label[1]'), 'the Match my past exams option')
-      // Below the topic list above "Questions", so no sliver of it shows.
-      const above = (await previousBottom(label.locator('xpath=ancestor::section[1]'))) + 4
-      const left = Math.max(heading.x - 32, MAIN.left)
-      const top = Math.max(heading.y - 32, above)
-      // The settings grew (a name, the preset line), so the crop ends under Match my past exams, the option this shot is about;
-      // the Create exam button is used only when it still fits in 4:3.
-      const bottom = create.y + create.height + 32 - top <= ((style.x + style.width + 32 - left) * 3) / 4 + 40 ? create.y + create.height + 32 : style.y + style.height + 32
-      return fitRatio(page, [left, top, style.x + style.width + 32 - left, bottom - top], FRAME, { left: MAIN.left, top: above })
-    },
-  },
-  {
-    name: 'quiz-results',
-    viewport: { width: 1180, height: 860 },
-    url: (ids) => `${topic(ids)}?view=quiz`,
-    prepare: async (page) => {
-      await page.locator('main').getByRole('button', { name: 'Review' }).first().click()
-      const missed = page.getByText('During a depth-first search')
-      await missed.waitFor()
-      await scrollTo(missed, 124)
-      await clearEdge(page)
-    },
-    // From the top of the page, with the top bar and the topic tabs, to the last whole question that fits in 4:3.
-    crop: (page) => rowsCrop(page, 'the quiz review', 'main ol.divide-y > li'),
-    padTo: FRAME,
-  },
-  // Only in the README.
   {
     name: 'practice',
-    viewport: { width: 1180, height: 760 },
+    viewport: { width: 1180, height: 960 },
     url: (ids) => `${topic(ids)}?view=practice`,
     prepare: async (page) => {
       await page.getByRole('radio', { name: /Breadth-first search/ }).click()
@@ -472,8 +256,6 @@ const SHOTS: Shot[] = [
       // The hint stays locked until the step has a first try (attempt first), which is what the shot shows.
       await page.getByLabel('Your answer').fill('2')
     },
-    crop: [MAIN.left, 0, MAIN.width, 760],
-    widths: [960, 1920],
     themes: ['light'],
   },
   {
@@ -491,8 +273,7 @@ const SHOTS: Shot[] = [
       await page.getByText('Open page').first().waitFor()
       await page.waitForTimeout(400)
     },
-    // The answer with its citation card open, down to the last source row, at 4:3 for the Sources frame on the
-    // landing page, inside the conversation column (right of the thread list). The question above the answer
+    // The answer with its citation card open, down to the last source row, at 4:3, inside the conversation column (right of the thread list). The question above the answer
     // does not fit in 4:3 with the sources, so it is left out.
     crop: async (page) => {
       const label = await box(page, page.locator('main').getByText('Margins', { exact: true }).last(), 'the answer')
@@ -504,84 +285,6 @@ const SHOTS: Shot[] = [
       const top = Math.round(label.y - 16)
       return fitRatio(page, [left, top, right - left, last.y + last.height + 16 - top], FRAME, { left, right, top: top - 24 })
     },
-  },
-
-  // Phone versions of the same screens: a 390 px page, kept at its real size so the text stays readable.
-  {
-    name: 'materials-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/materials`,
-    prepare: (page) => scrollTo(page.getByText('Drop files here'), 100),
-  },
-  {
-    name: 'topics-edit-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/topics?edit=1`,
-  },
-  {
-    name: 'plan-exam-day-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/plan`,
-    prepare: async (page) => {
-      await openLastDays(page, ['Exam day'])
-      await scrollMainTo(page, 'bottom')
-    },
-  },
-  {
-    name: 'notes-detail-mobile',
-    viewport: PHONE,
-    url: (ids) => `${topic(ids)}?view=read`,
-    prepare: async (page) => {
-      await scrollTo(page.getByRole('link', { name: /Open the original/ }).first(), 100)
-    },
-  },
-  {
-    name: 'exam-new-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/exams/new`,
-    prepare: async (page) => {
-      await page.getByRole('button', { name: /Change settings/ }).click()
-      await scrollTo(page.getByRole('heading', { name: 'Style', exact: true }), 120)
-    },
-  },
-  {
-    name: 'quiz-results-mobile',
-    viewport: PHONE,
-    url: (ids) => `${topic(ids)}?view=quiz`,
-    prepare: async (page) => {
-      await page.locator('main').getByRole('button', { name: 'Review' }).first().click()
-      const missed = page.getByText('During a depth-first search')
-      await missed.waitFor()
-      await scrollTo(missed, 176)
-    },
-  },
-  {
-    name: 'ask-mobile',
-    viewport: PHONE,
-    url: (ids) => `${course(ids)}/ask`,
-    prepare: async (page) => {
-      await openThread(page)
-      await page.getByText('Both take').waitFor()
-      // The source list is folded under "N sources"; the frame shows it open.
-      await page.locator('main').getByRole('button', { name: /^\d+ sources?$/ }).last().click()
-      // Scroll the answer up, so the citation card opens above the tab bar and not over it.
-      await scrollTo(page.getByRole('button', { name: /Source 1/ }).first(), 250)
-      await page.getByRole('button', { name: /Source 1/ }).first().click()
-      await page.getByText('Open page').first().waitFor()
-      await page.waitForTimeout(400)
-    },
-  },
-  // Only in the README. Last: it needs an exam attempt in progress.
-  {
-    name: 'exam',
-    viewport: { width: 1440, height: 900 },
-    url: (ids) => `${course(ids)}/exams/${ids.examId}/take`,
-    prepare: async (page) => {
-      await page.getByRole('button', { name: /^Question 7/ }).first().click()
-      await page.waitForTimeout(300)
-    },
-    crop: [0, 0, 1440, 740],
-    widths: [960, 1920],
     themes: ['light'],
   },
 ]
@@ -645,21 +348,19 @@ type Session = { browser: Browser; state: Awaited<ReturnType<typeof signIn>>; pr
 
 /** Puts the database back the way a capture of `shot` expects it, before every page load. */
 async function resetFor(shot: Shot, { prisma, ids }: Session) {
-  if (shot.name === 'exam') await startExamAttempt(prisma, ids)
-  // Practice answers are saved as the student goes, so each load starts from a clean slate.
-  if (shot.name === 'practice') await prisma.practiceProgress.deleteMany({ where: { userId: ids.userId } })
+  // Practice answers, and what is being typed, are saved as the student goes, so each load starts from a clean slate.
+  if (shot.name === 'practice') {
+    await prisma.practiceProgress.deleteMany({ where: { userId: ids.userId } })
+    await prisma.studyDraft.deleteMany({ where: { userId: ids.userId } })
+  }
 }
 
 /** Loads `shot` in `theme` at `scale` device pixels per CSS pixel, ready to capture, and works out its crop. */
 async function load(session: Session, shot: Shot, theme: Theme, scale: number) {
-  const phone = shot.name.endsWith('-mobile')
   await resetFor(shot, session)
   const context = await session.browser.newContext({
     viewport: shot.viewport,
     deviceScaleFactor: scale,
-    // A phone page needs touch and the mobile viewport.
-    isMobile: phone,
-    hasTouch: phone,
     colorScheme: theme,
     reducedMotion: 'reduce',
     timezoneId: 'UTC',
@@ -675,15 +376,8 @@ async function load(session: Session, shot: Shot, theme: Theme, scale: number) {
   await settle(page)
   await page.addStyleTag({ content: STILL_CSS })
   if (shot.prepare) await shot.prepare(page, session.ids)
-  if (phone) await clearEdge(page)
   await page.waitForTimeout(300)
-  let crop: Crop | undefined = typeof shot.crop === 'function' ? await shot.crop(page) : shot.crop
-  if (!crop && phone) {
-    // Everything above the course tab bar, which has to be where PHONE puts it.
-    const bar = await box(page, page.getByRole('navigation', { name: 'Course tabs' }), 'the course tab bar')
-    if (Math.round(bar.y) !== PHONE_CONTENT) throw new Error(`${shot.name}: the tab bar starts at ${bar.y}px, not ${PHONE_CONTENT}px`)
-    crop = [0, 0, PHONE.width, PHONE_CONTENT]
-  }
+  const crop: Crop | undefined = typeof shot.crop === 'function' ? await shot.crop(page) : shot.crop
   return { context, page, crop: (crop ?? [0, 0, shot.viewport.width, shot.viewport.height]).map(Math.round) as Crop }
 }
 
@@ -694,8 +388,7 @@ async function load(session: Session, shot: Shot, theme: Theme, scale: number) {
  * than 1x, is scaled down (Lanczos) from the largest capture.
  */
 async function capture(session: Session, shot: Shot, theme: Theme): Promise<Written> {
-  const phone = shot.name.endsWith('-mobile')
-  const widths = [...(shot.widths ?? (phone ? WIDTHS.phone : WIDTHS.desktop))].sort((a, b) => a - b)
+  const widths = [...(shot.widths ?? WIDTHS)].sort((a, b) => a - b)
   // The crop is worked out from the layout, which is the same at every density; a first load at 1x finds it.
   const probe = await load(session, shot, theme, 1)
   const crop = probe.crop
@@ -767,8 +460,8 @@ async function main() {
   assertLocal()
   const prisma = new PrismaClient()
   const browser = await chromium.launch()
-  let ids: ShowcaseIds | null = null
   try {
+    let ids: ShowcaseIds
     if (flag('no-seed')) {
       const user = await prisma.user.findUniqueOrThrow({ where: { email: 'showcase@example.com' } })
       const found = await prisma.project.findFirstOrThrow({
@@ -793,9 +486,8 @@ async function main() {
     const shots = SHOTS.filter((shot) => !ONLY || ONLY.includes(shot.name))
     const written: Record<string, Written> = {}
     for (const shot of shots) {
-      const phone = shot.name.endsWith('-mobile')
       const themes = shot.themes ?? ['light', 'dark']
-      removeStale(shot.name, themes, shot.widths ?? (phone ? WIDTHS.phone : WIDTHS.desktop))
+      removeStale(shot.name, themes, shot.widths ?? WIDTHS)
       for (const theme of themes) {
         const result = await capture(session, shot, theme)
         const other = written[shot.name]
@@ -805,12 +497,10 @@ async function main() {
         }
         if (!shot.og?.only) written[shot.name] = result
       }
-      if (shot.name === 'exam') await clearExamAttempt(prisma, ids)
       if (shot.name === 'practice') await prisma.practiceProgress.deleteMany({ where: { userId: ids.userId } })
     }
     writeManifest(written)
   } finally {
-    if (ids) await clearExamAttempt(prisma, ids).catch(() => {})
     await browser.close()
     await prisma.$disconnect()
   }

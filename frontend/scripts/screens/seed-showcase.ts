@@ -24,12 +24,6 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const ago = (ms: number) => new Date(Date.now() - ms)
 const later = (ms: number) => new Date(Date.now() + ms)
-/** Midnight UTC today plus `offsetMs`, but never in the future. */
-const startOfUtcDay = (offsetMs: number) => {
-  const now = new Date()
-  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  return new Date(Math.min(midnight + offsetMs, now.getTime()))
-}
 
 /** Files: name, category (what the student chose), role, size, and the text of its chunks (heading, first page, last page, text). */
 type FileSpec = {
@@ -127,8 +121,6 @@ type TopicSpec = {
   objectives: string[]
   after?: number
   source: { file: string; pages: [number, number]; chunks: [number, number] }
-  /** Mastery 0..1 and days until its review is due (negative: overdue). Null: no review yet. */
-  review: { mastery: number; dueInDays: number; interval: number } | null
   /** What the student has done: notes and worked examples read, a quiz taken, the best quiz score. */
   progress: { learned: boolean; quizScore: number | null } | null
   examRelevant: boolean
@@ -143,7 +135,6 @@ const TOPICS: TopicSpec[] = [
     minutes: 30,
     objectives: ['compare two functions by their growth rate', 'prove an upper bound with the definition of big-O'],
     source: { file: 'week1-asymptotics.pdf', pages: [2, 7], chunks: [0, 1] },
-    review: { mastery: 0.91, dueInDays: 12, interval: 14 },
     progress: { learned: true, quizScore: 95 },
     examRelevant: false,
   },
@@ -156,7 +147,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['solve a recurrence with the Master theorem', 'write the recurrence for a divide-and-conquer algorithm'],
     after: 0,
     source: { file: 'week2-divide-and-conquer.pdf', pages: [3, 9], chunks: [0, 1] },
-    review: { mastery: 0.84, dueInDays: 9, interval: 7 },
     progress: { learned: true, quizScore: 90 },
     examRelevant: true,
   },
@@ -169,7 +159,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['trace merge sort and quicksort on a small array', 'explain why a comparison sort needs Omega(n log n) comparisons'],
     after: 1,
     source: { file: 'week3-sorting.pdf', pages: [2, 10], chunks: [0, 1] },
-    review: { mastery: 0.68, dueInDays: 0, interval: 3 },
     progress: { learned: true, quizScore: 80 },
     examRelevant: false,
   },
@@ -182,7 +171,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['run breadth-first and depth-first search by hand', 'choose between them for a given problem', 'find shortest paths in an unweighted graph'],
     after: 2,
     source: { file: 'week4-graph-traversal.pdf', pages: [2, 9], chunks: [0, 2] },
-    review: { mastery: 0.62, dueInDays: 3, interval: 3 },
     progress: { learned: true, quizScore: 75 },
     examRelevant: true,
   },
@@ -195,7 +183,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['run Dijkstra by hand on a weighted graph', 'explain why negative edges break Dijkstra', 'pick the right algorithm for a graph'],
     after: 3,
     source: { file: 'week5-shortest-paths.pdf', pages: [3, 9], chunks: [0, 1] },
-    review: null,
     progress: { learned: true, quizScore: null },
     examRelevant: true,
   },
@@ -208,7 +195,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['spot optimal substructure and overlapping subproblems', 'fill a table bottom up', 'recover the solution from the table'],
     after: 4,
     source: { file: 'week6-dynamic-programming.pdf', pages: [2, 9], chunks: [0, 1] },
-    review: null,
     progress: null,
     examRelevant: false,
   },
@@ -221,7 +207,6 @@ const TOPICS: TopicSpec[] = [
     objectives: ['pick a hash function and handle collisions', 'work out the load factor and its effect on speed'],
     after: 2,
     source: { file: 'week3-sorting.pdf', pages: [11, 14], chunks: [1, 1] },
-    review: null,
     progress: null,
     examRelevant: false,
   },
@@ -233,6 +218,90 @@ const UNITS = [
   { title: 'Graphs', weekLabel: 'Weeks 4-5', summary: 'Traversal and shortest paths.' },
   { title: 'Dynamic programming and hashing', weekLabel: 'Weeks 6-7', summary: 'Tables, memoization and hash tables.' },
 ]
+
+/** The ideas of each topic, with the sentence that states each. */
+const IDEAS: Record<string, [string, string][]> = {
+  'Asymptotic analysis': [['Big-O upper bounds', 'f is O(g) when f stays under a constant times g from some point on.'], ['Comparing growth rates', 'Logarithms grow slower than powers, and powers slower than exponentials.'], ['Tight bounds with big-Theta', 'Theta means the upper and the lower bound have the same growth.']],
+  'Divide and conquer': [['Writing a recurrence', 'The running time is the cost of the subproblems plus the cost of splitting and combining.'], ['The Master theorem', 'Compare the work at the leaves with the work at the root to find which dominates.'], ['Recursion trees', 'Summing the work per level gives the total.']],
+  'Sorting algorithms': [['Merging sorted halves', 'Merging two sorted lists of total length n takes n steps.'], ['Quicksort pivots', 'A bad pivot splits off one element and gives quadratic time.'], ['Comparison lower bound', 'Any comparison sort needs on the order of n log n comparisons.']],
+  'Graph traversal': [['BFS explores in rings', 'BFS reaches vertices in order of distance from the start.'], ['DFS finishing order', 'Reversing the finishing order gives a topological order.'], ['Traversal cost', 'Both searches look at each vertex and edge once on an adjacency list.']],
+  'Shortest paths': [['Relaxing an edge', 'Relaxation lowers a distance estimate when a shorter way is found.'], ['When Dijkstra fails', 'A negative edge can shorten a path that Dijkstra already closed.'], ['Bellman-Ford rounds', 'After k rounds every shortest path of k edges is right.']],
+  'Dynamic programming': [['Optimal substructure', 'An optimal solution is built from optimal solutions to smaller problems.'], ['Overlapping subproblems', 'The same smaller problems come back, so their answers are stored.'], ['Filling the table', 'Entries are filled so that everything they need is ready.']],
+  'Hash tables': [['Collision handling', 'Chaining keeps colliding keys in a list at the slot.'], ['Load factor', 'The number of keys over the number of slots sets the expected chain length.'], ['Choosing a hash function', 'A good function spreads keys evenly over the slots.']],
+}
+/** Days ago of each quiz, and which of the topic's three ideas were answered right. */
+const SITTINGS: Record<string, [number, number[]][]> = {
+  'Asymptotic analysis': [[24, [1, 1, 1]], [17, [1, 1, 1]], [5, [1, 1, 1]]],
+  'Divide and conquer': [[19, [1, 0, 1]], [12, [1, 1, 1]], [4, [1, 1, 1]], [3, [1, 1, 1]]],
+  'Sorting algorithms': [[14, [1, 0, 1]], [10, [1, 1, 0]], [6, [1, 1, 1]]],
+  'Graph traversal': [[2, [1, 0, 1]], [1, [1, 0, 1]]],
+}
+
+/** What the last wrong answer on an idea pointed to. */
+const MIX_UPS: Record<string, string> = {
+  'DFS finishing order': 'The order in which a depth-first search discovers vertices is a topological order.',
+}
+
+/**
+ * The course's ideas and the student's past answers on them, written through the app's own evidence code, so the
+ * progress rings, the reviews and "Worth another try" say what the app would say. Without them the app would work the
+ * ideas out itself on the first visit, and every topic would start from nothing.
+ */
+async function seedIdeas(prisma: PrismaClient, userId: string, projectId: string, topicIds: string[]) {
+  const { recordEvidence } = await import('../../src/lib/learning/evidence')
+  const now = new Date()
+  for (const [topicIndex, topicId] of topicIds.entries()) {
+    const topic = TOPICS[topicIndex]
+    const source = await prisma.topicSource.findFirstOrThrow({ where: { topicId } })
+    const ids: string[] = []
+    for (const [index, [name, summary]] of IDEAS[topic.name].entries()) {
+      const idea = await prisma.concept.create({
+        data: {
+          projectId,
+          topicId,
+          name,
+          summary,
+          kind: 'concept',
+          orderIndex: index,
+          objectiveIndexes: [0],
+          claims: { create: { text: summary, quote: summary, materialId: source.materialId, pageStart: source.pageStart, pageEnd: source.pageStart, orderIndex: 0 } },
+        },
+      })
+      if (index > 0) {
+        await prisma.conceptEdge.create({
+          data: { projectId, sourceId: ids[index - 1], targetId: idea.id, type: 'prerequisite', weight: 1, confidence: 0.9, status: 'confirmed' },
+        })
+      }
+      ids.push(idea.id)
+    }
+    await prisma.topic.update({ where: { id: topicId }, data: { evidenceBackfilledAt: now } })
+    for (const [days, right] of SITTINGS[topic.name] ?? []) {
+      const session = `quiz:showcase-${topicId}-${days}`
+      await recordEvidence(
+        right.map((score, index) => {
+          const mixUp = score === 0 ? MIX_UPS[IDEAS[topic.name][index][0]] : undefined
+          return {
+            userId,
+            projectId,
+            topicId,
+            itemKey: `${session}:${index}`,
+            conceptIds: [ids[index]],
+            source: 'quiz' as const,
+            score,
+            assistance: 0 as const,
+            confidence: 0.7,
+            gradedBy: 'rule' as const,
+            sessionKey: session,
+            at: ago(days * DAY),
+            ...(mixUp ? { metadata: { misconception: mixUp, missKind: 'misconception' } } : {}),
+          }
+        }),
+        { timeZone: 'UTC' }
+      )
+    }
+  }
+  await prisma.project.update({ where: { id: projectId }, data: { evidenceBackfilledAt: now } })
+}
 
 export type ShowcaseIds = {
   email: string
@@ -260,7 +329,7 @@ function withSources<T extends Json>(items: T[], refs: ReturnType<typeof sourceO
 export async function seedShowcase(prisma: PrismaClient): Promise<ShowcaseIds> {
   await prisma.user.deleteMany({ where: { email: SHOWCASE_EMAIL } })
   const user = await prisma.user.create({
-    data: { email: SHOWCASE_EMAIL, name: SHOWCASE_NAME },
+    data: { email: SHOWCASE_EMAIL, name: SHOWCASE_NAME, seenEffortIntroAt: ago(14 * DAY) },
   })
 
   // The exam is in 16 days, stored as midnight UTC of that calendar date.
@@ -384,22 +453,6 @@ export async function seedShowcase(prisma: PrismaClient): Promise<ShowcaseIds> {
         data: { topicId: topic.id, chunkId, relevanceScore: 0.9, relevanceSource: 'semantic_search' },
       })
     }
-    if (spec.review) {
-      await prisma.reviewSchedule.create({
-        data: {
-          userId: user.id,
-          projectId: course.id,
-          topicId: topic.id,
-          mastery: spec.review.mastery,
-          // "Due today" means since midnight UTC, so the plan puts it in today's list (the screenshots
-          // are taken with the browser time zone set to UTC).
-          dueAt: spec.review.dueInDays === 0 ? startOfUtcDay(5 * 60_000) : later(spec.review.dueInDays * DAY),
-          intervalDays: spec.review.interval,
-          streak: spec.review.mastery > 0.6 ? 2 : 1,
-          lastReviewedAt: ago(2 * DAY),
-        },
-      })
-    }
     if (spec.progress) {
       await prisma.topicProgress.create({
         data: {
@@ -414,6 +467,8 @@ export async function seedShowcase(prisma: PrismaClient): Promise<ShowcaseIds> {
       })
     }
   }
+
+  await seedIdeas(prisma, user.id, course.id, topicIds)
 
   // The past exam says which topics it tests.
   const midterm = materialIds['midterm-2025.pdf']
@@ -645,30 +700,6 @@ export async function seedShowcase(prisma: PrismaClient): Promise<ShowcaseIds> {
     examId: sampleExam.id,
     threadId: thread.id,
   }
-}
-
-/** An exam attempt that started `minutesAgo` ago with the first six answers filled in, for the exam screenshot. */
-export async function startExamAttempt(prisma: PrismaClient, ids: ShowcaseIds, minutesAgo = 3.25): Promise<void> {
-  await prisma.examSubmission.deleteMany({ where: { sampleExamId: ids.examId, status: 'in_progress' } })
-  const started = new Date(Date.now() - minutesAgo * 60_000)
-  const answers: Record<string, string> = {}
-  for (let index = 0; index < 6; index += 1) answers[String(index)] = content.examAnswers[String(index)][0]
-  await prisma.examSubmission.create({
-    data: {
-      sampleExamId: ids.examId,
-      userId: ids.userId,
-      answers,
-      status: 'in_progress',
-      startedAt: started,
-      deadlineAt: new Date(started.getTime() + 45 * 60_000),
-      answersSavedAt: new Date(),
-      submittedAt: started,
-    },
-  })
-}
-
-export async function clearExamAttempt(prisma: PrismaClient, ids: ShowcaseIds): Promise<void> {
-  await prisma.examSubmission.deleteMany({ where: { sampleExamId: ids.examId, status: 'in_progress' } })
 }
 
 export type { Prisma }

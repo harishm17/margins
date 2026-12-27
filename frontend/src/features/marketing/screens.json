@@ -2,119 +2,18 @@
   "ask": {
     "widths": [
       960,
-      1500,
       1920
     ],
     "width": 1920,
     "height": 1440
-  },
-  "ask-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
-  },
-  "exam": {
-    "widths": [
-      960,
-      1920
-    ],
-    "width": 1920,
-    "height": 987
-  },
-  "exam-new": {
-    "widths": [
-      960,
-      1500,
-      1920
-    ],
-    "width": 1920,
-    "height": 1440
-  },
-  "exam-new-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
-  },
-  "materials": {
-    "widths": [
-      960,
-      1500,
-      1920
-    ],
-    "width": 1920,
-    "height": 1440
-  },
-  "materials-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
   },
   "notes-detail": {
     "widths": [
       960,
-      1500,
       1920
     ],
     "width": 1920,
-    "height": 1440
-  },
-  "notes-detail-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
-  },
-  "plan": {
-    "widths": [
-      960,
-      1500,
-      1920,
-      2592
-    ],
-    "width": 2592,
-    "height": 2050
-  },
-  "plan-exam-day": {
-    "widths": [
-      960,
-      1500,
-      1920
-    ],
-    "width": 1920,
-    "height": 1440
-  },
-  "plan-exam-day-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
-  },
-  "plan-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
+    "height": 1285
   },
   "practice": {
     "widths": [
@@ -122,42 +21,24 @@
       1920
     ],
     "width": 1920,
-    "height": 1572
+    "height": 1562
   },
-  "quiz-results": {
+  "today": {
     "widths": [
       960,
       1500,
-      1920
+      1920,
+      2592
     ],
-    "width": 1920,
-    "height": 1440
-  },
-  "quiz-results-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
+    "width": 2592,
+    "height": 1981
   },
   "topics-edit": {
     "widths": [
       960,
-      1500,
       1920
     ],
     "width": 1920,
     "height": 1440
-  },
-  "topics-edit-mobile": {
-    "widths": [
-      390,
-      780,
-      1170
-    ],
-    "width": 1170,
-    "height": 2100
   }
 }

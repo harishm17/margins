@@ -18,7 +18,7 @@ import { difficultyRank, nextPracticeProblem } from '@/lib/learning/practice-nex
 import { cn } from '@/lib/utils'
 import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
-import { checkPracticeAnswer } from './practice-check'
+import { answerText, checkPracticeAnswer } from './practice-check'
 import { problemKey } from './practice-keys'
 import { NextToday } from '@/features/learning/next-today'
 import { usePracticeProgress } from './practice-progress'
@@ -173,7 +173,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               <li key={key} className={sheet.step.row}>
                 <div className={sheet.step.print}>
                   <div className="border-t border-border">
-                    <DoneStep number={index + 1} status={status} answer={step.correctAnswer} />
+                    <DoneStep number={index + 1} status={status} answer={answerText(step)} />
                   </div>
                 </div>
               </li>

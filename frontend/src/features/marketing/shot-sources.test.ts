@@ -1,11 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import SCREENS from './screens.json'
-import { SLOT_SIZES, mobileStem, shotSources, type ScreensManifest } from './shot-sources'
+import { SLOT_SIZES, shotSources, type ScreensManifest } from './shot-sources'
 
 const manifest: ScreensManifest = {
   plan: { widths: [2592, 960, 1920], width: 2592, height: 1772 },
-  'plan-mobile': { widths: [390, 780, 1170], width: 1170, height: 2100 },
   single: { widths: [800], width: 800, height: 600 },
 }
 
@@ -61,27 +60,10 @@ function evaluate(length: string, viewport: number): number {
 }
 
 /**
- * The image box widths (CSS px) measured with a real browser on the landing and sign-in pages
+ * The image box widths (CSS px) measured with a real browser on the sign-in page
  * (getBoundingClientRect of each <img>, 2026-10-28). Each slot's `sizes` must match them to the pixel.
  */
 const MEASURED: [slot: keyof typeof SLOT_SIZES, viewport: number, width: number][] = [
-  ['hero', 1920, 741],
-  ['hero', 1440, 741],
-  ['hero', 1280, 741],
-  ['hero', 1100, 627],
-  ['hero', 800, 734],
-  ['phone', 390, 356],
-  ['loopPanel', 1920, 679],
-  ['loopPanel', 1440, 679],
-  ['loopPanel', 1280, 679],
-  ['loopPanel', 1100, 574],
-  ['loopList', 800, 734],
-  ['ask', 1920, 628],
-  ['ask', 1440, 628],
-  ['ask', 1280, 628],
-  ['ask', 1100, 523],
-  ['ask', 800, 668],
-  ['askPhone', 390, 306],
   ['auth', 1920, 1294],
   ['auth', 1440, 814],
   ['auth', 1280, 654],
@@ -94,10 +76,8 @@ function pick(widths: number[], slot: number, dpr: number) {
   return sorted.find((width) => width / slot >= dpr) ?? sorted[sorted.length - 1]
 }
 
-/** Each screen as the site draws it: its slot, and the screens it is drawn on (viewport width, device pixel ratio). */
+/** The screens the sign-in panel is drawn on: viewport width, device pixel ratio. */
 const DESKTOP_SCREENS: [number, number][] = [
-  [800, 1],
-  [800, 2],
   [1100, 1],
   [1100, 2],
   [1280, 2],
@@ -106,36 +86,13 @@ const DESKTOP_SCREENS: [number, number][] = [
   [1920, 1],
   [1920, 2],
 ]
-const PHONE_SCREENS: [number, number][] = [
-  [360, 3],
-  [390, 3],
-  [430, 2],
-]
-const USES: { stems: string[]; slot: keyof typeof SLOT_SIZES; screens: [number, number][] }[] = [
-  { stems: ['plan'], slot: 'hero', screens: DESKTOP_SCREENS },
-  { stems: ['plan'], slot: 'auth', screens: DESKTOP_SCREENS.filter(([viewport]) => viewport >= 1024) },
-  { stems: ['materials', 'topics-edit', 'plan-exam-day', 'notes-detail', 'exam-new', 'quiz-results'], slot: 'loopPanel', screens: DESKTOP_SCREENS.filter(([viewport]) => viewport >= 1024) },
-  { stems: ['materials', 'topics-edit', 'plan-exam-day', 'notes-detail', 'exam-new', 'quiz-results'], slot: 'loopList', screens: DESKTOP_SCREENS.filter(([viewport]) => viewport < 1024) },
-  { stems: ['ask'], slot: 'ask', screens: DESKTOP_SCREENS },
-  { stems: ['ask-mobile'], slot: 'askPhone', screens: PHONE_SCREENS },
-  {
-    stems: ['plan', 'materials', 'topics-edit', 'plan-exam-day', 'notes-detail', 'exam-new', 'quiz-results'].map(mobileStem),
-    slot: 'phone',
-    screens: PHONE_SCREENS,
-  },
-]
 
-test('every screenshot on the site is served at least as dense as the screen, up to 1920px wide', () => {
-  const screens = SCREENS as ScreensManifest
-  for (const { stems, slot, screens: on } of USES) {
-    for (const stem of stems) {
-      const entry = screens[stem]
-      assert.ok(entry, `${stem} is missing from screens.json`)
-      for (const [viewport, dpr] of on) {
-        const width = slotWidth(SLOT_SIZES[slot], viewport)
-        const chosen = pick(entry.widths, width, dpr)
-        assert.ok(chosen / width >= dpr, `${stem} in ${slot} at ${viewport}px x${dpr}: needs ${Math.ceil(width * dpr)}px, largest is ${chosen}px`)
-      }
-    }
+test('the sign-in screenshot is served at least as dense as the screen, up to 1920px wide', () => {
+  const entry = (SCREENS as ScreensManifest).today
+  assert.ok(entry, 'today is missing from screens.json')
+  for (const [viewport, dpr] of DESKTOP_SCREENS) {
+    const width = slotWidth(SLOT_SIZES.auth, viewport)
+    const chosen = pick(entry.widths, width, dpr)
+    assert.ok(chosen / width >= dpr, `auth at ${viewport}px x${dpr}: needs ${Math.ceil(width * dpr)}px, largest is ${chosen}px`)
   }
 })

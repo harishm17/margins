@@ -741,3 +741,15 @@ export function missNote(step: PracticeCheckStep, input: string): string | null 
   if (parseNumber(step.correctAnswer) === null) return null
   return parseNumber(input) === null ? 'Your answer should be a number. A unit after it is fine.' : null
 }
+
+/** A multiple-choice step's stem and options. Options are stored with the step; content written before that has them in the question text. */
+export function choicesOf(step: Pick<PracticeStep, 'answerType' | 'question' | 'options'>) {
+  if (step.answerType !== 'multiple_choice') return null
+  return step.options.length >= 2 ? { stem: step.question, options: step.options } : splitChoices(step.question)
+}
+
+/** The right answer in words: a letter alone means looking back at the choices to see what it says. */
+export function answerText(step: Pick<PracticeStep, 'answerType' | 'question' | 'options' | 'correctAnswer'>): string {
+  const option = choicesOf(step)?.options.find(({ id }) => id.toLowerCase() === step.correctAnswer.trim().toLowerCase())
+  return option ? `${option.id}. ${option.text}` : step.correctAnswer
+}
