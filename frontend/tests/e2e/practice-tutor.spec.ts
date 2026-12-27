@@ -156,16 +156,21 @@ test.describe('the practice tutor', () => {
     await openHelp(page)
     await workedButton(page).click()
     await expect(thread(page)).toContainText('Worked example')
-    // Recorded once, at level 3, flagged for the closing retest.
-    const events = () =>
-      withPrisma(async (prisma) => {
-        const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
-        return prisma.evidenceEvent.findMany({ where: { userId: user.id, source: 'practice', topicId } })
-      })
-    await expect.poll(async () => (await events()).map((row) => [row.assistance, (row.metadata as { surrendered?: boolean }).surrendered])).toEqual([[3, true]])
+    // The browser's save of the step lands a moment after the example is shown.
     await expect
       .poll(async () => (await (await page.request.get(`/api/topics/${topicId}/practice-progress`)).json()).problems[0]?.maxRungs)
       .toEqual({ '0': 5 })
+    // Two records, each written once: the surrender (level 3, for the closing retest), and with that save the failed first
+    // try (level 1). Read before the save, only the first is there.
+    const events = () =>
+      withPrisma(async (prisma) => {
+        const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
+        return prisma.evidenceEvent.findMany({ where: { userId: user.id, source: 'practice', topicId }, orderBy: { assistance: 'desc' } })
+      })
+    expect((await events()).map((row) => [row.assistance, (row.metadata as { surrendered?: boolean }).surrendered])).toEqual([
+      [3, true],
+      [1, true],
+    ])
     // The problem stays open: the student can still finish the step.
     await tryAgain(page)
     await check(page, '4')
