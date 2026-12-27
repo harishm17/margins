@@ -205,7 +205,7 @@ test('next card offers reading after a failed drill, and the reading ends the wa
   const sentence = 'You missed \u201CCollision\u201D last time. Read p. 5 again before trying again.'
   await page.goto('/home')
   const home = page.getByRole('region', { name: /Up next/ })
-  await expect(home.getByRole('link', { name: 'Read that part again' })).toHaveAttribute('href', instruct)
+  await expect(home.locator(`a[href="${instruct}"]`)).toBeVisible()
   await expect(home).toContainText(sentence)
   await page.goto(`/courses/${course.courseId}`)
   const upNext = page.getByRole('region', { name: 'Today', exact: true })

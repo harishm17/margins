@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, CalendarCheck, CaretDown, CaretRight, Check, Circle, Gear } from '@phosphor-icons/react/dist/ssr'
+import { ArrowRight, CalendarCheck, CaretDown, CaretRight, Check, Gear } from '@phosphor-icons/react/dist/ssr'
 import { Page, PageIntro } from '@/components/shell/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
   type DescribedPlanItem,
 } from '@/lib/learning/plan-copy'
 import { minutesLabel } from '@/lib/learning/plan-settings'
+import { shortTime, startLabel } from '@/lib/learning/task-time'
 import { overlayPlanItem, type ActivityOverlay } from '@/features/topic/step-activity'
 import { cn } from '@/lib/utils'
 import { pluralize } from '@/lib/format'
@@ -48,47 +49,51 @@ export function groupWeeks(days: PlanDay[]): Week[] {
 
 const toContext = (unitTitles: Record<string, string>, dailyMinutes: number): DescribeContext => ({ unitTitles, dailyMinutes })
 
-function ItemRow({ item, next }: { item: DescribedPlanItem; /** The first task still to do today: the one with a button. Every other row is opened by its whole row, marked with a chevron. */ next: boolean }) {
-  const meta = [item.partLabel, item.done ? null : item.etaLabel.replace('About ', '')].filter(Boolean).join(', ')
-  const showButton = next && !item.done
+function ItemRow({ item, next }: { item: DescribedPlanItem; /** The first task still to do today: the one with a button. Every other row is opened by its whole row, marked with a caret. */ next: boolean }) {
+  const main = next && !item.done
+  const label = startLabel(item.kind, item.etaLabel)
   return (
-    <li className="relative flex min-h-11 items-start gap-3 py-2">
-      <span className="mt-0.5 inline-flex shrink-0" role="img" aria-label={item.done ? 'Done' : 'To do'}>
-        {item.done ? (
-          <span className="grid size-5 place-items-center rounded-full bg-accent text-accent-fg">
-            <Check weight="bold" className="size-3" aria-hidden="true" />
-          </span>
-        ) : (
-          <Circle className="size-5 text-fg-3" aria-hidden="true" />
-        )}
-      </span>
+    <li className={cn('relative flex min-h-11 gap-4 py-2.5', main ? 'max-sm:flex-col max-sm:gap-3' : 'items-start')}>
       <div className="min-w-0 flex-1">
         {/* The whole row opens it (the link stretches over the row), so every row can be opened, not only today's. */}
         <Link
+          data-inline-hit
           href={item.href}
           className={cn(
-            'inline-flex min-h-6 items-center rounded-chip text-body-strong after:absolute after:inset-0 hover:underline pointer-coarse:min-h-11',
-            item.done ? 'text-fg-3' : 'text-fg'
+            'inline-flex items-center gap-2 rounded-chip text-[15px] font-medium leading-[22px] underline-offset-[3px] after:absolute after:inset-0 hover:underline',
+            item.done ? 'text-fg-2' : 'text-fg'
           )}
         >
           {item.title}
         </Link>
-        {!item.done ? <p className="text-small text-fg-2">{item.reason}</p> : null}
-        {meta ? <p className="text-caption font-normal text-fg-3">{meta}</p> : null}
+        {!item.done ? (
+          <p className="text-small text-fg-2">
+            {item.reason}
+            {item.partLabel ? ` ${item.partLabel}.` : null}
+          </p>
+        ) : null}
         {item.overBudgetLabel && !item.done ? (
           <Badge tone="warning" className="mt-1">
             {item.overBudgetLabel}
           </Badge>
         ) : null}
       </div>
-      {showButton ? (
-        <Button asChild size="sm" variant="primary" className="relative z-10 shrink-0">
-          <Link href={item.href} aria-label={`${item.verb}: ${item.title}`}>
-            {item.verb}
+      {main ? (
+        <Button asChild size="lg" variant="primary" className="relative z-10 shrink-0 self-start px-4 max-sm:w-full">
+          <Link href={item.href} aria-label={`${label}: ${item.title}`}>
+            {label}
           </Link>
         </Button>
+      ) : item.done ? (
+        <span className="flex shrink-0 items-center gap-2 text-small leading-[22px] text-fg-3">
+          <Check role="img" aria-label="Done" weight="bold" className="size-4 text-accent" />
+          <span aria-hidden="true">Done</span>
+        </span>
       ) : (
-        <CaretRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-fg-3" />
+        <span className="flex shrink-0 items-center gap-3 text-small leading-[22px] tabular text-fg-3">
+          {shortTime(item.etaLabel)}
+          <CaretRight aria-hidden="true" className="size-4" />
+        </span>
       )}
     </li>
   )
@@ -131,11 +136,12 @@ function DayCard({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
       aria-labelledby={headingId}
       aria-current={day.isToday ? 'date' : undefined}
       className={cn(
-        'rounded-card border bg-surface p-4 sm:grid sm:grid-cols-[148px_minmax(0,1fr)] sm:gap-x-5',
-        day.isToday ? 'border-accent ring-1 ring-accent/30' : 'border-border'
+        'py-4 sm:grid sm:grid-cols-[132px_minmax(0,1fr)] sm:gap-x-5',
+        // Today has the page's one heavy rule, as it does on Today; the days after it are divided by light ones.
+        day.isToday ? 'border-t-2 border-fg' : 'border-t border-border'
       )}
     >
-      <div className="mb-2 sm:mb-0">
+      <div className="mb-1 sm:mb-0 sm:pt-2.5">
         <h3 id={headingId} className="text-body-strong text-fg">
           {dayLabel(day.date)}
         </h3>
@@ -147,7 +153,7 @@ function DayCard({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
       {items.length > 0 ? (
         <ItemList items={items} today={day.isToday} />
       ) : (
-        <p className="py-2 text-small text-fg-2">{rest}</p>
+        <p className="py-2.5 text-small text-fg-2">{rest}</p>
       )}
     </li>
   )
@@ -158,8 +164,8 @@ function DayLine({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
   const headingId = `day-${day.date}`
   if (items.length === 0) {
     return (
-      <li aria-labelledby={headingId} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-card border border-border bg-surface px-4 py-2">
-        <h3 id={headingId} className="w-[116px] shrink-0 text-body-strong text-fg-2">
+      <li aria-labelledby={headingId} className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-0.5 border-t border-border py-2">
+        <h3 id={headingId} className="w-[132px] shrink-0 text-body-strong text-fg-2">
           {dayLabel(day.date)}
         </h3>
         <span className="text-small text-fg-2">{rest}</span>
@@ -168,22 +174,22 @@ function DayLine({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
   }
   const minutes = day.minutes + day.doneMinutes
   return (
-    <li aria-labelledby={headingId} className="rounded-card border border-border bg-surface">
+    <li aria-labelledby={headingId} className="border-t border-border">
       <details className="group">
-        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 rounded-card px-4 py-2 hover:bg-surface-2 sm:flex-nowrap [&::-webkit-details-marker]:hidden">
-          <h3 id={headingId} className="w-[116px] shrink-0 text-body-strong text-fg">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-0.5 py-2 sm:flex-nowrap [&::-webkit-details-marker]:hidden">
+          <h3 id={headingId} className="w-[132px] shrink-0 text-body-strong text-fg">
             {dayLabel(day.date)}
           </h3>
-          <span className="flex shrink-0 items-center gap-1.5 sm:order-last">
+          <span className="flex shrink-0 items-center gap-1.5 max-sm:ml-auto sm:order-last">
             <DayBadges day={day} collapsed />
             <span className="tabular text-caption font-normal text-fg-3 max-sm:text-small">{minutes} min</span>
             <CaretDown aria-hidden="true" className="size-4 text-fg-3 transition-transform duration-180 group-open:rotate-180" />
           </span>
-          <span className="min-w-0 flex-1 break-words text-small text-fg-2 max-sm:order-last max-sm:basis-full">
+          <span className="min-w-0 flex-1 break-words text-small text-fg-2 underline-offset-[3px] group-hover:underline max-sm:order-last max-sm:basis-full">
             {daySummary(items.map((item) => item.title))}
           </span>
         </summary>
-        <div className="border-t border-border px-4 py-1">
+        <div className="border-t border-border pb-2 sm:pl-[152px]">
           <ItemList items={items} today={false} />
         </div>
       </details>
@@ -212,8 +218,8 @@ function EmptyRun({ days, rest, mode, settingsHref }: { days: PlanDay[]; rest: s
   const first = days[0].date
   const last = days[days.length - 1].date
   return (
-    <li aria-label={`${dayLabel(first)} to ${dayLabel(last)}: nothing planned`} className="rounded-card border border-border bg-surface">
-      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+    <li aria-label={`${dayLabel(first)} to ${dayLabel(last)}: nothing planned`} className="border-t border-border">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-1 pt-2">
         <p className="min-w-0 flex-1 text-small text-fg-2">
           <span className="font-medium text-fg-2">
             {dayLabel(first)} - {dayLabel(last)}:
@@ -229,15 +235,15 @@ function EmptyRun({ days, rest, mode, settingsHref }: { days: PlanDay[]; rest: s
           </Link>
         ) : null}
       </div>
-      <details className="group border-t border-border">
-        <summary className="inline-flex min-h-11 w-full cursor-pointer list-none items-center gap-1.5 px-4 text-caption text-fg-3 hover:text-fg max-sm:text-small [&::-webkit-details-marker]:hidden">
+      <details className="group">
+        <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-caption text-fg-3 hover:text-fg max-sm:text-small pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
           Show every day
           <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
         </summary>
-        <ol className="flex flex-col gap-2 px-4 pb-3">
+        <ol className="flex flex-col gap-2 pb-3">
           {days.map((day) => (
-            <li key={day.date} className="flex flex-wrap items-center gap-x-3 text-small text-fg-2">
-              <span className="w-[116px] shrink-0 font-medium">{dayLabel(day.date)}</span>
+            <li key={day.date} className="flex flex-wrap items-center gap-x-5 text-small text-fg-2">
+              <span className="w-[132px] shrink-0 font-medium">{dayLabel(day.date)}</span>
               <span>{rest}</span>
             </li>
           ))}
@@ -251,7 +257,7 @@ function WeekDays({ week, describe, open, rest, mode, settingsHref }: WeekProps 
   // Today and the next two days show their items; every other day is a line; a stretch of empty days is one row.
   const rows = groupEmptyRuns(week.days, (day) => !open.has(day.date) && describe(day).length === 0)
   return (
-    <ol className="flex flex-col gap-3">
+    <ol className="border-b border-border">
       {rows.map((row) => {
         if (row.kind === 'empty') {
           return <EmptyRun key={row.days[0].date} days={row.days} rest={rest} mode={mode} settingsHref={settingsHref} />
@@ -277,7 +283,7 @@ function WeekSection({ week, current, describe, open, rest, mode, settingsHref }
         {current ? <span className="ml-2 text-small font-normal text-fg-3">{weekLabel(week.start)}</span> : null}
       </h2>
       {week.days.every((day) => day.items.length === 0 && !day.isToday) ? (
-        <p className="rounded-card border border-border bg-surface p-4 text-small text-fg-2">
+        <p className="border-y border-border py-3 text-small text-fg-2">
           {rest === restText({ mode: 'exam' }) ? 'Nothing planned this week. A good time to rest or catch up.' : rest}
         </p>
       ) : (
@@ -293,16 +299,16 @@ function FoldedWeek({ week, describe, open, rest, mode, settingsHref }: WeekProp
   const count = items.length
   const minutes = week.days.reduce((sum, day) => sum + day.minutes + day.doneMinutes, 0)
   return (
-    <li>
-      <details className="group rounded-card border border-border bg-surface">
-        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 rounded-card px-4 py-2 hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
-          <h2 className="min-w-0 flex-1 text-body-strong text-fg">{weekLabel(week.start)}</h2>
+    <li className="border-b border-border">
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-0.5 py-2 [&::-webkit-details-marker]:hidden">
+          <h2 className="min-w-0 flex-1 text-body-strong text-fg underline-offset-[3px] group-hover:underline">{weekLabel(week.start)}</h2>
           <span className="flex shrink-0 items-center gap-2 text-small text-fg-2">
             {count === 0 ? (rest === restText({ mode: 'exam' }) ? 'Nothing planned' : 'Nothing planned yet') : `${pluralize(count, 'item')}, about ${minutesLabel(minutes)}`}
             <CaretDown aria-hidden="true" className="size-4 text-fg-3 transition-transform duration-180 group-open:rotate-180" />
           </span>
         </summary>
-        <div className="border-t border-border p-3">
+        <div className="pb-4 pl-4">
           <WeekDays week={week} describe={describe} open={open} rest={rest} mode={mode} settingsHref={settingsHref} />
         </div>
       </details>
@@ -440,7 +446,7 @@ export function PlanView({
         ) : null}
         {plan.mockNote && !(plan.short && plan.fullMocksReduced) ? <InlineAlert tone="neutral">{plan.mockNote}</InlineAlert> : null}
         {notScheduled ? (
-          <section aria-labelledby="not-scheduled-heading" className="rounded-card border border-border bg-surface p-4">
+          <section aria-labelledby="not-scheduled-heading" className="border-t border-border-strong pt-4">
             <h2 id="not-scheduled-heading" className="text-body-strong text-fg">
               Not scheduled: {pluralize(notScheduled.topics.length, 'topic')}
             </h2>
@@ -454,7 +460,7 @@ export function PlanView({
         ) : null}
         {quickPass}
         {tooLong ? (
-          <section aria-labelledby="too-long-heading" className="rounded-card border border-border bg-surface p-4">
+          <section aria-labelledby="too-long-heading" className="border-t border-border-strong pt-4">
             <h2 id="too-long-heading" className="text-body-strong text-fg">
               Longer than your daily time: {pluralize(tooLong.topics.length, 'topic')}
             </h2>
@@ -495,7 +501,7 @@ export function PlanView({
               <h2 id="later-weeks-heading" className="mb-3 text-heading text-fg">
                 Later weeks <span className="text-small font-normal text-fg-3">({pluralize(middle.length, 'week')})</span>
               </h2>
-              <ul className="flex flex-col gap-3">
+              <ul className="border-t border-border-strong">
                 {middle.map((week) => (
                   <FoldedWeek key={week.start} week={week} describe={describe} open={open} rest={rest} mode={plan.mode} settingsHref={`${base}/settings`} />
                 ))}

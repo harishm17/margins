@@ -37,14 +37,17 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     await checks.check('WF3.never-opened-not-due', 'no topic the student never opened is due for review (G1)', () =>
       expectNone(neverOpened.filter((name) => dueNames.includes(name)), 'never-opened topics due')
     )
+    // Voice practice is folded under "Keep studying (optional)".
+    const keepStudying = main.getByText('Keep studying (optional)')
+    if (await keepStudying.isVisible()) await keepStudying.click()
     const voice = main.getByRole('region', { name: 'Voice practice' })
     const weakest = (await voice.count()) ? await voice.innerText() : ''
     await checks.check('WF3.weakest-are-studied', 'voice practice picks its weakest topics from topics the student has studied (G1)', () =>
       expectNone(neverOpened.filter((name) => weakest.includes(name)), 'never-opened topics among the weakest')
     )
-    const focus = main.getByRole('region', { name: "This week's focus" })
-    const reasons = (await focus.getByRole('listitem').allInnerTexts()).map((item) => item.split('\n').find((line) => /mix-up/.test(line)) ?? '')
-    await checks.check('WF3.focus-mix-ups-once', "each mix-up shows once in This week's focus (G7)", () =>
+    const focus = main.getByRole('region', { name: 'Worth another try' })
+    const reasons = (await focus.getByRole('listitem').allInnerTexts()).map((item) => /mix-up/.test(item) ? (item.trim().split('\n').pop() ?? '') : '')
+    await checks.check('WF3.focus-mix-ups-once', "each mix-up shows once in Worth another try (G7)", () =>
       expectNone(reasons.filter((reason, index) => reason && reasons.indexOf(reason) !== index), 'mix-ups repeated')
     )
   })
@@ -159,12 +162,12 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     const nextStep = main.getByRole('link', { name: /^Practice the (gap|basics)/ })
     if (await nextStep.count()) await nextStep.first().click()
     else {
-      console.log("note: the topic's next step is not a drill, so the drill starts from This week's focus")
+      console.log("note: the topic's next step is not a drill, so the drill starts from Worth another try")
       await page.goto(`${courseUrl}/review`)
-      // With nothing due, the focus is folded under "Keep studying (optional)".
+      // With nothing due, the weak ideas are folded under "Keep studying (optional)".
       const keepStudying = main.getByText('Keep studying (optional)')
       if (await keepStudying.isVisible()) await keepStudying.click()
-      await main.getByRole('link', { name: /^Practice this: / }).first().click()
+      await main.getByRole('region', { name: 'Worth another try' }).getByRole('link').first().click()
     }
     const sizes = await answerSession('drill')
     expect(waitRead, 'the review or the drill wrote fresh questions, and its wait was read').toBe(true)

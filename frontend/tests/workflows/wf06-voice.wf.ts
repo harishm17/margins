@@ -121,7 +121,7 @@ test('WF6 voice: a drill, a session left open, the quick round, Quiz me after Fi
     const main = other.locator('main')
     await other.goto(`${courseUrl}/review`)
     await expect(main.getByRole('heading', { level: 2, name: /^Due for review/ })).toBeVisible()
-    // With nothing due, the extras are folded under "Keep studying (optional)".
+    // The extras are folded under "Keep studying (optional)".
     const keepStudying = main.getByText('Keep studying (optional)')
     if (await keepStudying.isVisible()) await keepStudying.click()
     await main.getByRole('region', { name: 'Voice practice' }).getByRole('link', { name: 'Start voice practice' }).click()

@@ -34,7 +34,7 @@ test.describe('one next step', () => {
 
     await page.goto('/home')
     // The account has this course only, so Home counts exactly its three.
-    await expect(page.getByRole('heading', { level: 2, name: /Due for review/ })).toContainText('(3)')
+    await expect(page.getByRole('region', { name: 'Courses' })).toContainText('3 topics due for review')
     await expect(page.getByRole('region', { name: /Up next/ })).toContainText('Review ')
 
     await page.goto(`${base}/review`)

@@ -46,11 +46,11 @@ export function ShortSessionCard({ courseId, plan, className }: { courseId: stri
     <section
       aria-labelledby={`short-session-${courseId}`}
       data-testid="short-session"
-      className={`flex flex-col gap-4 rounded-card border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between ${className ?? ''}`}
+      className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6 ${className ?? ''}`}
     >
       <div className="min-w-0">
-        <h2 id={`short-session-${courseId}`} className="flex items-center gap-2 text-heading text-fg">
-          <Timer aria-hidden="true" className="size-5 text-fg-2" />
+        <h2 id={`short-session-${courseId}`} className="flex items-center gap-2 text-subheading text-fg">
+          <Timer aria-hidden="true" className="size-[18px] text-fg-2" />
           {SHORT_SESSION_NAME}
         </h2>
         <p className="mt-1 text-small text-fg-2">{shortSessionLabel(plan)}</p>

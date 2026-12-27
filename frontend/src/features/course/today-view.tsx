@@ -1,19 +1,18 @@
 import Link from 'next/link'
 import { CaretRight, Check } from '@phosphor-icons/react/dist/ssr'
 import { Page } from '@/components/shell/page'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { sheet } from '@/components/ui/margin-sheet'
 import { touchStandaloneLink } from '@/components/ui/styles'
-import { FOCUS_REASONS } from '@/features/review/progress-copy'
+import { FirstTask } from '@/features/learning/first-task'
+import { WorthAnotherTry } from '@/features/learning/worth-another-try'
 import { newTopicsLabel } from '@/lib/course-setup'
 import { pluralize } from '@/lib/format'
 import type { NextStep } from '@/lib/learning/next-step'
 import { dayLabel, type DescribedPlanItem } from '@/lib/learning/plan-copy'
 import { minutesLabel } from '@/lib/learning/plan-settings'
-import { reviewSessionHref } from '@/lib/learning/review-links'
-import { shortTime, startLabel } from '@/lib/learning/task-time'
+import { shortTime } from '@/lib/learning/task-time'
 import { masteryLabel, masteryLevel, masteryPercent } from '@/lib/mastery'
 import { cn } from '@/lib/utils'
 import type { TodayData } from '@/server/queries/course'
@@ -39,33 +38,6 @@ function dayCount(next: NextStep): string | null {
   if (next.kind !== 'work') return next.doneToday > 0 ? `${next.doneToday} done` : null
   const time = `${next.minutesLeft} min`
   return next.doneToday > 0 ? `${next.doneToday} done · ${time} to go` : `${pluralize(1 + next.then.length, 'task')} · ${time}`
-}
-
-/** The one thing to do now, with the page's only main button. */
-function FirstTask({ next }: { next: NextStep }) {
-  const isTask = next.kind === 'work' || next.kind === 'reviews_due'
-  const label = isTask ? startLabel(next.kind === 'reviews_due' ? 'review' : next.action?.itemKind, next.etaLabel) : next.action?.verb
-  return (
-    <div className="flex flex-col gap-4 border-t-2 border-fg py-6 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-      <div className="min-w-0">
-        <h3 className="break-words text-task text-fg">{next.title}</h3>
-        <p className="mt-1 max-w-[60ch] text-body text-fg-2">
-          {next.reason}
-          {next.partLabel ? ` ${next.partLabel}.` : null}
-        </p>
-        {next.overBudgetLabel ? (
-          <Badge tone="warning" className="mt-2">
-            {next.overBudgetLabel}
-          </Badge>
-        ) : null}
-      </div>
-      {next.action ? (
-        <Button asChild size="lg" variant={next.kind === 'clear' ? 'secondary' : 'primary'} className="shrink-0 self-start px-4 max-sm:w-full">
-          <Link href={next.action.href}>{label}</Link>
-        </Button>
-      ) : null}
-    </div>
-  )
 }
 
 function TaskRow({ item }: { item: DescribedPlanItem }) {
@@ -147,48 +119,6 @@ function TodayTasks({ courseId, next }: { courseId: string; next: NextStep }) {
           {next.exam.shortMessage.replace(/^Time is short\.\s*/, '')}
         </InlineAlert>
       ) : null}
-    </section>
-  )
-}
-
-/** Why each idea is here. A fading one says so once: the ones after it only name where they live. */
-function weakLines(focus: TodayData['focus']): { lead: string; mixUp: string | null }[] {
-  const firstFading = focus.findIndex((idea) => idea.reason === 'fading')
-  return focus.map((idea, index) => {
-    if (idea.reason === 'misconception' && idea.misconception) return { lead: 'Your last miss pointed to a mix-up:', mixUp: idea.misconception }
-    if (idea.reason === 'fading') return { lead: index === firstFading ? 'Of what you have learned, this is the idea most likely to slip next.' : idea.topicName, mixUp: null }
-    return { lead: FOCUS_REASONS[idea.reason], mixUp: null }
-  })
-}
-
-function WorthAnotherTry({ courseId, focus }: { courseId: string; focus: TodayData['focus'] }) {
-  const lines = weakLines(focus)
-  return (
-    <section aria-labelledby="weak-heading">
-      <h2 id="weak-heading" className="text-heading text-fg">
-        Worth another try
-      </h2>
-      {focus.length === 0 ? (
-        <p className="mt-4 text-body text-fg-2">Nothing yet. Ideas you miss will show up here.</p>
-      ) : (
-        <ul className="mt-4">
-          {focus.map((idea, index) => (
-            <li key={idea.conceptId} className="relative border-border py-4 first:pt-0 not-first:border-t">
-              {/* The link covers the row, so the reason is part of the target without being part of its name. */}
-              <Link
-                data-inline-hit
-                href={reviewSessionHref(courseId, { conceptId: idea.conceptId })}
-                className="flex items-start justify-between gap-3 text-subheading text-fg underline-offset-[3px] after:absolute after:inset-0 hover:underline"
-              >
-                <span className="min-w-0 break-words">{idea.name}</span>
-                <CaretRight aria-hidden="true" className="mt-[3px] size-4 shrink-0 text-fg-3" />
-              </Link>
-              <p className="mt-1 text-body text-fg-2">{lines[index].lead}</p>
-              {lines[index].mixUp ? <p className="mt-1 text-body text-fg">{lines[index].mixUp}</p> : null}
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   )
 }
