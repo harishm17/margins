@@ -123,9 +123,10 @@ export async function loadDraft(userId: string, surface: DraftSurface, key: stri
   return toStored(row)
 }
 
-/** Deletes the user's draft; with a version, only while it is still at that version. Deleting what is not there is not an error. */
-export async function clearDraft(userId: string, surface: DraftSurface, key: string, version?: number): Promise<void> {
-  await prisma.studyDraft.deleteMany({ where: { userId, surface, scopeKey: key, version } })
+/** Deletes the user's draft; with a version, only while it is still at that version. Deleting what is not there is not an error: it says false. */
+export async function clearDraft(userId: string, surface: DraftSurface, key: string, version?: number): Promise<boolean> {
+  const { count } = await prisma.studyDraft.deleteMany({ where: { userId, surface, scopeKey: key, version } })
+  return count > 0
 }
 
 export async function saveDraft(userId: string, input: SaveDraftInput, options: Options = {}): Promise<SaveDraftResult> {

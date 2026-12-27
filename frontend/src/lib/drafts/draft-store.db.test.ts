@@ -62,9 +62,9 @@ dbTest('draft round trip', async () => {
   assert.deepEqual(loaded?.payload, { text: 'hello world', voice: false })
   assert.equal(loaded?.version, 2)
   // A delete meant for the version before leaves what was written since.
-  await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`, 1)
+  assert.equal(await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`, 1), false)
   assert.equal((await store.loadDraft(w.user.id, 'recall', `${w.topic.id}:obj0`))?.version, 2)
-  await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`)
+  assert.equal(await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`), true)
   assert.equal(await store.loadDraft(w.user.id, 'recall', `${w.topic.id}:obj0`), null)
   // Clearing what is not there is fine.
   await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`)

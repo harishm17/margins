@@ -27,6 +27,7 @@ import { touchInlineHit } from '@/components/ui/styles'
 import type { ExamResult } from '@/server/queries/mock-exams'
 import { DisagreeButton, GradeAgainButton, PracticeMissedButton, StartExamButton } from './exam-actions'
 import { formatScore } from './exam-options'
+import { chooseReviewTopic, isAnswered, topicStanding, type ReviewReason } from './review-topic'
 
 type Graded = Extract<ExamResult, { status: 'graded' }>
 type NotGraded = Extract<ExamResult, { status: 'grading' | 'failed' }>
@@ -261,8 +262,12 @@ function RegradeBanner({ jobId, waitingForAi }: { jobId: string; waitingForAi: b
   )
 }
 
-/** The student wrote or picked something: a blank is not a wrong answer. */
-const isAnswered = (question: { studentAnswer: string | null }) => !!question.studentAnswer?.trim()
+const REVIEW_REASON: Record<ReviewReason, string> = {
+  weakest: 'Your weakest topic in this exam.',
+  weakest_graded: 'Your weakest topic among those fully graded.',
+  start: 'A good place to start.',
+  blank: 'Not answered in this exam.',
+}
 
 /** The graded results: score, where to focus, and every question with its review. */
 export function GradedResults({ result, submittedLabel }: { result: Graded; submittedLabel: string }) {
@@ -275,34 +280,16 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const sureWrong = shown.filter(isSureAndWrong)
   const others = shown.filter((question) => !isSureAndWrong(question))
   const calibration = examCalibration(result.questions)
-  // Topics with at least one answered question: a topic left blank was not tested, so it is not the weakest.
-  const answeredTopics = new Set(result.questions.filter(isAnswered).map((q) => q.topicId))
-  const isTopicAnswered = (topic: Graded['topics'][number]) => !!topic.topicId && answeredTopics.has(topic.topicId)
+  const { isAnswered: isTopicAnswered, isUngraded, isScored } = topicStanding(result.questions)
   // Two or more topics left blank share one row under "Where to focus".
   const tested = result.topics.filter(isTopicAnswered)
   const untested = result.topics.filter((topic) => !isTopicAnswered(topic))
   const foldUntested = untested.length > 1
   const fullMarks = tested.filter((topic) => topic.percent >= 100)
-  // An answer that needs review holds no points until it is graded, so its topic's score says nothing yet: it is never "the weakest".
-  const isUngraded = (topic: Graded['topics'][number]) => review.some((q) => (topic.topicId ? q.topicId === topic.topicId : q.topicName === topic.topicName))
-  const isScored = (topic: Graded['topics'][number]) => isTopicAnswered(topic) && !isUngraded(topic)
   const listed = (foldUntested ? tested : result.topics).filter((topic) => !fullMarks.includes(topic))
   const focus = [...listed.filter((topic) => !isUngraded(topic)), ...listed.filter(isUngraded)]
-  // The weakest fully graded topic that has a page to open and something left to learn (topics come weakest first), else one left
-  // blank, else one that waits for its grade.
-  const openable = result.topics.filter((topic) => topic.linkable && topic.topicId && topic.percent < 100)
-  const reviewTopic = openable.find(isScored) ?? openable.find((topic) => !isTopicAnswered(topic)) ?? openable[0] ?? null
-  // Several graded topics level at the lowest score: none of them is "the" weakest.
-  const reviewTied = !!reviewTopic && result.topics.filter((topic) => isScored(topic) && topic.percent === reviewTopic.percent).length > 1
-  const reviewReason = !reviewTopic
-    ? null
-    : !isTopicAnswered(reviewTopic)
-      ? 'Not answered in this exam.'
-      : reviewTied || !isScored(reviewTopic)
-        ? 'A good place to start.'
-        : review.length > 0
-          ? 'Your weakest topic among those fully graded.'
-          : 'Your weakest topic in this exam.'
+  const { topic: reviewTopic, because } = chooseReviewTopic(result)
+  const reviewReason = because && REVIEW_REASON[because]
   // The first miss to read: one the student was sure about if there is one, otherwise the first missed. The rest start collapsed.
   const firstMiss = result.questions.find(isSureAndWrong) ?? lostPoints[0] ?? null
   const [open, setOpen] = React.useState<Set<number>>(() => new Set(firstMiss ? [firstMiss.questionIndex] : []))

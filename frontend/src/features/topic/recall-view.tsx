@@ -60,6 +60,9 @@ type PendingCheck = { text: string; idk: boolean; reply: Promise<Submitted>; fol
 const pendingChecks = new Map<string, PendingCheck>()
 const checkKey = (topicId: string, cardKey: string) => `${topicId}:${cardKey}`
 
+/** How long an answer may take to be graded. The server gives the grader 60 seconds, so its own error comes first. */
+const CHECK_TIMEOUT_MS = 90_000
+
 const noSubscribe = () => () => {}
 
 /** The browser can turn speech into text (Chrome, Edge, Safari): dictation is offered only then. */
@@ -108,9 +111,14 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
   const [feedbacks, setFeedbacks] = React.useState(() => new Map(state.cards.flatMap((card) => (card.latest ? [[card.key, card.latest] as const] : []))))
   // A card whose answer is being checked, or whose check did not finish, stays mounted behind the one on screen: its result, its
   // error and its busy button are still there when the student comes back to it.
-  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(
-    () => new Map(state.cards.flatMap((card) => (pendingChecks.has(checkKey(topicId, card.key)) ? [[card.key, 'checking'] as const] : [])))
+  // The answers still on their way when this page was opened: each card follows its own, even if the reply lands while the page is drawn.
+  const [found] = React.useState(
+    () => new Map(state.cards.flatMap((card) => {
+      const check = pendingChecks.get(checkKey(topicId, card.key))
+      return check ? [[card.key, check] as const] : []
+    }))
   )
+  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(() => new Map([...found.keys()].map((key) => [key, 'checking'] as const)))
   const hold = (key: string, check: Check | null) =>
     setHeld((current) => {
       const next = new Map(current)
@@ -214,6 +222,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
             attempt={complete ? undefined : { status: total > 1 ? `Recall, ${index + 1} of ${total}` : 'Recall' }}
             onFeedback={(feedback) => setFeedbacks((existing) => new Map(existing).set(shown.key, feedback))}
             onCheck={(check) => hold(shown.key, check)}
+            found={held.get(shown.key) === 'checking' ? found.get(shown.key) : undefined}
             wayOn={wayOn}
           >
             {current ? after : null}
@@ -257,6 +266,7 @@ export function Card({
   attempt,
   onFeedback,
   onCheck,
+  found,
   wayOn,
   children,
 }: {
@@ -276,6 +286,8 @@ export function Card({
   onFeedback?: (feedback: RecallFeedback) => void
   /** An answer went to be checked, came back without a grade, or (null) was graded. */
   onCheck?: (check: Check | null) => void
+  /** A check that was on its way when the page around this card was opened. A card on its own looks for it itself. */
+  found?: PendingCheck
   /** The main button once the answer is checked. */
   wayOn?: React.ReactNode
   /** What comes after the question: the other questions, and the way past them. */
@@ -296,10 +308,8 @@ export function Card({
     onFeedback?.(value)
   }
   // Which of the two answers is being graded: the other button waits, and the one pressed says what is happening.
-  const [pending, setPending] = React.useState<'check' | 'idk' | null>(() => {
-    const check = pendingChecks.get(checkKey(topicId, card.key))
-    return check ? (check.idk ? 'idk' : 'check') : null
-  })
+  const [adopted] = React.useState(() => found ?? pendingChecks.get(checkKey(topicId, card.key)) ?? null)
+  const [pending, setPending] = React.useState<'check' | 'idk' | null>(adopted && (adopted.idk ? 'idk' : 'check'))
   const busy = pending !== null
   const [answering, setAnswering] = React.useState(card.latest === null || busy)
   // A prompt being answered is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
@@ -417,9 +427,8 @@ export function Card({
   }
   const followRef = React.useRef(follow)
   React.useEffect(() => {
-    const check = pendingChecks.get(checkKey(topicId, card.key))
-    if (check) void followRef.current(check)
-  }, [topicId, card.key])
+    if (adopted) void followRef.current(adopted)
+  }, [adopted])
 
   /** Sends the answer, or "I don't remember" (spec 18.3): no text, and nothing for the grader to read. */
   function send(idk: boolean) {
@@ -433,6 +442,7 @@ export function Card({
     setClarify(null)
     const reply = apiFetch<Submitted>(`/api/topics/${topicId}/recall`, {
       method: 'POST',
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
       json: {
         kind: card.kind,
         ...(card.objectiveIndex !== null ? { objectiveIndex: card.objectiveIndex } : {}),
