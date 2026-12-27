@@ -20,7 +20,7 @@ const SECTIONS = [
 // Pages are sent as images when Margins reads them that way: a scan, a slide saved as a picture, or a page whose maths
 // or table the text read got wrong. The images are not stored; what the model read from them is.
 const ANTHROPIC_TEXT =
-  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write, to create study material, reply to you and grade your work. It does not use this data to train its models by default.'
+  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write or say, to create study material, reply to you and grade your work. It does not use this data to train its models by default.'
 
 export default function PrivacyPage() {
   return (
