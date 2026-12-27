@@ -140,7 +140,9 @@ test.describe('practice: help after an attempt', () => {
     await openProblem('Reload')
     await check(page, '5')
     await expect(visible(page, 'Not quite')).toBeVisible()
-    await button(page, 'Try again').click()
+    // A click in the box is Try again.
+    await answerBox(page).click()
+    await expect(answerBox(page)).toHaveValue('')
     await answerBox(page).fill('6')
     await answerBox(page).fill('5')
     await expect.poll(() => record(1)).toEqual(oneMiss)

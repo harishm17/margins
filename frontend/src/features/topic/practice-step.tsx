@@ -176,6 +176,8 @@ export function ActiveStep({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    // Enter in the box does what the main button says.
+    if (missFeedback) return tryAgain()
     if (!answer.trim() || feedback) return
     const correct = onCheck(answer)
     setNote(correct ? null : missNote(step, answer))
@@ -250,8 +252,9 @@ export function ActiveStep({
               placeholder={step.answerType === 'multiple_choice' ? 'Type the letter or the answer' : 'Your answer'}
               value={answer}
               disabled={locked}
-              // After a miss the answer stands as it was given until "Try again", which starts the next try.
+              // After a miss the answer stands as it was given until "Try again" starts the next try; a click in the box is the same.
               readOnly={missFeedback}
+              onClick={missFeedback ? tryAgain : undefined}
               onChange={(event) => changeAnswer(event.target.value)}
               className="text-ink"
               containerClassName="max-w-sm"
