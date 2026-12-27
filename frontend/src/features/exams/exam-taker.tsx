@@ -19,6 +19,7 @@ import type { AttemptView } from '@/lib/exams/attempts'
 import { shortExamTitle } from '@/lib/exams/display'
 import { formatClock } from '@/lib/format'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
+import { useFocusOnChange } from '@/lib/hooks/use-focus'
 import { useQuestionMotion } from '@/lib/question-motion'
 import { cn } from '@/lib/utils'
 import { joinAnswers, splitAnswers, submitDialogCopy } from './exam-answers'
@@ -327,6 +328,9 @@ export default function ExamTaker({ courseId, examId, title, questions, attempt 
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [current, goTo, submitting, dialogOpen])
 
+  const headingRef = React.useRef<HTMLHeadingElement>(null)
+  useFocusOnChange(current, headingRef)
+
   const notice = timeNotice(secondsLeft)
   const isLast = current === total - 1
   const saveText = SAVE_TEXT[autosave.status]
@@ -377,7 +381,7 @@ export default function ExamTaker({ courseId, examId, title, questions, attempt 
           ) : null}
 
           <div className="flex items-center justify-between gap-3">
-            <h1 className="tabular text-small font-medium text-fg-2">
+            <h1 ref={headingRef} className="tabular text-small outline-none font-medium text-fg-2">
               Question {current + 1} of {total}
             </h1>
             <Button variant="secondary" size="sm" icon={<SquaresFour />} className="lg:hidden" onClick={() => setNavOpen(true)}>

@@ -29,6 +29,7 @@ import { type QuizAnswer } from '@/lib/learning/quiz-answers'
 import { parseReviewDraft, type ReviewDraft } from '@/lib/drafts/review-draft'
 import { reviewSessionHref } from '@/lib/learning/review-links'
 import type { PublicSessionItem, SessionSummary, SessionView } from '@/lib/learning/review-session-types'
+import { useFocusWhen } from '@/lib/hooks/use-focus'
 import { useQuestionMotion } from '@/lib/question-motion'
 import { cn } from '@/lib/utils'
 
@@ -654,6 +655,8 @@ function missedTopic(session: SessionView): { id: string; name: string } | null 
  * links; the one main button is the next thing on today's plan. A drill that went 0 of N still shows what to read.
  */
 function Summary({ courseId, session, summary, conceptId }: { courseId: string; session: SessionView; summary: SessionSummary; conceptId?: string }) {
+  const headingRef = React.useRef<HTMLHeadingElement>(null)
+  useFocusWhen(true, headingRef)
   const list = (names: string[]) => names.join(', ')
   /** The names with a link to the page about each one, where there is one. */
   const read = (names: string[]) =>
@@ -688,7 +691,7 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
     <section aria-labelledby="summary-heading" className={cn(sheet.step.root, 'flex-1 pb-16 pt-6 lg:pt-10')}>
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
-          <h1 id="summary-heading" className="text-title text-fg">
+          <h1 ref={headingRef} id="summary-heading" className="text-title text-fg outline-none">
             {session.kind === 'drill' ? 'Drill done' : 'Review done'}
           </h1>
           <p className="mt-1.5 text-body text-fg-2">

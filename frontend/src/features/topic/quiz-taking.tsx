@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { isAnswered as hasAnswer, type QuizAnswer } from '@/lib/learning/quiz-answers'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
+import { useFocusOnChange } from '@/lib/hooks/use-focus'
 import { useQuestionMotion } from '@/lib/question-motion'
 import { cn } from '@/lib/utils'
 import { ConfidenceRow, optionCountOf, ThinkingBox } from './quiz-confidence'
@@ -58,6 +59,8 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
   const current = Math.min(index, total - 1)
   useAttemptFocus(true, { onExit: () => setConfirmExit(true), status: `Quiz, ${current + 1} of ${total}` })
   const motion = useQuestionMotion(current)
+  const headingRef = React.useRef<HTMLHeadingElement>(null)
+  useFocusOnChange(current, headingRef)
   // On a phone every number is also in one sheet, so reaching question 9 does not take precise swiping along a row.
   const [pickerOpen, setPickerOpen] = React.useState(false)
   const question = questions[current]
@@ -117,7 +120,7 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
           {/* On a phone the attempt bar above already says which question this is. */}
-          <h2 className="mb-2 text-small text-fg-3 tabular group-data-[attempt]/topic:max-sm:sr-only">
+          <h2 ref={headingRef} className="mb-2 text-small text-fg-3 outline-none tabular group-data-[attempt]/topic:max-sm:sr-only">
             Question {current + 1} of {total}
           </h2>
 

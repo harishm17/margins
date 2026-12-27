@@ -500,12 +500,14 @@ export function ProblemList({
             <li key={`${index}-${problem.title}`} className="border-b border-border">
               <button
                 type="button"
-                aria-label={`Problem ${index + 1}: ${problem.title}. ${state}`}
                 aria-current={index === current ? 'true' : undefined}
                 onClick={() => onSelect(index)}
                 className={cn('group flex min-h-12 w-full items-center gap-3 rounded-chip py-2.5 text-left text-body text-fg', index === current && 'font-semibold')}
               >
-                <span className="w-4 shrink-0 text-small font-normal text-fg-3 tabular">{index + 1}</span>
+                <span className="w-4 shrink-0 text-small font-normal text-fg-3 tabular">
+                  <span className="sr-only">Problem </span>
+                  {index + 1}
+                </span>
                 <MathText className="min-w-0 flex-1 decoration-border-strong underline-offset-[3px] group-hover:underline">{problem.title}</MathText>
                 <span className="shrink-0 pl-3 text-small font-normal text-fg-3">{state}</span>
               </button>

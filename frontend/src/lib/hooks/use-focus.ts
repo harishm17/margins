@@ -59,6 +59,19 @@ export function useFocusRequest() {
   return { register, request }
 }
 
+/**
+ * Focuses `ref`'s element when `value` becomes another one, not when the page first shows it. For one question at a time: after
+ * Next, the keyboard goes on from the top of the new question instead of from the button under it.
+ */
+export function useFocusOnChange(value: unknown, ref: React.RefObject<HTMLElement | null>) {
+  const last = React.useRef(value)
+  React.useEffect(() => {
+    if (last.current === value) return
+    last.current = value
+    focusElement(ref.current)
+  }, [value, ref])
+}
+
 /** Focuses `ref`'s element when it first shows (if `when` is true then) and each time `when` turns true again. */
 export function useFocusWhen(when: boolean, ref: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {

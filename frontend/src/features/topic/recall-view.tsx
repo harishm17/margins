@@ -374,8 +374,8 @@ export function Card({
   const checked = !answering && feedback !== null
   const size = inSheet ? 'lg' : 'md'
   return (
-    // The margin stands beside both blocks of the left column; the second row takes the height it needs, so the first keeps its own.
-    <section aria-labelledby={headingId} className={cn(inSheet && [sheet.step.row, 'lg:grid-rows-[auto_1fr]'])}>
+    // The margin stands beside every block of the left column; the last row takes the height it needs, so the others keep their own.
+    <section aria-labelledby={headingId} className={cn(inSheet && [sheet.step.row, checked ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]'])}>
       <div className={cn(inSheet && [sheet.step.print, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:pt-9'])}>
         {label ? (
           <p className="mb-2 text-small text-fg-3" data-testid="recall-progress">
@@ -386,24 +386,7 @@ export function Card({
           <MathText>{card.prompt}</MathText>
         </Heading>
         {checked ? (
-          <>
-            <CheckedAnswer feedback={feedback} />
-            <StepActions className="mt-6">
-              {wayOn}
-              <Button
-                variant="ghost"
-                size={size}
-                onClick={() => {
-                  setClarify(null)
-                  setError(null)
-                  setAnswering(true)
-                  focus.request('answer')
-                }}
-              >
-                Answer again
-              </Button>
-            </StepActions>
-          </>
+          <CheckedAnswer feedback={feedback} />
         ) : (
           <div className="mt-5">
             {abandoned ? (
@@ -474,7 +457,7 @@ export function Card({
           </div>
         )}
       </div>
-      <div className={cn(inSheet ? [sheet.step.margin, 'lg:row-span-2 lg:pt-9', checked && 'max-lg:mt-4'] : checked && 'mt-6')}>
+      <div className={cn(inSheet ? [sheet.step.margin, checked ? 'lg:row-span-3' : 'lg:row-span-2', 'lg:pt-9', checked && 'max-lg:mt-4'] : checked && 'mt-6')}>
         {checked ? (
           <FeedbackNotes topicId={topicId} feedback={feedback} onFeedback={changeFeedback} regionRef={focus.register('feedback')} heading={inSheet ? 'h3' : 'h4'} />
         ) : inSheet ? (
@@ -484,6 +467,26 @@ export function Card({
           </>
         ) : null}
       </div>
+      {/* After the notes, so the keyboard goes from the feedback to the way on. On a wide screen it still sits under the answer. */}
+      {checked ? (
+        <div className={cn(inSheet && sheet.step.print)}>
+          <StepActions className={inSheet ? 'mt-6' : 'mt-5'}>
+            {wayOn}
+            <Button
+              variant="ghost"
+              size={size}
+              onClick={() => {
+                setClarify(null)
+                setError(null)
+                setAnswering(true)
+                focus.request('answer')
+              }}
+            >
+              Answer again
+            </Button>
+          </StepActions>
+        </div>
+      ) : null}
       {children ? <div className={cn(inSheet && [sheet.step.print, 'pt-9 lg:pb-16'])}>{children}</div> : null}
     </section>
   )
