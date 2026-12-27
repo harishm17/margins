@@ -22,7 +22,7 @@ function toServerDraft(wire: Wire | null | undefined): ServerDraft | null {
 /** Statuses that mean "not now": signed out, timeout, rate limit, server trouble. The text stays in the cache and is sent later. */
 const isTransient = (status: number) => status === 401 || status === 408 || status === 429 || status >= 500
 
-async function json(response: Response): Promise<{ error?: { details?: { code?: string; opensAt?: string; draft?: Wire | null } }; draft?: Wire | null } | null> {
+async function json(response: Response): Promise<{ error?: { details?: { code?: string; opensAt?: string; draft?: Wire | null } }; draft?: Wire | null; deleted?: boolean } | null> {
   try {
     return await response.json()
   } catch {
@@ -77,7 +77,8 @@ export function createFetchTransport(target: DraftTarget, fetchImpl: FetchLike =
       try {
         const response = await fetchImpl(url(target) + (version === undefined ? '' : `&version=${version}`), { method: 'DELETE' })
         // Anything but "try later" is final: a 4xx will not get better by repeating it.
-        return isTransient(response.status) ? { kind: 'offline' } : { kind: 'ok' }
+        if (isTransient(response.status)) return { kind: 'offline' }
+        return version !== undefined && (await json(response))?.deleted === false ? { kind: 'kept' } : { kind: 'ok' }
       } catch {
         return { kind: 'offline' }
       }
@@ -109,7 +110,7 @@ export function createSessionCache(surface: DraftSurface, key: string, storage?:
         if (!raw) return null
         const entry = JSON.parse(raw) as Partial<CacheEntry>
         if (typeof entry.version !== 'number' || typeof entry.editedAt !== 'number') return null
-        return { value: entry.value ?? null, version: entry.version, editedAt: entry.editedAt, dirty: entry.dirty === true, ...(entry.tombstone ? { tombstone: true } : {}) }
+        return { value: entry.value ?? null, version: entry.version, editedAt: entry.editedAt, dirty: entry.dirty === true, ...(entry.tombstone ? { tombstone: true } : {}), ...(entry.keepNewer ? { keepNewer: true } : {}) }
       } catch {
         return null
       }

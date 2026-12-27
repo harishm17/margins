@@ -15,7 +15,7 @@
  *   400 invalid shape, key or version; 413 over 16 KB; 404 project, topic or quiz set not yours / not found;
  *   400 TOO_MANY_DRAFTS past 500 live drafts; 429 rate limit (120 a minute per user)
  * DELETE /api/drafts?surface=&key=[&version=]
- *   200 { ok: true }, also when there was nothing to delete. With `version`, a draft written since then is left alone.
+ *   200 { ok: true, deleted }, also when there was nothing to delete (deleted: false). With `version`, only a draft still at that version is deleted.
  * A user only ever reaches their own drafts: every query filters on the signed-in user.
  */
 
@@ -124,8 +124,8 @@ export async function DELETE(request: NextRequest) {
     if (limited) return limited
     const version = request.nextUrl.searchParams.get('version')
     if (version !== null && !/^\d{1,9}$/.test(version)) return apiInvalidInput('Invalid version')
-    await clearDraft(auth.user.id, slot.surface, slot.key, version === null ? undefined : Number(version))
-    return NextResponse.json({ ok: true })
+    const deleted = await clearDraft(auth.user.id, slot.surface, slot.key, version === null ? undefined : Number(version))
+    return NextResponse.json({ ok: true, deleted })
   } catch (error) {
     if (isUnauthorizedError(error)) return apiUnauthorized()
     logServerError('Draft delete error', error)

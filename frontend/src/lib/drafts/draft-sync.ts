@@ -25,6 +25,8 @@ export type CacheEntry = {
   dirty: boolean
   /** The student cleared it (submitted) and the server has not confirmed the delete yet. */
   tombstone?: boolean
+  /** With a tombstone: only the draft at `version`, or one that holds exactly `value`, is to be deleted. Any other is newer and stays. */
+  keepNewer?: boolean
 }
 
 export type ServerDraft = { payload: unknown; version: number; updatedAtMs: number }
@@ -40,7 +42,8 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 /**
  * Which side of a cache entry and the server's draft wins at start.
  * - No cache: the server's draft, if any.
- * - Tombstone: the student cleared it; delete it on the server too.
+ * - Tombstone: the student cleared it; delete it on the server too, unless it is limited to what was cleared (`keepNewer`) and
+ *   the server holds something else.
  * - Saved cache: the server is the truth (a saved cache with the server's draft gone means it was
  *   cleared on another device).
  * - Unsaved cache: it has edits the server never saw. If the server has not moved since (same
@@ -50,7 +53,10 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  */
 export function mergeDraft(cache: CacheEntry | null, server: ServerDraft | null): Merge {
   if (!cache) return server ? { take: 'server', draft: server, lostLocal: false } : { take: 'none' }
-  if (cache.tombstone) return { take: 'delete' }
+  if (cache.tombstone) {
+    const newer = cache.keepNewer && server && server.version !== cache.version && !sameJson(server.payload, cache.value)
+    return newer ? { take: 'server', draft: server, lostLocal: false } : { take: 'delete' }
+  }
   if (!cache.dirty) return server ? { take: 'server', draft: server, lostLocal: false } : { take: 'none' }
   if (!server) return { take: 'cache', baseVersion: 0 }
   if (server.version === cache.version) return { take: 'cache', baseVersion: server.version }
@@ -102,7 +108,8 @@ export type PutResult =
   | { kind: 'refused'; opensAt: string }
   | { kind: 'offline'; retryAfterMs?: number }
   | { kind: 'rejected'; reason: SyncError }
-export type DeleteResult = { kind: 'ok' } | { kind: 'offline' }
+/** 'kept': a delete limited to a version found no draft at that version. */
+export type DeleteResult = { kind: 'ok' } | { kind: 'kept' } | { kind: 'offline' }
 
 export type Transport = {
   get: () => Promise<GetResult>
@@ -147,8 +154,8 @@ export function createDraftEngine(options: EngineOptions) {
   let editSeq = 0
   let dirty = false
   let tombstone = false
-  /** The version a delete is limited to; undefined deletes whatever is there. */
-  let deleteOnly: number | undefined
+  /** The delete that is waiting ends only this value, at `version`; null deletes whatever is there. */
+  let ended: { value: unknown } | null = null
   let loaded = false
   let status: SyncStatus = 'loading'
   let conflict: SyncSnapshot['conflict'] = null
@@ -158,13 +165,14 @@ export function createDraftEngine(options: EngineOptions) {
   let inflight: Promise<void> | null = null
   let failures = 0
   let retryHandle: unknown = null
+  let loading: Promise<void> | undefined
 
   const emit = () => options.onChange({ value, status, conflict, refused, error })
-  const writeCache = () => {
-    if (tombstone) cache.write({ value: null, version, editedAt, dirty: false, tombstone: true })
-    else if (value === null) cache.write(null)
-    else cache.write({ value, version, editedAt, dirty })
+  const held = (): CacheEntry | null => {
+    if (tombstone) return { value: ended?.value ?? null, version, editedAt, dirty: false, tombstone: true, ...(ended ? { keepNewer: true } : {}) }
+    return value === null ? null : { value, version, editedAt, dirty }
   }
+  const writeCache = () => cache.write(held())
   const cancelRetry = () => {
     if (retryHandle !== null) timers.clearTimeout(retryHandle)
     retryHandle = null
@@ -172,7 +180,7 @@ export function createDraftEngine(options: EngineOptions) {
   const debouncer = createDebouncer(() => void drain(false), timers, options.debounceMs, options.maxWaitMs)
 
   /** Whatever is waiting on the network: the first load, a delete, or the unsaved value. */
-  const retryWork = () => (!loaded ? load() : tombstone ? sendDelete() : drain(false))
+  const retryWork = () => (!loaded ? (loading = load()) : tombstone ? sendDelete() : drain(false))
 
   function goOffline(retryAfterMs?: number) {
     status = 'offline'
@@ -187,16 +195,31 @@ export function createDraftEngine(options: EngineOptions) {
     }, wait)
   }
 
+  /** Deletes the draft on the server; false when it has to be tried again. */
+  async function deleteDraft(): Promise<boolean> {
+    if (!ended) return (await transport.delete()).kind !== 'offline'
+    const { value: sent } = ended
+    const first = await transport.delete(version)
+    if (first.kind !== 'kept') return first.kind === 'ok'
+    // Nothing at that version. The number held here can be an old one (the reply to a save was lost), so the draft is read: the
+    // same content is the one to delete, anything else was written since.
+    const now = await transport.get()
+    if (now.kind !== 'ok') return now.kind !== 'offline'
+    if (!now.draft || !sameJson(now.draft.payload, sent)) return true
+    return (await transport.delete(now.draft.version)).kind !== 'offline'
+  }
+
+  /** Until the delete is done the tombstone stays in the cache, so a page that is left or reloaded finishes it on the next visit. */
   async function sendDelete() {
-    const result = await transport.delete(deleteOnly)
-    if (disposed) return
-    if (result.kind === 'ok') {
-      tombstone = false
-      failures = 0
-      cache.write(null)
-      status = 'saved'
-      emit()
-    } else goOffline()
+    const done = await deleteDraft()
+    if (done && cache.read()?.tombstone) cache.write(null)
+    // Left meanwhile, or the student is writing again.
+    if (disposed || !tombstone) return
+    if (!done) return goOffline()
+    tombstone = false
+    failures = 0
+    status = 'saved'
+    emit()
   }
 
   /** Saves the current value once, repeating when a conflict is settled in our favour. */
@@ -302,19 +325,16 @@ export function createDraftEngine(options: EngineOptions) {
       return
     }
     // Edits made while the load was in flight are newer than anything the cache held.
-    const current: CacheEntry | null = tombstone
-      ? { value: null, version, editedAt, dirty: false, tombstone: true }
-      : value !== null
-        ? { value, version, editedAt, dirty }
-        : null
-    const merged = mergeDraft(current, result.draft)
+    const merged = mergeDraft(held(), result.draft)
     loaded = true
     failures = 0
     if (merged.take === 'delete') {
+      if (ended && result.draft) version = result.draft.version
       status = 'saving'
       emit()
       return sendDelete()
     }
+    tombstone = false
     if (merged.take === 'server') {
       const theirs = parse(merged.draft.payload)
       version = merged.draft.version
@@ -349,8 +369,10 @@ export function createDraftEngine(options: EngineOptions) {
       if (cached) {
         version = cached.version
         editedAt = cached.editedAt
-        if (cached.tombstone) tombstone = true
-        else {
+        if (cached.tombstone) {
+          tombstone = true
+          ended = cached.keepNewer ? { value: cached.value } : null
+        } else {
           const parsed = parse(cached.value)
           if (parsed !== null) {
             value = parsed
@@ -359,7 +381,7 @@ export function createDraftEngine(options: EngineOptions) {
         }
       }
       emit()
-      await load()
+      await (loading = load())
     },
 
     /** The student changed the value. It is saved after a quiet moment. */
@@ -384,35 +406,36 @@ export function createDraftEngine(options: EngineOptions) {
     /**
      * The answer was submitted or discarded: there is no draft any more. Resolves when the server
      * agrees, or when it cannot be reached (the delete is then retried and the cache remembers it).
-     * With `keepNewer`, text written since in another tab or on another device stays.
+     * With `keepNewer`, text written since in another tab or on another device stays. It always does once the page was left:
+     * only the text this engine held is done with, and the student may have written more since.
      */
     async clear(options: { keepNewer?: boolean } = {}) {
-      if (disposed) {
-        // The answer was saved after the student had left the page: its draft must not come back as unsent text. Only the text
-        // this engine held is done with: the student may have written more since, here, in another tab or on another device.
-        if (inflight) await inflight.catch(() => undefined)
-        const held = cache.read()
-        if (held && held.editedAt > editedAt) return
-        cache.write({ value: null, version, editedAt, dirty: false, tombstone: true })
-        const deleted = (await transport.delete(version)).kind === 'ok'
-        if (cache.read()?.tombstone) cache.write(deleted ? null : held)
-        return
-      }
+      const seq = editSeq
+      const sent = value
       debouncer.cancel()
       cancelRetry()
+      // What the server held is not known before the first load, and newer text could not be told from it.
+      if (options.keepNewer && !disposed) await loading
       if (inflight) await inflight.catch(() => undefined)
-      deleteOnly = options.keepNewer ? version : undefined
+      const keepNewer = disposed || options.keepNewer
+      if (keepNewer && (editSeq !== seq || (sent !== null && !sameJson(value, sent)))) return
+      if (disposed) {
+        const cached = cache.read()
+        if (cached && cached.editedAt > editedAt) return
+      } else editedAt = timers.now()
+      ended = keepNewer ? { value } : null
       value = null
       dirty = false
       tombstone = true
-      editedAt = timers.now()
       editSeq++
       conflict = null
       refused = null
       error = null
       writeCache()
-      status = 'saving'
-      emit()
+      if (!disposed) {
+        status = 'saving'
+        emit()
+      }
       await sendDelete()
     },
 

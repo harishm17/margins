@@ -4,6 +4,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createFetchTransport, createSessionCache } from '@/lib/drafts/draft-client'
 import {
   createDraftEngine,
   mergeDraft,
@@ -233,48 +234,145 @@ test('clear deletes on the server, cancels pending saves, and a failed delete is
   assert.equal(h.cache(), null)
 })
 
-test('an answer graded after the page was left ends only the draft that page held', async () => {
-  type Row = { payload: unknown; version: number; updatedAtMs: number } | null
-  for (const since of ['nothing', 'here', 'elsewhere'] as const) {
-    const clock = fakeClock()
-    let row: Row = null
-    let tab: CacheEntry | null = null
-    const engine = (cache = { read: () => tab, write: (e: CacheEntry | null) => void (tab = e) }) =>
-      createDraftEngine({
-        timers: clock.timers,
-        cache,
-        onChange: () => {},
-        transport: {
-          get: async () => ({ kind: 'ok', draft: row }),
-          put: async (payload, version) => {
-            if ((row?.version ?? 0) !== version) return { kind: 'conflict', draft: row }
-            row = { payload, version: version + 1, updatedAtMs: clock.timers.now() }
-            return { kind: 'saved', version: row.version, updatedAtMs: row.updatedAtMs }
-          },
-          delete: async (version) => {
-            if (version === undefined || row?.version === version) row = null
-            return { kind: 'ok' }
-          },
-        },
-      })
-    const left = engine()
-    await left.start()
-    left.set({ text: 'sent' })
-    left.flushKeepalive()
-    left.dispose()
-    await settle()
-    await clock.advance(1000)
-    if (since !== 'nothing') {
-      let phone: CacheEntry | null = null
-      const next = since === 'here' ? engine() : engine({ read: () => phone, write: (e) => void (phone = e) })
-      await next.start()
-      next.set({ text: 'sent, and more' })
-      await clock.advance(800)
+/** The browser's own transport and cache against a server with one draft. `tab()` is a page in this tab, `phone()` one on another device. */
+function world() {
+  const clock = fakeClock()
+  const w = { row: null as { payload: unknown; version: number; updatedAt: string } | null, deleteFails: false, replyLost: false, slowGet: null as Promise<void> | null }
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+  const server = async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') {
+      const { payload, version } = JSON.parse(String(init.body)) as { payload: unknown; version: number }
+      if ((w.row?.version ?? 0) !== version) return reply(409, { error: { details: { code: 'STALE_VERSION', draft: w.row } } })
+      w.row = { payload, version: version + 1, updatedAt: new Date(clock.timers.now()).toISOString() }
+      return w.replyLost ? reply(503, {}) : reply(200, { draft: w.row })
     }
-    await left.clear()
-    assert.deepEqual((row as Row)?.payload ?? null, since === 'nothing' ? null : { text: 'sent, and more' }, since)
-    assert.deepEqual((tab as CacheEntry | null)?.value ?? null, since === 'here' ? { text: 'sent, and more' } : null, since)
+    if (init?.method === 'DELETE') {
+      if (w.deleteFails) return reply(503, {})
+      const only = new URL(url, 'http://test').searchParams.get('version')
+      const deleted = w.row !== null && (only === null || w.row.version === Number(only))
+      if (deleted) w.row = null
+      return reply(200, { ok: true, deleted })
+    }
+    const draft = w.row
+    if (w.slowGet) await w.slowGet
+    return reply(200, { draft })
   }
+  const device = () => {
+    const data = new Map<string, string>()
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) }
+    return () => {
+      const page = {
+        shows: null as unknown,
+        engine: createDraftEngine({
+          timers: clock.timers,
+          transport: createFetchTransport({ surface: 'recall', key: 't:all', projectId: 'p' }, server),
+          cache: createSessionCache('recall', 't:all', storage),
+          onChange: (s) => void (page.shows = s.value),
+        }),
+        async write(text: string) {
+          page.engine.set({ text })
+          await clock.advance(800)
+          await flushed()
+        },
+        leave() {
+          page.engine.flushKeepalive()
+          page.engine.dispose()
+        },
+      }
+      return page
+    }
+  }
+  return Object.assign(w, { tab: device(), phone: device() })
+}
+/** Replies are read through real Response bodies, which take more than microtasks. */
+const flushed = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve))
+}
+const SENT = { text: 'sent' }
+const NEWER = { text: 'sent, and more' }
+
+test('an answer graded after the page was left ends only the draft that page held', async () => {
+  for (const since of ['nothing', 'here', 'elsewhere'] as const) {
+    const w = world()
+    const left = w.tab()
+    await left.engine.start()
+    left.engine.set(SENT)
+    left.leave()
+    await flushed()
+    if (since !== 'nothing') {
+      const next = since === 'here' ? w.tab() : w.phone()
+      await next.engine.start()
+      await next.write(NEWER.text)
+      next.leave()
+    }
+    await left.engine.clear()
+    const back = w.tab()
+    await back.engine.start()
+    const kept = since === 'nothing' ? null : NEWER
+    assert.deepEqual([w.row?.payload ?? null, back.shows], [kept, kept], since)
+  }
+})
+
+test('a delete that failed is finished on the next visit, and still leaves newer text alone', async () => {
+  for (const left of [true, false]) {
+    for (const newer of [false, true]) {
+      const w = world()
+      const page = w.tab()
+      await page.engine.start()
+      await page.write(SENT.text)
+      if (left) page.leave()
+      w.deleteFails = true
+      await page.engine.clear({ keepNewer: true })
+      if (!left) page.leave()
+      w.deleteFails = false
+      if (newer) {
+        const phone = w.phone()
+        await phone.engine.start()
+        await phone.write(NEWER.text)
+      }
+      const back = w.tab()
+      await back.engine.start()
+      const kept = newer ? NEWER : null
+      assert.deepEqual([w.row?.payload ?? null, back.shows], [kept, kept], `left ${left}, newer ${newer}`)
+    }
+  }
+})
+
+test('an answer is ended although the page holds an old version of its draft', async () => {
+  // The save landed and its reply was lost.
+  const lost = world()
+  const page = lost.tab()
+  await page.engine.start()
+  lost.replyLost = true
+  await page.write(SENT.text)
+  await page.engine.clear({ keepNewer: true })
+  assert.equal(lost.row, null, 'reply lost')
+
+  // The page was left before the save's reply, opened again and left before its draft loaded.
+  const twice = world()
+  const first = twice.tab()
+  await first.engine.start()
+  first.engine.set(SENT)
+  first.leave()
+  await flushed()
+  const second = twice.tab()
+  void second.engine.start()
+  second.leave()
+  await second.engine.clear({ keepNewer: true })
+  assert.equal(twice.row, null, 'left twice')
+
+  // "I don't remember" was graded before the draft loaded.
+  const early = world()
+  early.row = { payload: SENT, version: 3, updatedAt: new Date(1).toISOString() }
+  let load = () => {}
+  early.slowGet = new Promise((resolve) => (load = resolve))
+  const idk = early.tab()
+  void idk.engine.start()
+  const cleared = idk.engine.clear({ keepNewer: true })
+  early.slowGet = null
+  load()
+  await cleared
+  assert.deepEqual([early.row, idk.shows], [null, null], 'graded before the load')
 })
 
 test('a tombstone left in the cache is deleted on the next load, whatever the server holds', async () => {
