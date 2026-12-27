@@ -132,7 +132,8 @@ export async function apiFetch<T = unknown>(url: string, init: ApiFetchInit = {}
   try {
     response = await fetch(url, { credentials: 'same-origin', ...rest, headers: requestHeaders, body })
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    // Given up by the caller: its signal was aborted, or its time ran out.
+    if (error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError')) throw error
     throw new ApiError({ status: 0, code: 'NETWORK', message: defaultMessage(0) })
   }
 
