@@ -55,9 +55,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      # node_modules as `npm ci` leaves it, restored only for exactly these package files on this system and Node major
+      # version (the install scripts fetch native binaries for both). `npm ci` takes about 50 seconds even with npm's
+      # downloads cached. Saved before anything else writes to it; the Prisma client is generated on every run.
+      - name: Name the cache of installed packages
+        id: packages
+        env:
+          FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
+        run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: node-modules
+        with:
+          path: frontend/node_modules
+          key: ${{ steps.packages.outputs.key }}
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+      # npm passes when an optional package fails to download, and the native binaries (sharp, Next's compiler and so
+      # on) are optional packages. Without this, one network failure would be saved and restored in every later run.
+      - name: Every package for this system is installed
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const here = { os: process.platform, cpu: process.arch, libc: "glibc" };
+            const fits = p => Object.keys(here).every(k => !p[k] || p[k].includes(here[k]));
+            const native = Object.entries(require("./package-lock.json").packages).filter(([, p]) => p.cpu && fits(p));
+            const missing = native.map(([dir]) => dir).filter(dir => !fs.existsSync(dir + "/package.json"));
+            console.log(`${native.length} packages for this system, missing: ${missing.join(", ") || "none"}`);
+            process.exit(native.length && !missing.length ? 0 : 1);
+          '
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: frontend/node_modules
+          key: ${{ steps.packages.outputs.key }}
       - run: npm run db:generate
       - run: npx prisma validate
       - run: npm run lint
@@ -162,8 +193,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           version: '0.12.23'
@@ -177,10 +206,24 @@ jobs:
             .cache/tiktoken
             ~/.cache/ms-playwright
           key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
-      - name: Install the web app and migrate the database
+      # The frontend job saves this cache and explains it; the key must be the same.
+      - name: Name the cache of installed packages
+        id: packages
+        env:
+          FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
+        run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: node-modules
+        with:
+          path: frontend/node_modules
+          key: ${{ steps.packages.outputs.key }}
+      - name: Install the web app
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npm ci
+      - name: Generate the database client and migrate the database
         working-directory: frontend
         run: |
-          npm ci
           npx prisma generate
           npx prisma migrate deploy
       - name: Install the AI service, then fetch the embedding model and the tokenizer once
