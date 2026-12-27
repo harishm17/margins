@@ -8,7 +8,7 @@
  *   const draft = useServerDraft<RecallDraft>('recall', `${topicId}:${cardKey}`, { projectId, topicId, parse })
  *   draft.value            the stored draft, or null while there is none (also null while loading, unless the cache has one)
  *   draft.set(next)        keep this value; `next` may be a function of the previous one
- *   await draft.clear()    the answer was submitted or discarded: delete the draft
+ *   await draft.clear()    the answer was submitted or discarded: delete the draft ({ keepNewer: true } leaves what was written since in another tab or device)
  *   await draft.flush()    save now and wait (before leaving the page by a route change you control)
  *   draft.status           'loading' | 'saved' | 'saving' | 'offline' | 'error'
  *   draft.conflict         'server_won' when another tab or device had a newer draft and it replaced yours; null otherwise
@@ -57,7 +57,7 @@ export type UseServerDraftOptions<T> = {
 export type ServerDraft<T> = {
   value: T | null
   set: (next: T | ((previous: T | null) => T)) => void
-  clear: () => Promise<void>
+  clear: (options?: { keepNewer?: boolean }) => Promise<void>
   flush: () => Promise<void>
   status: SyncStatus
   conflict: 'server_won' | null
@@ -137,8 +137,8 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
     if (!engine) return
     engine.set(typeof next === 'function' ? (next as (previous: T | null) => T)(valueRef.current) : next)
   }, [])
-  const clear = React.useCallback(async () => {
-    await (engineRef.current ?? goneRef.current)?.clear()
+  const clear = React.useCallback(async (options?: { keepNewer?: boolean }) => {
+    await (engineRef.current ?? goneRef.current)?.clear(options)
   }, [])
   const flush = React.useCallback(async () => {
     await engineRef.current?.flush()

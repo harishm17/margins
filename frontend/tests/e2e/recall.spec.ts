@@ -254,7 +254,7 @@ test('an answer being checked survives going to another idea, and is sent once',
   await expect(card(page).getByTestId('recall-submitted')).toContainText('A hash table sends each key')
   await expect(card(page).getByRole('textbox')).toHaveCount(0)
   expect(sent).toBe(2)
-  const draft = async () => (await (await page.request.get(`/api/drafts?surface=recall&key=${topicId('Hash tables')}:0`)).json()).draft
+  const draft = async () => (await (await page.request.get(`/api/drafts?surface=recall&key=${topicId('Hash tables')}:o0`)).json()).draft
   await expect.poll(draft).toBeNull()
 
   // The page is left while an answer is being checked: once it is graded, its text does not come back as unsent.
@@ -265,6 +265,58 @@ test('an answer being checked survives going to another idea, and is sent once',
   letGo()
   await expect.poll(() => withPrisma((prisma) => prisma.recallAttempt.count({ where: { topicId: topicId('Hash tables') } }))).toBe(2)
   await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables') } }))).toBe(0)
+
+  // Back before the reply: the check is still on its way, and what is added meanwhile is kept when the answer is graded.
+  const PROMPT_2 = 'Explain this topic in your own words: its main ideas and how they fit together.'
+  const MORE = `${ANSWER} It also grows when it gets full.`
+  const saved = () => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { topicId: topicId('Hash tables') } }))?.payload ?? null)
+  await page.goto(`${topicUrl('Hash tables')}?view=recall`)
+  await answer(page, ANSWER, PROMPT_2)
+  await expect.poll(() => sent).toBe(4)
+  await page.getByRole('link', { name: 'Topics', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible()
+  await page.goBack()
+  await expect(card(page, PROMPT_2).getByRole('button', { name: "I don't remember" })).toBeDisabled()
+  await expect(box(page, PROMPT_2)).toHaveValue(ANSWER)
+  await box(page, PROMPT_2).fill(MORE)
+  await expect.poll(saved).toMatchObject({ text: MORE })
+  letGo()
+  await expect(card(page, PROMPT_2).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 30_000 })
+  await expect(card(page, PROMPT_2).getByTestId('recall-submitted')).not.toContainText('grows')
+  await card(page, PROMPT_2).getByRole('button', { name: 'Answer again' }).click()
+  await expect(box(page, PROMPT_2)).toHaveValue(MORE)
+  expect(sent).toBe(4)
+
+  // The same with newer text from another device, whether the student is back or not.
+  const key = `/api/drafts?surface=recall&key=${topicId('Hash tables')}:all`
+  for (const back of [false, true]) {
+    await card(page, PROMPT_2).getByRole('button', { name: 'Check', exact: true }).click()
+    await expect.poll(() => sent).toBe(back ? 6 : 5)
+    await page.getByRole('link', { name: 'Topics', exact: true }).first().click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible()
+    if (back) await page.goBack()
+    if (back) {
+      await expect(row(PROMPT_2)).toContainText('Checking')
+      await row(PROMPT_2).click()
+      await expect(card(page, PROMPT_2).getByRole('button', { name: "I don't remember" })).toBeDisabled()
+    }
+    const text = `Written on the phone, ${back}.`
+    const { draft } = await (await page.request.get(key)).json()
+    const projectId = await withPrisma(async (prisma) => (await prisma.topic.findUniqueOrThrow({ where: { id: topicId('Hash tables') } })).projectId)
+    expect((await page.request.put(key, { data: { payload: { text, voice: false }, version: draft.version, projectId, topicId: topicId('Hash tables') } })).status()).toBe(200)
+    const attempts = () => withPrisma((prisma) => prisma.recallAttempt.count({ where: { topicId: topicId('Hash tables') } }))
+    const before = await attempts()
+    letGo()
+    await expect.poll(attempts).toBe(before + 1)
+    await page.waitForLoadState('networkidle')
+    expect(await saved()).toMatchObject({ text })
+    if (!back) {
+      await page.goto(`${topicUrl('Hash tables')}?view=recall`)
+      await row(PROMPT_2).click()
+      await card(page, PROMPT_2).getByRole('button', { name: 'Answer again' }).click()
+      await expect(box(page, PROMPT_2)).toHaveValue(text)
+    }
+  }
 })
 
 test('recall is shown finished only when every prompt has an answer', async ({ page }) => {

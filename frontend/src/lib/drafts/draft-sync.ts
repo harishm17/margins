@@ -107,7 +107,8 @@ export type DeleteResult = { kind: 'ok' } | { kind: 'offline' }
 export type Transport = {
   get: () => Promise<GetResult>
   put: (payload: unknown, version: number, options: { keepalive: boolean }) => Promise<PutResult>
-  delete: () => Promise<DeleteResult>
+  /** With a version, only a draft still at that version is deleted: one written since, in another tab or on another device, stays. */
+  delete: (version?: number) => Promise<DeleteResult>
 }
 export type Cache = { read: () => CacheEntry | null; write: (entry: CacheEntry | null) => void }
 
@@ -146,6 +147,8 @@ export function createDraftEngine(options: EngineOptions) {
   let editSeq = 0
   let dirty = false
   let tombstone = false
+  /** The version a delete is limited to; undefined deletes whatever is there. */
+  let deleteOnly: number | undefined
   let loaded = false
   let status: SyncStatus = 'loading'
   let conflict: SyncSnapshot['conflict'] = null
@@ -185,7 +188,7 @@ export function createDraftEngine(options: EngineOptions) {
   }
 
   async function sendDelete() {
-    const result = await transport.delete()
+    const result = await transport.delete(deleteOnly)
     if (disposed) return
     if (result.kind === 'ok') {
       tombstone = false
@@ -213,7 +216,11 @@ export function createDraftEngine(options: EngineOptions) {
           status = 'saving'
           emit()
           const result = await transport.put(value, version, { keepalive })
-          if (disposed) return
+          if (disposed) {
+            // The last save of a page that was left: a late clear() must know the version it made.
+            if (result.kind === 'saved') version = result.version
+            return
+          }
           if (result.kind === 'saved') {
             version = result.version
             failures = 0
@@ -377,18 +384,24 @@ export function createDraftEngine(options: EngineOptions) {
     /**
      * The answer was submitted or discarded: there is no draft any more. Resolves when the server
      * agrees, or when it cannot be reached (the delete is then retried and the cache remembers it).
+     * With `keepNewer`, text written since in another tab or on another device stays.
      */
-    async clear() {
+    async clear(options: { keepNewer?: boolean } = {}) {
       if (disposed) {
-        // The answer was saved after the student had left the page: its draft must not come back as unsent text.
+        // The answer was saved after the student had left the page: its draft must not come back as unsent text. Only the text
+        // this engine held is done with: the student may have written more since, here, in another tab or on another device.
         if (inflight) await inflight.catch(() => undefined)
-        cache.write({ value: null, version, editedAt: timers.now(), dirty: false, tombstone: true })
-        if ((await transport.delete()).kind === 'ok' && cache.read()?.tombstone) cache.write(null)
+        const held = cache.read()
+        if (held && held.editedAt > editedAt) return
+        cache.write({ value: null, version, editedAt, dirty: false, tombstone: true })
+        const deleted = (await transport.delete(version)).kind === 'ok'
+        if (cache.read()?.tombstone) cache.write(deleted ? null : held)
         return
       }
       debouncer.cancel()
       cancelRetry()
       if (inflight) await inflight.catch(() => undefined)
+      deleteOnly = options.keepNewer ? version : undefined
       value = null
       dirty = false
       tombstone = true

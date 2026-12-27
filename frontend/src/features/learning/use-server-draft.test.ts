@@ -233,6 +233,50 @@ test('clear deletes on the server, cancels pending saves, and a failed delete is
   assert.equal(h.cache(), null)
 })
 
+test('an answer graded after the page was left ends only the draft that page held', async () => {
+  type Row = { payload: unknown; version: number; updatedAtMs: number } | null
+  for (const since of ['nothing', 'here', 'elsewhere'] as const) {
+    const clock = fakeClock()
+    let row: Row = null
+    let tab: CacheEntry | null = null
+    const engine = (cache = { read: () => tab, write: (e: CacheEntry | null) => void (tab = e) }) =>
+      createDraftEngine({
+        timers: clock.timers,
+        cache,
+        onChange: () => {},
+        transport: {
+          get: async () => ({ kind: 'ok', draft: row }),
+          put: async (payload, version) => {
+            if ((row?.version ?? 0) !== version) return { kind: 'conflict', draft: row }
+            row = { payload, version: version + 1, updatedAtMs: clock.timers.now() }
+            return { kind: 'saved', version: row.version, updatedAtMs: row.updatedAtMs }
+          },
+          delete: async (version) => {
+            if (version === undefined || row?.version === version) row = null
+            return { kind: 'ok' }
+          },
+        },
+      })
+    const left = engine()
+    await left.start()
+    left.set({ text: 'sent' })
+    left.flushKeepalive()
+    left.dispose()
+    await settle()
+    await clock.advance(1000)
+    if (since !== 'nothing') {
+      let phone: CacheEntry | null = null
+      const next = since === 'here' ? engine() : engine({ read: () => phone, write: (e) => void (phone = e) })
+      await next.start()
+      next.set({ text: 'sent, and more' })
+      await clock.advance(800)
+    }
+    await left.clear()
+    assert.deepEqual((row as Row)?.payload ?? null, since === 'nothing' ? null : { text: 'sent, and more' }, since)
+    assert.deepEqual((tab as CacheEntry | null)?.value ?? null, since === 'here' ? { text: 'sent, and more' } : null, since)
+  }
+})
+
 test('a tombstone left in the cache is deleted on the next load, whatever the server holds', async () => {
   const h = harness({
     cached: { value: null, version: 1, editedAt: 1, dirty: false, tombstone: true },

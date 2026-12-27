@@ -51,6 +51,15 @@ type Submitted =
   | { status: 'graded'; feedback: RecallFeedback }
   | { status: 'ungraded'; clarifyingQuestion: string }
 
+/**
+ * Answers on their way to the grader, by topic and card. They outlive the card that sent them: a student who leaves and is back
+ * before the reply finds Check still busy, so the same answer is not sent twice. `text` is what was in the box when it was sent;
+ * `follower` is the card that shows the reply (the last one to wait for it).
+ */
+type PendingCheck = { text: string; idk: boolean; reply: Promise<Submitted>; follower: object | null }
+const pendingChecks = new Map<string, PendingCheck>()
+const checkKey = (topicId: string, cardKey: string) => `${topicId}:${cardKey}`
+
 const noSubscribe = () => () => {}
 
 /** The browser can turn speech into text (Chrome, Edge, Safari): dictation is offered only then. */
@@ -99,7 +108,9 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
   const [feedbacks, setFeedbacks] = React.useState(() => new Map(state.cards.flatMap((card) => (card.latest ? [[card.key, card.latest] as const] : []))))
   // A card whose answer is being checked, or whose check did not finish, stays mounted behind the one on screen: its result, its
   // error and its busy button are still there when the student comes back to it.
-  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(() => new Map())
+  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(
+    () => new Map(state.cards.flatMap((card) => (pendingChecks.has(checkKey(topicId, card.key)) ? [[card.key, 'checking'] as const] : [])))
+  )
   const hold = (key: string, check: Check | null) =>
     setHeld((current) => {
       const next = new Map(current)
@@ -284,16 +295,19 @@ export function Card({
     setFeedback(value)
     onFeedback?.(value)
   }
-  const [answering, setAnswering] = React.useState(card.latest === null)
+  // Which of the two answers is being graded: the other button waits, and the one pressed says what is happening.
+  const [pending, setPending] = React.useState<'check' | 'idk' | null>(() => {
+    const check = pendingChecks.get(checkKey(topicId, card.key))
+    return check ? (check.idk ? 'idk' : 'check') : null
+  })
+  const busy = pending !== null
+  const [answering, setAnswering] = React.useState(card.latest === null || busy)
   // A prompt being answered is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // Exit leaves for the topics list, not the reading (opening the reading while an answer is open would void it); what was typed is a server draft, so it is still there on return.
   useAttemptFocus(!hidden && (answering || !!attempt), { status: attempt?.status })
   // What the student has typed since the page showed; until then the text is the stored draft.
   const [typed, setTyped] = React.useState<string | null>(null)
   const [voice, setVoice] = React.useState(false)
-  // Which of the two answers is being graded: the other button waits, and the one pressed says what is happening.
-  const [pending, setPending] = React.useState<'check' | 'idk' | null>(null)
-  const busy = pending !== null
   const [error, setError] = React.useState<string | null>(null)
   const [clarify, setClarify] = React.useState<string | null>(null)
   const [listening, setListening] = React.useState(false)
@@ -363,28 +377,13 @@ export function Card({
     recognition.start()
   }
 
-  /** Sends the answer, or "I don't remember" (spec 18.3): no text, and nothing for the grader to read. */
-  async function send(idk: boolean) {
-    const answer = idk ? '' : text.trim()
-    if ((!answer && !idk) || busy) return
-    stopListening()
-    setPending(idk ? 'idk' : 'check')
-    onCheck?.('checking')
-    setError(null)
-    setClarify(null)
+  /** Waits for a check's reply and shows it: the card that sent it does, or the one that finds it still on its way. */
+  async function follow(check: PendingCheck) {
+    const me = {}
+    check.follower = me
     try {
-      const body = await apiFetch<Submitted>(`/api/topics/${topicId}/recall`, {
-        method: 'POST',
-        json: {
-          kind: card.kind,
-          ...(card.objectiveIndex !== null ? { objectiveIndex: card.objectiveIndex } : {}),
-          ...(card.conceptId ? { conceptId: card.conceptId } : {}),
-          answer,
-          ...(idk ? { idk: true } : {}),
-          abandoned,
-          mode: !idk && (voice || draftVoice) ? 'voice' : 'text',
-        },
-      })
+      const body = await check.reply
+      if (check.follower !== me) return
       if (body.status === 'ungraded') {
         // The text stays: the student adds to it.
         setClarify(body.clarifyingQuestion)
@@ -393,24 +392,60 @@ export function Card({
       }
       const store = storage()
       if (store) clearDraft(store, topicId, card.key)
-      await draft.clear()
+      // Only what was sent is done with: words written since then stay a draft, for another answer.
+      if (!textRef.current || textRef.current === check.text) {
+        await draft.clear({ keepNewer: true })
+        setTyped(null)
+        setVoice(false)
+      }
       changeFeedback(body.feedback)
       setAnswering(false)
-      setTyped(null)
-      setVoice(false)
       // The text box is gone: the student lands on the feedback.
       if (!hiddenRef.current) focus.request('feedback')
       onCheck?.(null)
       // The path ticks Recall and the next card moves on.
       React.startTransition(() => router.refresh())
     } catch (caught) {
+      if (check.follower !== me) return
       // The draft is saved already: the text is still in the box for another try.
       onCheck?.('open')
       if (isApiError(caught)) report(caught.code)
       setError(isApiError(caught) ? caught.message : 'Your answer could not be graded. Try again.')
     } finally {
-      setPending(null)
+      if (check.follower === me) setPending(null)
     }
+  }
+  const followRef = React.useRef(follow)
+  React.useEffect(() => {
+    const check = pendingChecks.get(checkKey(topicId, card.key))
+    if (check) void followRef.current(check)
+  }, [topicId, card.key])
+
+  /** Sends the answer, or "I don't remember" (spec 18.3): no text, and nothing for the grader to read. */
+  function send(idk: boolean) {
+    const answer = idk ? '' : text.trim()
+    const key = checkKey(topicId, card.key)
+    if ((!answer && !idk) || busy || pendingChecks.has(key)) return
+    stopListening()
+    setPending(idk ? 'idk' : 'check')
+    onCheck?.('checking')
+    setError(null)
+    setClarify(null)
+    const reply = apiFetch<Submitted>(`/api/topics/${topicId}/recall`, {
+      method: 'POST',
+      json: {
+        kind: card.kind,
+        ...(card.objectiveIndex !== null ? { objectiveIndex: card.objectiveIndex } : {}),
+        ...(card.conceptId ? { conceptId: card.conceptId } : {}),
+        answer,
+        ...(idk ? { idk: true } : {}),
+        abandoned,
+        mode: !idk && (voice || draftVoice) ? 'voice' : 'text',
+      },
+    }).finally(() => pendingChecks.delete(key))
+    const check: PendingCheck = { text, idk, reply, follower: null }
+    pendingChecks.set(key, check)
+    void follow(check)
   }
 
   const submit = () => send(false)
@@ -532,6 +567,7 @@ export function Card({
               Answer again
             </Button>
           </StepActions>
+          {text.trim() ? <p className="mt-2 text-small text-fg-2">What you wrote since then is kept. Answer again opens it.</p> : null}
         </div>
       ) : null}
       {children ? <div className={cn(inSheet && [sheet.step.print, 'pt-9 lg:pb-16'])}>{children}</div> : null}
