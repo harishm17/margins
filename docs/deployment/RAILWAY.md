@@ -71,8 +71,13 @@ out (or an empty list) does not clear a value a service already has:
 Deploys judged by each push's own folders leave a service behind: when a deploy is skipped (main's CI failed or was
 cancelled), the service stayed on old code until a later push touched its folder (on 2026-12-03 `ai` ran old code
 beside a new `web`), and `web` and `ai` are one release. A red or cancelled run on `main` still skips that deploy; the
-next green push to `main` deploys everything, or rerun the failed run with `gh run rerun`. This is on; to set it up
-again elsewhere:
+next green push to `main` deploys everything, or rerun the failed run with `gh run rerun`.
+
+A merge whose files its pull request already passed with is not tested again: only the `tested` job in
+`.github/workflows/ci.yml` runs on `main`, the run is green, and Railway deploys. The job's log says why it skipped or
+ran everything. For a full run on `main` anyway, use `gh run rerun`.
+
+This is on; to set it up again elsewhere:
 
 1. In the Railway dashboard, open the `web` service, Settings, Source, and connect the
    GitHub repository. That installs the Railway GitHub app; give it access to `margins`.

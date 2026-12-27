@@ -1,7 +1,8 @@
 name: CI
 
 # Once per change: a branch is checked through its pull request, and main again after a merge (Railway deploys
-# only after main's checks pass). A push to every branch as well ran each pull request twice.
+# only after main's checks pass). A push to every branch as well ran each pull request twice. A merge whose files its
+# pull request already passed with is not run again: the `tested` job decides, and says why in its log.
 on:
   push:
     branches: [main]
@@ -23,7 +24,78 @@ permissions:
   contents: read
 
 jobs:
+  # Sets skip=true when the pull request merged as this push already passed CI on the same files. Anything missing,
+  # different or failing means a full run. Railway judges the run's conclusion, not its jobs
+  # (https://docs.railway.com/deployments/github-autodeploys), so this job runs and passes when the others are skipped.
+  # Not run for pull requests, or when a run is started again (`gh run rerun` on main is always a full run).
+  tested:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+    steps:
+      - id: decide
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          full() { echo "Full run: $1"; echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          get() { gh api "repos/$REPO/$1" "${@:2}"; }
+
+          pr="$(get "commits/$SHA/pulls" \
+            --jq 'map(select(.merge_commit_sha == env.SHA and .base.ref == "main" and .merged_at))[0] // empty
+                  | [.number, .head.sha, .merged_at] | @tsv')" || full "could not look up the pull request"
+          read -r number HEAD MERGED <<<"$pr" || true
+          [ -n "$MERGED" ] || full "no pull request was merged as $SHA"
+          export HEAD MERGED
+
+          tree="$(get "git/commits/$SHA" --jq .tree.sha)" || full "could not read this commit's tree"
+          head_tree="$(get "git/commits/$HEAD" --jq .tree.sha)" || full "could not read the tree of $HEAD"
+          [ -n "$tree" ] && [ "$tree" = "$head_tree" ] || full "the files differ from #$number's head $HEAD"
+
+          # A pull request's run tests its head merged into main as main was then, not the head. That merge has exactly
+          # the head's files when the head contains that main, which holds for every earlier main if it holds for the
+          # last one before this push, and only if the pull request was never aimed at another branch.
+          diff="$(get "compare/$BEFORE...$HEAD" --jq '[.behind_by, (.files | length)], (.files[] | [.filename]) | @tsv')" \
+            || full "could not compare #$number with main before it"
+          read -r behind files <<<"$diff" || true
+          [ "$behind" = 0 ] || full "#$number's head did not contain main as it was before the merge"
+          moved="$(get "issues/$number/timeline?per_page=100" --paginate \
+            --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | .event')" \
+            || full "could not read #$number's history"
+          [ -z "$moved" ] || full "#$number was moved from another base branch"
+
+          # Main's caches serve every pull request, and a pull request's own serve no other. So a change to what they
+          # are keyed on, to an image or to this workflow is run on main, and so is a merge that finds them expired.
+          # (The comparison lists at most 300 files.)
+          [ "$files" -lt 300 ] || full "too many changed files to check"
+          keyed="$(grep -E '(^|/)(package-lock\.json|uv\.lock|requirements[^/]*\.txt|Dockerfile)$|^\.github/workflows/' <<<"$diff" || true)"
+          [ -z "$keyed" ] || full "changed: ${keyed//$'\n'/, }"
+          caches="$(get "actions/caches?ref=refs/heads/main&key=e2e-assets-" --jq .total_count)" || full "could not list main's caches"
+          [ "$caches" -gt 0 ] || full "main has no saved caches"
+
+          # Every run for the head passed, within a day of the merge: the dependency audits and the base images change
+          # with time, not only with the files.
+          passed="$(get "actions/workflows/ci.yml/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
+            --jq '.workflow_runs | length > 0 and all(.conclusion == "success")
+                  and (map(.run_started_at | fromdate) | max) > (env.MERGED | fromdate) - 86400')" \
+            || full "could not look up #$number's runs"
+          [ "$passed" = true ] || full "#$number's head has no passing run from the day before the merge"
+
+          echo "Skipping: #$number passed with these files ($HEAD, tree $tree)"
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+
   frontend:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -74,6 +146,8 @@ jobs:
       - run: npm run build
 
   ai-service:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -125,6 +199,8 @@ jobs:
         run: uv run pytest ../evals -q
 
   e2e:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
     # Split across three runners, each with its own stack and database (global-setup seeds each one). Setup takes
@@ -213,6 +289,8 @@ jobs:
           if-no-files-found: ignore
 
   frontend-image:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -260,6 +338,8 @@ jobs:
           refuses AI_INTERNAL_TOKEN $GOOGLE -e AI_INTERNAL_TOKEN=
 
   ai-service-image:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -307,6 +387,8 @@ jobs:
           exit 1
 
   backup-image:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
