@@ -177,7 +177,7 @@ test.describe('practice progress', () => {
     await page.goto(`/courses/${course.courseId}/topics/${course.topics.Squares}?view=practice`)
     await answer(page).fill('4')
     await page.getByRole('button', { name: 'Check', exact: true }).click()
-    await expect(page.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     const progress = () => page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`).then((response) => response.json())
     // Nothing has been sent: the timer did not fire.
     expect((await progress()).problems).toHaveLength(0)
@@ -201,7 +201,7 @@ test.describe('practice progress', () => {
     await answer(page).fill('4')
     await page.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(page.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
-    await expect(page.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect
       .poll(async () => (await (await page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`)).json()).problems[0]?.solvedSteps)
       .toEqual([0])
@@ -211,7 +211,7 @@ test.describe('practice progress', () => {
     const phone = await other.newPage()
     await signIn(phone, user.email)
     await phone.goto(squares)
-    await expect(phone.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(phone.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     // It resumes at the second step, misses once (Connect waits for an attempt), takes the hint, finishes.
     await answer(phone).fill('5')
     await phone.getByRole('button', { name: 'Check', exact: true }).click()
@@ -221,7 +221,7 @@ test.describe('practice progress', () => {
     await answer(phone).fill('9')
     await phone.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(phone.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
-    await expect(phone.getByText('2 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(phone.getByText('2 of 2 steps solved').locator('visible=true')).toBeVisible()
     await phone.getByRole('button', { name: 'Finish' }).click()
     await expect(phone.getByText('Problem complete').locator('visible=true')).toBeVisible()
 
@@ -243,14 +243,14 @@ test.describe('practice progress', () => {
     // Device one again, after a reload with its own cache cleared: still done.
     await page.evaluate(() => localStorage.clear())
     await page.reload()
-    await expect(page.getByText('2 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('2 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect(
       page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Practice/ }).getByRole('img', { name: 'Completed' })
     ).toBeVisible()
 
     // Starting over is stored too.
     await page.getByRole('button', { name: 'Start over' }).click()
-    await expect(page.getByText('0 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('0 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect
       .poll(async () => (await (await page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`)).json()).problems[0]?.solvedSteps)
       .toEqual([])
@@ -350,7 +350,7 @@ test.describe('practice progress', () => {
     const notice = page.getByRole('alert').filter({ hasText: 'That change could not be saved.' })
     await expect(notice).toBeVisible()
     await expect(notice).toContainText('This page now shows your last saved progress.')
-    await expect(page.getByText('0 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('0 of 2 steps solved').locator('visible=true')).toBeVisible()
     // The step itself is open again: no "Correct", no Next step, and Check is back.
     await expect(page.getByText('Correct', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Next step' })).toHaveCount(0)

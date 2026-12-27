@@ -248,7 +248,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
           <div className="mt-10">
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-2">
               <p className="text-small text-fg-2 tabular">
-                {solvedTotal} of {allKeys.length} solved
+                {solvedTotal} of {allKeys.length} steps solved
               </p>
               <GenerateOptions kind="practice" mode="more" submitLabel="Generate" focusPlaceholder="e.g. weighted graphs" align="end">
                 <Button size="sm" variant="ghost" className="-mr-2.5 pointer-coarse:min-h-11">
