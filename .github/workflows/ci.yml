@@ -89,6 +89,13 @@ jobs:
         with:
           path: frontend/node_modules
           key: ${{ steps.packages.outputs.key }}
+      # ESLint's results, kept by each file's content, the rules and ESLint's version (npm run lint), so only changed
+      # files are checked again. A new lockfile or config starts from nothing.
+      - uses: actions/cache@v4
+        with:
+          path: frontend/.eslintcache
+          key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-
       - run: npm run db:generate
       # Independent checks, at the same time. The build comes after the type check, which would otherwise read the route
       # types while the build writes them.
@@ -270,23 +277,30 @@ jobs:
 
   frontend-image:
     runs-on: ubuntu-latest
+    env:
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - uses: actions/checkout@v4
-      # npm ci in the image takes over a minute. Its stage is kept in the Actions cache and built again when a layer
-      # above it changes: the Node image, package.json or the lockfile. Only that stage is kept; the build below finds
-      # it in this machine's builder and runs everything after it.
-      - name: Install the image's packages
+      # npm ci in the image takes over a minute, so its stage (deps) is kept in the Actions cache; it runs again when
+      # the Node image, package.json or the lockfile changes. Everything after it is always built.
+      - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        env:
-          DOCKER_BUILD_SUMMARY: false
-          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: frontend/Dockerfile
+          tags: margins-frontend
+          load: true
+          cache-from: type=gha,scope=frontend-deps
+      - name: Keep the image's packages for the next run
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           file: frontend/Dockerfile
           target: deps
+          outputs: type=cacheonly
           cache-from: type=gha,scope=frontend-deps
           cache-to: type=gha,scope=frontend-deps,mode=max
-      - run: docker build -f frontend/Dockerfile -t margins-frontend .
       - name: Image runs as a non-root user and serves the sign-in page
         run: |
           test "$(docker run --rm --entrypoint id margins-frontend -u)" != "0"
