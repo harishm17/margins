@@ -136,13 +136,14 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
     )
 
     # The role is decided here, once: the student's category for a syllabus or past exam, else
-    # what the validator says the file is. The student can change it afterwards.
+    # what the validator says the file is. The student can change it at any time, also while this
+    # job runs, so the validator's answer is stored only over the role the upload started with.
     await execute_update(
         f"""
         UPDATE materials
         SET validation_status = $1,
             validation_notes = $2,
-            role = $3,
+            role = CASE WHEN role = $8 THEN $3 ELSE role END,
             validated_at = {UTC_NOW},
             metadata = COALESCE(metadata, '{{}}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('pageCount', $5::int, 'imagePages', $6::int, 'sha256', $7::text))
         WHERE id = $4
@@ -155,6 +156,7 @@ async def validate_material_job(payload: JobPayload, job: JobContext) -> JobOutc
         validation_result.page_count,
         validation_result.image_pages,
         validation_result.file_sha256,
+        material_role(material["category"], None),
     )
 
     # The chunking job is created before this one is marked completed, so a client that sees
