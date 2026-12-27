@@ -40,3 +40,6 @@ next-env.d.ts
 # Playwright
 test-results/
 playwright-report/
+
+# eslint (npm run lint)
+.eslintcache
