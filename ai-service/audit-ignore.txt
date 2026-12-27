@@ -1,2 +1,5 @@
 # pip-audit findings the build accepts, one id per line, each with the reason it is accepted.
-# None at present: the Pillow 12.3.0 findings went when the lock moved to Pillow 13.0.0 with fastembed 0.9.1 (2026-11-11).
+# Pillow 13.0.0, no fixed release (2026-12-26): ImageMath divide or modulo of INT32_MIN by -1 stops the process. Neither
+# this code nor the two packages that use Pillow (fastembed, python-pptx) call ImageMath, so an uploaded picture cannot
+# reach it. Remove when a Pillow after 13.0.0 is locked.
+CVE-2026-137940
