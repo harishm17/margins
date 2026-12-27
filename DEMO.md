@@ -87,13 +87,13 @@ The voice coach, the practice tutor, Ask and the recall grader run on the same C
 ### Scene 5 — Recall and the Explainer
 1. Go to **Recall**. Write what you remember of one idea with the reading closed
 2. Show the feedback: what you got (quoting you), what is not right with its page, and what you missed as a pointer, not as the answer
-3. Try the explainer from a fresh topic first to show the gate ("Try recalling first"), then open it after recall. It covers only the gaps
+3. Try the explainer from a fresh topic first to show the gate ("Try Recall to get an explanation of your gaps"), then open it after recall. It covers only the gaps
 
 ### Scene 5b — Practice and Quiz
-1. Open **Practice**. Check an answer, then open **Locate**. Each hint says what it costs before it opens
-2. Switch to the **Worked examples** tab and write a guess for the next step before it opens
+1. Open **Practice**. Check an answer, then open **Show where to look**. A hint says so first when opening it makes the step count for less
+2. Switch to the **Examples** tab and write a guess for the next step before it opens
 3. Take the **Quiz**. Tap how sure you are on each question, and expand "Show your thinking" on one
-4. In the results, show "You were sure about these", the prediction line and the "About your pick" note on a wrong option
+4. In the results, show "You were sure about these", the prediction line and the common mix-up named on a wrong option
 
 ### Scene 6 — Live Upload (optional, requires ANTHROPIC_API_KEY)
 1. Go back to the course
@@ -118,7 +118,7 @@ The voice coach, the practice tutor, Ask and the recall grader run on the same C
 6. Open **Map**. Choose a unit, select an idea, and show how it connects and what your last answers were. Try **List view**
 
 ### Scene 9 — Voice Coach (Teach It Back)
-1. Open a topic page and open the **Voice practice** tab
+1. Open a topic page and open the **Voice** tab
 2. Choose **Teach it back**, connect and explain one idea in your own words
 3. Show the coach asking about what is missing and not explaining first. Page numbers appear on the board
 4. Speak over the coach to show barge-in. Without speech recognition, type instead
