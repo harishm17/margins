@@ -339,7 +339,8 @@ export default function ExamTaker({ courseId, examId, title, questions, attempt 
   return (
     <>
       <FocusHeader
-        title={shortExamTitle(title)}
+        // On a phone the timer, the save state and Submit need the room; the page before this one named the exam.
+        title={<span className="max-sm:sr-only">{shortExamTitle(title)}</span>}
         status={
           <>
             <SaveState status={autosave.status} text={saveText} onRetry={() => void autosave.saveNow()} />

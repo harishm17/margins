@@ -5,7 +5,7 @@ import { CaretDown } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { InlineAlert } from '@/components/ui/inline-alert'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { Note } from '@/components/learning/note'
 import { formatDate, formatDateTime, formatScore, pluralize } from '@/lib/format'
 import { RETRY_WAIT_TEXT } from '@/lib/learning/missed'
@@ -146,7 +146,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
   const guess = predictedHere === SKIP ? undefined : Number(predictedHere)
 
   return (
-    <div className={cn(sheet.step.root, 'pt-5 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
+    <div data-sheet="" className={topicSheet}>
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
           {generating ? (

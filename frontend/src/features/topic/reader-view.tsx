@@ -6,7 +6,7 @@ import { SourceIcon } from '@/components/learning/source-link'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
@@ -22,7 +22,6 @@ import { MarginPanel } from './reader-margin'
 import { ReaderCheck } from './reader-check'
 import { useMarkComplete } from './use-mark-complete'
 
-const FRAME = cn(sheet.step.root, 'pt-5 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')
 
 type Props = {
   topicId: string
@@ -297,7 +296,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
   const conceptFocus = useConceptFocus(topicId, focusConceptId, shown)
 
   return (
-    <div className={FRAME}>
+    <div data-sheet="" className={topicSheet}>
       {questions.length > 0 ? (
         <div className={sheet.step.row}>
           <section aria-labelledby="read-to-answer" className={cn(sheet.step.print, 'mb-10')}>

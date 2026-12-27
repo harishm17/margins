@@ -10,7 +10,7 @@ import { CheckAnswerButton, isPickedQuestion } from '@/components/learning/check
 import { Note } from '@/components/learning/note'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { QuestionText } from '@/components/ui/question-text'
@@ -46,7 +46,6 @@ type Props = {
 
 const LEVEL_WORDS = CONFIDENCE_WORDS
 
-const FRAME = cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')
 
 /**
  * The warm-up before reading (spec §5.1): a few questions, one at a time, each with an optional one-tap confidence and
@@ -93,7 +92,7 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
   if (state.status === 'done') return <Results state={state} readHref={readHref} quizHref={quizHref} focusHeading={moved} />
 
   return (
-    <section aria-labelledby="warmup-heading" className={FRAME}>
+    <section aria-labelledby="warmup-heading" data-sheet="" className={topicSheet}>
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
           <h2 id="warmup-heading" className="text-title text-fg">
@@ -201,7 +200,7 @@ function Question({
   }
 
   return (
-    <section aria-label="Warm-up" className={FRAME}>
+    <section aria-label="Warm-up" data-sheet="" className={topicSheet}>
       <div className={sheet.step.row}>
         <div className={cn(sheet.step.print, 'pb-16 group-data-[attempt]/topic:max-sm:pb-24')}>
           {/* On a phone the attempt bar above already says which question this is. */}
@@ -313,7 +312,7 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
   // The questions to focus on come first: they are why the reading marks passages Focus. The ones answered right follow.
   const ordered = [...state.items].sort((a, b) => Number(a.correct) - Number(b.correct) || a.position - b.position)
   return (
-    <section aria-labelledby="warmup-done-heading" className={FRAME}>
+    <section aria-labelledby="warmup-done-heading" data-sheet="" className={topicSheet}>
       <div className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
         <div className={sheet.step.print}>
           <h2 ref={headingRef} id="warmup-done-heading" className="text-title text-fg outline-none">

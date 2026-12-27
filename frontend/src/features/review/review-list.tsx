@@ -18,9 +18,9 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
     <li
       id={`review-${topic.id}`}
       aria-labelledby={headingId}
-      className="scroll-mt-24 border-b border-border py-4 target:-mx-3 target:rounded-control target:bg-accent-soft target:px-3"
+      className="scroll-mt-24 border-b border-border py-4 last:border-b-0 target:-mx-3 target:rounded-control target:bg-accent-soft target:px-3"
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={headingId} className="min-w-0 text-body-strong text-fg">
           <Link
             href={`/courses/${courseId}/topics/${topic.id}`}
@@ -29,7 +29,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
             {topic.name}
           </Link>
         </h3>
-        <DueLabel dueAt={topic.dueAt} className="text-small max-sm:pb-1" />
+        <DueLabel dueAt={topic.dueAt} className="text-small" />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-fg-2">
         <MasteryIndicator mastery={topic.mastery} showPercent className="text-small" />

@@ -37,3 +37,9 @@ export const sheet = {
     margin: `min-w-0 lg:col-start-2 lg:pl-7 ${stacked}`,
   },
 } as const
+
+/**
+ * A step of the topic page, on the element that also carries `data-sheet`: the page then leaves its own padding out, so the
+ * rule starts at the tabs in every step. Tall enough on a wide screen for the rule to reach the bottom of the window.
+ */
+export const topicSheet = `${sheet.step.root} pt-5 pb-16 group-data-[attempt]/topic:max-sm:pt-3 group-data-[attempt]/topic:max-sm:pb-24 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9`

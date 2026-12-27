@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CaretDown, Check } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { toast } from '@/components/ui/toaster'
 import { NextToday } from '@/features/learning/next-today'
@@ -269,7 +269,7 @@ export function QuizResults({
   const outcomeText = outcome ? studyOutcome(outcome, new Date(), browserTimeZone()) : null
 
   return (
-    <div className={cn(sheet.step.root, 'pt-5 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
+    <div data-sheet="" className={topicSheet}>
       <div className={sheet.step.row}>
         <div className={cn(sheet.step.print, 'pb-10')}>
           <h2 ref={headingRef} tabIndex={-1} className="tabular text-title text-fg outline-none">
@@ -446,7 +446,7 @@ export function PartialResults({
     headingRef.current?.focus({ preventScroll: true })
   }, [])
   return (
-    <section aria-labelledby="partial-results" className={cn(sheet.step.root, 'pt-5 lg:pt-9')} data-testid="partial-results">
+    <section aria-labelledby="partial-results" data-sheet="" className={topicSheet} data-testid="partial-results">
       <div className={sheet.step.row}>
         <div className={cn(sheet.step.print, 'pb-8')}>
           <h2 id="partial-results" ref={headingRef} tabIndex={-1} className="text-title text-fg outline-none">

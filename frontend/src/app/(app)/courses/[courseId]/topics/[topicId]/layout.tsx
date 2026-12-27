@@ -103,7 +103,7 @@ export default async function TopicLayout({
           preparingEntry={data.preparingEntry}
         />
         {/* A step that draws its own two columns (`data-sheet`) starts right under the path, so its rule touches it; it brings its own padding. */}
-        <div data-tab-panel="" className="pb-16 pt-5 group-data-[attempt]/topic:max-sm:pb-24 group-data-[attempt]/topic:max-sm:pt-3 has-[>[data-sheet]]:py-0 sm:pt-9">
+        <div data-tab-panel="" className="pb-16 pt-5 group-data-[attempt]/topic:max-sm:pb-24 group-data-[attempt]/topic:max-sm:pt-3 has-[[data-sheet]]:py-0 sm:pt-9">
           {children}
         </div>
       </Page>

@@ -16,10 +16,10 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
   if (crumbs.length === 0) return <div className="min-w-0 flex-1" />
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-      {/* Phones: the page name with the course (and unit) above it, wrapping when long; the header grows to hold them. */}
+      {/* Phones: the page name with the course (and unit) above it, up to two lines; the header grows to hold them. */}
       <div className="flex min-w-0 flex-col justify-center sm:hidden">
         {mobile.context ? <p className="truncate text-caption font-normal leading-4 text-fg-3">{mobile.context}</p> : null}
-        <p aria-current="page" className="break-words text-body-strong text-fg">
+        <p aria-current="page" className="line-clamp-2 break-words text-body-strong leading-5 text-fg">
           {mobile.title}
         </p>
       </div>

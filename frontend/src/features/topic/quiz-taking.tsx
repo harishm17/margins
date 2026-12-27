@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { InlineAlert } from '@/components/ui/inline-alert'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { isAnswered as hasAnswer, type QuizAnswer } from '@/lib/learning/quiz-answers'
@@ -113,9 +113,9 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
   }, [go, current, isLast, confirmSubmit, confirmExit])
 
   return (
-    <div className={cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
+    <div data-sheet="" className={topicSheet}>
       <div className={sheet.step.row}>
-        <div className={cn(sheet.step.print, 'pb-10 group-data-[attempt]/topic:max-sm:pb-24')}>
+        <div className={sheet.step.print}>
           {/* On a phone the attempt bar above already says which question this is. */}
           <h2 className="mb-2 text-small text-fg-3 tabular group-data-[attempt]/topic:max-sm:sr-only">
             Question {current + 1} of {total}

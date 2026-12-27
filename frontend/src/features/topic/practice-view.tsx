@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
-import { sheet } from '@/components/ui/margin-sheet'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { asTitle } from '@/lib/format'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
@@ -100,7 +100,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   }
 
   return (
-    <div data-sheet="" className={cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
+    <div data-sheet="" className={topicSheet}>
       {rejected ? (
         <div className={cn(sheet.step.row, 'mb-6')}>
           <InlineAlert
