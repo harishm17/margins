@@ -111,7 +111,7 @@ async function json(response: Awaited<ReturnType<APIRequestContext['get']>>, wha
   return text ? JSON.parse(text) : {}
 }
 
-async function waitFor<T>(check: () => Promise<T | null | false>, what: string, timeoutMs: number, intervalMs = 2000): Promise<T> {
+async function waitFor<T>(check: () => Promise<T | null | false>, what: string, timeoutMs: number, intervalMs = 200): Promise<T> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     const value = await check()
@@ -246,7 +246,7 @@ async function ensureStructure(api: APIRequestContext, courseId: string) {
 
 async function ensureContent(api: APIRequestContext, courseId: string) {
   await json(await api.post(`/api/projects/${courseId}/generate-missing-content`), 'generate missing content')
-  await waitFor(async () => (await activeJobs(api, courseId, 'generate_content')).length === 0, 'content generation', 600_000, 3000)
+  await waitFor(async () => (await activeJobs(api, courseId, 'generate_content')).length === 0, 'content generation', 600_000)
 }
 
 async function ensureQuizAttempt(api: APIRequestContext, topicId: string) {
