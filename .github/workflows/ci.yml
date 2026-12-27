@@ -70,6 +70,20 @@ jobs:
           key: ${{ steps.packages.outputs.key }}
       - if: steps.node-modules.outputs.cache-hit != 'true'
         run: npm ci
+      # npm passes when an optional package fails to download, and the native binaries (sharp, Next's compiler and so
+      # on) are optional packages. Without this, one network failure would be saved and restored in every later run.
+      - name: Every package for this system is installed
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const here = { os: process.platform, cpu: process.arch, libc: "glibc" };
+            const fits = p => Object.keys(here).every(k => !p[k] || p[k].includes(here[k]));
+            const native = Object.entries(require("./package-lock.json").packages).filter(([, p]) => p.cpu && fits(p));
+            const missing = native.map(([dir]) => dir).filter(dir => !fs.existsSync(dir + "/package.json"));
+            console.log(`${native.length} packages for this system, missing: ${missing.join(", ") || "none"}`);
+            process.exit(native.length && !missing.length ? 0 : 1);
+          '
       - if: steps.node-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
