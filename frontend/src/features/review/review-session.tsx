@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/progress'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { Spinner } from '@/components/ui/spinner'
 import { itemMinutes, SHORT_SESSION_NAME } from '@/lib/learning/short-session'
+import { IdeaHistory } from './idea-history'
 import { useStartShortSession } from '@/features/home/short-session-card'
 import { ConfidenceRow, optionCountOf, ThinkingBox } from '@/features/topic/quiz-confidence'
 import { ReviewList as ResultList, type ReviewEntry } from '@/features/topic/quiz-review-list'
@@ -579,6 +580,7 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, asi
         </h2>
         {/* Only the question moves in: a transform on the whole step would hold the phone's fixed bar inside it. */}
         <div className={motion}>
+          <IdeaHistory past={item.past} idea={item.conceptNames[0]} />
           <QuestionRenderer question={item.question} value={draft.answer} onChange={(answer) => setDraft((d) => ({ ...d, answer }))} showPoints={false} shortcuts />
         </div>
         {/* On a phone confidence and working wait behind one "optional" line; wider screens keep them inline. */}
