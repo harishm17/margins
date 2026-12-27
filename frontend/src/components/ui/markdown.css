@@ -41,6 +41,20 @@
   max-width: 68ch;
 }
 
+/* A page of the student's own file (the reader): the print face, larger than the notes because the face runs small. */
+.md-print {
+  font-family: var(--font-print);
+  font-size: var(--text-print);
+  line-height: var(--text-print--line-height);
+  max-width: 660px;
+}
+@media (max-width: 639px) {
+  .md-print {
+    font-size: 18px;
+    line-height: 29px;
+  }
+}
+
 .md-compact {
   font-size: 14px;
   line-height: 22px;
@@ -145,6 +159,20 @@
 .md-reading h6 {
   font-size: 17px;
   line-height: 26px;
+}
+.md-print h3 {
+  font-size: var(--text-print-heading);
+  line-height: var(--text-print-heading--line-height);
+  letter-spacing: 0;
+}
+.md-print h4 {
+  font-size: 21px;
+  line-height: 29px;
+}
+.md-print h5,
+.md-print h6 {
+  font-size: 19px;
+  line-height: 29px;
 }
 .md-compact h2 {
   font-size: 18px;

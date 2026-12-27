@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { focusElement, nextFocusableAfter, useFocusRequest } from '@/lib/hooks/use-focus'
 import { quoteOnOneLine } from '@/lib/chat/citations'
+import { cn } from '@/lib/utils'
 import type { CheckGrade } from '@/lib/reader/checks'
 import type { ReaderCheckView } from '@/lib/reader/load-reader'
 import { parseSettled, type Settled } from './reader-settled'
@@ -157,11 +158,11 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
   const ready = answer.trim().length > 0
 
   return (
-    <div ref={groupRef} role="group" aria-labelledby={headingId} className="my-7 max-w-[680px] border-t border-border pt-3" data-check="">
-      <h3 id={headingId} className="text-caption text-fg-3">
+    <div ref={groupRef} role="group" aria-labelledby={headingId} className="my-8 max-w-[660px] border-y border-border py-4" data-check="">
+      <h3 id={headingId} className="text-small text-fg-3">
         Quick check <span className="font-normal">(optional)</span>
       </h3>
-      <p className="mt-0.5 text-body-strong text-fg"><MathText>{check.question}</MathText></p>
+      <p className="mt-1 text-subheading text-fg"><MathText>{check.question}</MathText></p>
 
       {settled?.state === 'done' ? (
         <GradeSaved ref={focus.register('saved')}>
@@ -171,10 +172,10 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
         <>
           {source ? (
             <>
-              <div ref={focus.register('source')} tabIndex={-1} className="mt-2 border-l-2 border-border pl-3 outline-none">
+              <div ref={focus.register('source')} tabIndex={-1} className="mt-3 outline-none">
                 <p className="text-caption text-fg-3">Your answer</p>
-                <p className="whitespace-pre-wrap break-words text-small text-fg">{dontKnow && !answer.trim() ? "I don't know" : answer}</p>
-                <p className="mt-2 text-caption text-fg-3">
+                <p className={cn('whitespace-pre-wrap break-words text-body', answer.trim() ? 'text-ink' : 'text-fg')}>{dontKnow && !answer.trim() ? "I don't know" : answer}</p>
+                <p className="mt-3 text-caption text-fg-3">
                   In your file
                   {source.pageStart !== null ? (
                     <>
@@ -182,7 +183,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
                     </>
                   ) : null}
                 </p>
-                <p className="break-words text-small text-fg" data-source-quote="">
+                <p className="break-words font-print text-print-note text-fg" data-source-quote="">
                   <LazyMarkdownInline>{quoteOnOneLine(source.quote)}</LazyMarkdownInline>
                 </p>
               </div>
@@ -191,7 +192,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
           ) : (
             <>
               <Textarea
-                className="mt-2 pointer-coarse:min-h-11"
+                className="mt-3 text-ink pointer-coarse:min-h-11"
                 rows={1}
                 maxRows={5}
                 value={answer}

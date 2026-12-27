@@ -221,15 +221,15 @@ function QuestionRow({
           <Badge tone={word.tone} className="shrink-0">
             {word.label}
           </Badge>
-          <span className="min-w-0 flex-1 break-words text-small text-fg-2">
-            <MathText>{preview}</MathText>
-          </span>
-          {/* The open review says the points itself. */}
-          {open ? null : (
-            <span className="shrink-0 tabular text-small text-fg-2 max-sm:sr-only">
-              {pointsText(pointsEarned)} of {pointsText(points)} {points === 1 ? 'pt' : 'pts'}
+          {/* Open, the review below prints the question whole, so the row does not print its start as well. */}
+          <span className="min-w-0 flex-1 text-small text-fg-2">
+            <span className={cn('break-words', open && 'sr-only')}>
+              <MathText>{preview}</MathText>
             </span>
-          )}
+          </span>
+          <span className={cn('shrink-0 tabular text-small text-fg-2', !open && 'max-sm:sr-only')}>
+            {pointsText(pointsEarned)} of {pointsText(points)} {points === 1 ? 'pt' : 'pts'}
+          </span>
           <CaretDown aria-hidden="true" className={cn('size-4 shrink-0 text-fg-3 transition-transform duration-180', open && 'rotate-180')} />
         </button>
       </div>
@@ -318,6 +318,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const renderItem = (question: Graded['questions'][number]) => (
     <ReviewItem
       key={question.questionIndex}
+      titled
       number={question.questionIndex + 1}
       questionText={question.questionText}
       status={reviewStatus(question)}

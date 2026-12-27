@@ -3,14 +3,15 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, CaretDown, CheckCircle, Lightning, MinusCircle } from '@phosphor-icons/react/dist/ssr'
+import { ArrowRight, CaretDown, CheckCircle, MinusCircle } from '@phosphor-icons/react/dist/ssr'
 import { outcomeLabel } from '@/lib/learning/outcome-words'
 import { SourceLink } from '@/components/learning/source-link'
 import { CheckAnswerButton, isPickedQuestion } from '@/components/learning/check-answer-button'
+import { Note } from '@/components/learning/note'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { sheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
-import { Progress } from '@/components/ui/progress'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { QuestionText } from '@/components/ui/question-text'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
@@ -25,6 +26,7 @@ import { statusLabel, useServerDraft } from '@/features/learning/use-server-draf
 import { parseReviewDraft, type ReviewDraft } from '@/lib/drafts/review-draft'
 import { ConfidenceRow, optionCountOf } from './quiz-confidence'
 import { formatAnswer, formatKey } from './quiz-format'
+import { StepActions } from './step-actions'
 import { useActivityInProgress, useAttemptFocus } from './topic-provider'
 import { useFocusWhen } from '@/lib/hooks/use-focus'
 
@@ -43,6 +45,8 @@ type Props = {
 }
 
 const LEVEL_WORDS = CONFIDENCE_WORDS
+
+const FRAME = cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')
 
 /**
  * The warm-up before reading (spec §5.1): a few questions, one at a time, each with an optional one-tap confidence and
@@ -89,29 +93,37 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
   if (state.status === 'done') return <Results state={state} readHref={readHref} quizHref={quizHref} focusHeading={moved} />
 
   return (
-    <section aria-labelledby="warmup-heading" className="max-w-[640px]">
-      <h2 id="warmup-heading" className="text-title text-fg">
-        Try a few questions first
-      </h2>
-      <p className="mt-3 text-body text-fg-2">
-        {state.status === 'ready' ? `${state.total} questions, one at a time. ` : ''}
-        Try what you know; answers and page pointers come at the end. This won&apos;t affect your quiz score.
-      </p>
-      <p className="mt-2 text-body text-fg-2">Missing some is fine: it shows what to focus on when you read, and what you read afterwards sticks better.</p>
-      {error ? (
-        <InlineAlert className="mt-5" tone="danger">
-          {error}
-        </InlineAlert>
-      ) : null}
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        <Button variant="primary" icon={<Lightning />} loading={starting} onClick={() => void start()} disabled={state.status !== 'ready'}>
-          Start warm-up
-        </Button>
-        <Button asChild variant="secondary">
-          <Link href={readHref} scroll={false}>
-            Start reading
-          </Link>
-        </Button>
+    <section aria-labelledby="warmup-heading" className={FRAME}>
+      <div className={sheet.step.row}>
+        <div className={sheet.step.print}>
+          <h2 id="warmup-heading" className="text-title text-fg">
+            Try a few questions first
+          </h2>
+          <p className="mt-1.5 max-w-[56ch] text-body text-fg-2">
+            {state.status === 'ready' ? `${state.total} questions, one at a time. ` : ''}
+            Try what you know; answers and page pointers come at the end.
+          </p>
+          {error ? (
+            <InlineAlert className="mt-5" tone="danger">
+              {error}
+            </InlineAlert>
+          ) : null}
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <Button size="lg" variant="primary" loading={starting} onClick={() => void start()} disabled={state.status !== 'ready'}>
+              Start warm-up
+            </Button>
+            <Button asChild size="lg" variant="ghost">
+              <Link href={readHref} scroll={false}>
+                Start reading
+              </Link>
+            </Button>
+          </div>
+        </div>
+        <div className={sheet.step.margin}>
+          <Note title="Missing some is fine">
+            It shows what to focus on when you read, and what you read afterwards sticks better. This won&apos;t affect your quiz score.
+          </Note>
+        </div>
       </div>
     </section>
   )
@@ -150,7 +162,7 @@ function Question({
   const motion = useQuestionMotion(state.position)
   const last = state.position === state.total
   // A question being answered is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
-  useAttemptFocus(true)
+  useAttemptFocus(true, { status: `Warm-up, ${state.position} of ${state.total}` })
 
   React.useEffect(() => {
     if (moved) headingRef.current?.focus({ preventScroll: true })
@@ -189,42 +201,46 @@ function Question({
   }
 
   return (
-    <section aria-label="Warm-up" className="max-w-[640px]">
-      <div className="flex items-center justify-between gap-3">
-        <h2 ref={headingRef} tabIndex={-1} className="tabular text-body-strong text-fg outline-none">
-          Warm-up question {state.position} of {state.total}
-        </h2>
-        <p className="text-small text-fg-2">Answers come at the end</p>
-      </div>
-      <Progress aria-label="Warm-up questions answered" className="mt-3 sm:mt-4" value={((state.position - 1) / state.total) * 100} />
-      <div className={cn('mt-5 sm:mt-8', motion)} data-question="">
-        <QuestionRenderer question={state.question} value={draft.answer} onChange={(answer) => setDraft((d) => ({ ...d, answer }))} showPoints={false} shortcuts />
-        <ConfidenceRow
-          value={draft.confidence}
-          level={draft.confidenceLevel}
-          optionCount={optionCountOf(state.question)}
-          onChange={(confidenceLevel, confidence) => setDraft((d) => ({ ...d, confidence, confidenceLevel }))}
-        />
-        {error ? (
-          <InlineAlert className="mt-6" tone="danger">
-            {error}
-          </InlineAlert>
-        ) : null}
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4 sm:mt-10 sm:pt-5">
-          {saved ? (
-            <span role="status" className="mr-auto text-caption text-fg-3" data-testid="warmup-draft-status">
-              {saved}
-            </span>
+    <section aria-label="Warm-up" className={FRAME}>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-16 group-data-[attempt]/topic:max-sm:pb-24')}>
+          {/* On a phone the attempt bar above already says which question this is. */}
+          <h2 ref={headingRef} tabIndex={-1} className="mb-2 text-small text-fg-3 tabular outline-none group-data-[attempt]/topic:max-sm:sr-only">
+            Warm-up question {state.position} of {state.total}
+          </h2>
+          <div className={motion} data-question="">
+            <QuestionRenderer question={state.question} value={draft.answer} onChange={(answer) => setDraft((d) => ({ ...d, answer }))} showPoints={false} shortcuts />
+            <ConfidenceRow
+              value={draft.confidence}
+              level={draft.confidenceLevel}
+              optionCount={optionCountOf(state.question)}
+              onChange={(confidenceLevel, confidence) => setDraft((d) => ({ ...d, confidence, confidenceLevel }))}
+            />
+          </div>
+          {error ? (
+            <InlineAlert className="mt-6" tone="danger">
+              {error}
+            </InlineAlert>
           ) : null}
-          <Button variant="ghost" onClick={() => void submit(true)} disabled={submitting} data-testid="warmup-idk">
-            I don&apos;t know
-          </Button>
-          <CheckAnswerButton variant="primary" onClick={() => void submit()} loading={submitting} disabled={!draft.answer.trim()} picked={isPickedQuestion(state.question.question_type)}>
-            <span className="inline-flex items-center gap-1.5">
-              {last ? 'See answers' : 'Next question'}
-              <ArrowRight className="size-4" />
-            </span>
-          </CheckAnswerButton>
+          <StepActions className="mt-7">
+            <CheckAnswerButton size="lg" variant="primary" onClick={() => void submit()} loading={submitting} disabled={!draft.answer.trim()} picked={isPickedQuestion(state.question.question_type)}>
+              <span className="inline-flex items-center gap-1.5">
+                {last ? 'See answers' : 'Next question'}
+                <ArrowRight className="size-4" />
+              </span>
+            </CheckAnswerButton>
+            <Button size="lg" variant="ghost" onClick={() => void submit(true)} disabled={submitting} data-testid="warmup-idk">
+              I don&apos;t know
+            </Button>
+            {saved ? (
+              <span role="status" className="ml-auto text-small text-fg-3" data-testid="warmup-draft-status">
+                {saved}
+              </span>
+            ) : null}
+          </StepActions>
+        </div>
+        <div className={sheet.step.margin}>
+          <p className="text-small leading-[22px] text-fg-2">Answers come at the end.</p>
         </div>
       </div>
     </section>
@@ -240,7 +256,7 @@ function ResultRow({ item }: { item: WarmupDoneItem }) {
   const level = CONFIDENCE_LEVELS.find((l) => l.id === item.confidenceLevel)?.id
   const outcome = { correct: item.correct, idk: item.idk }
   return (
-    <li className="py-1 first:pt-0">
+    <li>
       {/* One line per question (its number, how it went, the question), the detail opens from it: the answers are for looking things up. */}
       <details className="group">
         <summary className="flex min-h-11 cursor-pointer list-none items-start gap-2.5 py-2.5 [&::-webkit-details-marker]:hidden">
@@ -251,7 +267,7 @@ function ResultRow({ item }: { item: WarmupDoneItem }) {
             <MinusCircle aria-hidden="true" weight="fill" className="mt-0.5 size-5 shrink-0 text-fg-3" />
           )}
           <span className="min-w-0 flex-1">
-            <span className={cn('block text-small font-medium', item.correct ? 'text-accent' : 'text-fg-2')}>
+            <span className={'block text-small text-fg-2'}>
               {item.position}. {outcomeLabel(outcome, 'short')}
             </span>
             <span className="mt-0.5 block text-body-strong text-fg">
@@ -264,7 +280,7 @@ function ResultRow({ item }: { item: WarmupDoneItem }) {
           <dl className="flex flex-col gap-2">
             <div>
               <dt className="text-caption text-fg-3">Your answer</dt>
-              <dd className="mt-0.5 text-small text-fg">
+              <dd className={cn('mt-0.5 text-small', !item.idk && item.question.question_type !== 'multiple_choice' && item.question.question_type !== 'true_false' ? 'text-ink' : 'text-fg')}>
                 {item.idk ? "I don't know" : given ? item.question.question_type === 'multiple_choice' ? <MathText>{given}</MathText> : given : 'No answer'}
                 {level && !item.idk ? <span className="text-fg-3"> ({LEVEL_WORDS[level]})</span> : null}
               </dd>
@@ -297,59 +313,56 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
   // The questions to focus on come first: they are why the reading marks passages Focus. The ones answered right follow.
   const ordered = [...state.items].sort((a, b) => Number(a.correct) - Number(b.correct) || a.position - b.position)
   return (
-    <section aria-labelledby="warmup-done-heading" className="max-w-[640px]">
-      <h2 ref={headingRef} id="warmup-done-heading" className="text-title text-fg outline-none">
-        Ready to read
-      </h2>
-      <p className="mt-2 text-body text-fg-2">
-        {/* One count only: a count of "ideas to focus on" here counted wrong answers, while the Focus line below counts
-            passages for the ideas missed or guessed, and side by side they read as a mismatch (walk 2026-12-03). */}
-        {right === state.items.length ? 'You answered every question right. ' : `You got ${right} of ${plural(state.items.length, 'question')} right. `}
-        Open a question below to see its answer and where to find it.
-      </p>
-      {right < state.items.length ? (
-        <div aria-live="polite" className="mt-2">
-          <ExpectedMiss surface="warmup_results" />
-        </div>
-      ) : null}
-      {/* The way on is at the top, with what the reading will mark: the answers below are for looking things up, not a page to get through first. */}
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button asChild variant="primary">
-          <Link href={readHref} scroll={false}>
-            <span className="inline-flex items-center gap-1.5">
-              Start reading
-              <ArrowRight className="size-4" />
-            </span>
-          </Link>
-        </Button>
-        {focus > 0 ? (
-          <p className="min-w-0 flex-1 basis-56 text-small text-fg-2">
-            {plural(focus, 'passage')} in the reading {focus === 1 ? 'is' : 'are'} marked Focus here, for the ideas you missed or guessed. Everything is still there to read.
+    <section aria-labelledby="warmup-done-heading" className={FRAME}>
+      <div className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
+        <div className={sheet.step.print}>
+          <h2 ref={headingRef} id="warmup-done-heading" className="text-title text-fg outline-none">
+            Ready to read
+          </h2>
+          <p className="mt-1.5 text-body text-fg-2">
+            {/* One count only: a count of "ideas to focus on" here counted wrong answers, while the Focus note beside it counts
+                passages for the ideas missed or guessed, and side by side they read as a mismatch (walk 2026-12-03). */}
+            {right === state.items.length ? 'You answered every question right. ' : `You got ${right} of ${plural(state.items.length, 'question')} right. `}
+            Open a question below to see its answer and where to find it.
           </p>
-        ) : null}
+          {/* The way on is at the top: the answers below are for looking things up, not a page to get through first. */}
+          <Button asChild size="lg" variant="primary" className="mt-5">
+            <Link href={readHref} scroll={false}>
+              <span className="inline-flex items-center gap-1.5">
+                Start reading
+                <ArrowRight className="size-4" />
+              </span>
+            </Link>
+          </Button>
+        </div>
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:empty:hidden lg:row-span-2')}>
+          {focus > 0 ? (
+            <Note title={`${plural(focus, 'passage')} marked Focus here`}>For the ideas you missed or guessed. Everything is still there to read.</Note>
+          ) : null}
+          {state.testOut ? (
+            <div role="status">
+              <Note mark="right" title="You may know this already">
+                You got every question right and were sure of each one.{' '}
+                <Link href={quizHref} scroll={false} className="text-fg underline underline-offset-[3px]">
+                  Take the quiz now
+                </Link>
+              </Note>
+            </div>
+          ) : null}
+          {right < state.items.length ? (
+            <div aria-live="polite" className="empty:hidden">
+              <ExpectedMiss surface="warmup_results" />
+            </div>
+          ) : null}
+        </div>
+        <div className={cn(sheet.step.print, 'pb-16 pt-9')}>
+          <ol className="divide-y divide-border border-y border-border">
+            {ordered.map((item) => (
+              <ResultRow key={item.position} item={item} />
+            ))}
+          </ol>
+        </div>
       </div>
-      <ol className="mt-6 divide-y divide-border border-t border-border pt-3">
-        {ordered.map((item) => (
-          <ResultRow key={item.position} item={item} />
-        ))}
-      </ol>
-      {state.testOut ? (
-        <InlineAlert
-          className="mt-4"
-          tone="accent"
-          title="You may know this already"
-          action={
-            <Button asChild variant="link" className="text-small font-medium">
-              <Link href={quizHref} scroll={false}>
-                Take the quiz now
-                <ArrowRight className="ml-1 size-3.5" />
-              </Link>
-            </Button>
-          }
-        >
-          You got every question right and were sure of each one.
-        </InlineAlert>
-      ) : null}
     </section>
   )
 }

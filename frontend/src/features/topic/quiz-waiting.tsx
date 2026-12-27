@@ -169,11 +169,13 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
     }
   }
 
+  // The answers that are in are shown under it: then the wait is a row between two rules, not a screen of its own.
+  const partial = !!item.partial && !!questions && !!courseId
   const failed = !regradeJobId && (item.state === 'failed' || jobFailure !== null)
   const frame =
-    variant === 'page'
-      ? 'mx-auto flex max-w-[480px] flex-col items-center py-16 text-center'
-      : 'flex max-w-[720px] flex-col rounded-card border border-border px-5 py-4'
+    variant === 'card' || partial
+      ? 'flex max-w-[720px] flex-col items-start border-y border-border py-4'
+      : 'mx-auto flex max-w-[480px] flex-col items-center py-16 text-center'
 
   if (failed) {
     return (
@@ -233,10 +235,7 @@ export function QuizWaiting({ courseId, topicId, item, questions, variant, gone 
   // The multiple choice answers were graded at once: show them, then the wait for the short answers.
   if (item.partial && questions && courseId && variant === 'page') {
     return (
-      <div className="flex flex-col gap-8">
-        <PartialResults courseId={courseId} topicId={topicId} questions={questions} partial={item.partial} />
-        {waitingPanel}
-      </div>
+      <PartialResults courseId={courseId} topicId={topicId} questions={questions} partial={item.partial} waiting={waitingPanel} />
     )
   }
   if (item.partial && variant === 'card') {

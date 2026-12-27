@@ -3,16 +3,16 @@
 import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
-import { ArrowRight, CaretDown, Plus } from '@phosphor-icons/react/dist/ssr'
+import { CaretDown } from '@phosphor-icons/react/dist/ssr'
 import { SourceLine } from '@/components/learning/source-link'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
+import { sheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
-import { Progress } from '@/components/ui/progress'
-import { pluralize, asTitle } from '@/lib/format'
+import { asTitle } from '@/lib/format'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { difficultyRank, nextPracticeProblem } from '@/lib/learning/practice-next'
 import { cn } from '@/lib/utils'
@@ -24,11 +24,13 @@ import { NextToday } from '@/features/learning/next-today'
 import { usePracticeProgress } from './practice-progress'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
 import type { PracticeContent, PracticeProblem, PracticeStep } from './types'
-import { ActiveStep, ProblemSwitcher, StepMarker, TrippedUp } from './practice-step'
+import { ActiveStep, DoneStep, ProblemList, TrippedUp } from './practice-step'
+import { StepActions } from './step-actions'
 import { lastProblemOf, problemDone, stepKeys, stepStatus, type Feedback } from './practice-state'
 
 /**
- * Practice: one problem at a time, worked a step at a time. Answers are checked here in the
+ * Practice: one problem at a time, worked a step at a time. The step on screen is the only open one: those before it are a line
+ * each with their answer, those after it are a count. Answers are checked here in the
  * browser. Solved steps, answers shown and hints used are remembered in the browser and stored on the
  * server (see practice-progress.ts), so they follow the student across devices.
  */
@@ -55,6 +57,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   const firstOpenStep = statuses.indexOf('open')
   const activeIndex = feedbackIndex >= 0 ? feedbackIndex : firstOpenStep >= 0 ? firstOpenStep : problem.steps.length
   const complete = activeIndex >= problem.steps.length
+  const stepsAhead = Math.max(0, problem.steps.length - activeIndex - 1)
 
   const allKeys = problems.flatMap((item, index) => stepKeys(item, index))
   const solvedTotal = allKeys.filter((key) => progress.solved.includes(key)).length
@@ -69,7 +72,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   useActivityInProgress(begun && !allDone)
   // A problem with a step still to do is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // The closing line of a problem (Problem complete) is a result, and keeps the whole path.
-  useAttemptFocus(!complete)
+  useAttemptFocus(!complete, { status: problem.steps.length > 1 ? `Practice, ${Math.min(activeIndex, problem.steps.length - 1) + 1} of ${problem.steps.length}` : 'Practice' })
   const [aboutOpen, setAboutOpen] = React.useState(false)
   const aboutId = React.useId()
 
@@ -97,190 +100,165 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   }
 
   return (
-    <div className="flex max-w-[720px] flex-col">
+    <div data-sheet="" className={cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
       {rejected ? (
-        <InlineAlert
-          className="mb-4"
-          tone="danger"
-          title="That change could not be saved."
-          action={
-            <Button size="sm" variant="ghost" className="text-current" onClick={dismissRejected}>
-              Dismiss
-            </Button>
-          }
-        >
-          This page now shows your last saved progress.
-        </InlineAlert>
+        <div className={cn(sheet.step.row, 'mb-6')}>
+          <InlineAlert
+            className={sheet.step.print}
+            tone="danger"
+            title="That change could not be saved."
+            action={
+              <Button size="sm" variant="ghost" className="text-current" onClick={dismissRejected}>
+                Dismiss
+              </Button>
+            }
+          >
+            This page now shows your last saved progress.
+          </InlineAlert>
+        </div>
       ) : null}
 
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <h2 className="min-w-0 flex-1 text-heading text-fg">
-          {/* "Problem 1 of 1" says nothing and a pager over one problem goes nowhere: both only show when there is a choice. */}
-          {problems.length > 1 ? (
-            <>
-              <span className="tabular text-fg-3">
+      <div className={sheet.step.row}>
+        <div className={sheet.step.print}>
+          <h2 className="text-fg">
+            {/* "Problem 1 of 1" says nothing, so it only shows when there is a choice. */}
+            {problems.length > 1 ? (
+              <span className="mb-2 block text-small font-normal text-fg-3 tabular">
                 Problem {problemIndex + 1} of {problems.length}
+                <span className="sr-only">: </span>
               </span>
-              <span className="text-fg-3">: </span>
-            </>
+            ) : null}
+            <MathText className="block max-w-[36ch] text-pretty text-title">{problem.title}</MathText>
+          </h2>
+          {problem.problem ? (
+            <div className="mt-3">
+              <LazyMarkdown variant="question">{problem.problem}</LazyMarkdown>
+            </div>
           ) : null}
-          <MathText>{problem.title}</MathText>
-        </h2>
-        {problems.length > 1 ? <ProblemSwitcher problems={problems} progress={progress} current={problemIndex} onSelect={select} /> : null}
-      </div>
-
-      <div className="mt-3 flex items-center gap-3">
-        <Progress
-          aria-label="Steps solved"
-          className="flex-1"
-          value={allKeys.length ? (solvedTotal / allKeys.length) * 100 : 0}
-        />
-        <span className="tabular whitespace-nowrap text-caption text-fg-3">
-          {solvedTotal} of {allKeys.length} solved
-        </span>
-      </div>
-
-      <div className="mt-6 flex flex-col gap-3">
-        {problem.problem ? (
-          <LazyMarkdown variant="question">
-            {problem.problem}
-          </LazyMarkdown>
-        ) : null}
-        {(problem.difficulty || problem.keyConcepts.length > 0 || problem.minutes || problem.sources.length > 0) && (
-          <div>
-            {/* The problem's kind, time and source are one folded row: the problem and its steps come first. */}
+        </div>
+        {/* The problem's kind, time and source are one folded line beside it: the problem and its steps come first. */}
+        {problem.difficulty || problem.keyConcepts.length > 0 || problem.minutes || problem.sources.length > 0 ? (
+          <div className="min-w-0 max-lg:mt-1 lg:col-start-2 lg:pl-7">
             <button
               type="button"
               aria-expanded={aboutOpen}
               aria-controls={aboutId}
               onClick={() => setAboutOpen((current) => !current)}
-              className="-ml-1 inline-flex min-h-8 items-center gap-1.5 rounded-chip px-1 text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
+              className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
             >
               About this problem
               <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', aboutOpen && 'rotate-180')} />
             </button>
             <div id={aboutId} hidden={!aboutOpen} className="mt-1 flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                {problem.difficulty ? (
-                  <Badge tone={problem.difficulty === 'hard' ? 'warning' : 'neutral'}>
-                    {problem.difficulty[0].toUpperCase() + problem.difficulty.slice(1)}
-                  </Badge>
-                ) : null}
+                {problem.difficulty ? <Badge>{problem.difficulty[0].toUpperCase() + problem.difficulty.slice(1)}</Badge> : null}
                 {problem.keyConcepts.map((concept) => (
                   <ConceptChip key={concept}>{concept}</ConceptChip>
                 ))}
-                {problem.minutes ? <span className="ml-1 text-caption text-fg-3">About {problem.minutes} min</span> : null}
+                {problem.minutes ? <span className="ml-1 text-small text-fg-3">About {problem.minutes} min</span> : null}
               </div>
               <SourceLine sources={problem.sources} />
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
-      <ol className="mt-8 flex flex-col">
+      <ol className="mt-6">
         {problem.steps.map((step, index) => {
           const key = keys[index]
           const status = statuses[index]
-          const active = index === activeIndex
-          const resolved = status !== 'open' && !active
-          const last = index === problem.steps.length - 1
-          return (
-            <li
-              key={key}
-              aria-current={active ? 'step' : undefined}
-              className={cn('relative flex gap-3', !last && 'pb-5')}
-            >
-              {last ? null : <span aria-hidden="true" className="absolute bottom-0 left-3 top-7 w-px bg-border" />}
-              <div className="relative z-[1] bg-canvas">
-                <StepMarker
-                  status={active && feedback?.kind === 'correct' ? 'solved' : status}
-                  active={active}
-                  number={index + 1}
-                />
-              </div>
-              <div className="min-w-0 flex-1 pt-px">
-                {active ? (
-                  <ActiveStep
-                    key={key}
-                    step={step}
-                    feedback={feedback?.key === key ? feedback.kind : null}
-                    isLast={last}
-                    onCheck={(answer) => onCheck(step, key, answer)}
-                    onDontKnow={() => onDontKnow(key)}
-                    onTryAgain={() => setFeedback(null)}
-                    onMissHelp={(help) => setHelps((current) => (current[key] === help ? current : { ...current, [key]: help }))}
-                    attempted={progress.attempted.includes(key)}
-                    missed={progress.missRungs[key] !== undefined}
-                    rung={progress.rungs[key] ?? 0}
-                    onHint={(rung) => {
-                      pin()
-                      markHinted(key, rung)
-                    }}
-                    onHelp={(rung) => {
-                      pin()
-                      markHinted(key, rung)
-                    }}
-                    tutorConfig={{ topicId, problemIndex, problemTitle: problem.title, stepIndex: index, stepKey: key }}
-                    onReveal={() => {
-                      pin()
-                      markRevealed(key)
-                      setFeedback({ key, kind: 'revealed' })
-                    }}
-                    onNext={() => setFeedback(null)}
-                  />
-                ) : resolved ? (
-                  <div className="flex items-baseline justify-between gap-4">
-                    <p className="min-w-0 break-words text-small text-fg-2">
-                      <span className="text-fg-3">Step {index + 1}</span>
-                    </p>
-                    <p className="max-w-[60%] break-words text-small font-medium text-fg">
-                      {status === 'revealed' ? <span className="mr-1.5 font-normal text-fg-3">Answer shown</span> : null}
-                      <MathText>{step.correctAnswer}</MathText>
-                    </p>
+          if (index > activeIndex) return null
+          if (index < activeIndex) {
+            return status === 'open' ? null : (
+              <li key={key} className={sheet.step.row}>
+                <div className={sheet.step.print}>
+                  <div className="border-t border-border">
+                    <DoneStep number={index + 1} status={status} answer={step.correctAnswer} />
                   </div>
-                ) : (
-                  <p className="text-small text-fg-3">Step {index + 1}</p>
-                )}
-              </div>
+                </div>
+              </li>
+            )
+          }
+          return (
+            <li key={key} aria-current="step" className={cn(index > 0 && 'pt-6')}>
+              <ActiveStep
+                step={step}
+                feedback={feedback?.key === key ? feedback.kind : null}
+                isLast={index === problem.steps.length - 1}
+                label={problem.steps.length > 1 ? `Step ${index + 1} of ${problem.steps.length}` : undefined}
+                onCheck={(answer) => onCheck(step, key, answer)}
+                onDontKnow={() => onDontKnow(key)}
+                onTryAgain={() => setFeedback(null)}
+                onMissHelp={(help) => setHelps((current) => (current[key] === help ? current : { ...current, [key]: help }))}
+                attempted={progress.attempted.includes(key)}
+                missed={progress.missRungs[key] !== undefined}
+                rung={progress.rungs[key] ?? 0}
+                onHint={(rung) => {
+                  pin()
+                  markHinted(key, rung)
+                }}
+                onHelp={(rung) => {
+                  pin()
+                  markHinted(key, rung)
+                }}
+                tutorConfig={{ topicId, problemIndex, problemTitle: problem.title, stepIndex: index, stepKey: key }}
+                onReveal={() => {
+                  pin()
+                  markRevealed(key)
+                  setFeedback({ key, kind: 'revealed' })
+                }}
+                onNext={() => setFeedback(null)}
+              />
             </li>
           )
         })}
+        {stepsAhead > 0 ? (
+          <li className={sheet.step.row}>
+            <p className={cn(sheet.step.print, 'mt-5 text-small text-fg-3')}>{stepsAhead === 1 ? '1 more step' : `${stepsAhead} more steps`}</p>
+          </li>
+        ) : null}
       </ol>
 
-      {complete ? (
-        <ProblemComplete
-          topicId={topicId}
-          courseId={courseId}
-          problems={problems}
-          problemIndex={problemIndex}
-          problem={problem}
-          solved={statuses.filter((status) => status === 'solved').length}
-          helps={helps}
-          last={lastProblemOf(progress, problem, problemIndex)}
-          finished={problems.map((item, index) => problemDone(progress, item, index))}
-          onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
-          onGo={select}
-        />
-      ) : null}
-      {complete && keys.some((key) => progress.missRungs[key] !== undefined) ? (
-        <TrippedUp
-          key={problemKey(problemIndex, problem.title)}
-          saved={progress.trippedUp[problemKey(problemIndex, problem.title)] ?? ''}
-          onSave={(answer) => setTrippedUp(problemKey(problemIndex, problem.title), answer)}
-        />
-      ) : null}
-      {complete && courseId && problems.every((item, index) => problemDone(progress, item, index)) ? <NextToday courseId={courseId} quiet className="mt-8" /> : null}
-      {/* "More practice" is here once, after the problem and everything it ends in: the problem is the first thing on the screen,
-          and the action to write more is not offered above it while the student is still working. */}
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-        <p className="text-small text-fg-2">
-          {pluralize(problems.length, 'problem')}, {pluralize(allKeys.length, 'step')}
-        </p>
-        <GenerateOptions kind="practice" mode="more" submitLabel="Generate" focusPlaceholder="e.g. weighted graphs" align="end">
-          <Button size="sm" variant="secondary" icon={<Plus />}>
-            More practice
-          </Button>
-        </GenerateOptions>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-16 group-data-[attempt]/topic:max-sm:pb-24')}>
+          {complete ? (
+            <ProblemComplete
+              topicId={topicId}
+              courseId={courseId}
+              problems={problems}
+              problemIndex={problemIndex}
+              problem={problem}
+              solved={statuses.filter((status) => status === 'solved').length}
+              helps={helps}
+              last={lastProblemOf(progress, problem, problemIndex)}
+              finished={problems.map((item, index) => problemDone(progress, item, index))}
+              onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
+              onGo={select}
+            />
+          ) : null}
+          {complete && keys.some((key) => progress.missRungs[key] !== undefined) ? (
+            <TrippedUp
+              key={problemKey(problemIndex, problem.title)}
+              saved={progress.trippedUp[problemKey(problemIndex, problem.title)] ?? ''}
+              onSave={(answer) => setTrippedUp(problemKey(problemIndex, problem.title), answer)}
+            />
+          ) : null}
+          {complete && courseId && allDone ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
+          {/* The other problems and "More practice" come after the one being worked on: neither is offered in front of it. */}
+          <div className="mt-10">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pb-2">
+              <p className="text-small text-fg-2 tabular">
+                {solvedTotal} of {allKeys.length} solved
+              </p>
+              <GenerateOptions kind="practice" mode="more" submitLabel="Generate" focusPlaceholder="e.g. weighted graphs" align="end">
+                <Button size="sm" variant="ghost" className="-mr-2.5 pointer-coarse:min-h-11">
+                  More practice
+                </Button>
+              </GenerateOptions>
+            </div>
+            {problems.length > 1 ? <ProblemList problems={problems} progress={progress} current={problemIndex} onSelect={select} /> : null}
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -329,50 +307,44 @@ function ProblemComplete({
   // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
   const finishedAll = next.index === null
   const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
+  const exampleFirst = finishedAll && next.offerExample && exampleHref !== null
   return (
-    <>
-      <InlineAlert className="mt-6" tone="accent" title="Problem complete">
-        <p>
-          You solved {solved} of {problem.steps.length} steps.
-          {easier ? ' The next problem is an easier one.' : ''}
-          {finishedAll && next.offerExample && exampleHref ? ' A worked example first will help, then the quiz.' : ''}
-          {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
-        </p>
-        {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} /> : null}
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
-          {next.index !== null ? (
-            <Button size="sm" variant="primary" icon={<ArrowRight />} onClick={() => onGo(next.index as number)}>
-              {harder ? 'A harder one' : 'Next problem'}
-            </Button>
-          ) : null}
-          {finishedAll && quizHref && !next.offerExample ? (
-            <Button asChild size="sm" variant="primary" icon={<ArrowRight />}>
-              <Link href={quizHref} scroll={false} data-testid="practice-to-quiz">
-                Continue to Quiz
-              </Link>
-            </Button>
-          ) : null}
-          {next.offerExample && exampleHref ? (
-            <a
-              href={exampleHref}
-              className="inline-flex h-8 items-center rounded-control px-2 text-small font-medium text-current underline underline-offset-2 pointer-coarse:h-11"
-            >
-              See one worked through first
-            </a>
-          ) : null}
-          {finishedAll && quizHref && next.offerExample ? (
-            <Button asChild size="sm" variant="ghost" className="text-current">
-              <Link href={quizHref} scroll={false} data-testid="practice-to-quiz">
-                Continue to Quiz
-              </Link>
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" className="text-current" onClick={onStartOver}>
-            Start over
+    <div role="status" className="border-t border-border pt-7">
+      <h3 className="text-title text-fg">Problem complete</h3>
+      <p className="mt-2 text-body text-fg-2">
+        You solved {solved} of {problem.steps.length} steps.
+        {easier ? ' The next problem is an easier one.' : ''}
+        {exampleFirst ? ' A worked example first will help, then the quiz.' : ''}
+        {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
+      </p>
+      {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} /> : null}
+      <StepActions className="mt-6">
+        {next.index !== null ? (
+          <Button size="lg" variant="primary" onClick={() => onGo(next.index as number)}>
+            {harder ? 'A harder one' : 'Next problem'}
           </Button>
-        </div>
-      </InlineAlert>
-    </>
+        ) : exampleFirst ? (
+          <Button asChild size="lg" variant="primary">
+            <a href={exampleHref ?? undefined}>See one worked through first</a>
+          </Button>
+        ) : null}
+        {finishedAll && quizHref ? (
+          <Button asChild size="lg" variant={exampleFirst ? 'ghost' : 'primary'}>
+            <Link href={quizHref} scroll={false} data-testid="practice-to-quiz">
+              Continue to Quiz
+            </Link>
+          </Button>
+        ) : null}
+        <Button size="lg" variant="ghost" onClick={onStartOver}>
+          Start over
+        </Button>
+        {!finishedAll && next.offerExample && exampleHref ? (
+          <a href={exampleHref} className="inline-flex min-h-10 items-center rounded-chip px-1 text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11">
+            See one worked through first
+          </a>
+        ) : null}
+      </StepActions>
+    </div>
   )
 }
 
@@ -396,10 +368,10 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
   }, [known.length, stepIndex, topicId, problemIndex, problem.title])
   const pointer = [...known, ...(read?.pointers ?? [])][0]
   return (
-    <div className="mt-1 flex flex-col gap-1">
+    <div className="mt-1 flex flex-col gap-1 text-small text-fg-2">
       <ExpectedMiss surface="practice_none_solved" page={pointer?.page ?? null} />
       {pointer ? (
-        <a href={pointer.href} className="underline underline-offset-2">
+        <a href={pointer.href} className="self-start text-accent underline underline-offset-2 hover:text-accent-hover">
           Re-read {asTitle(pointer.conceptName)}
           {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
         </a>

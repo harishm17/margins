@@ -324,8 +324,9 @@ type MarkdownProps = {
    * question: its paragraphs are drawn like the heading of a question, tables and code stay body size;
    * "stem-compact" is the same inside a review list, where a question is a line of 14px semibold text.
    * "question" is the compact reading style, 16px: the text of a practice question or a worked example.
+   * "print" is a page of the student's own file: the print face, a size up from the notes.
    */
-  variant?: 'reading' | 'compact' | 'question' | 'stem' | 'stem-compact'
+  variant?: 'reading' | 'print' | 'compact' | 'question' | 'stem' | 'stem-compact'
   /** Run the notes normaliser first (escaped newlines, dense prose). */
   learning?: boolean
   /** Renders `[n](#cite-n)` links. Chat passes this; the renderer knows nothing else about citations. */
@@ -345,7 +346,7 @@ export function Markdown({ children, variant = 'reading', learning, renderCitati
   const ref = React.useRef<HTMLDivElement>(null)
   useScrollableFocus(ref, source)
   return (
-    <div ref={ref} className={cn('md', variant === 'reading' ? 'md-reading' : variant === 'question' ? 'md-question' : 'md-compact', variant === 'stem' && 'md-stem', variant === 'stem-compact' && 'md-stem-compact', className)}>
+    <div ref={ref} className={cn('md', variant === 'reading' ? 'md-reading' : variant === 'print' ? 'md-reading md-print' : variant === 'question' ? 'md-question' : 'md-compact', variant === 'stem' && 'md-stem', variant === 'stem-compact' && 'md-stem-compact', className)}>
       <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components} urlTransform={urlTransform}>
         {source}
       </ReactMarkdown>

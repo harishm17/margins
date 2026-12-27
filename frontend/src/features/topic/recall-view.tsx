@@ -5,7 +5,8 @@ import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { CaretDown, CheckCircle, Microphone, MicrophoneSlash, Question, WarningCircle } from '@phosphor-icons/react/dist/ssr'
+import { CaretDown, Microphone, MicrophoneSlash, Question } from '@phosphor-icons/react/dist/ssr'
+import { Note } from '@/components/learning/note'
 import { Button } from '@/components/ui/button'
 import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
 import { MathText } from '@/components/ui/math-text'
@@ -524,22 +525,6 @@ function counted(count: number, what: string, short = false): string {
   return `${number}${short ? '' : count === 1 ? ' idea' : ' ideas'} ${count === 1 ? 'is' : 'are'} ${what}`
 }
 
-/** One note in the margin: a mark, a title and what it says. */
-function Note({ title, icon, heading: Heading, children }: { title: string; icon?: React.ReactNode; heading: 'h3' | 'h4'; children: React.ReactNode }) {
-  return (
-    <div>
-      <Heading className="flex items-start gap-2 text-body-strong text-fg">
-        {icon ? <span className="mt-[3px] inline-flex shrink-0">{icon}</span> : null}
-        {title}
-      </Heading>
-      <div className="mt-1 text-small leading-[22px] text-fg-2">{children}</div>
-    </div>
-  )
-}
-
-const RIGHT = <CheckCircle aria-hidden="true" weight="fill" className="size-4 text-accent" />
-const NOT_YET = <WarningCircle aria-hidden="true" weight="fill" className="size-4 text-warning" />
-
 /** What Margins says about an answer, in the margin: what was covered, what is not right, what was missed (a question, never the answer), what happens now, and help on request. */
 function FeedbackNotes({
   topicId,
@@ -607,7 +592,7 @@ function FeedbackNotes({
   return (
     <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="flex scroll-mb-24 flex-col gap-[22px] outline-none">
       {got.length > 0 ? (
-        <Note heading={heading} icon={RIGHT} title={coveredTitle}>
+        <Note heading={heading} mark="right" title={coveredTitle}>
           {whole.length > 0 ? <NameList names={whole.map((group) => group.conceptName)} /> : null}
           {partly.length > 0 ? <NameList prefix={whole.length > 0 ? 'Partly: ' : undefined} names={partly.map((group) => group.conceptName)} /> : null}
           {marked
@@ -620,7 +605,7 @@ function FeedbackNotes({
         </Note>
       ) : null}
       {feedback.wrong.length > 0 ? (
-        <Note heading={heading} icon={NOT_YET} title={counted(wrongIdeas, 'not right', got.length > 0)}>
+        <Note heading={heading} mark="notYet" title={counted(wrongIdeas, 'not right', got.length > 0)}>
           <ul className="flex flex-col gap-3.5">
             {feedback.wrong.map((item, index) => {
               const pointer = pointerFor(item.conceptName)
@@ -659,7 +644,7 @@ function FeedbackNotes({
           </ul>
         </Note>
       ) : missed.length > 0 ? (
-        <Note heading={heading} icon={NOT_YET} title={counted(missed.length, 'missing', got.length + feedback.wrong.length > 0)}>
+        <Note heading={heading} mark="notYet" title={counted(missed.length, 'missing', got.length + feedback.wrong.length > 0)}>
           <ul className="flex flex-col gap-3">
             {missed.flatMap((group) => {
               const pointer = pointerFor(group.conceptName)

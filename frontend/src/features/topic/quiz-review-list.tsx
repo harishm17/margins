@@ -1,5 +1,6 @@
 'use client'
 
+import * as React from 'react'
 import { ReviewItem, reviewStatus } from '@/components/learning/review-item'
 import { explainMistakeHref } from '@/lib/ask/explain'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
@@ -41,16 +42,28 @@ export function ReviewList({
   courseId,
   topicId,
   attemptId,
+  layout = 'row',
+  whole,
+  after,
+  children,
 }: {
   entries: ReviewEntry[]
   courseId: string
   topicId: string
   /** The saved attempt these answers are from, for "Explain this mistake". Absent while the attempt is not saved as graded yet. */
   attemptId?: string | null
+  /** `sheet`: each item stands on the study step's sheet, its notes in the margin. */
+  layout?: 'row' | 'sheet'
+  /** The question the student has just answered: shown whole. */
+  whole?: boolean
+  /** What follows an item's notes, and what follows its answer. */
+  after?: (entry: ReviewEntry) => React.ReactNode
+  children?: React.ReactNode
 }) {
   return (
-    <ol className="divide-y divide-border">
-      {entries.map(({ index, question, review, answer }) => {
+    <ol>
+      {entries.map((entry) => {
+        const { index, question, review, answer } = entry
         const shortAnswer = question.question_type === 'short_answer'
         // Typed answers are the student's own words; options and keys are the model's.
         const typed = shortAnswer || question.question_type === 'numerical'
@@ -58,7 +71,9 @@ export function ReviewList({
         return (
           <ReviewItem
             key={index}
-            className="border-b-0 py-4 first:pt-4"
+            layout={layout}
+            whole={whole}
+            after={after?.(entry)}
             number={index + 1}
             questionText={question.question_text}
             status={reviewStatus(review)}
@@ -80,7 +95,9 @@ export function ReviewList({
               sources: review.sources,
               item: attemptId ? { kind: 'quiz', attemptId, index } : null,
             })}
-          />
+          >
+            {children}
+          </ReviewItem>
         )
       })}
     </ol>

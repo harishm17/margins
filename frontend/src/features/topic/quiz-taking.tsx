@@ -1,13 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowLeft, ArrowRight, Check, ListNumbers, SignOut } from '@phosphor-icons/react/dist/ssr'
+import { ArrowRight, Check, ListNumbers, SignOut } from '@phosphor-icons/react/dist/ssr'
 import { QuestionNavigator } from '@/components/learning/question-navigator'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { InlineAlert } from '@/components/ui/inline-alert'
-import { Progress } from '@/components/ui/progress'
+import { sheet } from '@/components/ui/margin-sheet'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { isAnswered as hasAnswer, type QuizAnswer } from '@/lib/learning/quiz-answers'
@@ -15,6 +15,7 @@ import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
 import { useQuestionMotion } from '@/lib/question-motion'
 import { cn } from '@/lib/utils'
 import { ConfidenceRow, optionCountOf, ThinkingBox } from './quiz-confidence'
+import { StepActions } from './step-actions'
 import { useAttemptFocus } from './topic-provider'
 
 type QuizTakingProps = {
@@ -45,7 +46,7 @@ const isTyping = (target: EventTarget | null) => {
 const isAnswered = (answers: Record<string, QuizAnswer>, index: number) => hasAnswer(answers[String(index)])
 
 /**
- * One question per screen in a 720px column, with a navigator of numbered chips. Keys: 1 to 4 or
+ * One question per screen, with the numbers of the others in the margin. Keys: 1 to 4 or
  * A to D and T/F pick an option, S focuses the answer box, Enter or Right goes on, Left goes back.
  */
 export function QuizTaking({ questions, answers, index, error, onAnswer, onDetail, onDontKnow, onIndex, onSubmit, onSaveAndExit, onDiscard, saveStatus }: QuizTakingProps) {
@@ -53,9 +54,9 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
   const [confirmExit, setConfirmExit] = React.useState(false)
   const [leaving, setLeaving] = React.useState(false)
   // A quiz being taken is an attempt: on a phone the topic's header and path give way to a small bar whose Exit asks the same question as the one below.
-  useAttemptFocus(true, { onExit: () => setConfirmExit(true) })
   const total = questions.length
   const current = Math.min(index, total - 1)
+  useAttemptFocus(true, { onExit: () => setConfirmExit(true), status: `Quiz, ${current + 1} of ${total}` })
   const motion = useQuestionMotion(current)
   // On a phone every number is also in one sheet, so reaching question 9 does not take precise swiping along a row.
   const [pickerOpen, setPickerOpen] = React.useState(false)
@@ -112,88 +113,95 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
   }, [go, current, isLast, confirmSubmit, confirmExit])
 
   return (
-    <div className="max-w-[720px]">
-      <div className="flex items-center justify-between gap-x-4 gap-y-3">
-        <h2 className="tabular text-body-strong text-fg">
-          Question {current + 1} of {total}
-        </h2>
-        {/* One navigator on every width, as in the mock exam: the row of numbers on a wide screen, the Questions button (a sheet with
-            the same numbers) on a phone, where a second row of chips beside it only pushed the question down. */}
-        <QuestionNavigator total={total} current={current} answered={answeredSet} onSelect={go} layout="row" className="max-sm:hidden" />
-        <Button variant="secondary" size="sm" icon={<ListNumbers />} className="shrink-0 sm:hidden" onClick={() => setPickerOpen(true)}>
-          Questions
-        </Button>
-      </div>
+    <div className={cn(sheet.step.root, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:min-h-[calc(var(--page-fill)-42px)] lg:pt-9')}>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-10 group-data-[attempt]/topic:max-sm:pb-24')}>
+          {/* On a phone the attempt bar above already says which question this is. */}
+          <h2 className="mb-2 text-small text-fg-3 tabular group-data-[attempt]/topic:max-sm:sr-only">
+            Question {current + 1} of {total}
+          </h2>
 
-      <Progress aria-label="Questions answered" className="mt-3 sm:mt-4" value={(answeredCount / total) * 100} />
-
-      <div key={current} data-question="" className={cn('mt-4 sm:mt-8', motion)}>
-        <QuestionRenderer
-          question={question}
-          value={answers[String(current)]?.answer}
-          onChange={(value) => onAnswer(current, value)}
-          shortcuts
-        />
-        {dontKnow ? (
-          <p className="mt-5 text-small text-fg-2" data-testid="idk-marked">
-            Marked as I don&apos;t know. It counts as a miss, and the results show where to look. Pick or type an answer to change it.
-          </p>
-        ) : (
-          <>
-            <ConfidenceRow
-              value={answers[String(current)]?.confidence}
-              level={answers[String(current)]?.confidenceLevel}
-              optionCount={optionCountOf(question)}
-              onChange={(confidenceLevel, confidence) => onDetail(current, { confidence, confidenceLevel })}
+          <div key={current} data-question="" className={motion}>
+            <QuestionRenderer
+              question={question}
+              value={answers[String(current)]?.answer}
+              onChange={(value) => onAnswer(current, value)}
+              shortcuts
             />
-            <ThinkingBox
-              value={answers[String(current)]?.thinking ?? ''}
-              onChange={(thinking) => onDetail(current, { thinking })}
-            />
-          </>
-        )}
-        <div className="mt-4">
-          <Button variant="secondary" size="sm" aria-pressed={dontKnow} onClick={() => onDontKnow(current, !dontKnow)}>
-            I don&apos;t know
-          </Button>
-        </div>
-      </div>
+            {dontKnow ? (
+              <p className="mt-5 text-small text-fg-2" data-testid="idk-marked">
+                Marked as I don&apos;t know. It counts as a miss, and the results show where to look. Pick or type an answer to change it.
+              </p>
+            ) : (
+              <>
+                <ConfidenceRow
+                  value={answers[String(current)]?.confidence}
+                  level={answers[String(current)]?.confidenceLevel}
+                  optionCount={optionCountOf(question)}
+                  onChange={(confidenceLevel, confidence) => onDetail(current, { confidence, confidenceLevel })}
+                />
+                <ThinkingBox value={answers[String(current)]?.thinking ?? ''} onChange={(thinking) => onDetail(current, { thinking })} />
+              </>
+            )}
+          </div>
 
-      {error ? (
-        <InlineAlert className="mt-6" tone="danger">
-          {error}
-        </InlineAlert>
-      ) : null}
+          {error ? (
+            <InlineAlert className="mt-6" tone="danger">
+              {error}
+            </InlineAlert>
+          ) : null}
 
-      <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4 sm:mt-6">
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" icon={<ArrowLeft />} disabled={current === 0} disabledReason="This is the first question." onClick={() => go(current - 1)}>
-            Previous
-          </Button>
-          {/* On a phone Exit is in the attempt bar above. */}
-          <Button variant="ghost" icon={<SignOut />} className="text-fg-2 max-sm:hidden" onClick={() => setConfirmExit(true)}>
-            Exit
-          </Button>
-          {/* Submitting is not only for the last question: a student who is done at question 7 of 10 can say so from any of them (on a
-              phone it is in the Questions sheet). Unanswered questions are named in the dialog before anything is sent. */}
-          {isLast ? null : (
-            <Button variant="ghost" icon={<Check />} className="text-fg-2 max-sm:hidden" onClick={requestSubmit} data-testid="finish-and-submit">
-              Submit quiz
+          <StepActions className="mt-7">
+            {isLast ? (
+              <Button size="lg" variant="primary" onClick={requestSubmit}>
+                Submit quiz
+              </Button>
+            ) : (
+              <Button size="lg" variant="primary" onClick={() => go(current + 1)}>
+                <span className="inline-flex items-center gap-1.5">
+                  Next
+                  <ArrowRight className="size-4" />
+                </span>
+              </Button>
+            )}
+            <Button size="lg" variant="ghost" aria-pressed={dontKnow} onClick={() => onDontKnow(current, !dontKnow)}>
+              {dontKnow ? <Check weight="bold" aria-hidden="true" className="mr-1.5 size-4 text-accent" /> : null}
+              I don&apos;t know
             </Button>
-          )}
+            {/* On a phone every number is in one sheet, and Exit is in the attempt bar above. */}
+            <Button size="lg" variant="ghost" icon={<ListNumbers />} className="ml-auto max-[379px]:px-3 sm:hidden" onClick={() => setPickerOpen(true)}>
+              <span className="max-[379px]:sr-only">Questions</span>
+            </Button>
+            <Button
+              size="lg"
+              variant="ghost"
+              className="max-sm:hidden"
+              disabled={current === 0}
+              disabledReason="This is the first question."
+              onClick={() => go(current - 1)}
+            >
+              Previous
+            </Button>
+          </StepActions>
         </div>
-        {isLast ? (
-          <Button variant="primary" icon={<Check />} onClick={requestSubmit}>
-            Submit quiz
-          </Button>
-        ) : (
-          <Button variant="primary" onClick={() => go(current + 1)}>
-            <span className="inline-flex items-center gap-1.5">
-              Next
-              <ArrowRight className="size-4" />
-            </span>
-          </Button>
-        )}
+
+        <div className={cn(sheet.step.margin, 'max-sm:hidden')}>
+          <nav aria-label="Questions" className="max-w-[240px]">
+            <QuestionNavigator total={total} current={current} answered={answeredSet} onSelect={go} />
+          </nav>
+          <div className="-ml-3 mt-5 flex flex-wrap items-center gap-1">
+            {/* Submitting is not only for the last question: a student who is done at question 7 of 10 can say so from any of them (on a
+                phone it is in the Questions sheet). Unanswered questions are named in the dialog before anything is sent. */}
+            {isLast ? null : (
+              <Button variant="ghost" onClick={requestSubmit} data-testid="finish-and-submit">
+                Submit quiz
+              </Button>
+            )}
+            <Button variant="ghost" icon={<SignOut />} onClick={() => setConfirmExit(true)}>
+              Exit
+            </Button>
+          </div>
+        </div>
       </div>
 
       <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>

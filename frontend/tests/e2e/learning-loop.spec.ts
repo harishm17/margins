@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
-import { openMoreHelp } from './helpers/practice'
+import { openAboutTopic, openMoreHelp } from './helpers/practice'
 import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import {
   ZONE,
@@ -236,6 +236,7 @@ test.describe('practice progress', () => {
     const schedule = await withPrisma((prisma) => prisma.reviewSchedule.findFirst({ where: { topicId: course.topics.Squares } }))
     expect(schedule?.mastery).toBeCloseTo(0.5, 5)
     await phone.reload()
+    await openAboutTopic(phone)
     await expect(phone.getByText('Getting there').locator('visible=true').first()).toBeVisible()
     await other.close()
 
@@ -563,8 +564,10 @@ test.describe('graded exams', () => {
 
     // The topic page shows the new mastery, and the weak topic is due for review soon.
     await page.goto(`/courses/${course.courseId}/topics/${strong}?view=read`)
+    await openAboutTopic(page)
     await expect(page.getByText(/Strong\s+(99|100)%/).locator('visible=true').first()).toBeVisible()
     await page.goto(`/courses/${course.courseId}/topics/${weak}?view=read`)
+    await openAboutTopic(page)
     await expect(page.getByText(/Learning\s+0%/).locator('visible=true').first()).toBeVisible()
     void user
   })
@@ -822,7 +825,7 @@ test.describe('review sessions', () => {
     await setZoneCookie(context)
     const w = await dueCourse(page, 'gone')
     await page.goto(`/courses/${w.course.courseId}/review/session?session=00000000-0000-4000-8000-000000000000`)
-    await expect(page.getByRole('link', { name: 'Back to Today' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to Review' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   })
 

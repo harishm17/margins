@@ -25,6 +25,8 @@ type QuestionRendererProps = {
   shortcuts?: boolean
   /** Show "(2 points)" after the question. Default true. */
   showPoints?: boolean
+  /** `step`: the question stands under a title of its own (a practice problem), so it is set a size down. */
+  size?: 'question' | 'step'
   className?: string
 }
 
@@ -118,6 +120,7 @@ export function QuestionRenderer({
   verdict,
   shortcuts,
   showPoints = true,
+  size = 'question',
   className,
 }: QuestionRendererProps) {
   const answerRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
@@ -199,6 +202,7 @@ export function QuestionRenderer({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         trailing={answerUnit(question.unit) || undefined}
+        className="text-ink"
         containerClassName="max-w-xs"
       />
     )
@@ -212,6 +216,7 @@ export function QuestionRenderer({
         maxRows={14}
         value={current}
         disabled={disabled}
+        className="text-ink"
         onChange={(event) => onChange(event.target.value)}
       />
     )
@@ -224,7 +229,7 @@ export function QuestionRenderer({
     showPoints && question.points ? `(${question.points} ${question.points === 1 ? 'point' : 'points'})` : null
 
   return (
-    <div className={cn('flex flex-col gap-4', className)}>
+    <div className={cn('flex flex-col', size === 'step' ? 'gap-4' : 'gap-5', className)}>
       {blocks ? (
         // A stem with a table, a listing or several paragraphs: the question is the block text; the
         // heading is only there so assistive technology lands on it.
@@ -234,7 +239,7 @@ export function QuestionRenderer({
           {pointsText ? <p className="mt-1 text-small text-fg-3 tabular">{pointsText}</p> : null}
         </div>
       ) : (
-        <h2 ref={headingRef} className={cn('overflow-x-auto text-fg', stemIsLong(question.question_text) ? 'text-[17px] font-medium leading-[27px]' : 'text-heading')}>
+        <h2 ref={headingRef} className={cn('overflow-x-auto text-fg', stemIsLong(question.question_text) ? 'text-[17px] font-medium leading-[27px]' : size === 'step' ? 'text-heading' : 'text-pretty text-question')}>
           <MathText>{question.question_text}</MathText>
           {pointsText ? <span className="ml-2 whitespace-nowrap text-small font-normal text-fg-3 tabular">{pointsText}</span> : null}
         </h2>

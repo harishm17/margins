@@ -223,7 +223,7 @@ export function StudyTabs({
         activeId={view}
         stickyPanel="[data-tab-panel]"
         trailing={quizTaking ? undefined : <ToolLinks courseId={courseId} topicId={topicId} />}
-        className="sticky top-(--topbar-height) z-sticky bg-canvas max-sm:hidden"
+        className="sticky top-(--topbar-height) z-sticky bg-canvas shadow-[-16px_0_0_var(--canvas)] max-sm:hidden"
       />
       {/* On the voice view the student is choosing what to do out loud; the way on can wait. */}
       {view === 'voice' || !showLine ? null : <NextActivityCard next={nextActivity} />}

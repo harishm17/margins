@@ -4,11 +4,13 @@ import { asTitle } from '@/lib/format'
 import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, ArrowsClockwise, BookOpen, CaretDown, CheckCircle } from '@phosphor-icons/react/dist/ssr'
+import { ArrowRight, ArrowsClockwise, CaretDown, CheckCircle } from '@phosphor-icons/react/dist/ssr'
 import { CheckAnswerButton, isPickedQuestion } from '@/components/learning/check-answer-button'
+import { Note } from '@/components/learning/note'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { sheet } from '@/components/ui/margin-sheet'
 import { Progress } from '@/components/ui/progress'
 import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { Spinner } from '@/components/ui/spinner'
@@ -16,6 +18,7 @@ import { itemMinutes, SHORT_SESSION_NAME } from '@/lib/learning/short-session'
 import { useStartShortSession } from '@/features/home/short-session-card'
 import { ConfidenceRow, optionCountOf, ThinkingBox } from '@/features/topic/quiz-confidence'
 import { ReviewList as ResultList, type ReviewEntry } from '@/features/topic/quiz-review-list'
+import { StepActions } from '@/features/topic/step-actions'
 import { useAiStatus } from '@/features/ai/ai-status'
 import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
@@ -258,32 +261,25 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
   const answeredCount = Object.keys(session.answered).length
   const isLast = position === total - 1
   return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h1 className="tabular text-body-strong text-fg">
-          Question {position + 1} of {total}
-          {session.retestsComing ? <span className="font-normal text-fg-2">, retests at the end</span> : null}
-        </h1>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-fg-2">
-          {PHASE_LABEL[item.phase] ? (
-            <span className="whitespace-nowrap rounded-chip bg-surface-3 px-2 py-0.5 text-caption text-fg">{PHASE_LABEL[item.phase]}</span>
-          ) : null}
-          <span data-session-context="">{[item.topicName, ...item.conceptNames].filter(Boolean).join(' · ')}</span>
-        </p>
-      </div>
-      {/* Why the student is here, said until the first answer: a quick practice names its size, a drill says what it is for. */}
-      {answeredCount === 0 ? (
-        <div className="mt-1 text-small text-fg-2" data-testid="session-entry-note">
-          {/* The size of the commitment first; a drill also says what it is for. */}
-          <p>
-            {session.short ? `${SHORT_SESSION_NAME} · ` : session.kind === 'drill' ? 'One idea that needs another look · ' : ''}
-            {`About ${itemMinutes(total, 'up')} minutes · ${plural(total, 'question')}`}
-          </p>
-          {session.closingRetests ? <p>Anything you miss comes back once at the end.</p> : null}
+    <div className={cn(sheet.step.root, 'flex-1 pb-28 pt-5 sm:pb-16 lg:pt-10')}>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-7 max-sm:pb-5')}>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 pb-2.5 text-small text-fg-3">
+            <h1 className="tabular">
+              Question {position + 1} of {total}
+              {session.retestsComing ? ', retests at the end' : null}
+            </h1>
+            <p>
+              {PHASE_LABEL[item.phase] ? <span className="font-medium text-fg-2">{PHASE_LABEL[item.phase]}: </span> : null}
+              <span data-session-context="">{[item.topicName, ...item.conceptNames].filter(Boolean).join(' · ')}</span>
+            </p>
+          </div>
+          <Progress aria-label="Questions answered" value={(answeredCount / total) * 100} />
         </div>
-      ) : null}
-      <Progress aria-label="Questions answered" className="mt-4" value={(answeredCount / total) * 100} />
-      <RightNote courseId={courseId} session={session} position={rightNote} />
+      </div>
+      <p role="status" className="sr-only">
+        {rightNote !== null && session.answered[String(rightNote)]?.correct ? 'Correct.' : ''}
+      </p>
       <Step
         key={`${position}:${item.question.question_text}`}
         courseId={courseId}
@@ -293,6 +289,23 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
         item={item}
         result={answered}
         isLast={isLast}
+        aside={
+          <>
+            <RightNote courseId={courseId} session={session} position={rightNote} />
+            {/* Why the student is here, said until the first answer: a quick practice names its size, a drill says what it is for. */}
+            {answeredCount === 0 ? (
+              <div data-testid="session-entry-note">
+                {/* The size of the commitment first; a drill also says what it is for. */}
+                <Note
+                  heading="p"
+                  title={`${session.short ? `${SHORT_SESSION_NAME} · ` : session.kind === 'drill' ? 'One idea that needs another look · ' : ''}About ${itemMinutes(total, 'up')} minutes · ${plural(total, 'question')}`}
+                >
+                  {session.closingRetests ? 'Anything you miss comes back once at the end.' : null}
+                </Note>
+              </div>
+            ) : null}
+          </>
+        }
         canSkip={!isLast}
         complete={session.status === 'complete'}
         firstMiss={Object.values(session.answered).filter((entry) => !entry.correct).length === 1}
@@ -372,7 +385,7 @@ function Status({ title, detail, busy }: { title: string; detail?: string; busy?
 function Pointers({ pointers }: { pointers: NonNullable<SessionView['answered'][string]['pointers']> }) {
   if (pointers.length === 0) return null
   return (
-    <p className="mt-3 text-small text-fg-2" data-testid="where-to-look">
+    <p className="text-small leading-[22px] text-fg-2" data-testid="where-to-look">
       Where to look:{' '}
       {pointers.map((pointer, position) => (
         <React.Fragment key={pointer.conceptId}>
@@ -387,8 +400,8 @@ function Pointers({ pointers }: { pointers: NonNullable<SessionView['answered'][
 }
 
 /**
- * After a right answer the session goes straight on (spec 7.4, A9). This says so, in a live region that stays on the page so the
- * words are read out, and keeps the feedback of that answer one tap away.
+ * After a right answer the session goes straight on (spec 7.4, A9). This says so in the margin of the next question and keeps the
+ * feedback of that answer one tap away. (The session reads the word out from a live region of its own, which stays on the page.)
  */
 function RightNote({ courseId, session, position }: { courseId: string; session: SessionView; position: number | null }) {
   const [open, setOpen] = React.useState<number | null>(null)
@@ -397,24 +410,22 @@ function RightNote({ courseId, session, position }: { courseId: string; session:
   const result = shown === null ? undefined : session.answered[String(shown)]
   const entries: ReviewEntry[] =
     item && result && shown !== null ? [{ index: shown, question: item.question, review: { ...result.review, questionIndex: shown }, answer: result.answer }] : []
+  if (shown === null || !item) return null
   return (
-    <div role="status" aria-live="polite" className="mt-4 empty:hidden">
-      {shown !== null ? (
-        <div className="rounded-control bg-accent-soft px-3.5 py-2.5 text-small text-accent-soft-fg" data-testid="right-note">
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <CheckCircle aria-hidden="true" weight="fill" className="size-4" />
-              Correct.
-            </span>
-            <button type="button" aria-expanded={open === shown} onClick={() => setOpen(open === shown ? null : shown)} className="min-h-6 rounded-chip underline underline-offset-2 pointer-coarse:min-h-11">
-              {open === shown ? 'Hide the feedback' : 'See the feedback'}
-            </button>
-          </p>
-          {open === shown && item ? (
-            <div className="mt-2 rounded-card border border-border bg-surface px-4 text-fg">
-              <ResultList entries={entries} courseId={courseId} topicId={item.topicId} />
-            </div>
-          ) : null}
+    <div data-testid="right-note">
+      <Note mark="right" title="Correct." heading="p">
+        <button
+          type="button"
+          aria-expanded={open === shown}
+          onClick={() => setOpen(open === shown ? null : shown)}
+          className="min-h-6 rounded-chip underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
+        >
+          {open === shown ? 'Hide the feedback' : 'See the feedback'}
+        </button>
+      </Note>
+      {open === shown ? (
+        <div className="mt-3 border-t border-border pt-4">
+          <ResultList entries={entries} courseId={courseId} topicId={item.topicId} />
         </div>
       ) : null}
     </div>
@@ -429,6 +440,8 @@ type StepProps = {
   item: PublicSessionItem
   result: SessionView['answered'][string] | undefined
   isLast: boolean
+  /** The margin beside an open question: how the last answer went, or what this session is. */
+  aside: React.ReactNode
   /** Another question is left after this one, so it can be skipped for now. */
   canSkip: boolean
   complete: boolean
@@ -444,7 +457,7 @@ type StepProps = {
 }
 
 /** One question: the answer form, then (after a miss) the feedback with Next. A right answer goes straight on. Remounts for each question. */
-function Step({ courseId, sessionId, position, motion, item, result, isLast, canSkip, complete, firstMiss, closingRetests, onPrevious, onGraded, onNext, onRight }: StepProps) {
+function Step({ courseId, sessionId, position, motion, item, result, isLast, aside, canSkip, complete, firstMiss, closingRetests, onPrevious, onGraded, onNext, onRight }: StepProps) {
   const draftHook = useServerDraft<ReviewDraft>('review', `${sessionId}:${position}`, { projectId: courseId, parse: parseReviewDraft })
   // The text is kept here as it is typed; the draft hook saves it (a closed tab, a reload or another device loses nothing).
   const [typed, setTyped] = React.useState<ReviewDraft | null>(null)
@@ -515,92 +528,110 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, can
   if (result) {
     const resultEntries: ReviewEntry[] = [{ index: position, question: item.question, review: { ...result.review, questionIndex: position, dontKnow: result.idk === true || result.review.dontKnow === true }, answer: result.answer }]
     return (
-      <div className={cn('mt-8', motion)} data-question="">
+      <div data-question="">
         <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
           {result.correct ? 'Correct' : result.idk ? "You said you don't know" : 'Not quite'}. Feedback for question {position + 1}.
         </h2>
-        <ResultList entries={resultEntries} courseId={courseId} topicId={item.topicId} />
-        {/* The card already ends with "From file, p. N" when the question has a source: a pointer to the same place is left out. */}
-        {!result.correct ? <Pointers pointers={pointersNotShown(result.pointers ?? [], result.review.sources)} /> : null}
-        {!result.correct && firstMiss && closingRetests ? (
-          <p className="mt-3 text-small text-fg-2" data-testid="length-notice">
-            Misses come back once at the end in a new form.
-          </p>
-        ) : null}
-        <div className="mt-6 flex items-center justify-end gap-3 border-t border-border pt-5">
-          {onPrevious ? (
-            <Button variant="ghost" className="mr-auto text-fg-2" icon={<ArrowLeft />} onClick={onPrevious}>
-              Previous answer
+        <ResultList
+          entries={resultEntries}
+          courseId={courseId}
+          topicId={item.topicId}
+          layout="sheet"
+          whole
+          after={() =>
+            result.correct ? null : (
+              <>
+                {/* The notes already end with "From file, p. N" when the question has a source: a pointer to the same place is left out. */}
+                <Pointers pointers={pointersNotShown(result.pointers ?? [], result.review.sources)} />
+                {firstMiss && closingRetests ? (
+                  <p className="text-small leading-[22px] text-fg-2" data-testid="length-notice">
+                    Misses come back once at the end in a new form.
+                  </p>
+                ) : null}
+              </>
+            )
+          }
+        >
+          <StepActions>
+            <Button size="lg" variant="primary" onClick={onNext}>
+              <span className="inline-flex items-center gap-1.5">
+                {isLast && !complete ? 'Continue' : isLast ? 'See session summary' : 'Next question'}
+                <ArrowRight className="size-4" />
+              </span>
             </Button>
-          ) : null}
-          <Button variant="primary" onClick={onNext}>
-            <span className="inline-flex items-center gap-1.5">
-              {isLast && !complete ? 'Continue' : isLast ? 'See session summary' : 'Next question'}
-              <ArrowRight className="size-4" />
-            </span>
-          </Button>
-        </div>
+            {onPrevious ? (
+              <Button size="lg" variant="ghost" onClick={onPrevious}>
+                Previous answer
+              </Button>
+            ) : null}
+          </StepActions>
+        </ResultList>
       </div>
     )
   }
 
   const saved = statusLabel(draftHook.status)
   return (
-    <div className={cn('mt-8', motion)} data-question="">
-      <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
-        Question {position + 1}
-      </h2>
-      <QuestionRenderer question={item.question} value={draft.answer} onChange={(answer) => setDraft((d) => ({ ...d, answer }))} showPoints={false} shortcuts />
-      {/* On a phone Check answer sits right under the choices and confidence and working wait behind one "optional" line; wider screens keep them inline above it. */}
-      <div className="flex flex-col">
-        <div className="order-1 max-sm:order-3">
-          <button
-            type="button"
-            aria-expanded={extrasOpen}
-            onClick={() => setExtrasOpen((open) => !open)}
-            className="mt-5 hidden min-h-11 items-center gap-1 rounded-chip text-small text-fg-2 underline decoration-border-strong decoration-1 underline-offset-[3px] hover:text-fg max-sm:inline-flex"
-          >
-            Add confidence or working (optional)
-            <CaretDown className={cn('size-3.5 transition-transform duration-180', extrasOpen && 'rotate-180')} aria-hidden />
-          </button>
-          <div className={cn(!extrasOpen && 'max-sm:hidden')}>
-            <ConfidenceRow
-              value={draft.confidence}
-              level={draft.confidenceLevel as QuizAnswer['confidenceLevel']}
-              optionCount={optionCountOf(item.question)}
-              defaultOpen
-              onChange={(confidenceLevel, confidence) => setDraft((d) => ({ ...d, confidence, confidenceLevel }))}
-            />
-            <ThinkingBox value={draft.thinking ?? ''} onChange={(thinking) => setDraft((d) => ({ ...d, thinking }))} />
-          </div>
+    <div className={cn(sheet.step.row, 'max-lg:flex max-lg:flex-col')} data-question="">
+      <div className={sheet.step.print}>
+        <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
+          Question {position + 1}
+        </h2>
+        {/* Only the question moves in: a transform on the whole step would hold the phone's fixed bar inside it. */}
+        <div className={motion}>
+          <QuestionRenderer question={item.question} value={draft.answer} onChange={(answer) => setDraft((d) => ({ ...d, answer }))} showPoints={false} shortcuts />
         </div>
-        <div className="order-2">
-          {error ? (
-            <InlineAlert className="mt-6" tone="danger">
-              {error}
-            </InlineAlert>
-          ) : null}
-          <div className="mt-10 flex flex-wrap items-center justify-end gap-3 border-t border-border pt-5 max-sm:mt-6 max-sm:pt-4">
-            {onPrevious ? (
-              <Button variant="ghost" className="text-fg-2" icon={<ArrowLeft />} onClick={onPrevious} disabled={!!submitting}>
-                Previous answer
-              </Button>
-            ) : null}
-            {saved && draft.answer ? <p className="mr-auto text-caption text-fg-3">{saved}</p> : null}
-            {gradingDown && canSkip ? (
-              <Button variant="secondary" onClick={() => void skip()} disabled={!!submitting}>
-                Skip for now
-              </Button>
-            ) : null}
-            <Button variant="ghost" className="text-fg-2" onClick={() => void send('idk')} loading={submitting === 'idk'} disabled={!!submitting}>
-              I don&apos;t know
+        {/* On a phone confidence and working wait behind one "optional" line; wider screens keep them inline. */}
+        <button
+          type="button"
+          aria-expanded={extrasOpen}
+          onClick={() => setExtrasOpen((open) => !open)}
+          className="mt-4 hidden min-h-11 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg max-sm:inline-flex"
+        >
+          Add confidence or working (optional)
+          <CaretDown className={cn('size-3.5 transition-transform duration-180', extrasOpen && 'rotate-180')} aria-hidden />
+        </button>
+        <div className={cn(!extrasOpen && 'max-sm:hidden')}>
+          <ConfidenceRow
+            value={draft.confidence}
+            level={draft.confidenceLevel as QuizAnswer['confidenceLevel']}
+            optionCount={optionCountOf(item.question)}
+            defaultOpen
+            onChange={(confidenceLevel, confidence) => setDraft((d) => ({ ...d, confidence, confidenceLevel }))}
+          />
+          <ThinkingBox value={draft.thinking ?? ''} onChange={(thinking) => setDraft((d) => ({ ...d, thinking }))} />
+        </div>
+        {error ? (
+          <InlineAlert className="mt-6" tone="danger">
+            {error}
+          </InlineAlert>
+        ) : null}
+        <StepActions className="mt-7">
+          <CheckAnswerButton size="lg" variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting} picked={isPickedQuestion(item.question.question_type)} disabledReason={submitting ? '' : undefined}>
+            Check answer
+          </CheckAnswerButton>
+          <Button size="lg" variant="ghost" onClick={() => void send('idk')} loading={submitting === 'idk'} disabled={!!submitting}>
+            I don&apos;t know
+          </Button>
+          {gradingDown && canSkip ? (
+            <Button size="lg" variant="secondary" onClick={() => void skip()} disabled={!!submitting}>
+              Skip for now
             </Button>
-            <CheckAnswerButton variant="primary" onClick={() => void send('check')} loading={submitting === 'check'} disabled={!draft.answer.trim() || !!submitting} picked={isPickedQuestion(item.question.question_type)} disabledReason={submitting ? '' : undefined}>
-              Check answer
-            </CheckAnswerButton>
-          </div>
-        </div>
+          ) : null}
+          {onPrevious ? (
+            <Button size="lg" variant="ghost" className="max-sm:hidden" onClick={onPrevious} disabled={!!submitting}>
+              Previous answer
+            </Button>
+          ) : null}
+          {saved && draft.answer ? <p className="ml-auto text-small text-fg-3 max-sm:hidden">{saved}</p> : null}
+        </StepActions>
+        {onPrevious ? (
+          <Button variant="ghost" className="-ml-3.5 mt-4 min-h-11 sm:hidden" onClick={onPrevious} disabled={!!submitting}>
+            Previous answer
+          </Button>
+        ) : null}
       </div>
+      <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:order-first max-lg:mb-6 max-lg:mt-0 max-lg:empty:hidden')}>{aside}</div>
     </div>
   )
 }
@@ -650,35 +681,34 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
     pointer: pointers.find((pointer) => pointer.conceptName === name) ?? null,
   }))
   const topic = trouble && pointers.length === 0 ? missedTopic(session) : null
+  const notes = summary.recovered.length + summary.notRetested.length + summary.leftOut.length > 0 || !trouble
   return (
-    <section aria-labelledby="summary-heading">
-      <h1 id="summary-heading" className="text-title text-fg">
-        {session.kind === 'drill' ? 'Drill done' : 'Review done'}
-      </h1>
-      <p className="mt-2 text-body text-fg-2">
-        You got {summary.correct} of {plural(summary.total, 'question')} right
-        {summary.retests.total > 0
-          ? `, then ${summary.retests.correct} of ${plural(summary.retests.total, 'fresh retest')} right.`
-          : '.'}
-      </p>
-      <div aria-live="polite" className="mt-2">
-        <ExpectedMiss surface="review_summary" summaryMissedShare={summary.total > 0 ? missed / summary.total : 0} />
-      </div>
-      <dl className="mt-6 flex flex-col gap-4">
-        {summary.recovered.length > 0 ? (
-          <div>
-            <dt className="text-body-strong text-fg">Back on track</dt>
-            <dd className="mt-0.5 text-small text-fg-2">{list(summary.recovered)}</dd>
+    <section aria-labelledby="summary-heading" className={cn(sheet.step.root, 'flex-1 pb-16 pt-6 lg:pt-10')}>
+      <div className={sheet.step.row}>
+        <div className={sheet.step.print}>
+          <h1 id="summary-heading" className="text-title text-fg">
+            {session.kind === 'drill' ? 'Drill done' : 'Review done'}
+          </h1>
+          <p className="mt-1.5 text-body text-fg-2">
+            You got {summary.correct} of {plural(summary.total, 'question')} right
+            {summary.retests.total > 0
+              ? `, then ${summary.retests.correct} of ${plural(summary.retests.total, 'fresh retest')} right.`
+              : '.'}
+          </p>
+          <div aria-live="polite" className="mt-1 empty:hidden">
+            <ExpectedMiss surface="review_summary" summaryMissedShare={summary.total > 0 ? missed / summary.total : 0} />
           </div>
-        ) : null}
-        {shaky.length > 0 ? (
-          <div data-testid="what-to-read">
-            <dt className="text-body-strong text-fg">Still shaky</dt>
-            <dd className="mt-0.5 text-small text-fg-2">
-              {summary.stillShaky.length === 0 ? 'Read these again before you try more questions.' : shaky.length === 1 ? 'It comes back in your next review.' : 'They come back in your next review.'}
-              <ul className="mt-1.5 divide-y divide-border border-y border-border">
+          {shaky.length > 0 ? (
+            <section aria-labelledby="shaky-heading" className="mt-7" data-testid="what-to-read">
+              <h2 id="shaky-heading" className="text-heading text-fg">
+                Still shaky
+              </h2>
+              <p className="mt-0.5 text-small text-fg-2">
+                {summary.stillShaky.length === 0 ? 'Read these again before you try more questions.' : shaky.length === 1 ? 'It comes back in your next review.' : 'They come back in your next review.'}
+              </p>
+              <ul className="mt-2 divide-y divide-border border-y border-border">
                 {shaky.map(({ name, pointer }) => (
-                  <li key={name} className="flex min-h-10 items-center justify-between gap-4 py-1.5 text-body text-fg pointer-coarse:min-h-11">
+                  <li key={name} className="flex min-h-11 items-center justify-between gap-4 py-2 text-body text-fg">
                     {pointer ? (
                       <Link href={pointer.href} className="min-w-0 rounded-chip underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                         {name}
@@ -690,61 +720,65 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
                   </li>
                 ))}
               </ul>
-            </dd>
-          </div>
-        ) : null}
-        {summary.notRetested.length > 0 ? (
-          <div>
-            <dt className="text-body-strong text-fg">Not retested</dt>
-            <dd className="mt-0.5 text-small text-fg-2">
-              {read(summary.notRetested)}. No new question could be written just now, so it comes back in your next review.
-            </dd>
-          </div>
-        ) : null}
-        {summary.leftOut.length > 0 ? (
-          <div>
-            <dt className="text-body-strong text-fg">Left for next time</dt>
-            <dd className="mt-0.5 text-small text-fg-2" data-testid="left-out">
-              {read(summary.leftOut)}.{' '}
-              {summary.retestLimit
-                ? `This session retests ${summary.retestLimit === 1 ? 'one miss' : `only ${summary.retestLimit} misses`}, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`
-                : `This session doesn't retest misses, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`}
-            </dd>
-          </div>
-        ) : null}
-        {summary.recovered.length === 0 && summary.stillShaky.length === 0 && summary.notRetested.length === 0 && summary.leftOut.length === 0 && !trouble ? (
-          <div>
-            <dt className="text-body-strong text-fg">Nothing missed</dt>
-            <dd className="mt-0.5 text-small text-fg-2">Every question was right, so nothing needed a retest.</dd>
-          </div>
-        ) : null}
-      </dl>
-      {trouble && (topic || help?.explainer || help?.easierStep || (session.kind === 'drill' && conceptId)) ? (
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          {topic ? (
-            <Button asChild variant="secondary">
-              <Link href={`/courses/${courseId}/topics/${topic.id}`}>Go to {topic.name}</Link>
-            </Button>
+            </section>
           ) : null}
-          {help?.explainer ? (
-            <Button asChild variant="secondary">
-              <Link href={help.explainer.href}>Read the explanation</Link>
-            </Button>
+          {trouble && (topic || help?.explainer || help?.easierStep || (session.kind === 'drill' && conceptId)) ? (
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              {topic ? (
+                <Button asChild variant="secondary">
+                  <Link href={`/courses/${courseId}/topics/${topic.id}`}>Go to {topic.name}</Link>
+                </Button>
+              ) : null}
+              {help?.explainer ? (
+                <Button asChild variant="secondary">
+                  <Link href={help.explainer.href}>Read the explanation</Link>
+                </Button>
+              ) : null}
+              {help?.easierStep ? (
+                <Button asChild variant="secondary">
+                  <Link href={help.easierStep.href}>{help.easierStep.label}</Link>
+                </Button>
+              ) : null}
+              {session.kind === 'drill' && conceptId ? (
+                <Button asChild variant="secondary">
+                  {/* A full page load: the session in the address is this one, and a client move to the same page would keep it. */}
+                  <a href={reviewSessionHref(courseId, { conceptId })}>Drill this again</a>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
-          {help?.easierStep ? (
-            <Button asChild variant="secondary">
-              <Link href={help.easierStep.href}>{help.easierStep.label}</Link>
-            </Button>
-          ) : null}
-          {session.kind === 'drill' && conceptId ? (
-            <Button asChild variant="secondary">
-              {/* A full page load: the session in the address is this one, and a client move to the same page would keep it. */}
-              <a href={reviewSessionHref(courseId, { conceptId })}>Drill this again</a>
-            </Button>
-          ) : null}
+          <NextToday courseId={courseId} className="mt-10" />
         </div>
-      ) : null}
-      <NextToday courseId={courseId} className="mt-10" />
+        {notes ? (
+          <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px]')}>
+            {summary.recovered.length > 0 ? (
+              <Note heading="h2" mark="right" title="Back on track">
+                {list(summary.recovered)}
+              </Note>
+            ) : null}
+            {summary.notRetested.length > 0 ? (
+              <Note heading="h2" title="Not retested">
+                {read(summary.notRetested)}. No new question could be written just now, so it comes back in your next review.
+              </Note>
+            ) : null}
+            {summary.leftOut.length > 0 ? (
+              <Note heading="h2" title="Left for next time">
+                <span data-testid="left-out">
+                  {read(summary.leftOut)}.{' '}
+                  {summary.retestLimit
+                    ? `This session retests ${summary.retestLimit === 1 ? 'one miss' : `only ${summary.retestLimit} misses`}, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`
+                    : `This session doesn't retest misses, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`}
+                </span>
+              </Note>
+            ) : null}
+            {summary.recovered.length === 0 && summary.stillShaky.length === 0 && summary.notRetested.length === 0 && summary.leftOut.length === 0 && !trouble ? (
+              <Note heading="h2" mark="right" title="Nothing missed">
+                Every question was right, so nothing needed a retest.
+              </Note>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </section>
   )
 }

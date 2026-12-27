@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildChecks, checkScore, sectionsOf, type ReaderClaimRef, type ReaderPassageRef } from './checks'
-import { demoteHeadings } from './passage-text'
+import { nestHeadings } from './passage-text'
 
 const passage = (n: number, over: Partial<ReaderPassageRef> = {}): ReaderPassageRef => ({
   chunkId: `c${n}`,
@@ -72,7 +72,9 @@ test('no claims, no checks: a topic from before concepts reads with none', () =>
 })
 
 test('headings of a passage sit below the page headings', () => {
-  assert.equal(demoteHeadings('# Title\n\nText\n\n## Part\n\n###### Deep'), '## Title\n\nText\n\n### Part\n\n###### Deep')
+  assert.equal(nestHeadings('# Title\n\nText\n\n## Part\n\n###### Deep'), '### Title\n\nText\n\n#### Part\n\n##### Deep')
+  // A passage that starts deep, or goes back up, never skips a level.
+  assert.equal(nestHeadings('#### Deep\n\n## Part\n\n#### Again'), '### Deep\n\n### Part\n\n#### Again')
   // Code fences and lines that only look like headings are left alone.
-  assert.equal(demoteHeadings('```python\n# a comment\n```\n#hashtag'), '```python\n# a comment\n```\n#hashtag')
+  assert.equal(nestHeadings('```python\n# a comment\n```\n#hashtag'), '```python\n# a comment\n```\n#hashtag')
 })

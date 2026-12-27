@@ -344,7 +344,7 @@ export function QuizView({ courseId, topicId, sets, attempts, waiting, voiceHref
   return (
     <>
       {waitingItems.length > 0 ? (
-        <div className="mb-6 flex flex-col gap-3">
+        <div className="mt-5 flex flex-col gap-3 lg:mt-8">
           {waitingItems.map(({ item, gone }) => (
             <QuizWaiting
               key={`${item.submissionId}:${item.jobId}:${item.state}`}

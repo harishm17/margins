@@ -321,7 +321,7 @@ test.describe('the warm-up', () => {
     await expect(page.getByText('This explanation must not be shown before reading.')).toHaveCount(0)
     await expect(page.getByText('Wrong idea A')).toHaveCount(0)
     // One concept was missed with confidence: its passage is marked in the reading, and the screen says how many.
-    await expect(page.getByText(/passage in the reading is marked Focus here/)).toBeVisible()
+    await expect(page.getByText(/1 passage.* marked Focus here/)).toBeVisible()
     await screenshotIfAsked(page, 'e3-warmup-result-1440x900')
     await expectNoAxeViolations(page, 'warm-up result, 1440')
 
@@ -434,7 +434,7 @@ test.describe('the reader', () => {
     await expect(first).toContainText('A hash function maps a key to a bucket index.')
     await expect(first).toContainText('Your answer')
     // The buttons that were pressed are gone: focus goes to the source, then to the saved line.
-    await expect(first.locator('.border-l-2')).toBeFocused()
+    await expect(first.locator('[tabindex="-1"]')).toBeFocused()
     await first.getByRole('button', { name: 'Partly' }).click()
     await expect(first.getByText('Saved: Partly')).toBeVisible()
     await expect(first.getByText('Saved: Partly')).toBeFocused()

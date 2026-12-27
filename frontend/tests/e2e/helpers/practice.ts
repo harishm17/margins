@@ -18,3 +18,9 @@ export async function openMoreHelp(page: Page) {
   const toggle = page.getByRole('button', { name: /^(Get|More) help$/ }).locator('visible=true')
   if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
 }
+
+/** How a topic stands (its progress, the next review, the best quiz) is behind "..." and "About this topic". */
+export async function openAboutTopic(page: Page) {
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'About this topic' }).click()
+}

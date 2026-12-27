@@ -113,6 +113,10 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   await openAbout()
   await expect(about.getByText('Next review tomorrow')).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(about).toHaveCount(0)
+  // Focus is back on the "More actions" button, which shows its tooltip: a second Escape puts it away before axe reads the page.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
 
   await page.setViewportSize(SIZES[1][1])
   await expectNoAxeViolations(page, 'quiz results with the next card, 390x844')
