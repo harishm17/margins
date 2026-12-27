@@ -4,5 +4,5 @@ import type { SectionId } from './in-page'
 export const SECTION_LINKS: { section: SectionId; label: string }[] = [
   { section: 'how-it-works', label: 'How it works' },
   { section: 'trust', label: 'Sources' },
-  { section: 'faq', label: 'FAQ' },
+  { section: 'faq', label: 'Questions' },
 ]

@@ -460,12 +460,12 @@
    text label where it is used, so the meaning does not hang on colour or line style. */
 @utility mark-right {
   text-decoration: underline 2px var(--accent);
-  text-underline-offset: 7px;
+  text-underline-offset: 0.35em;
   text-decoration-skip-ink: none;
 }
 @utility mark-wrong {
   text-decoration: underline wavy 1.5px var(--warning);
-  text-underline-offset: 7px;
+  text-underline-offset: 0.35em;
   text-decoration-skip-ink: none;
 }
 
@@ -657,13 +657,6 @@ main:has([data-tabs] [data-tab-pending]) [data-tab-panel] {
       transition-duration: 180ms;
       transition-timing-function: var(--ease-leave);
     }
-  }
-}
-
-/* The landing loop's timer: the open step's line fills from top to bottom (loop.tsx). */
-@keyframes loop-fill {
-  from {
-    transform: scaleY(0);
   }
 }
 

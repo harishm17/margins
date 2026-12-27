@@ -10,8 +10,8 @@ type SectionLinkProps = Omit<React.ComponentProps<typeof Link>, 'href'> & {
 }
 
 /**
- * The one link to a section of the landing page: header, footer, the phone menu and "See how it
- * works". `href="/#id"` (works without JavaScript, in a new tab and when shared); on the landing page a
+ * The one link to a section of the landing page: header, footer and the phone menu.
+ * `href="/#id"` (works without JavaScript, in a new tab and when shared); on the landing page a
  * plain click scrolls there and focuses the heading, and leaves the URL and the history alone.
  */
 export function SectionLink({ section, onClick, target, ...props }: SectionLinkProps) {

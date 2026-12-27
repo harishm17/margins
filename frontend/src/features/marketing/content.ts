@@ -1,69 +1,70 @@
 import { BRAND_NAME } from '@/config/brand'
-import { CONTACT_EMAIL, GITHUB_URL } from '@/config/site'
+import { CONTACT_EMAIL, DEFAULT_DESCRIPTION, GITHUB_URL } from '@/config/site'
 
 /**
  * The words on the public pages that make claims. Every one of them is checkable against the product, the
  * README or the eval results; the note after each says where. Change a claim here only with its source.
  */
 
-export type LoopStep = {
-  id: string
-  title: string
-  text: string
-  /** Screenshot stem in public/screens; screens.json has its sizes and those of its phone version. */
-  shot: string
-  alt: string
+/** The landing page's sections, in order. The first screen's question is in try-it.tsx. */
+export const LANDING = {
+  heading: 'Try it before you read it.',
+  // README "What it does": files become questions, answers are graded against the files, a dated plan runs to the exam.
+  lede: DEFAULT_DESCRIPTION,
+  write: {
+    heading: 'Then close the book and write what you remember.',
+    // recall-view.tsx: the feedback quotes the student, quotes their pages and links the page; a missed idea comes back as a
+    // pointer, not as the answer.
+    lede: 'Margins reads your answer against your own pages. It quotes you, says what is not right, and points to the page. It does not write the answer for you.',
+  },
+  days: {
+    heading: 'Each day says what to do, up to the exam.',
+    // lib/learning/plan.ts: the exam date and the minutes a day decide the plan; a miss shortens the time to the next review.
+    lede: 'Give the date and the time you have. New topics, quizzes, reviews and full mock exams are laid out for you, and what you miss comes back sooner.',
+    // A sample plan, in the plan page's own words.
+    rows: [
+      { day: 'Thu, Nov 5', work: 'Review Sorting algorithms, quiz on Shortest paths, start Dynamic programming', time: '60 min' },
+      { day: 'Fri, Nov 6', work: 'Finish Dynamic programming, learn Hash tables, mixed practice', time: '60 min' },
+      { day: '13 days', work: 'Quizzes, spaced reviews and mock exams' },
+      { day: 'Fri, Nov 20', work: 'Final review of your weakest topics', time: '50 min' },
+      { day: 'Sat, Nov 21', work: 'Exam day' },
+    ] as { day: string; work: string; time?: string }[],
+    notes: [
+      // Mastery reads answered questions only, and an answer given with help is recorded as such.
+      {
+        heading: 'What moves your progress',
+        text: 'Only what you answer yourself. Reading a page adds nothing, and an answer with a hint is kept apart from one without.',
+      },
+      // new-exam-form.tsx, the help text under "Match my past exams".
+      { heading: "Mock exams in your course's style", text: 'Upload past exams and new ones follow their wording, task verbs and answer length.' },
+    ],
+  },
+  sources: {
+    heading: 'Everything comes from your files.',
+    facts: [
+      // Citations open the passage (Ask, notes, results); Ask says when the files do not cover a question.
+      {
+        term: 'Sources',
+        text: 'Questions, notes and answers name the file and page they came from. Open any citation to read the passage. When your files do not cover a question, Margins says so.',
+      },
+      // The upload copy, and the "files" answer below, which has the limits.
+      { term: 'Files', text: 'PDF, Word and PowerPoint, up to 25 MB each. Scans and slides saved as pictures are read from the image.' },
+      // The privacy page and the "privacy" answer below.
+      {
+        term: 'Privacy',
+        text: 'Your files stay in your account. The text of your files and your questions are sent to Anthropic to write study material and answers. Delete a course and its files go with it. We do not sell your data or train AI models on it.',
+      },
+    ],
+  },
 }
 
-export const LOOP_STEPS: LoopStep[] = [
-  {
-    id: 'upload',
-    title: 'Upload your files',
-    // Upload accepts PDF, DOCX, PPTX and DOC up to 25 MB (materials page); "Past exams" is a category there.
-    text: 'Add lecture notes, book chapters and past exams as PDF, Word or PowerPoint files. Mark the past exams so Margins can learn how they are written.',
-    shot: 'materials',
-    alt: 'The Materials page with a drop zone and a list of lecture notes, a book chapter and two past exams',
-  },
-  {
-    id: 'plan',
-    title: 'Check the course plan',
-    // README, "What it does" step 2.
-    text: 'Margins splits the course into units and topics, each tied to the pages that teach it. Rename, merge or move anything before it writes a word.',
-    shot: 'topics-edit',
-    alt: 'The topic editor listing units and topics, each with the file and pages it is taught from',
-  },
-  {
-    id: 'daily',
-    title: 'Follow a daily plan',
-    // README step 5: a quiz the next day, spaced reviews, a mock exam after each unit and full mocks.
-    text: 'Give your exam date and the time you have each day. Margins lists what to learn, quiz and review on each day, with spaced reviews and full mock exams before the date.',
-    shot: 'plan-exam-day',
-    alt: 'The plan for the last two days before the exam: a final review day and exam day, each with timed review items',
-  },
-  {
-    id: 'study',
-    title: 'Study each topic',
-    // README step 3: the path Warm-up, Read, Recall, Practice, Quiz; reading shows your own pages and links the original.
-    text: 'Each topic follows a path: a short warm-up, your own pages to read, recall with the book closed, practice one step at a time, then a quiz. Everything points back to the file and page it came from.',
-    shot: 'notes-detail',
-    alt: "A topic's Read step: a note that Margins asks you to try first, the study path, and the student's own PDF pages with links to the original",
-  },
-  {
-    id: 'mock',
-    title: 'Sit mocks that match your exams',
-    // new-exam-form.tsx: "Match my past exams", with its own help text.
-    text: 'Mock exams are timed and autosaved. Choose Match my past exams and the questions follow the wording, task verbs and answer length of the exams you uploaded.',
-    shot: 'exam-new',
-    alt: 'The new mock exam form with question count, time limit, difficulty, question mix and the Match my past exams option ticked',
-  },
-  {
-    id: 'review',
-    title: 'Review what you missed',
-    // Quiz review shows the answer, "Why" and "From <file>, p. N"; Retry what you missed and Voice practice exist.
-    text: 'Results show the right answer, why, and the page it is from. Retry what you missed, or answer questions out loud in Voice practice.',
-    shot: 'quiz-results',
-    alt: 'Quiz results with a missed question, the correct answer, an explanation and the file and page it is from',
-  },
+/** What the product does, for structured data (README, "What it does"). */
+export const FEATURES = [
+  'Questions before and after reading, written from your own files',
+  'Written recall checked against your own pages',
+  'A daily plan up to the exam date, with spaced reviews',
+  'Timed mock exams that match your past exams',
+  'Answers that name the file and page they came from',
 ]
 
 const EVAL_URL = `${GITHUB_URL}/blob/main/evals/results/2026-10-21-structure.md`

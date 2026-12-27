@@ -6,7 +6,7 @@ import { getSession } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { NotFoundPanel } from '@/components/shell/not-found-panel'
 import { BRAND_NAME } from '@/config/brand'
-import { SectionLink } from './section-link'
+import { cn } from '@/lib/utils'
 
 /**
  * Whether the visitor is signed in, read in the browser so public pages stay fully static.
@@ -37,61 +37,26 @@ export function useSignedIn(): boolean | null {
   return signedIn
 }
 
-/** The nav buttons: Sign in and Get started, or Open Margins when signed in. Below 640px Sign in moves into the menu (MarketingMenu). */
+/** The nav button: Sign in, or Open Margins when signed in. Outlined, because the page's own "Start with Google" is the green one. */
 export function NavActions() {
   const signedIn = useSignedIn()
-  return signedIn ? (
-    <Button asChild variant="primary">
-      <Link href="/home">Open {BRAND_NAME}</Link>
+  return (
+    <Button asChild>
+      <Link href={signedIn ? '/home' : '/login'}>{signedIn ? `Open ${BRAND_NAME}` : 'Sign in'}</Link>
     </Button>
-  ) : (
-    <>
-      <Button asChild variant="ghost" className="max-sm:hidden">
-        <Link href="/login">Sign in</Link>
-      </Button>
-      <Button asChild variant="primary">
-        <Link href="/login">Get started</Link>
-      </Button>
-    </>
   )
 }
 
-/** The page's own sign-up actions say where they lead: sign-in is Google only (the navigation keeps the short "Get started"). */
-const START_LABEL = 'Start with Google'
-const START_NOTE = 'Free · Google account required'
-
-/** The hero buttons (large). */
-export function HeroActions() {
+/** The page's main action, which says where it leads: sign-in is Google only. Open Margins when signed in. */
+export function StartButton({ note, className }: { note?: string; className?: string }) {
   const signedIn = useSignedIn()
   return (
-    <div className="mt-8 flex flex-wrap gap-3">
-      {signedIn ? (
-        <Button asChild variant="primary" size="lg">
-          <Link href="/home">Open {BRAND_NAME}</Link>
-        </Button>
-      ) : (
-        <>
-          <Button asChild variant="primary" size="lg">
-            <Link href="/login">{START_LABEL}</Link>
-          </Button>
-          <Button asChild variant="secondary" size="lg">
-            <SectionLink section="how-it-works">See how it works</SectionLink>
-          </Button>
-          {/* Said under the buttons, before the click: the next step is a Google sign-in, and it costs nothing. */}
-          <p className="basis-full text-small text-fg-2">{START_NOTE}</p>
-        </>
-      )}
+    <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2.5', className)}>
+      <Button asChild variant="primary" size="lg" className="min-h-11 max-sm:w-full">
+        <Link href={signedIn ? '/home' : '/login'}>{signedIn ? `Open ${BRAND_NAME}` : 'Start with Google'}</Link>
+      </Button>
+      {note && !signedIn ? <p className="text-small text-fg-2">{note}</p> : null}
     </div>
-  )
-}
-
-/** The closing call to action: Get started, or Open Margins when signed in. */
-export function FinalCta() {
-  const signedIn = useSignedIn()
-  return (
-    <Button asChild variant="primary" size="lg">
-      <Link href={signedIn ? '/home' : '/login'}>{signedIn ? `Open ${BRAND_NAME}` : START_LABEL}</Link>
-    </Button>
   )
 }
 
