@@ -52,28 +52,12 @@ function TabLink({ tab }: { tab: Tab }) {
   )
 }
 
-function MoreRow({
-  href,
-  icon: Icon,
-  label,
-  badge,
-}: {
-  href: string
-  icon: React.ElementType
-  label: string
-  badge?: number
-}) {
+function MoreRow({ href, icon: Icon, label }: { href: string; icon: React.ElementType; label: string }) {
   return (
     <SheetClose asChild>
       <Link href={href} className="flex min-h-12 items-center gap-3 rounded-control px-3 text-body-strong text-fg hover:bg-surface-2">
         <Icon aria-hidden="true" className="size-5 text-fg-3" />
         <span className="min-w-0 flex-1 break-words">{label}</span>
-        {badge ? (
-          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-chip bg-warning-soft px-1.5 text-caption text-warning-soft-fg tabular">
-            <span className="sr-only">{badge} due for review</span>
-            <span aria-hidden="true">{badge}</span>
-          </span>
-        ) : null}
       </Link>
     </SheetClose>
   )
@@ -81,7 +65,7 @@ function MoreRow({
 
 /**
  * The course navigation on a phone or small tablet: a bar of five targets fixed to the bottom, inside
- * a course (research idea 9). Overview, Plan, Topics and Ask are one tap away; More holds Review, Map, Mock
+ * a course (research idea 9). Today, Review, Plan and Topics are one tap away; More holds Ask, Map, Mock
  * exams, Materials, the course settings, a way to browse the topics and a way to switch course. The top bar's menu
  * button opens "Courses and account" (switch course, search, theme, account); topic trees live on the Topics page. Hidden from 1024px, where the sidebar takes over.
  */
@@ -102,12 +86,12 @@ export function MobileTabs() {
   if (!course || attemptActive) return null
 
   const base = `/courses/${course.id}`
-  const inMore = ['review', 'map', 'exams', 'materials', 'settings'].some((section) => pathname.startsWith(`${base}/${section}`))
+  const inMore = ['ask', 'map', 'exams', 'materials', 'settings'].some((section) => pathname.startsWith(`${base}/${section}`))
   // Steps 1 and 2 of setup: no dead study tabs. The bar holds the setup steps, the files, the course settings and the way
   // back to the courses (the setup page itself shows the steps and where the student is).
   if (inFirstSetup(course)) {
     const setupTabs: Tab[] = [
-      { key: 'overview', label: 'Setup', href: base, icon: House, active: pathname === base },
+      { key: 'setup', label: 'Setup', href: base, icon: House, active: pathname === base },
       { key: 'materials', label: 'Materials', href: `${base}/materials`, icon: Files, active: pathname.startsWith(`${base}/materials`) },
       { key: 'settings', label: 'Settings', href: `${base}/settings`, icon: Gear, active: pathname.startsWith(`${base}/settings`) },
       { key: 'courses', label: 'Courses', href: '/home', icon: List, active: false },
@@ -130,10 +114,10 @@ export function MobileTabs() {
     )
   }
   const tabs: Tab[] = [
-    { key: 'overview', label: 'Overview', href: base, icon: House, active: pathname === base, badge: course.dueCount },
+    { key: 'today', label: 'Today', href: base, icon: House, active: pathname === base },
+    { key: 'review', label: 'Review', href: `${base}/review`, icon: ArrowsClockwise, active: pathname.startsWith(`${base}/review`), badge: course.dueCount },
     { key: 'plan', label: 'Plan', href: `${base}/plan`, icon: CalendarCheck, active: pathname.startsWith(`${base}/plan`) },
     { key: 'topics', label: 'Topics', href: `${base}/topics`, icon: ListBullets, active: pathname.startsWith(`${base}/topics`) },
-    { key: 'ask', label: 'Ask', href: `${base}/ask`, icon: ChatCircleText, active: pathname.startsWith(`${base}/ask`) },
   ]
 
   return (
@@ -171,7 +155,7 @@ export function MobileTabs() {
             <SheetDescription className="sr-only">More places in this course</SheetDescription>
           </div>
           <div className="flex flex-col gap-0.5 px-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1">
-            <MoreRow href={`${base}/review`} icon={ArrowsClockwise} label="Review" badge={course.dueCount} />
+            <MoreRow href={`${base}/ask`} icon={ChatCircleText} label="Ask" />
             <MoreRow href={`${base}/map`} icon={TreeStructure} label="Map" />
             <MoreRow href={`${base}/exams`} icon={Exam} label="Mock exams" />
             <MoreRow href={`${base}/materials`} icon={Files} label="Materials" />

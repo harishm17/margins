@@ -1,12 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
 import { List } from '@phosphor-icons/react/dist/ssr'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
-import { useSignedIn } from './auth-actions'
 import { SECTION_LINKS } from './nav-links'
 import { SectionLink } from './section-link'
 
@@ -14,12 +11,10 @@ const item = 'flex min-h-11 items-center rounded-control px-3 text-body-strong t
 
 /**
  * The public pages' navigation below 768px, where the header has no room for its links: a menu
- * button that opens the same links, plus Sign in below 640px, where the header drops it. A popover,
- * so it opens with the motion every other floating surface uses, closes on Escape or a tap outside,
+ * button that opens the same links. A popover, so it opens with the motion every other floating surface uses, closes on Escape or a tap outside,
  * and gives focus back to the button.
  */
 export function MarketingMenu({ className }: { className?: string }) {
-  const signedIn = useSignedIn()
   const [open, setOpen] = React.useState(false)
   // A section link moves focus to the section's heading; closing must not send it back to the button.
   const followedLink = React.useRef(false)
@@ -57,14 +52,6 @@ export function MarketingMenu({ className }: { className?: string }) {
               {link.label}
             </SectionLink>
           ))}
-          {signedIn ? null : (
-            <>
-              <div aria-hidden="true" className="my-1 h-px bg-border sm:hidden" />
-              <Link href="/login" className={cn(item, 'sm:hidden')} onClick={() => setOpen(false)}>
-                Sign in
-              </Link>
-            </>
-          )}
         </nav>
       </PopoverContent>
     </Popover>

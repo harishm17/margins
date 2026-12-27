@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, type TabItem } from '@/components/ui/tabs'
 import type { ActivityKind } from '@/lib/learning/next-activity'
 import { nextLineShows, nextPathStep, opensHere } from './activity-copy'
-import { NextActivityCard, NextTag, PhonePath, QUIZ_LOW_SCORE, StepMarker, StepStatus, ToolLinks, type PhoneStep } from './path'
+import { NextActivityCard, PhonePath, QUIZ_LOW_SCORE, StepMark, StepStatus, ToolLinks, type PhoneStep } from './path'
 import { PRACTICE_DONE_SHARE, solvedCount } from './practice-keys'
 import { usePracticeProgress } from './practice-progress'
 import { useTopic } from './topic-provider'
@@ -35,13 +35,7 @@ type StudyTabsProps = {
   preparingEntry?: boolean
 }
 
-const Missing = () => (
-  <span
-    role="img"
-    aria-label="Not created yet"
-    className="size-3.5 rounded-full border border-dashed border-fg-3 max-sm:sr-only"
-  />
-)
+const Missing = () => <span className="sr-only">Not created yet</span>
 
 const Writing = () => (
   <span role="img" aria-label="Being written" className="inline-flex max-sm:sr-only">
@@ -99,9 +93,9 @@ function useTopicShortcuts(hrefs: { views: string[]; previous: string | null; ne
 }
 
 /**
- * The topic path (spec §5): Warm-up, Read, Recall, Practice, Quiz as links with ?view=, each with a marker
- * (a number, or a check once done) and the step the next activity belongs to tagged "Next". The tools sit
- * beside it on a wide screen and in one menu under it on a phone. Sticky under the top bar.
+ * The topic path (spec §5): Warm-up, Read, Recall, Practice, Quiz as links with ?view=, each with a tick once done.
+ * Every step ends in its own way on, so the step to do next is named here for a screen reader only. The tools sit at the
+ * right on a wide screen and in the topic's "…" menu on a phone. Sticky under the top bar.
  */
 export function StudyTabs({
   courseId,
@@ -139,10 +133,10 @@ export function StudyTabs({
     practice: practiceDone,
     quiz: progress.quizScore !== null,
   }
-  // While the topic is being prepared the first step is not known yet, so none is tagged (the tag would move when the warm-up arrives).
-  // Otherwise the tag is on the step the next activity belongs to while that is not done, else the first step that is not done.
+  // While the topic is being prepared the first step is not known yet, so none is named next (it would move when the warm-up arrives).
+  // Otherwise it is the step the next activity belongs to while that is not done, else the first step that is not done.
   const nextStep = preparingEntry ? null : nextPathStep(nextActivity, steps, done)
-  // One next signal: the tag in the path. The line below it only shows where the open view has no action of its own (see nextLineShows).
+  // The line below the path only shows where the open view has no action of its own (see nextLineShows).
   const pathname = usePathname()
   const search = useSearchParams()
   const showLine = !preparingEntry && nextLineShows(nextActivity, view, steps, opensHere(nextActivity.href, pathname, search))
@@ -176,9 +170,9 @@ export function StudyTabs({
     id,
     label: (
       <>
-        <StepMarker number={index + 1} done={done[id]} next={nextStep === id} lowScore={id === 'quiz' ? lowScore : null} />
+        <StepMark done={done[id]} lowScore={id === 'quiz' ? lowScore : null} />
         {VIEW_LABELS[id]}
-        {nextStep === id ? <NextTag /> : null}
+        {nextStep === id ? <span className="sr-only"> (next up)</span> : null}
       </>
     ),
     href: hrefs[index],
@@ -229,7 +223,7 @@ export function StudyTabs({
         activeId={view}
         stickyPanel="[data-tab-panel]"
         trailing={quizTaking ? undefined : <ToolLinks courseId={courseId} topicId={topicId} />}
-        className="sticky top-(--topbar-height) z-sticky -mx-4 bg-canvas px-4 max-sm:hidden md:-mx-6 md:px-6 lg:-mx-8 lg:px-8"
+        className="sticky top-(--topbar-height) z-sticky bg-canvas shadow-[-16px_0_0_var(--canvas)] max-sm:hidden"
       />
       {/* On the voice view the student is choosing what to do out loud; the way on can wait. */}
       {view === 'voice' || !showLine ? null : <NextActivityCard next={nextActivity} />}

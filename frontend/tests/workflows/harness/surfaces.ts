@@ -69,12 +69,18 @@ async function nameOf(locator: Locator): Promise<string> {
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+/** The line under a task that names the topic: a task's title says what it is about, the line after it what to do first. */
+const reasonFor = (lines: string[], topic: string) => {
+  const title = lines.findIndex((line) => line.includes(topic))
+  return title === -1 ? undefined : lines.slice(title + 1).find(Boolean)
+}
+
 /**
  * A plan item's lines (its link, its reason, its minutes). A ticked "Learn" item says the topic's learning is done for
  * today: nothing is left. A ticked single step (a quiz, a review) says only that it was done, not what comes next.
  */
 export function planItemReading(lines: string[], topic: string, ticked: boolean): Reading {
-  const reason = lines.find((line) => !line.includes(topic) && !/min$/.test(line)) ?? ''
+  const reason = lines.find((line) => !line.includes(topic) && !/\bmin$/.test(line)) ?? ''
   const minutes = minutesOf(lines.find((line) => /min$/.test(line)) ?? '')
   const mastery = /topic progress|mastery/i.test(reason) ? masteryOf(reason) : undefined
   if (!ticked) return { surface: 'plan', next: stepOf(reason), said: reason || undefined, mastery, minutes }
@@ -120,12 +126,15 @@ export async function readSurfaces(page: Page, at: { courseUrl: string; topicUrl
 
   if (topicUrl) {
     await settle(topicUrl)
-    const main = squash(await page.locator('main').innerText())
-    const header = main.match(/Topic progress (.*?)(?= Details|$)/)?.[0] ?? ''
     const nextUp = page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /\(next up\)/ })
     const marked = (await nextUp.count()) ? await nameOf(nextUp.first()) : ''
+    // The topic's standing and its minutes are in "About this topic", behind its menu.
+    await page.getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('menuitem', { name: 'About this topic' }).click()
+    const header = squash(await page.getByRole('dialog').innerText()).match(/Topic progress (.*?)(?= What these mean|$)/)?.[0] ?? ''
+    await page.keyboard.press('Escape')
     readings.push({
-      surface: 'topic header and path',
+      surface: 'topic path and About sheet',
       next: marked ? stepOf(marked) : undefined,
       said: marked || undefined,
       mastery: masteryOf(header),
@@ -136,22 +145,23 @@ export async function readSurfaces(page: Page, at: { courseUrl: string; topicUrl
   }
 
   await settle('/home')
-  const upNext = page.locator('main').getByRole('region', { name: /^Up next/ })
+  const upNext = page.locator('main').getByRole('region', { name: 'Up next' })
   if (await upNext.count()) {
     const lines = (await upNext.first().innerText()).split('\n').map(squash)
-    const about = lines.find((line) => line.includes(`: ${topic}`))
-    if (about) readings.push({ surface: 'home', next: stepOf(about.split(':')[0]), said: about, minutes: minutesOf(lines.join(' ')) })
+    const about = reasonFor(lines, topic)
+    if (about) readings.push({ surface: 'home', next: stepOf(about), said: about, minutes: minutesOf(lines.join(' ')) })
   }
 
   await settle(courseUrl)
-  const overview = page.locator('main').getByRole('region', { name: 'Up next', exact: true })
+  const overview = page.locator('main').getByRole('region', { name: 'Today', exact: true })
   const reading: Reading = { surface: 'course overview' }
   if (await overview.count()) {
     const lines = (await overview.innerText()).split('\n').map(squash)
-    const then = lines.indexOf('Then')
-    const current = then === -1 ? lines : lines.slice(0, then)
-    const about = current.find((line) => line.includes(`: ${topic}`))
-    if (about) Object.assign(reading, { next: stepOf(about.split(':')[0]), said: about, minutes: minutesOf(current.find((line) => /^About \d+ min$/.test(line)) ?? '') })
+    // The day's first task ends at its button ("Start · 15 min"); the rows after it are other tasks.
+    const button = lines.findIndex((line) => /^Start.* · /.test(line))
+    const current = button === -1 ? lines : lines.slice(0, button + 1)
+    const about = reasonFor(current, topic)
+    if (about) Object.assign(reading, { next: stepOf(about), said: about, minutes: minutesOf(lines[button] ?? '') })
   }
   const tile = page.locator('main').getByRole('region', { name: 'Topics', exact: true }).getByRole('link', { name: new RegExp(escape(topic)) })
   if (await tile.count()) reading.mastery = masteryOf(without(await nameOf(tile.first())))

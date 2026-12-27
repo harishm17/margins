@@ -7,7 +7,7 @@ import { crashTab, statedRoundSize, storedSession, usedVoiceSeconds, voiceScreen
 
 // WF6: voice. A drill on a studied topic (the first question, a typed answer, the next question, the end and its
 // summary); a session left open in a tab that dies, then the quick round started from Review in another tab; and Quiz
-// me after a "Fix it now" set.
+// me after a set of new questions.
 
 /** The student's typed answer, the same every run: general enough for any question, and not quite right. */
 const ANSWER = 'It splits the input into smaller parts, solves each part and combines the results.'
@@ -15,7 +15,7 @@ const ANSWER = 'It splits the input into smaller parts, solves each part and com
  * makes a session stale (lib/voice/usage.ts), so the wall clock and the active time differ by a whole minute. */
 const IDLE_MS = 75_000
 
-test('WF6 voice: a drill, a session left open, the quick round, Quiz me after Fix it now', async ({ page, checks }) => {
+test('WF6 voice: a drill, a session left open, the quick round, Quiz me after new questions', async ({ page, checks }) => {
   test.setTimeout(20 * 60_000)
   const { courseUrl, courseId, email } = await readyCourse(page, 'WF6')
   await startStudying(page, courseUrl)
@@ -121,7 +121,7 @@ test('WF6 voice: a drill, a session left open, the quick round, Quiz me after Fi
     const main = other.locator('main')
     await other.goto(`${courseUrl}/review`)
     await expect(main.getByRole('heading', { level: 2, name: /^Due for review/ })).toBeVisible()
-    // With nothing due, the extras are folded under "Keep studying (optional)".
+    // The extras are folded under "Keep studying (optional)".
     const keepStudying = main.getByText('Keep studying (optional)')
     if (await keepStudying.isVisible()) await keepStudying.click()
     await main.getByRole('region', { name: 'Voice practice' }).getByRole('link', { name: 'Start voice practice' }).click()
@@ -164,18 +164,18 @@ test('WF6 voice: a drill, a session left open, the quick round, Quiz me after Fi
     await round.end()
   })
 
-  await test.step('Quiz me after a "Fix it now" set', async () => {
+  await test.step('Quiz me after a set of new questions', async () => {
     const voice = voiceScreen(other)
     await daysPass(email)
     await other.goto(`${courseUrl}/review`)
-    await other.locator('main').getByRole('button', { name: /^Fix it now for / }).first().click()
+    await other.locator('main').getByRole('button', { name: /^(New questions on what you missed|Review with new questions) for / }).first().click()
     await expect(other).toHaveURL(/view=quiz/)
     await expect(other.getByRole('button', { name: 'Start quiz' })).toBeVisible({ timeout: 4 * 60_000 })
     await other.goto(`${new URL(other.url()).pathname}?view=voice`)
     await voice.chooseTypedQuiz()
     await voice.start.click()
     const size = (await voice.place()).of
-    await checks.check('WF6.drill-keeps-set', `Quiz me after a "Fix it now" set keeps the topic's whole set (V5; ${drillSize} before, ${size} after)`, () =>
+    await checks.check('WF6.drill-keeps-set', `Quiz me after a set of new questions keeps the topic's whole set (V5; ${drillSize} before, ${size} after)`, () =>
       expect(size).toBeGreaterThanOrEqual(drillSize)
     )
     await voice.ready()

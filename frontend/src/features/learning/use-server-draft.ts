@@ -8,7 +8,7 @@
  *   const draft = useServerDraft<RecallDraft>('recall', `${topicId}:${cardKey}`, { projectId, topicId, parse })
  *   draft.value            the stored draft, or null while there is none (also null while loading, unless the cache has one)
  *   draft.set(next)        keep this value; `next` may be a function of the previous one
- *   await draft.clear()    the answer was submitted or discarded: delete the draft
+ *   await draft.clear()    the answer was submitted or discarded: delete the draft ({ keepNewer: true } leaves what was written since in another tab or device)
  *   await draft.flush()    save now and wait (before leaving the page by a route change you control)
  *   draft.status           'loading' | 'saved' | 'saving' | 'offline' | 'error'
  *   draft.conflict         'server_won' when another tab or device had a newer draft and it replaced yours; null otherwise
@@ -57,7 +57,7 @@ export type UseServerDraftOptions<T> = {
 export type ServerDraft<T> = {
   value: T | null
   set: (next: T | ((previous: T | null) => T)) => void
-  clear: () => Promise<void>
+  clear: (options?: { keepNewer?: boolean }) => Promise<void>
   flush: () => Promise<void>
   status: SyncStatus
   conflict: 'server_won' | null
@@ -94,10 +94,13 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
   const slot = projectId && key ? `${surface}|${key}|${projectId}|${topicId ?? ''}` : null
   const [state, setState] = React.useState<{ slot: string | null; snapshot: SyncSnapshot }>({ slot, snapshot: EMPTY })
   const engineRef = React.useRef<DraftEngine | null>(null)
+  // The engine of a surface that has gone: an answer still being checked then ends its draft through this.
+  const goneRef = React.useRef<DraftEngine | null>(null)
   const valueRef = React.useRef<T | null>(null)
 
   React.useEffect(() => {
     engineRef.current = null
+    goneRef.current = null
     if (!slot || !projectId || !key) return
     const engine = createDraftEngine({
       timers: realTimers,
@@ -125,6 +128,7 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
       engine.flushKeepalive()
       engine.dispose()
       if (engineRef.current === engine) engineRef.current = null
+      goneRef.current = engine
     }
   }, [slot, surface, key, projectId, topicId])
 
@@ -133,8 +137,8 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
     if (!engine) return
     engine.set(typeof next === 'function' ? (next as (previous: T | null) => T)(valueRef.current) : next)
   }, [])
-  const clear = React.useCallback(async () => {
-    await engineRef.current?.clear()
+  const clear = React.useCallback(async (options?: { keepNewer?: boolean }) => {
+    await (engineRef.current ?? goneRef.current)?.clear(options)
   }, [])
   const flush = React.useCallback(async () => {
     await engineRef.current?.flush()

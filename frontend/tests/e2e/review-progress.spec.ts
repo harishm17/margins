@@ -94,25 +94,23 @@ test.describe('review focus and progress', () => {
     await openReview(page, course.courseId)
 
     // Focus: misconception, then plateau, then the coldest; the fourth idea is not offered.
-    const focus = page.getByRole('region', { name: "This week's focus" })
+    const focus = page.getByRole('region', { name: 'Worth another try' })
     const items = focus.getByRole('listitem')
     await expect(items).toHaveCount(3)
     await expect(items.nth(0)).toContainText('Collisions')
-    await expect(items.nth(0)).toContainText('specific mix-up')
-    // Each card names its topic, and the first the mix-up itself, so no two cards read alike.
-    await expect(items.nth(0)).toContainText('Hash tables')
+    await expect(items.nth(0)).toContainText('mix-up')
+    // The first says the mix-up itself.
     await expect(items.nth(0)).toContainText('Thinks two keys can never share a slot')
-    await expect(items.nth(1)).toContainText('Hash tables')
     await expect(items.nth(1)).toContainText('Load factor')
     await expect(items.nth(1)).toContainText('Missed on your last two tries')
     await expect(items.nth(2)).toContainText('Open addressing')
     await expect(focus.getByText('Chaining')).toHaveCount(0)
-    await expect(items.nth(0).getByRole('link', { name: /Practice this/ })).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${mix}`)
-    await expect(items.nth(1).getByRole('link', { name: /Practice this/ })).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${stuck}`)
-    await expect(items.nth(2).getByRole('link', { name: /Practice this/ })).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${cold}`)
-    // The focus sits above everything else, and "Start today's review" stays the one filled button.
+    await expect(items.nth(0).getByRole('link')).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${mix}`)
+    await expect(items.nth(1).getByRole('link')).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${stuck}`)
+    await expect(items.nth(2).getByRole('link')).toHaveAttribute('href', `/courses/${course.courseId}/review/session?concept=${cold}`)
+    // Today's review comes first: the weak ideas are beside it, not in front of it.
     const order = await page.locator('main h2').allTextContents()
-    expect(order[0]).toBe("This week's focus")
+    expect(order[0]).toBe("Today's review")
     expect(order[order.length - 1]).toBe('Progress')
 
     // Accuracy by week: the numbers are in a table, the chart says the same in its label.
@@ -139,7 +137,7 @@ test.describe('review focus and progress', () => {
     await expect(calibration.getByRole('row').nth(4)).toContainText('75%')
 
     await expect(page.locator('main')).not.toHaveText(NOT_GAMIFIED)
-    // On a phone the three compact cards leave "Start today's review" on the first screen, clear of the bottom bar.
+    // On a phone "Start today's review" is on the first screen, clear of the bottom bar.
     await page.setViewportSize({ width: 390, height: 844 })
     await page.evaluate(() => window.scrollTo(0, 0))
     const start = await page.getByRole('link', { name: "Start today's review" }).boundingBox()
@@ -148,7 +146,7 @@ test.describe('review focus and progress', () => {
     await look(page, 'full')
   })
 
-  test('Practice this opens a drill on an idea that is not due', async ({ page, context }) => {
+  test('a weak idea opens a drill on an idea that is not due', async ({ page, context }) => {
     test.setTimeout(120_000)
     await setZoneCookie(context)
     const user = await signUpAndIn(page, 'progress-drill')
@@ -171,7 +169,7 @@ test.describe('review focus and progress', () => {
     )
     await openReview(page, course.courseId)
     await expect(page.getByRole('link', { name: "Start today's review" })).toHaveCount(0)
-    await page.getByRole('link', { name: 'Practice this: Collisions' }).click()
+    await page.getByRole('link', { name: 'Collisions' }).click()
     await expect(page).toHaveURL(new RegExp(`/review/session\\?concept=${mix}`))
     await expect(page.getByRole('heading', { level: 1, name: /^Question 1 of \d/ })).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('[data-session-context]').first()).toContainText('Collisions')

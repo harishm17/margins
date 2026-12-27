@@ -5,26 +5,32 @@ import { formatPages } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { ArrowRight, CaretDown, CheckCircle, Eye, Microphone, MicrophoneSlash, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
+import { CaretDown, Microphone, MicrophoneSlash, Question } from '@phosphor-icons/react/dist/ssr'
+import { Note } from '@/components/learning/note'
 import { Button } from '@/components/ui/button'
 import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
 import { MathText } from '@/components/ui/math-text'
 import { quoteOnOneLine } from '@/lib/chat/citations'
+import { IconButton } from '@/components/ui/icon-button'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { sheet } from '@/components/ui/margin-sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { groupByConcept, MAX_RECALL_ANSWER_CHARS, recallOutcome, recallSummary, type RecallCard, type RecallFeedback, type RecallState, type RevealedClaim } from '@/lib/learning/recall-shared'
+import { markAnswer } from '@/lib/learning/answer-marks'
+import { groupByConcept, MAX_RECALL_ANSWER_CHARS, type RecallCard, type RecallFeedback, type RecallState, type RevealedClaim } from '@/lib/learning/recall-shared'
 import { defaultLanguageCode, getRecognitionConstructor, languageTag, newFinalWords, resultsFromEvent, type RecognitionLike } from '@/features/voice/speech'
 import type { ActivityKind } from '@/lib/learning/next-activity'
 import { cn } from '@/lib/utils'
 import { activityLabel, opensExplainer, opensHere } from './activity-copy'
 import { clearDraft, draftKey, openDraft, parseDraft, parseRecallPayload, type RecallDraftPayload } from './recall-draft'
+import { StepActions } from './step-actions'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
+import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
-import { useFocusRequest } from '@/lib/hooks/use-focus'
+import { focusElement, useFocusRequest } from '@/lib/hooks/use-focus'
 
 type Props = {
   topicId: string
@@ -38,9 +44,21 @@ type Props = {
   voiceHref?: string
 }
 
+/** A check that has been asked for: on its way, or back without a grade (an error, or a question about the answer). */
+type Check = 'checking' | 'open'
+
 type Submitted =
   | { status: 'graded'; feedback: RecallFeedback }
   | { status: 'ungraded'; clarifyingQuestion: string }
+
+/**
+ * Answers on their way to the grader, by topic and card. They outlive the card that sent them: a student who leaves and is back
+ * before the reply finds Check still busy, so the same answer is not sent twice. `text` is what was in the box when it was sent;
+ * `follower` is the card that shows the reply (the last one to wait for it).
+ */
+type PendingCheck = { text: string; idk: boolean; reply: Promise<Submitted>; follower: object | null }
+const pendingChecks = new Map<string, PendingCheck>()
+const checkKey = (topicId: string, cardKey: string) => `${topicId}:${cardKey}`
 
 const noSubscribe = () => () => {}
 
@@ -71,142 +89,161 @@ const storage = (): Storage | null => {
   }
 }
 
+const gapsIn = (feedback: RecallFeedback) => feedback.idk || feedback.wrong.length > 0 || feedback.missed.length > 0
+
+const QUIET_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
+
 /**
  * The Recall step (spec §5.3): close the book and write what you remember, a card per objective and one for the
- * whole topic, or a teach-back of one idea. The reading is not on this page. An answer is graded against the
- * claims of the student's own pages, and what comes back is about what they wrote: their words first, what is
- * wrong with the page's words, and pointers to what they missed. "Show me what I missed" is a separate choice.
+ * whole topic, or a teach-back of one idea. One question is on screen at a time and the others are a row each. The
+ * reading is not on this page. An answer is graded against the claims of the student's own pages: their words stay on
+ * the left with marks on them, and the margin says what was covered, what is not right (with the page's words) and what
+ * was missed, as a question. "Show me what I missed" is a separate choice.
  */
 export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHref }: Props) {
   const teachBack = state.mode === 'teach_back'
+  const courseId = useOptionalTopic()?.courseId ?? null
   const pathname = usePathname()
   const search = useSearchParams()
-  // The first graded answer counts as "recalled" for the topic (the learning model needs one), but the step is only
-  // finished when every prompt has an answer, so the page counts them and keeps the rest in front of the student.
-  const [answeredKeys, setAnsweredKeys] = React.useState(() => new Set(state.cards.filter((card) => card.latest !== null).map((card) => card.key)))
-  const graded = answeredKeys.size > 0
+  const [feedbacks, setFeedbacks] = React.useState(() => new Map(state.cards.flatMap((card) => (card.latest ? [[card.key, card.latest] as const] : []))))
+  // A card whose answer is being checked, or whose check did not finish, stays mounted behind the one on screen: its result, its
+  // error and its busy button are still there when the student comes back to it.
+  const [held, setHeld] = React.useState<ReadonlyMap<string, Check>>(
+    () => new Map(state.cards.flatMap((card) => (pendingChecks.has(checkKey(topicId, card.key)) ? [[card.key, 'checking'] as const] : [])))
+  )
+  const hold = (key: string, check: Check | null) =>
+    setHeld((current) => {
+      const next = new Map(current)
+      if (check) next.set(key, check)
+      else next.delete(key)
+      return next
+    })
   const total = state.cards.length
-  const complete = answeredKeys.size >= total
-  const [instructionsOpen, setInstructionsOpen] = React.useState(false)
-  const instructionsId = React.useId()
-  // One prompt is open at a time: the first without an answer, or the one the student picked. The other unanswered prompts
-  // are one labelled row each, so four boxes and four Check buttons are not all asking at once. Answered prompts stay open
-  // with their feedback, which is what the student came back to read.
-  const [picked, setPicked] = React.useState<string | null>(null)
-  const firstUnanswered = state.cards.find((card) => !answeredKeys.has(card.key))?.key ?? null
-  const activeKey = picked !== null && !answeredKeys.has(picked) ? picked : firstUnanswered
-  const nextAfter = (key: string): string | null => {
-    const at = state.cards.findIndex((card) => card.key === key)
-    return state.cards.slice(at + 1).find((card) => !answeredKeys.has(card.key))?.key ?? state.cards.find((card) => card.key !== key && !answeredKeys.has(card.key))?.key ?? null
-  }
-  const openPrompt = (key: string) => {
-    setPicked(key)
+  // The first graded answer counts as "recalled" for the topic (the learning model needs one), but the step is only
+  // finished when every prompt has an answer.
+  const graded = feedbacks.size > 0
+  const complete = feedbacks.size >= total
+  const unanswered = state.cards.filter((card) => !feedbacks.has(card.key))
+  // It opens on the first question without an answer; a finished step opens on the first one with something to look at.
+  const [currentKey, setCurrentKey] = React.useState(() => {
+    const needsLook = state.cards.find((card) => card.latest && gapsIn(card.latest))
+    return (state.cards.find((card) => card.latest === null) ?? needsLook ?? state.cards[0]).key
+  })
+  const at = Math.max(0, state.cards.findIndex((card) => card.key === currentKey))
+  const card = state.cards[at]
+  const others = state.cards.filter((other) => other.key !== card.key)
+  const waiting = unanswered.filter((other) => other.key !== card.key && held.get(other.key) !== 'checking')
+  const following = waiting.find((other) => state.cards.indexOf(other) > at) ?? waiting[0] ?? unanswered.find((other) => other.key !== card.key) ?? null
+  const open = (key: string) => {
+    setCurrentKey(key)
     requestAnimationFrame(() => {
-      const box = document.querySelector<HTMLElement>(`textarea[aria-labelledby="recall-${key}"]`)
-      box?.focus()
+      focusElement(document.querySelector<HTMLElement>(`textarea[aria-labelledby="recall-${key}"]`) ?? document.getElementById(`recall-${key}`))
     })
   }
-  // This view ends in its own next step, so the topic's next-activity card does not repeat it above.
+  // This view ends in its own next step, so the topic's next-activity line does not repeat it above.
   useActivityInProgress(true)
-  // Once something is graded the way on is the topic's next activity, as the primary button; with nothing
-  // graded yet (or the next activity being recall itself) the step offers to skip on to the one after it.
-  // The explanation of the student's gaps is a detour on the way to the next step: it is the one primary button, and the next step
-  // stays beside it as the plain choice, so the button, the path's tag and the explainer's own ending all name the same thing.
-  const detour = graded && complete && opensExplainer(next) && !opensHere(next.href, pathname, search)
-  const onward =
-    graded && complete && !opensHere(next.href, pathname, search)
-      ? { href: next.href, label: activityLabel(next) }
-      : { href: nextHref, label: graded || teachBack ? nextLabel : 'Skip recall for now' }
-  // Once every prompt has feedback the page is the feedback; before, it is the question. The policy text is behind one button either way.
-  const heading = complete ? (teachBack ? 'Teach-back feedback' : 'Recall feedback') : teachBack ? 'Explain it in your own words' : 'Close the book and say what you remember'
-  return (
-    <section aria-labelledby="recall-heading" className="max-w-[640px]">
-      <h2 id="recall-heading" className="text-title text-fg">
-        {heading}
-      </h2>
-      {complete ? null : (
-        <p className="mt-3 text-body text-fg-2">
-          {teachBack
-            ? 'Teach it as if the other person had not read it. What you leave out shows what to look at again.'
-            : 'Write what you can remember of each idea. Gaps are fine: they show what to look at next.'}
-        </p>
-      )}
-      <button
-        type="button"
-        aria-expanded={instructionsOpen}
-        aria-controls={instructionsId}
-        onClick={() => setInstructionsOpen((current) => !current)}
-        className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
-      >
-        How this is scored
-        <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', instructionsOpen && 'rotate-180')} />
-      </button>
-      <div id={instructionsId} hidden={!instructionsOpen}>
-        <p className="mt-1 text-small text-fg-2">
-          The reading stays closed while you answer. If you open it, the answer won&apos;t count toward your score. Seeing what you missed, or trying again the same day, counts as help, not as a fresh recall.
-        </p>
-      </div>
-      {total > 1 ? (
-        <p className="mt-4 text-small text-fg-2" data-testid="recall-progress">
-          {answeredKeys.size} of {total} prompts answered{complete ? '' : '. Answer the rest, or move on.'}
-        </p>
+  // Once everything is answered the way on is the topic's next activity, as the main button. The explanation of the student's
+  // gaps is a detour on the way to the next step: it is the main button then, and the next step stays beside it.
+  const detour = complete && opensExplainer(next) && !opensHere(next.href, pathname, search)
+  const onward = complete && !opensHere(next.href, pathname, search) ? { href: next.href, label: activityLabel(next) } : { href: nextHref, label: nextLabel }
+  const wayOn = following ? (
+    <Button size="lg" variant="primary" onClick={() => open(following.key)}>
+      Next idea
+    </Button>
+  ) : (
+    <Button asChild size="lg" variant="primary">
+      <Link href={onward.href} scroll={false}>
+        {onward.label}
+      </Link>
+    </Button>
+  )
+  const after = (
+    <>
+      {others.length > 0 ? (
+        <section aria-label="The other ideas">
+          <ul className="border-t border-border">
+            {others.map((other) => {
+              const feedback = feedbacks.get(other.key)
+              const check = held.get(other.key)
+              const graded = feedback ? (gapsIn(feedback) ? 'Look again' : 'Covered') : 'Not answered yet'
+              const status = check === 'checking' ? 'Checking…' : check === 'open' ? 'Not checked yet' : graded
+              return (
+                <li key={other.key} className="border-b border-border">
+                  <button type="button" onClick={() => open(other.key)} className="group flex min-h-12 w-full items-center justify-between gap-6 rounded-chip py-2.5 text-left text-body text-fg">
+                    <MathText className="min-w-0 decoration-border-strong underline-offset-[3px] group-hover:underline">{other.prompt}</MathText>
+                    <span className="shrink-0 text-small text-fg-3">{status}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       ) : null}
-      <ol className="mt-8 divide-y divide-border">
-        {state.cards.map((card) => {
-          const collapsed = total > 1 && !answeredKeys.has(card.key) && card.key !== activeKey
-          const following = nextAfter(card.key)
-          return (
-            <li key={card.key} className={collapsed ? 'py-3 first:pt-0' : 'py-8 first:pt-0'}>
-              {collapsed ? (
-                <button
-                  type="button"
-                  onClick={() => openPrompt(card.key)}
-                  className="flex min-h-11 w-full items-center gap-3 rounded-control border border-border px-3.5 py-2 text-left hover:border-border-strong"
-                >
-                  <MathText className="min-w-0 flex-1 text-body-strong text-fg">{card.prompt}</MathText>
-                  <span className="shrink-0 text-caption text-fg-3">Not answered yet</span>
-                  <CaretDown aria-hidden="true" className="size-3.5 shrink-0 text-fg-3" />
-                </button>
-              ) : (
-                <Card
-                  topicId={topicId}
-                  card={card}
-                  onGraded={() => setAnsweredKeys((current) => new Set(current).add(card.key))}
-                  onNextPrompt={following ? () => openPrompt(following) : undefined}
-                />
-              )}
-            </li>
-          )
-        })}
-      </ol>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-        <Button asChild variant={graded && complete ? 'primary' : 'link'} className={graded && complete ? undefined : 'pointer-coarse:min-h-11'}>
-          <Link href={onward.href} scroll={false}>
-            <span className="inline-flex items-center gap-1.5">
-              {onward.label}
-              <ArrowRight className="size-4" />
-            </span>
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1 empty:hidden">
+        {complete ? null : (
+          <Link href={nextHref} scroll={false} className={QUIET_LINK}>
+            {graded || teachBack ? nextLabel : 'Skip recall for now'}
           </Link>
-        </Button>
+        )}
         {detour ? (
-          <Button asChild variant="link" className="pointer-coarse:min-h-11">
-            <Link href={nextHref} scroll={false} data-testid="recall-skip-explainer">
-              {teachBack ? nextLabel : 'Continue to Practice'}
-            </Link>
-          </Button>
+          <Link href={nextHref} scroll={false} data-testid="recall-skip-explainer" className={QUIET_LINK}>
+            {teachBack ? nextLabel : 'Continue to Practice'}
+          </Link>
         ) : null}
         {voiceHref ? (
-          <Button asChild variant="ghost">
-            <Link href={voiceHref} data-testid="do-it-out-loud">
-              <span className="inline-flex items-center gap-1.5">
-                <Microphone aria-hidden="true" className="size-4" />
-                Do it out loud
-              </span>
-            </Link>
-          </Button>
+          <Link href={voiceHref} data-testid="do-it-out-loud" className={QUIET_LINK}>
+            Do it out loud
+          </Link>
         ) : null}
       </div>
-    </section>
+      {complete && courseId ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
+    </>
+  )
+  return (
+    <div data-sheet="" className={cn(sheet.step.root, 'max-lg:pb-16 lg:min-h-[calc(var(--page-fill)-42px)] group-data-[attempt]/topic:max-sm:pb-24')}>
+      {state.cards.map((shown, index) => {
+        const current = shown.key === card.key
+        return current || held.has(shown.key) ? (
+          <Card
+            key={shown.key}
+            layout="sheet"
+            hidden={!current}
+            topicId={topicId}
+            card={{ ...shown, latest: feedbacks.get(shown.key) ?? shown.latest }}
+            label={total > 1 ? `Idea ${index + 1} of ${total}, book closed` : teachBack ? 'In your own words, book closed' : 'Book closed'}
+            attempt={complete ? undefined : { status: total > 1 ? `Recall, ${index + 1} of ${total}` : 'Recall' }}
+            onFeedback={(feedback) => setFeedbacks((existing) => new Map(existing).set(shown.key, feedback))}
+            onCheck={(check) => hold(shown.key, check)}
+            wayOn={wayOn}
+          >
+            {current ? after : null}
+          </Card>
+        ) : null
+      })}
+    </div>
+  )
+}
+
+/** What the reading being closed means for the score: behind one button, so the question stays the thing on the page. */
+function Scoring() {
+  const [open, setOpen] = React.useState(false)
+  const id = React.useId()
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((current) => !current)}
+        className="mt-1.5 inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
+      >
+        How this is scored
+        <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', open && 'rotate-180')} />
+      </button>
+      <p id={id} hidden={!open} className="mt-1 text-small text-fg-2">
+        The reading stays closed while you answer. If you open it, the answer won&apos;t count toward your score. Seeing what you missed, or trying again the same day, counts as help, not as a fresh recall.
+      </p>
+    </>
   )
 }
 
@@ -214,42 +251,72 @@ export function Card({
   topicId,
   projectId: course,
   card,
-  onGraded,
-  onNextPrompt,
+  layout = 'stack',
+  hidden = false,
+  label,
+  attempt,
+  onFeedback,
+  onCheck,
+  wayOn,
+  children,
 }: {
   topicId: string
   /** The course, outside the topic page (the map's teach-back); on it, the topic's own. */
   projectId?: string | null
   card: RecallCard
-  onGraded: () => void
-  /** Opens the next prompt without an answer, when there is one: the feedback ends in it as its one primary step. */
-  onNextPrompt?: () => void
+  /** `sheet` is the study step: the question and the answer on the left, what Margins says in the margin. `stack` is one column (the map's panel). */
+  layout?: 'sheet' | 'stack'
+  /** Another idea is on screen: this one only waits for its check. */
+  hidden?: boolean
+  /** The small line over the question. */
+  label?: string
+  /** The phone's focus view stays up between this question and the next. Without it, it is only up while the text box is open. */
+  attempt?: { status: string }
+  /** The feedback on this card, whenever it changes. */
+  onFeedback?: (feedback: RecallFeedback) => void
+  /** An answer went to be checked, came back without a grade, or (null) was graded. */
+  onCheck?: (check: Check | null) => void
+  /** The main button once the answer is checked. */
+  wayOn?: React.ReactNode
+  /** What comes after the question: the other questions, and the way past them. */
+  children?: React.ReactNode
 }) {
   const router = useRouter()
   const headingId = `recall-${card.key}`
-  const checkHintId = React.useId()
   const stored = useStoredDraft(topicId, card.key)
   const topicCourse = useOptionalTopic()?.courseId ?? null
   const projectId = course ?? topicCourse
-  // What is being written lives on the server (spec 18.7): it survives a closed tab and another device.
-  const draft = useServerDraft<RecallDraftPayload>('recall', `${topicId}:${card.key}`, { projectId, topicId, parse: parseRecallPayload })
+  // What is being written lives on the server (spec 18.7): it survives a closed tab and another device. A draft key is two parts
+  // with a colon between, and a teach-back's card key (tb:conceptId) has a colon of its own, which the server refused.
+  const draft = useServerDraft<RecallDraftPayload>('recall', `${topicId}:${card.key.replace(':', '-')}`, { projectId, topicId, parse: parseRecallPayload })
   const canDictate = useCanDictate()
   const [feedback, setFeedback] = React.useState<RecallFeedback | null>(card.latest)
-  const [answering, setAnswering] = React.useState(card.latest === null)
+  const changeFeedback = (value: RecallFeedback) => {
+    setFeedback(value)
+    onFeedback?.(value)
+  }
+  // Which of the two answers is being graded: the other button waits, and the one pressed says what is happening.
+  const [pending, setPending] = React.useState<'check' | 'idk' | null>(() => {
+    const check = pendingChecks.get(checkKey(topicId, card.key))
+    return check ? (check.idk ? 'idk' : 'check') : null
+  })
+  const busy = pending !== null
+  const [answering, setAnswering] = React.useState(card.latest === null || busy)
   // A prompt being answered is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // Exit leaves for the topics list, not the reading (opening the reading while an answer is open would void it); what was typed is a server draft, so it is still there on return.
-  useAttemptFocus(answering)
+  useAttemptFocus(!hidden && (answering || !!attempt), { status: attempt?.status })
   // What the student has typed since the page showed; until then the text is the stored draft.
   const [typed, setTyped] = React.useState<string | null>(null)
   const [voice, setVoice] = React.useState(false)
-  // Which of the two answers is being graded: the other button waits, and the one pressed says what is happening.
-  const [pending, setPending] = React.useState<'check' | 'idk' | null>(null)
-  const busy = pending !== null
   const [error, setError] = React.useState<string | null>(null)
   const [clarify, setClarify] = React.useState<string | null>(null)
   const [listening, setListening] = React.useState(false)
   const recognizer = React.useRef<RecognitionLike | null>(null)
   const focus = useFocusRequest()
+  const hiddenRef = React.useRef(hidden)
+  React.useEffect(() => {
+    hiddenRef.current = hidden
+  })
   const { blocked, report } = useAiStatus()
 
   // The student's own typing, else the saved draft, else an older draft from this tab.
@@ -273,6 +340,10 @@ export function Card({
     setListening(false)
   }, [])
   React.useEffect(() => stopListening, [stopListening])
+  React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (hidden) stopListening()
+  }, [hidden, stopListening])
 
   function change(value: string, dictated = false) {
     const next = value.slice(0, MAX_RECALL_ANSWER_CHARS)
@@ -306,185 +377,286 @@ export function Card({
     recognition.start()
   }
 
-  /** Sends the answer, or "I don't remember" (spec 18.3): no text, and nothing for the grader to read. */
-  async function send(idk: boolean) {
-    const answer = idk ? '' : text.trim()
-    if ((!answer && !idk) || busy) return
-    stopListening()
-    setPending(idk ? 'idk' : 'check')
-    setError(null)
-    setClarify(null)
+  /** Waits for a check's reply and shows it: the card that sent it does, or the one that finds it still on its way. */
+  async function follow(check: PendingCheck) {
+    const me = {}
+    check.follower = me
     try {
-      const body = await apiFetch<Submitted>(`/api/topics/${topicId}/recall`, {
-        method: 'POST',
-        json: {
-          kind: card.kind,
-          ...(card.objectiveIndex !== null ? { objectiveIndex: card.objectiveIndex } : {}),
-          ...(card.conceptId ? { conceptId: card.conceptId } : {}),
-          answer,
-          ...(idk ? { idk: true } : {}),
-          abandoned,
-          mode: !idk && (voice || draftVoice) ? 'voice' : 'text',
-        },
-      })
+      const body = await check.reply
+      if (check.follower !== me) return
       if (body.status === 'ungraded') {
         // The text stays: the student adds to it.
         setClarify(body.clarifyingQuestion)
+        onCheck?.('open')
         return
       }
       const store = storage()
       if (store) clearDraft(store, topicId, card.key)
-      await draft.clear()
-      setFeedback(body.feedback)
-      onGraded()
+      // Only what was sent is done with: words written since then stay a draft, for another answer.
+      if (!textRef.current || textRef.current === check.text) {
+        await draft.clear({ keepNewer: true })
+        setTyped(null)
+        setVoice(false)
+      }
+      changeFeedback(body.feedback)
       setAnswering(false)
-      setTyped(null)
-      setVoice(false)
       // The text box is gone: the student lands on the feedback.
-      focus.request('feedback')
+      if (!hiddenRef.current) focus.request('feedback')
+      onCheck?.(null)
       // The path ticks Recall and the next card moves on.
       React.startTransition(() => router.refresh())
     } catch (caught) {
+      if (check.follower !== me) return
       // The draft is saved already: the text is still in the box for another try.
+      onCheck?.('open')
       if (isApiError(caught)) report(caught.code)
       setError(isApiError(caught) ? caught.message : 'Your answer could not be graded. Try again.')
     } finally {
-      setPending(null)
+      if (check.follower === me) setPending(null)
     }
+  }
+  const followRef = React.useRef(follow)
+  React.useEffect(() => {
+    const check = pendingChecks.get(checkKey(topicId, card.key))
+    if (check) void followRef.current(check)
+  }, [topicId, card.key])
+
+  /** Sends the answer, or "I don't remember" (spec 18.3): no text, and nothing for the grader to read. */
+  function send(idk: boolean) {
+    const answer = idk ? '' : text.trim()
+    const key = checkKey(topicId, card.key)
+    if ((!answer && !idk) || busy || pendingChecks.has(key)) return
+    stopListening()
+    setPending(idk ? 'idk' : 'check')
+    onCheck?.('checking')
+    setError(null)
+    setClarify(null)
+    const reply = apiFetch<Submitted>(`/api/topics/${topicId}/recall`, {
+      method: 'POST',
+      json: {
+        kind: card.kind,
+        ...(card.objectiveIndex !== null ? { objectiveIndex: card.objectiveIndex } : {}),
+        ...(card.conceptId ? { conceptId: card.conceptId } : {}),
+        answer,
+        ...(idk ? { idk: true } : {}),
+        abandoned,
+        mode: !idk && (voice || draftVoice) ? 'voice' : 'text',
+      },
+    }).finally(() => pendingChecks.delete(key))
+    const check: PendingCheck = { text, idk, reply, follower: null }
+    pendingChecks.set(key, check)
+    void follow(check)
   }
 
   const submit = () => send(false)
   const dontRemember = () => send(true)
 
+  const inSheet = layout === 'sheet'
+  const Heading = inSheet ? 'h2' : 'h3'
+  const checked = !answering && feedback !== null
+  const size = inSheet ? 'lg' : 'md'
   return (
-    <section aria-labelledby={headingId}>
-      <h3 id={headingId} className="text-body-strong text-fg">
-        <MathText>{card.prompt}</MathText>
-      </h3>
-      {answering ? (
-        <div className="mt-4">
-          {abandoned ? (
-            <InlineAlert className="mb-4" tone="neutral">
-              You opened the reading while this was open, so this answer won&apos;t count toward your score.
-            </InlineAlert>
-          ) : null}
-          <Textarea
-            aria-labelledby={headingId}
-            value={text}
-            rows={5}
-            maxRows={14}
-            maxLength={MAX_RECALL_ANSWER_CHARS}
-            placeholder="Write what you remember"
-            ref={focus.register('answer')}
-            invalid={error !== null}
-            onChange={(event) => change(event.target.value)}
-          />
-          {clarify ? (
-            <InlineAlert className="mt-4" tone="neutral" icon={<Question />} title="Not enough to grade yet">
-              {clarify}
-              <div className="mt-3">
-                <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} loading={pending === 'idk'} disabled={busy}>
-                  I don&apos;t remember
-                </Button>
-              </div>
-            </InlineAlert>
-          ) : null}
-          {error ? (
-            <InlineAlert className="mt-4" tone="danger">
-              {error} Your answer is still here.
-            </InlineAlert>
-          ) : null}
-          <AiBlockedNote className="mt-4" />
-          {text.trim() ? null : (
-            <p id={checkHintId} className="mt-3 text-small text-fg-2">
-              Write a few words to check your answer, or say you don&apos;t remember.
-            </p>
-          )}
-          {text.trim() && statusLabel(draft.status) ? <p className="mt-3 text-caption text-fg-3">{statusLabel(draft.status)}</p> : null}
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button variant="primary" onClick={() => void submit()} loading={pending === 'check'} disabled={!text.trim() || !!blocked || busy} disabledReason={blocked ? 'AI is unavailable right now, so answers cannot be checked.' : busy ? undefined : 'Write a few words first.'}>
-              Check my answer
-            </Button>
-            {clarify ? null : (
-              <Button variant="secondary" data-testid="recall-idk" onClick={() => void dontRemember()} loading={pending === 'idk'} disabled={busy}>
+    // The margin stands beside every block of the left column; the last row takes the height it needs, so the others keep their own.
+    <section aria-labelledby={headingId} hidden={hidden} className={cn(inSheet && [sheet.step.row, checked ? 'lg:grid-rows-[auto_auto_1fr]' : 'lg:grid-rows-[auto_1fr]'])}>
+      <div className={cn(inSheet && [sheet.step.print, 'pt-5 group-data-[attempt]/topic:max-sm:pt-3 lg:pt-9'])}>
+        {label ? (
+          <p className="mb-2 text-small text-fg-3" data-testid="recall-progress">
+            {label}
+          </p>
+        ) : null}
+        <Heading id={headingId} className={cn('text-fg', inSheet ? 'max-w-[36ch] text-pretty text-question' : 'text-body-strong')}>
+          <MathText>{card.prompt}</MathText>
+        </Heading>
+        {checked ? (
+          <CheckedAnswer feedback={feedback} />
+        ) : (
+          <div className="mt-5">
+            {abandoned ? (
+              <InlineAlert className="mb-4" tone="neutral">
+                You opened the reading while this was open, so this answer won&apos;t count toward your score.
+              </InlineAlert>
+            ) : null}
+            <Textarea
+              aria-labelledby={headingId}
+              value={text}
+              rows={inSheet ? 6 : 5}
+              maxRows={16}
+              maxLength={MAX_RECALL_ANSWER_CHARS}
+              placeholder="Write what you remember"
+              className={cn('text-ink', inSheet && 'px-3.5 py-2.5 text-[17px] leading-7')}
+              ref={focus.register('answer')}
+              invalid={error !== null}
+              onChange={(event) => change(event.target.value)}
+            />
+            {text.trim() && statusLabel(draft.status) ? <p className="mt-2 text-small text-fg-3">{statusLabel(draft.status)}</p> : null}
+            {clarify ? (
+              <InlineAlert className="mt-4" tone="neutral" icon={<Question />} title="Not enough to grade yet">
+                {clarify}
+              </InlineAlert>
+            ) : null}
+            {error ? (
+              <InlineAlert className="mt-4" tone="danger">
+                {error} Your answer is still here.
+              </InlineAlert>
+            ) : null}
+            <AiBlockedNote className="mt-4" />
+            <StepActions className="mt-4">
+              <Button
+                size={size}
+                variant="primary"
+                onClick={() => void submit()}
+                loading={pending === 'check'}
+                disabled={!text.trim() || !!blocked || busy}
+                disabledReason={blocked ? 'AI is unavailable right now, so answers cannot be checked.' : busy ? undefined : 'Write a few words first.'}
+              >
+                Check
+              </Button>
+              <Button size={size} variant="ghost" className="max-sm:px-3" data-testid="recall-idk" onClick={() => void dontRemember()} loading={pending === 'idk'} disabled={busy}>
                 I don&apos;t remember
               </Button>
-            )}
-            {canDictate ? (
-              <Button variant="secondary" icon={listening ? <MicrophoneSlash /> : <Microphone />} aria-pressed={listening} onClick={toggleDictation}>
-                {listening ? 'Stop dictating' : 'Dictate'}
-              </Button>
-            ) : null}
-            {feedback ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setAnswering(false)
-                  focus.request('feedback')
-                }}
-              >
-                Cancel
-              </Button>
-            ) : null}
+              {feedback ? (
+                <Button
+                  variant="ghost"
+                  size={size}
+                  onClick={() => {
+                    setAnswering(false)
+                    focus.request('feedback')
+                  }}
+                >
+                  Cancel
+                </Button>
+              ) : null}
+              {canDictate ? (
+                <IconButton
+                  label={listening ? 'Stop dictating' : 'Dictate'}
+                  icon={listening ? <MicrophoneSlash /> : <Microphone />}
+                  aria-pressed={listening}
+                  className={cn('ml-auto', listening && 'text-accent')}
+                  onClick={toggleDictation}
+                />
+              ) : null}
+            </StepActions>
           </div>
+        )}
+      </div>
+      <div className={cn(inSheet ? [sheet.step.margin, checked ? 'lg:row-span-3' : 'lg:row-span-2', 'lg:pt-9', checked && 'max-lg:mt-4'] : checked && 'mt-6')}>
+        {checked ? (
+          <FeedbackNotes topicId={topicId} feedback={feedback} onFeedback={changeFeedback} regionRef={focus.register('feedback')} heading={inSheet ? 'h3' : 'h4'} />
+        ) : inSheet ? (
+          <>
+            <p className="text-small text-fg-2">Gaps are fine. They show what to look at next.</p>
+            <Scoring />
+          </>
+        ) : null}
+      </div>
+      {/* After the notes, so the keyboard goes from the feedback to the way on. On a wide screen it still sits under the answer. */}
+      {checked ? (
+        <div className={cn(inSheet && sheet.step.print)}>
+          <StepActions className={inSheet ? 'mt-6' : 'mt-5'}>
+            {wayOn}
+            <Button
+              variant="ghost"
+              size={size}
+              onClick={() => {
+                setClarify(null)
+                setError(null)
+                setAnswering(true)
+                focus.request('answer')
+              }}
+            >
+              Answer again
+            </Button>
+          </StepActions>
+          {text.trim() ? <p className="mt-2 text-small text-fg-2">What you wrote since then is kept. Answer again opens it.</p> : null}
         </div>
-      ) : feedback ? (
-        <FeedbackView
-          topicId={topicId}
-          feedback={feedback}
-          onFeedback={setFeedback}
-          regionRef={focus.register('feedback')}
-          onNextPrompt={onNextPrompt}
-          onAgain={() => {
-            setClarify(null)
-            setError(null)
-            setAnswering(true)
-            focus.request('answer')
-          }}
-        />
       ) : null}
+      {children ? <div className={cn(inSheet && [sheet.step.print, 'pt-9 lg:pb-16'])}>{children}</div> : null}
     </section>
   )
 }
 
-function FeedbackView({
+const marksOf = (feedback: RecallFeedback) =>
+  markAnswer(feedback.answer, [
+    ...feedback.got.map((item) => ({ quote: item.quote, mark: 'right' as const })),
+    ...feedback.wrong.map((item) => ({ quote: item.studentQuote, mark: 'wrong' as const })),
+  ])
+
+/** What the student wrote, once, in their own colour: a thin green line under the words that say something right, a thicker amber one under the words that do not. */
+function CheckedAnswer({ feedback }: { feedback: RecallFeedback }) {
+  if (feedback.idk) return <p className="mt-4 text-body text-fg-2">You said you don&apos;t remember this one yet.</p>
+  const runs = marksOf(feedback) ?? [{ text: feedback.answer, mark: null }]
+  return (
+    // A long answer takes a smaller size, so what Margins says about it is not a screen away.
+    <p data-testid="recall-submitted" className={cn('mt-4 whitespace-pre-wrap break-words text-ink', feedback.answer.length > 420 ? 'text-[16px] leading-8' : 'text-answer')}>
+      <span className="sr-only">Your answer: </span>
+      {runs.map((run, index) =>
+        run.mark ? (
+          <React.Fragment key={index}>
+            <span className={run.mark === 'right' ? 'mark-right' : 'mark-wrong'}>{run.text}</span>
+            <span className="sr-only">{run.mark === 'right' ? ' (covered)' : ' (not right)'}</span>
+          </React.Fragment>
+        ) : (
+          run.text
+        )
+      )}
+    </p>
+  )
+}
+
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
+
+/** "Two ideas are not right"; "One is missing" when a note above has already said it is ideas that are counted. */
+function counted(count: number, what: string, short = false): string {
+  const number = COUNT_WORDS[count] ?? String(count)
+  return `${number}${short ? '' : count === 1 ? ' idea' : ' ideas'} ${count === 1 ? 'is' : 'are'} ${what}`
+}
+
+/** What Margins says about an answer, in the margin: what was covered, what is not right, what was missed (a question, never the answer), what happens now, and help on request. */
+function FeedbackNotes({
   topicId,
   feedback,
   onFeedback,
-  onAgain,
-  onNextPrompt,
   regionRef,
+  heading,
 }: {
   topicId: string
   feedback: RecallFeedback
   onFeedback: (feedback: RecallFeedback) => void
-  onAgain: () => void
-  onNextPrompt?: () => void
   regionRef: (element: HTMLElement | null) => void
+  heading: 'h3' | 'h4'
 }) {
   const [revealing, setRevealing] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [moreOpen, setMoreOpen] = React.useState(false)
   const moreId = React.useId()
-  // On a phone the evidence for each idea is behind one button, under the first correction and the way on.
-  const [detailsPicked, setDetailsPicked] = React.useState(false)
-  const detailsId = React.useId()
-  // What the student asked to see (the pages' own words) is shown, not left behind the button.
-  const detailsOpen = detailsPicked || feedback.revealed !== null
-  const complete = !feedback.idk && feedback.wrong.length === 0 && feedback.missed.length === 0
-  const first = firstCorrection(feedback)
-  const detailCount = feedback.got.length + feedback.wrong.length + feedback.missed.length
-  // The one-line result, and how many corrections the phone's first card leaves behind the button.
-  const summary = complete
-    ? 'You covered every idea this question asks about.'
-    : feedback.idk
-      ? "You said you don't remember. Here is where to look."
-      : recallSummary(recallOutcome(feedback))
-  const corrections = feedback.idk ? (feedback.help?.pointers.length ?? 0) : feedback.wrong.length + feedback.missed.length
-  const moreCorrections = Math.max(0, corrections - (first ? 1 : 0))
+  const complete = !gapsIn(feedback)
+  const marked = marksOf(feedback) !== null
+  const pointers = feedback.help?.pointers ?? []
+  const pointerFor = (conceptName: string) => pointers.find((pointer) => pointer.conceptName === conceptName)
+
+  const lacking = new Set([...feedback.wrong, ...feedback.missed].map((item) => item.conceptName))
+  const got = groupByConcept(feedback.got)
+  const whole = got.filter((group) => !lacking.has(group.conceptName) && group.items.every((item) => !item.partial))
+  const partly = got.filter((group) => !whole.includes(group))
+  const wrongIdeas = new Set(feedback.wrong.map((item) => item.conceptName)).size
+  // What a partly covered idea still lacks stands with it, so one idea is not counted in two notes.
+  const partlyNames = new Set(partly.map((group) => group.conceptName))
+  const gapsOf = (conceptName: string) => feedback.missed.filter((item) => item.conceptName === conceptName)
+  const missed = groupByConcept(feedback.missed.filter((item) => !partlyNames.has(item.conceptName)))
+
   // Help on request: the explanation, an easier step and "Show me what I missed" wait behind "More help" until it is asked for.
   const hasHelpLinks = !!feedback.help && (!!feedback.help.explainer || !!feedback.help.easierStep)
   const showMoreHelp = !complete && (hasHelpLinks || feedback.revealed === null)
+  // A first answer books a review of the question's ideas; one with the reading open, or a second try the same day, books nothing new.
+  const after = feedback.abandoned
+    ? "This answer didn't count toward your score, because the reading was open."
+    : feedback.repeat === 'revealed'
+      ? "This answer didn't count toward your score, because you had seen what you missed. Try again tomorrow."
+      : feedback.repeat === 'seen'
+        ? 'This was a second try after seeing feedback, so it counts as practice, not a fresh recall. Try again tomorrow.'
+        : complete
+          ? null
+          : 'What you missed comes back in review, as a different question.'
 
   async function reveal() {
     if (revealing) return
@@ -500,179 +672,124 @@ function FeedbackView({
     }
   }
 
+  const quoted = (items: typeof feedback.got) =>
+    marked
+      ? null
+      : items.map((item, index) => (
+          <p key={index} className="mt-1">
+            You wrote <span className="text-ink">“{item.quote}”</span>
+          </p>
+        ))
+
   return (
-    <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="mt-4 flex flex-col gap-6 outline-none">
-      {feedback.abandoned ? (
-        <InlineAlert tone="neutral">This answer didn&apos;t count toward your score, because the reading was open.</InlineAlert>
+    <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="flex scroll-mb-24 flex-col gap-[22px] outline-none">
+      {whole.length > 0 ? (
+        <Note heading={heading} mark="right" title={complete ? 'You covered every idea this question asks about' : counted(whole.length, 'covered')}>
+          <NameList names={whole.map((group) => group.conceptName)} />
+          {quoted(whole.flatMap((group) => group.items))}
+        </Note>
       ) : null}
-      {!feedback.abandoned && feedback.repeat ? (
-        <InlineAlert tone="neutral">
-          {feedback.repeat === 'revealed'
-            ? "This answer didn't count toward your score, because you had seen what you missed. Try again tomorrow."
-            : "This was a second try after seeing feedback, so it counts as practice, not a fresh recall. Try again tomorrow."}
-        </InlineAlert>
-      ) : null}
-      {/* What to do first, then the way on: the full account of each idea follows (on a phone it opens from a button, and this block is the phone's first correction: a wide screen shows the account whole). */}
-      {first ? (
-        <div data-testid="recall-first-correction" className="rounded-card border border-border bg-surface-2 px-4 py-3 sm:hidden">
-          <p className="text-caption text-fg-3">Start with this</p>
-          <p className="mt-0.5 text-body-strong text-fg">{first.concept}</p>
-          <div className="mt-1 text-small text-fg-2">{first.line}</div>
-        </div>
-      ) : null}
-      {feedback.answer && !feedback.idk ? <SubmittedAnswer text={feedback.answer} /> : null}
-      <p className="text-body-strong text-fg" data-testid="recall-result-line">
-        {summary}
-      </p>
-      {/* One primary step ends the feedback: the next prompt when there is one (or, on the last, the way on below the prompts). Answering this one again is the quiet choice beside it; the extra help is behind one disclosure. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {onNextPrompt ? (
-          <Button variant="primary" icon={<ArrowRight />} onClick={onNextPrompt}>
-            Answer the next prompt
-          </Button>
-        ) : null}
-        <Button variant="link" className="pointer-coarse:min-h-11" onClick={onAgain}>
-          Answer again
-        </Button>
-      </div>
-      {detailCount > 0 ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2.5 self-start sm:hidden"
-          aria-expanded={detailsOpen}
-          aria-controls={detailsId}
-          onClick={() => setDetailsPicked((current) => !current)}
-        >
-          <span className="inline-flex items-center gap-1">
-            {detailsOpen ? 'Hide the full feedback' : moreCorrections > 0 ? `${moreCorrections} more ${moreCorrections === 1 ? 'correction' : 'corrections'}` : 'See the feedback on each idea'}
-            <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', detailsOpen && 'rotate-180')} />
-          </span>
-        </Button>
-      ) : null}
-      <div id={detailsId} className={cn('flex flex-col gap-6', !detailsOpen && 'max-sm:hidden')}>
-      {feedback.got.length > 0 ? (
-        <div>
-          <h4 className="flex items-center gap-2 text-body-strong text-fg">
-            <CheckCircle aria-hidden="true" weight="fill" className="size-4 text-accent" />
-            What you got
-          </h4>
-          <ul className="mt-2 flex flex-col gap-2.5">
-            {groupByConcept(feedback.got).map((group) => (
-              <li key={group.conceptName} className="text-small text-fg-2">
-                <span className="block text-caption text-fg-3">
-                  {group.conceptName}
-                  {group.items.every((item) => item.partial) ? ' (part of it)' : ''}
-                </span>
-                {group.items.map((item, index) => (
-                  <p key={index}>
-                    You wrote <span className="text-fg">“{item.quote}”</span>
-                  </p>
-                ))}
+      {partly.length > 0 ? (
+        <Note heading={heading} mark="partly" title={counted(partly.length, 'partly covered', whole.length > 0)}>
+          <ul className="flex flex-col gap-3">
+            {partly.map((group) => (
+              <li key={group.conceptName}>
+                <NameList names={[group.conceptName]} />
+                {quoted(group.items)}
+                <Gaps items={gapsOf(group.conceptName)} pointer={pointerFor(group.conceptName)} />
               </li>
             ))}
           </ul>
-        </div>
+        </Note>
       ) : null}
       {feedback.wrong.length > 0 ? (
-        <div>
-          <h4 className="flex items-center gap-2 text-body-strong text-fg">
-            <MinusCircle aria-hidden="true" weight="fill" className="size-4 text-warning" />
-            What is not right
-          </h4>
-          <ul className="mt-2 flex flex-col gap-3">
-            {feedback.wrong.map((item, index) => (
-              <li key={index} className="text-small text-fg-2">
-                <span className="block text-caption text-fg-3">{item.conceptName}</span>
-                {item.studentQuote ? (
-                  <p>
-                    You wrote <span className="text-fg">“{item.studentQuote}”</span>
-                  </p>
-                ) : null}
-                <p>
-                  Your pages say <span className="text-fg">“<LazyMarkdownInline>{quoteOnOneLine(item.sourceQuote)}</LazyMarkdownInline>”</span>
-                  {item.page !== null ? <span className="text-fg-3"> ({formatPages(item.page, null, item.unit)})</span> : null}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {feedback.idk ? (
-        <div>
-          <h4 className="flex items-center gap-2 text-body-strong text-fg">
-            <MinusCircle aria-hidden="true" weight="fill" className="size-4 text-warning" />
-            Where to look
-          </h4>
-          <div aria-live="polite" className="mt-2">
-            <ExpectedMiss surface="recall_idk" />
-          </div>
-          <PointerList help={feedback.help} className="mt-3" />
-        </div>
-      ) : null}
-      {!feedback.idk && feedback.missed.length > 0 ? (
-        <div>
-          <h4 className="flex items-center gap-2 text-body-strong text-fg">
-            <MinusCircle aria-hidden="true" weight="fill" className="size-4 text-warning" />
-            What you missed
-          </h4>
-          <div aria-live="polite" className="mt-2">
-            <ExpectedMiss surface="recall_gaps" />
-          </div>
-          <ul className="mt-2 flex flex-col gap-2.5">
-            {groupByConcept(feedback.missed).map((group) => {
-              const pointer = feedback.help?.pointers.find((candidate) => candidate.conceptName === group.conceptName)
+        // On a phone what is not right comes first: it is what to act on, and the rest is a scroll away.
+        <Note heading={heading} mark="notYet" title={counted(wrongIdeas, 'not right')} className="max-lg:-order-1">
+          <ul className="flex flex-col gap-3.5">
+            {feedback.wrong.map((item, index) => {
+              const pointer = pointerFor(item.conceptName)
               return (
-                <li key={group.conceptName} className="text-small text-fg-2">
-                  <span className="block text-caption text-fg-3">{group.conceptName}</span>
-                  {group.items.map((item) => (
-                    <div key={item.claimId}>{pointer ? <PointerLink pointer={pointer} label={item.pointer} /> : <p><MathText>{item.pointer}</MathText></p>}</div>
-                  ))}
+                <li key={index}>
+                  <p>
+                    {item.studentQuote ? (
+                      <>
+                        You wrote <span className="text-ink">“{item.studentQuote}”</span>.{' '}
+                      </>
+                    ) : null}
+                    Your pages say:
+                  </p>
+                  <p className="font-print text-print-note text-fg">
+                    “<LazyMarkdownInline>{quoteOnOneLine(item.sourceQuote)}</LazyMarkdownInline>”
+                  </p>
+                  {pointer ? <PointerLink pointer={pointer} /> : item.page !== null ? <p>{formatPages(item.page, null, item.unit)}</p> : null}
                 </li>
               )
             })}
           </ul>
-        </div>
+        </Note>
       ) : null}
-      {feedback.revealed ? (
-        <div>
-          <h4 className="text-body-strong text-fg">What your pages say</h4>
-          <ul className="mt-2 flex flex-col gap-3">
-            {feedback.revealed.map((item) => (
-              <li key={item.claimId} className="text-small text-fg-2">
-                <span className="block text-caption text-fg-3">
-                  {item.conceptName}
-                  {item.page !== null ? ` (${formatPages(item.page, null, item.unit)})` : ''}
+      {feedback.idk ? (
+        <Note heading={heading} title="Where to look">
+          <ExpectedMiss surface="recall_idk" />
+          <ul className="mt-1 flex flex-col gap-2">
+            {pointers.map((pointer) => (
+              <li key={pointer.conceptId}>
+                <span className="block text-fg">
+                  <MathText>{pointer.conceptName}</MathText>
                 </span>
-                <p className="text-fg"><MathText>{item.text}</MathText></p>
+                <PointerLink pointer={pointer} />
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-caption text-fg-3">Seeing these is recorded as help, so it doesn&apos;t add to your score.</p>
-        </div>
+        </Note>
+      ) : missed.length > 0 ? (
+        <Note heading={heading} mark="notYet" title={counted(missed.length, 'missing', got.length + feedback.wrong.length > 0)}>
+          <ul className="flex flex-col gap-3">
+            {missed.map((group) => (
+              <li key={group.conceptName}>
+                <Gaps items={group.items} pointer={pointerFor(group.conceptName)} />
+              </li>
+            ))}
+          </ul>
+        </Note>
       ) : null}
-      </div>
+      {feedback.revealed ? (
+        <Note heading={heading} title="What your pages say">
+          <ul className="flex flex-col gap-3">
+            {feedback.revealed.map((item) => (
+              <li key={item.claimId}>
+                <p className="font-print text-print-note text-fg">
+                  <MathText>{item.text}</MathText>
+                </p>
+                {item.page !== null ? <p>{formatPages(item.page, null, item.unit)}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2">Seeing these is recorded as help, so it doesn&apos;t add to your score.</p>
+        </Note>
+      ) : null}
       {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+      {after ? (
+        <Note heading={heading} title="What happens now">
+          {after}
+        </Note>
+      ) : null}
       {showMoreHelp ? (
-        <div className="-mt-3">
-          <Button
-            variant="ghost"
-            size="sm"
+        <div className="-mt-2">
+          <button
+            type="button"
             aria-expanded={moreOpen}
             aria-controls={moreId}
-            icon={<Question />}
-            className="-ml-2.5 pointer-coarse:min-h-11"
+            className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
             onClick={() => setMoreOpen((current) => !current)}
           >
-            <span className="inline-flex items-center gap-1">
-              More help
-              <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', moreOpen && 'rotate-180')} />
-            </span>
-          </Button>
-          <div id={moreId} hidden={!moreOpen} className="mt-2 flex flex-col items-start gap-2">
+            More help
+            <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', moreOpen && 'rotate-180')} />
+          </button>
+          <div id={moreId} hidden={!moreOpen} className="mt-1 flex flex-col items-start gap-1">
             <HelpLinks help={feedback.help} />
             {feedback.revealed === null ? (
-              <Button variant="ghost" size="sm" icon={<Eye />} className="-ml-2.5 pointer-coarse:min-h-11" loading={revealing} onClick={() => void reveal()}>
+              <Button variant="link" size="sm" className="px-0 pointer-coarse:min-h-11" loading={revealing} onClick={() => void reveal()}>
                 Show me what I missed
               </Button>
             ) : null}
@@ -683,53 +800,17 @@ function FeedbackView({
   )
 }
 
-/** What the student wrote, as the feedback's first line: two lines of it, and the rest on "Show all". */
-function SubmittedAnswer({ text }: { text: string }) {
-  const [all, setAll] = React.useState(false)
-  const answerId = React.useId()
-  const long = text.length > 110 || text.includes('\n')
+function NameList({ names }: { names: string[] }) {
   return (
-    <div data-testid="recall-submitted" className="rounded-control border border-border bg-surface-2 px-3 py-2">
-      <p className="text-caption text-fg-3">Your answer</p>
-      <p id={answerId} className={cn('mt-0.5 whitespace-pre-wrap break-words text-small text-fg', long && !all && 'line-clamp-2')}>{text}</p>
-      {long ? (
-        <button
-          type="button"
-          aria-expanded={all}
-          aria-controls={answerId}
-          onClick={() => setAll((current) => !current)}
-          className="mt-1 inline-flex min-h-8 items-center rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
-        >
-          {all ? 'Show less' : 'Show all'}
-        </button>
-      ) : null}
-    </div>
+    <p>
+      {names.map((name, index) => (
+        <React.Fragment key={name}>
+          {index > 0 ? ', ' : ''}
+          <MathText>{name}</MathText>
+        </React.Fragment>
+      ))}
+    </p>
   )
-}
-
-/** The one correction to start with: what is wrong first, else the first idea left out (as a link to its passage), else where to look. */
-function firstCorrection(feedback: RecallFeedback): { concept: string; line: React.ReactNode } | null {
-  const wrong = feedback.wrong[0]
-  if (wrong) {
-    return {
-      concept: wrong.conceptName,
-      line: (
-        <p>
-          Your pages say{' '}
-          <span className="text-fg">
-            “<LazyMarkdownInline>{quoteOnOneLine(wrong.sourceQuote)}</LazyMarkdownInline>”
-          </span>
-          {wrong.page !== null ? <span className="text-fg-3"> ({formatPages(wrong.page, null, wrong.unit)})</span> : null}
-        </p>
-      ),
-    }
-  }
-  const pointers = feedback.help?.pointers ?? []
-  const missed = feedback.idk ? null : feedback.missed[0]
-  const pointer = missed ? pointers.find((candidate) => candidate.conceptName === missed.conceptName) : pointers[0]
-  if (missed) return { concept: missed.conceptName, line: pointer ? <PointerLink pointer={pointer} label={missed.pointer} testId="recall-first-pointer" /> : <p><MathText>{missed.pointer}</MathText></p> }
-  if (feedback.idk && pointer) return { concept: pointer.conceptName, line: <PointerLink pointer={pointer} testId="recall-first-pointer" /> }
-  return null
 }
 
 type Pointer = HelpAfterMiss['pointers'][number]
@@ -737,34 +818,39 @@ type Pointer = HelpAfterMiss['pointers'][number]
 const HELP_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text-accent underline underline-offset-2 hover:text-accent-hover pointer-coarse:min-h-11'
 
 /** "Look again at p. 5": a real link to the reader at the idea's first passage; opening it records the instruction (spec 18.5). */
-function PointerLink({ pointer, label, testId = 'recall-pointer' }: { pointer: Pointer; label?: string; testId?: string }) {
-  // The grader's pointer reads "Look again at p. 5: What does each bucket hold?": the place is the link, the question is plain text.
-  const split = label?.match(/^(Look again at [^:]{1,40}):\s+(\S[\s\S]*)$/)
-  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${asTitle(pointer.conceptName)}`))
+function PointerLink({ pointer, text }: { pointer: Pointer; text?: string }) {
   return (
-    <>
-      {split ? <span className="mt-1 block"><MathText>{split[2]}</MathText></span> : null}
-      <Link href={pointer.href} data-testid={testId} className={cn(split ? 'gap-1' : 'mt-1 gap-1', HELP_LINK)}>
-        {linkText}
-      </Link>
-    </>
+    <Link href={pointer.href} data-testid="recall-pointer" className={HELP_LINK}>
+      {text ?? `Look again at ${pointer.page !== null ? formatPages(pointer.page, null, pointer.unit) : asTitle(pointer.conceptName)}`}
+    </Link>
   )
 }
 
-/** One line per idea the answer left out, each a link to its passage. */
-function PointerList({ help, className }: { help: HelpAfterMiss | null; className?: string }) {
-  if (!help || help.pointers.length === 0) return null
+/** The grader's pointer, "Look again at p. 5: What does each bucket hold?", as its place and its question; either can be missing. */
+function splitPointer(text: string): { place: string | null; question: string | null } {
+  const both = text.match(/^(Look again (?:at|in) [^:]{1,40}):\s+(\S[\s\S]*)$/)
+  if (both) return { place: both[1], question: both[2] }
+  return /^Look again at /.test(text) ? { place: text, question: null } : { place: null, question: text }
+}
+
+/** What an idea still lacks: a question for each gap, never the answer, then the place in the student's pages to look, once per place. */
+function Gaps({ items, pointer }: { items: RecallFeedback['missed']; pointer: Pointer | undefined }) {
+  if (items.length === 0) return pointer ? <PointerLink pointer={pointer} /> : null
+  const parts = items.map((item) => ({ id: item.claimId, ...splitPointer(item.pointer) }))
+  const places = [...new Set(parts.map((part) => part.place))]
   return (
-    <ul className={cn('flex flex-col gap-2.5', className)}>
-      {help.pointers.map((pointer) => (
-        <li key={pointer.conceptId} className="text-small text-fg-2">
-          <span className="block text-caption text-fg-3">{pointer.conceptName}</span>
-          <div>
-            <PointerLink pointer={pointer} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      {parts.map((part) =>
+        part.question ? (
+          <p key={part.id} className="mt-1 first:mt-0">
+            <MathText>{part.question}</MathText>
+          </p>
+        ) : null
+      )}
+      {pointer
+        ? places.map((place, index) => <PointerLink key={index} pointer={pointer} text={place ?? undefined} />)
+        : places.map((place, index) => (place ? <p key={index}>{place}</p> : null))}
+    </>
   )
 }
 

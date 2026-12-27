@@ -1,16 +1,11 @@
-import Link from 'next/link'
 import { CaretRight } from '@phosphor-icons/react/dist/ssr'
-import { Button } from '@/components/ui/button'
-import { MathText } from '@/components/ui/math-text'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { CALIBRATION_DAYS, MIN_WEEK_EVENTS, type Progress } from '@/server/queries/progress'
 import { pluralize } from '@/lib/format'
 import { CONFIDENCE_LEVELS } from '@/lib/learning/calibration'
-import { reviewSessionHref } from '@/lib/learning/review-links'
 import {
   calibrationSentence,
   CONFIDENCE_NAMES,
-  focusReason,
   isEarlyWeeks,
   percent,
   sparklinePath,
@@ -21,48 +16,8 @@ import {
 
 /**
  * What the student can see about their own ability (spec §10): average score on their own first tries by
- * week, calibration once there is enough of it, how often help was used, and the few ideas worth this week's
- * time. No streaks, points, badges or completion bars. Every figure is also written out in text.
+ * week, calibration once there is enough of it, and how often help was used. No streaks, points, badges or completion bars. Every figure is also written out in text.
  */
-
-/**
- * "This week's focus": up to three ideas, each with why and a button into a drill on it. It sits above the
- * session card, so its buttons are outlined and "Start today's review" stays the one filled button. The cards
- * are compact on a phone (button beside the text) to keep that button near the top.
- */
-export function WeeklyFocus({ courseId, focus, optional = false }: { courseId: string; focus: Progress['focus']; optional?: boolean }) {
-  if (focus.length === 0) return null
-  return (
-    <section aria-labelledby="focus-heading">
-      <h2 id="focus-heading" className="text-heading text-fg">
-        {optional ? 'Optional focus' : "This week's focus"}
-      </h2>
-      <p className="mt-1 text-small text-fg-2">
-        {optional
-          ? 'Nothing is due, so these are extra: the few ideas most worth your time if you want to keep going.'
-          : 'The few ideas most worth your time, so you do not have to pick from everything.'}
-      </p>
-      <ol className="mt-3 flex flex-col gap-2 sm:gap-3">
-        {focus.map((item) => (
-          <li key={item.conceptId} className="flex items-center justify-between gap-3 rounded-card border border-border bg-surface px-3 py-2.5 sm:p-4">
-            <div className="min-w-0">
-              <h3 className="text-body-strong text-fg">
-                {item.name}
-                <span className="text-caption font-normal text-fg-3"> · {item.topicName}</span>
-              </h3>
-              <p className="mt-0.5 text-small text-fg-2"><MathText>{focusReason(item)}</MathText></p>
-            </div>
-            <Button asChild variant="secondary" size="sm" className="shrink-0">
-              <Link href={reviewSessionHref(courseId, { conceptId: item.conceptId })} aria-label={`Practice this: ${item.name}`}>
-                Practice this
-              </Link>
-            </Button>
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
-}
 
 const CHART = { width: 320, height: 72, pad: 6 }
 
@@ -192,7 +147,7 @@ export function ProgressPanel({ progress }: { progress: Progress }) {
           <ExpectedMiss surface="progress_early" />
         </div>
       ) : null}
-      <div className="mt-3 grid gap-6 rounded-card border border-border bg-surface p-4 md:grid-cols-2 md:p-5">
+      <div className="mt-3 grid gap-x-10 gap-y-6 border-t border-border-strong pt-5 md:grid-cols-2">
         <div className="flex flex-col gap-6">
           {weekly.length > 0 ? (
             <WeeklyScore weekly={weekly} />

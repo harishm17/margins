@@ -157,7 +157,7 @@ export async function getPlanData(
       learned,
       started: topic.progress.notes || topic.progress.examples || extra?.progress[0]?.readAt != null,
       quizzed: topic.progress.quiz,
-      mastery: topic.mastery,
+      mastery: topic.rankMastery,
       reviewDueAt: topic.dueAt ? new Date(topic.dueAt) : null,
       // Finished today: learned today, and not just by a quiz that came after learning it earlier.
       learnedToday: learnedOnToday && !attemptedToday.has(topic.id),

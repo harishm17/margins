@@ -170,10 +170,10 @@ export async function planFreshReview(userId: string, topic: { id: string; proje
           select: { id: true },
         })
   const standings = await topicStandings(userId, prerequisites.map((item) => item.id))
-  const pick = pickPrerequisite(prerequisites.map((item) => ({ id: item.id, mastery: standings.get(item.id)?.mastery ?? null })))
+  const pick = pickPrerequisite(prerequisites.map((item) => ({ id: item.id, mastery: standings.get(item.id)?.rankMastery ?? null })))
 
   return {
-    difficulty: reviewDifficulty(standing.mastery),
+    difficulty: reviewDifficulty(standing.rankMastery),
     focus: focusFromConcepts(named.length > 0 ? named.map((concept) => concept.name) : missedConcepts(missed)),
     conceptIds: named.map((concept) => concept.id),
     prerequisiteTopicId: pick?.id ?? null,

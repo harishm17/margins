@@ -9,20 +9,21 @@ const step = (overrides: Partial<NextStep> = {}, actionOverrides: Record<string,
   overdueCount: 0,
   deferredDue: 0,
   title: 'Learn Hash tables',
-  reason: 'Read it, recall it, then practise.',
+  reason: 'Read it, recall it, then practice.',
   action: { verb: 'Start', href: '/courses/c1/topics/t1', topicId: 't1', itemKind: 'learn', ...actionOverrides },
   etaLabel: 'About 35 min',
   partLabel: null,
   overBudgetLabel: null,
   then: [],
   doneToday: 0,
+  doneItems: [],
   minutesLeft: 35,
   later: null,
   exam: { label: null, short: false, shortMessage: null, notScheduledCount: 0 },
   ...overrides,
 })
 
-const activity = { kind: 'warmup' as const, reason: 'Try a few questions before reading. It shows what to look for.', href: '/courses/c1/topics/t1?view=warmup' }
+const activity = { kind: 'warmup' as const, reason: 'Try a few questions before reading. It shows what to look for.', href: '/courses/c1/topics/t1?view=warmup', topicName: 'Hash tables' }
 
 test('a learn item takes the topic activity as its sentence, verb and address', () => {
   const out = overlayActivity(step(), activity)
@@ -31,6 +32,13 @@ test('a learn item takes the topic activity as its sentence, verb and address', 
   assert.equal(out.action?.href, activity.href)
   assert.equal(out.title, 'Learn Hash tables')
   assert.equal(out.etaLabel, 'About 35 min')
+})
+
+test('a booked quiz says what comes before it, and a learn item keeps its name', () => {
+  const quiz = step({ title: 'Quiz on Hash tables' }, { itemKind: 'quiz' })
+  assert.equal(overlayActivity(quiz, { ...activity, kind: 'recall' }).title, 'Hash tables: recall, then quiz')
+  assert.equal(overlayActivity(quiz, { ...activity, kind: 'quiz' }).title, 'Quiz on Hash tables')
+  assert.equal(overlayActivity(step(), { ...activity, kind: 'recall' }).title, 'Learn Hash tables')
 })
 
 test('reviews, exams and finished days keep the plan wording', () => {

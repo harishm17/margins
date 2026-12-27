@@ -20,14 +20,14 @@ const SECTIONS = [
 // Pages are sent as images when Margins reads them that way: a scan, a slide saved as a picture, or a page whose maths
 // or table the text read got wrong. The images are not stored; what the model read from them is.
 const ANTHROPIC_TEXT =
-  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and your questions, to create study material and answers. It does not use this data to train its models by default.'
+  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write or say, to create study material, reply to you and grade your work. It does not use this data to train its models by default.'
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy">
       <p>
         Margins is a study tool run by Harish Manoharan. This page explains what we store and why. Last updated
-        December 3, 2026.
+        December 27, 2026.
       </p>
       <LegalContents sections={SECTIONS} />
       <LegalSection id="store" heading="What we store">

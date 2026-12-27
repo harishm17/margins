@@ -24,9 +24,44 @@ export type MapLayout = {
 }
 
 /**
+ * The links that rank the nodes, as [above, below]. Prerequisites come first; a link that would close a loop is left out
+ * (an encompasses link often runs against the prerequisites around it, and one loop stretches the whole map).
+ */
+function rankedLinks(nodes: LayoutNode[], edges: LayoutEdge[]): [string, string][] {
+  const below = new Map<string, Set<string>>(nodes.map((node) => [node.id, new Set()]))
+  const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
+    if (from === to) return true
+    seen.add(from)
+    return [...below.get(from)!].some((next) => !seen.has(next) && reaches(next, to, seen))
+  }
+  const wanted = [
+    ...edges.filter((edge) => edge.type === 'prerequisite').map((edge) => [edge.sourceId, edge.targetId]),
+    ...edges.filter((edge) => edge.type === 'encompasses').map((edge) => [edge.targetId, edge.sourceId]),
+  ]
+  for (const [from, to] of wanted) if (below.has(from) && below.has(to) && !reaches(to, from)) below.get(from)!.add(to)
+  return [...below].flatMap(([from, targets]) => [...targets].map((to): [string, string] => [from, to]))
+}
+
+/** The row of each node: one under the lowest node it builds on, the top row when it builds on nothing. */
+function rowsOf(links: [string, string][]): (id: string) => number {
+  const above = new Map<string, string[]>()
+  for (const [from, to] of links) above.set(to, [...(above.get(to) ?? []), from])
+  const rows = new Map<string, number>()
+  const row = (id: string): number => {
+    const known = rows.get(id)
+    if (known !== undefined) return known
+    const found = Math.max(-1, ...(above.get(id) ?? []).map(row)) + 1
+    rows.set(id, found)
+    return found
+  }
+  return row
+}
+
+/**
  * Only prerequisite and encompasses edges rank the nodes. A prerequisite runs from the concept needed
  * first to the one that needs it; an encompasses edge runs from the more advanced concept to the one it
- * exercises, so it is turned round and the simpler concept sits above. Confusable edges are not given to
+ * exercises, so it is turned round and the simpler concept sits above. Each idea sits as high as what it builds on allows, so
+ * the ideas to begin with are the top row, not blank space over a low one. Confusable edges are not given to
  * dagre: they are drawn by the caller between the positions this returns. A pair that is easy to mix up is given a
  * wider gap (each box is spaced as if it were wider by half of it), so the badge on their line sits between the boxes.
  */
@@ -41,11 +76,9 @@ export function layoutMap(nodes: LayoutNode[], edges: LayoutEdge[]): MapLayout {
   const room = Math.max(0, PAIR_GAP - NODE_SEP)
   for (const node of nodes) graph.setNode(node.id, { width: NODE_WIDTH + (pairs.has(node.id) ? room : 0), height: NODE_HEIGHT })
 
-  for (const edge of edges) {
-    if (!graph.hasNode(edge.sourceId) || !graph.hasNode(edge.targetId)) continue
-    if (edge.type === 'prerequisite') graph.setEdge(edge.sourceId, edge.targetId)
-    else if (edge.type === 'encompasses') graph.setEdge(edge.targetId, edge.sourceId)
-  }
+  const links = rankedLinks(nodes, edges)
+  const row = rowsOf(links)
+  for (const [above, below] of links) graph.setEdge(above, below, { minlen: row(below) - row(above) })
 
   dagre.layout(graph)
 

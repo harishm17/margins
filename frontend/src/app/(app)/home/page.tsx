@@ -3,9 +3,8 @@ import Link from 'next/link'
 import { Plus } from '@phosphor-icons/react/dist/ssr'
 import { Page, PageIntro } from '@/components/shell/page'
 import { Button } from '@/components/ui/button'
-import { ContinueCard } from '@/features/home/continue-card'
-import { CourseGrid } from '@/features/home/course-grid'
-import { DueReviews } from '@/features/home/due-reviews'
+import { CourseList } from '@/features/home/course-list'
+import { FirstTask } from '@/features/learning/first-task'
 import { ShortSessionCard } from '@/features/home/short-session-card'
 import { Greeting } from '@/features/home/greeting'
 import { Welcome } from '@/features/home/welcome'
@@ -27,7 +26,7 @@ export default async function HomePage() {
   if (!known) return <HomeSkeleton />
   const [courses, due, next, studied] = await Promise.all([
     listCourses(user.id),
-    dueReviews(user.id, timeZone, 5),
+    dueReviews(user.id, timeZone),
     continueAction(user.id, timeZone),
     hasStudied(user.id),
   ])
@@ -36,10 +35,14 @@ export default async function HomePage() {
   // eslint-disable-next-line react-hooks/purity -- a server component: one timestamp per request
   const now = Date.now()
 
+  const dueByCourse = new Map<string, number>()
+  for (const { courseId } of due) dueByCourse.set(courseId, (dueByCourse.get(courseId) ?? 0) + 1)
+
   // Quick practice for the course in "Up next" (spec 18.8). An extra: if it cannot be worked out Home still shows.
   // Not before the student has a first quiz or recall: there is nothing to go over yet, so Home says what opens it.
+  // With a review due it would be a second door to the same work.
   const unlocked = next ? await hasFirstQuizOrRecall(user.id, next.course.id).catch(() => false) : false
-  const short = next && unlocked ? await shortSessionOffer(user.id, next.course.id, timeZone).catch(() => null) : null
+  const short = next && unlocked && due.length === 0 ? await shortSessionOffer(user.id, next.course.id, timeZone).catch(() => null) : null
 
   if (courses.length === 0) {
     const sample = await sampleOffer()
@@ -47,7 +50,7 @@ export default async function HomePage() {
   }
 
   return (
-    <Page width="wide">
+    <Page width="focus">
       <PageIntro
         title={<Greeting name={user.name} firstVisit={firstVisit} />}
         description={homeIntro(firstVisit)}
@@ -58,15 +61,19 @@ export default async function HomePage() {
         }
       />
       <div className="flex flex-col gap-10">
-        {next ? <ContinueCard data={next} /> : null}
+        {next ? (
+          // The same next step the course's own Today shows (lib/learning/next-step.ts), so the two never disagree.
+          <section aria-label="Up next">
+            <FirstTask next={next.step} course={next.course} />
+          </section>
+        ) : null}
+        <CourseList courses={courses} due={dueByCourse} now={now} timeZone={timeZone} />
         {next && short ? <ShortSessionCard courseId={next.course.id} plan={short.plan} /> : null}
         {next && !unlocked ? (
-          <p className="-mt-6 text-small text-fg-2" data-testid="short-session-locked">
+          <p className="text-small text-fg-2" data-testid="short-session-locked">
             {SHORT_SESSION_LOCKED_TEXT}
           </p>
         ) : null}
-        <DueReviews items={due.items} total={due.total} />
-        <CourseGrid courses={courses} now={now} timeZone={timeZone} />
       </div>
     </Page>
   )

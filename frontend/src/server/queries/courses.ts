@@ -157,6 +157,8 @@ export type ShellTopic = {
   confirmed: boolean
   /** 0..1 from the review schedule, faded when the review is overdue; null with no signal yet. */
   mastery: number | null
+  /** What the plan ranks by (TopicStanding.rankMastery); never shown. */
+  rankMastery: number | null
   /** The mastery the student earned, before any fade for a late review. */
   earnedMastery: number | null
   lastReviewedAt: string | null
@@ -252,6 +254,7 @@ export const getCourseShell = cache(async (userId: string, courseId: string): Pr
       unitId: topic.unitId,
       confirmed: topic.userConfirmed,
       mastery: schedule?.mastery ?? null,
+      rankMastery: schedule?.rankMastery ?? null,
       earnedMastery: schedule?.earnedMastery ?? null,
       dueAt: schedule?.dueAt?.toISOString() ?? null,
       lastReviewedAt: schedule?.lastReviewedAt?.toISOString() ?? null,

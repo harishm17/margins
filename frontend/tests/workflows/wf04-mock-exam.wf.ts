@@ -227,21 +227,14 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
   await test.step('the exam on the other pages', async () => {
     await page.goto(`${courseUrl}/exams`)
     const row = main.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2 }) }).first()
-    names.push({ surface: 'exam list', text: squash(await row.getByRole('heading', { level: 2 }).innerText()) })
+    full = squash(await row.getByRole('heading', { level: 2 }).innerText())
+    names.push({ surface: 'exam list', text: full })
     const rowText = squash(await row.innerText())
     scores.push({ surface: 'exam list', value: rowText.match(/Best score (\d+(?:\.\d+)?%)/)?.[1] ?? '(none)' })
     durations.push({ surface: 'exam list', value: rowText.match(DURATION)?.[0] ?? '(none)' })
 
     await page.goto(`${courseUrl}/exams/${examId}`)
     scores.push({ surface: 'lobby', value: squash(await main.innerText()).match(/\d+(?:\.\d+)?%/)?.[0] ?? '(none)' })
-
-    await page.goto(courseUrl)
-    await page.waitForLoadState('networkidle')
-    const recent = main.getByRole('region', { name: 'Recent mock exams' }).getByRole('listitem').first()
-    const recentLines = (await recent.innerText()).split('\n').map(squash).filter(Boolean)
-    full = recentLines[0] ?? ''
-    names.push({ surface: 'course overview', text: full })
-    scores.push({ surface: 'course overview', value: recentLines.find((line) => /^\d+(?:\.\d+)?%$/.test(line)) ?? '(none)' })
 
     await page.goto(`${courseUrl}/plan`)
     await page.waitForLoadState('networkidle')
@@ -250,10 +243,10 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
     names.push({ surface: 'plan', text: planLine ?? '(no line names the exam)' })
 
     await checks.check('WF4.one-exam-name', 'every page names the exam by its one short or full name (U7)', () => {
-      expect(full, 'the overview names the exam with its date').toContain(day)
+      expect(full, 'the exam list names the exam with its date').toContain(day)
       expectNone(nameProblems(names, short, full), 'other names')
     })
-    await checks.check('WF4.one-score-format', "the exam's score reads the same on the results, lobby, exam list and overview (SW4)", () =>
+    await checks.check('WF4.one-score-format', "the exam's score reads the same on the results, lobby and exam list (SW4)", () =>
       expectNone(differing(scores), 'scores')
     )
     await checks.check('WF4.one-duration-format', 'the time limit reads the same on the form, lobby and exam list (SW4)', () =>
@@ -287,11 +280,11 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
         'never-opened topics due'
       )
     )
-    const fix = main.getByRole('button', { name: new RegExp(`^Fix it now for (${chosen.map(escape).join('|')})$`) })
+    const fix = main.getByRole('button', { name: new RegExp(`^(?:New questions on what you missed|Review with new questions) for (${chosen.map(escape).join('|')})$`) })
     const offered = (await fix.count()) > 0
-    // Since #78 a blank answer gives no evidence, so no never-opened topic is due and none offers "Fix it now": the check
+    // Since #78 a blank answer gives no evidence, so no never-opened topic is due and none offers new questions: the check
     // has nothing to click. It runs (and G6 is checked) when a change makes one due again.
-    if (!offered) console.log('note: Review offers "Fix it now" on no never-opened topic, so there is nothing to start')
+    if (!offered) console.log('note: Review offers new questions on no never-opened topic, so there is nothing to start')
 
     await page.goto(`${courseUrl}/exams/new`)
     const tiles: string[] = []
@@ -306,7 +299,7 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
     // Last, as opening a topic changes it. Its jobs are held and never let go: the run ends before they would be written.
     await page.goto(`${courseUrl}/review`)
     if (offered) await holdJobs('generate_content')
-    await checks.check('WF4.fix-it-now-warm-up', '"Fix it now" on a topic the student never opened starts it at its warm-up (G6)', async () => {
+    await checks.check('WF4.fix-it-now-warm-up', 'new questions on a topic the student never opened starts it at its warm-up (G6)', async () => {
       if (!offered) return
       await fix.first().click()
       await expect(page).toHaveURL(/\/topics\/[0-9a-f-]{36}/, { timeout: 30_000 })

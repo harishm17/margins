@@ -12,7 +12,7 @@ import { useOptionalTopic } from './topic-provider'
 type ReviewActionsProps = {
   courseId: string
   topicId: string
-  /** Questions missed in the last two attempts. "Retry what you missed" is hidden when there are none. */
+  /** Questions missed in the last two attempts. The retry is hidden when there are none. */
   missedCount: number
   /** When the identical questions open again (ISO; the next local day, in the zone the server uses), or null when open now. */
   retryOpensAt?: string | null
@@ -26,10 +26,12 @@ type ReviewActionsProps = {
   emphasis?: boolean
 }
 
+const RETRY_MISSED_LABEL = 'Retry the same questions'
+
 /**
- * The two ways to review a topic that is due. "Retry what you missed" is a quiz of the questions
+ * The two ways to review a topic that is due, named by what differs: the same questions, or new ones. The retry is a quiz of the questions
  * got wrong in the last two attempts (no model call); it opens from the next local day, because
- * answering the same question again straight away mostly tests short-term memory. "Fix it now"
+ * answering the same question again straight away mostly tests short-term memory. The other
  * writes a new 6-question set, focused on the concepts that were missed and mixing in a question
  * or two from a prerequisite topic; its questions are new, so it can be taken the same day. Both
  * lead to the topic's quiz; the attempt then updates mastery and the schedule like any quiz.
@@ -53,6 +55,7 @@ export function ReviewActions({ courseId, topicId, missedCount, retryOpensAt, to
   }, [retryOpensAt])
   const quizHref = `/courses/${courseId}/topics/${topicId}?view=quiz`
   const suffix = topicName ? ` for ${topicName}` : ''
+  const freshLabel = missedCount > 0 ? 'New questions on what you missed' : 'Review with new questions'
 
   async function retry() {
     setBusy('retry')
@@ -97,10 +100,10 @@ export function ReviewActions({ courseId, topicId, missedCount, retryOpensAt, to
             loading={busy === 'retry'}
             disabled={busy === 'fresh' || retryWaits}
             onClick={retry}
-            aria-label={`Retry what you missed${suffix}`}
+            aria-label={`${RETRY_MISSED_LABEL}${suffix}`}
             aria-describedby={retryWaits ? retryNoteId : undefined}
           >
-            Retry what you missed
+            {RETRY_MISSED_LABEL}
           </Button>
         ) : null}
         <Button
@@ -110,9 +113,9 @@ export function ReviewActions({ courseId, topicId, missedCount, retryOpensAt, to
           loading={busy === 'fresh'}
           disabled={busy === 'retry'}
           onClick={fresh}
-          aria-label={`Fix it now${suffix}`}
+          aria-label={`${freshLabel}${suffix}`}
         >
-          Fix it now
+          {freshLabel}
         </Button>
       </div>
       {missedCount > 0 && retryWaits ? (

@@ -23,12 +23,6 @@ export const FOCUS_REASONS: Record<FocusReason, string> = {
   fading: 'Of what you have learned, this is the idea you are least likely to recall right now.',
 }
 
-/** Why an idea is in the week's focus; a mix-up on record is named, as the grader wrote it (the map's panel shows it the same way). */
-export function focusReason(item: { reason: FocusReason; misconception: string | null }): string {
-  if (item.reason === 'misconception' && item.misconception) return `${FOCUS_REASONS.misconception.replace(/\.$/, '')}: ${item.misconception}`
-  return FOCUS_REASONS[item.reason]
-}
-
 /** Bins need this many answers before one is quoted in the sentence; fewer is noise. */
 const SENTENCE_MIN_BIN = 5
 

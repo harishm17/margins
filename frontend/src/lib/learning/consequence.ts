@@ -27,14 +27,14 @@ export function nextReviewLabel(dueAt: string | Date | null | undefined, now: Da
 }
 
 /**
- * "Topic progress went from 62% to 71%." Null when it did not move or has nothing before it: where it
+ * "Topic progress, from all your answers on this topic, went from 62% to 71%." It stands beside the quiz's own score. Null when it did not move or has nothing before it: where it
  * stands is the topic header's one figure, and saying it again on the same screen only repeats it.
  */
 export function masteryChange(before: number | null | undefined, after: number | null | undefined): string | null {
   if (after === null || after === undefined || Number.isNaN(after)) return null
   if (before === null || before === undefined || Number.isNaN(before)) return null
   if (percent(before) === percent(after)) return null
-  return `Topic progress went from ${percent(before)} to ${percent(after)}.`
+  return `Topic progress, from all your answers on this topic, went from ${percent(before)} to ${percent(after)}.`
 }
 
 /** What a quiz (or a confidence rating) changed, as one line: the next review, then the mastery. */

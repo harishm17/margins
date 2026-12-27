@@ -1,346 +1,267 @@
-import { touchStandaloneLink } from '@/components/ui/styles'
 import Link from 'next/link'
-import { ArrowRight, ChatCircleText, Exam, Question } from '@phosphor-icons/react/dist/ssr'
-import { InlineAlert } from '@/components/ui/inline-alert'
-import { Page, PageIntro } from '@/components/shell/page'
-import { Badge } from '@/components/ui/badge'
+import { CaretRight, Check } from '@phosphor-icons/react/dist/ssr'
+import { Page } from '@/components/shell/page'
 import { Button } from '@/components/ui/button'
-import { StatusGuide } from '@/components/learning/status-guide'
-import { Card } from '@/components/ui/card'
-import { IconButton } from '@/components/ui/icon-button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ProgressRing } from '@/components/ui/progress-ring'
-import { formatScore, pluralize } from '@/lib/format'
-import { DueLabel, RelativeTime } from '@/components/ui/relative-time'
-import {
-  MASTERY_LABELS,
-  masteryLabel,
-  masteryLevel,
-  masteryPercent,
-  masteryTone,
-  type MasteryCounts,
-  type MasteryLevel,
-} from '@/lib/mastery'
+import { InlineAlert } from '@/components/ui/inline-alert'
+import { sheet } from '@/components/ui/margin-sheet'
+import { touchStandaloneLink } from '@/components/ui/styles'
+import { FirstTask } from '@/features/learning/first-task'
+import { WorthAnotherTry } from '@/features/learning/worth-another-try'
+import { newTopicsLabel } from '@/lib/course-setup'
+import { pluralize } from '@/lib/format'
+import type { NextStep } from '@/lib/learning/next-step'
+import { dayLabel, type DescribedPlanItem } from '@/lib/learning/plan-copy'
+import { minutesLabel } from '@/lib/learning/plan-settings'
+import { shortTime } from '@/lib/learning/task-time'
+import { masteryLabel, masteryLevel, masteryPercent } from '@/lib/mastery'
 import { cn } from '@/lib/utils'
-import type { TodayData, TodayTopic } from '@/server/queries/course'
+import type { TodayData } from '@/server/queries/course'
 import type { CourseShell } from '@/server/queries/courses'
 import { BuildingContent } from './building-content'
 import { CourseMenu } from './course-menu'
 import { ExamDateLine } from './exam-date-line'
 import { RefreshOnFocus } from './refresh-on-focus'
 import { SampleCreditNote } from './sample-credit'
-import { newTopicsLabel } from '@/lib/course-setup'
-import { courseSummary } from './summary'
 
-/**
- * The one card that says what to do next. It reads `TodayData.next`, the same step the home page's
- * Continue card and the sidebar badge are derived from (lib/learning/next-step.ts).
- */
-function UpNext({ courseId, next }: { courseId: string; next: TodayData['next'] }) {
-  const planHref = `/courses/${courseId}/plan`
-  const reviewHref = `/courses/${courseId}/review`
-  // "Done for today" and "all caught up" end in a quiet button; everything else has a real next step.
-  const hasStep = next.action !== null && next.kind !== 'clear'
+const headingLink = cn('shrink-0 rounded-chip text-small font-medium text-accent-soft-fg underline-offset-[3px] hover:underline', touchStandaloneLink)
+
+/** "16 days to your exam". Null without a date ahead: the course's name is the title then. */
+function examTitle(exam: TodayData['exam']): string | null {
+  if (!exam) return null
+  if (exam.days === 0) return 'Your exam is today'
+  if (exam.days === 1) return 'Your exam is tomorrow'
+  return `${exam.days} days to your exam`
+}
+
+/** What is left of today, beside the heading: "3 tasks · 60 min", then "1 done · 50 min to go". */
+function dayCount(next: NextStep): string | null {
+  if (next.kind !== 'work') return next.doneToday > 0 ? `${next.doneToday} done` : null
+  const time = `${next.minutesLeft} min`
+  return next.doneToday > 0 ? `${next.doneToday} done · ${time} to go` : `${pluralize(1 + next.then.length, 'task')} · ${time}`
+}
+
+function TaskRow({ item }: { item: DescribedPlanItem }) {
   return (
-    <Card aria-labelledby="up-next-heading" role="region" className="flex flex-col gap-5">
-      <div>
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="up-next-heading" className="text-small font-medium text-accent-soft-fg">
-            Up next
-          </h2>
-          <Link
-            href={planHref}
-            className="inline-flex min-h-6 items-center rounded-chip text-small text-fg-2 underline-offset-[3px] hover:text-fg hover:underline pointer-coarse:min-h-11"
-          >
-            See the plan
-          </Link>
-        </div>
-        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-          <div className="min-w-0">
-            <p className="text-heading text-fg">{next.title}</p>
-            <p className="mt-1 text-small text-fg-2">{next.reason}</p>
-            {next.etaLabel || next.partLabel ? (
-              <p className="mt-1 text-caption font-normal text-fg-3">
-                {[next.partLabel, next.etaLabel].filter(Boolean).join(', ')}
-              </p>
-            ) : null}
-            {next.overBudgetLabel ? (
-              <Badge tone="warning" className="mt-1.5">
-                {next.overBudgetLabel}
-              </Badge>
-            ) : null}
-          </div>
-          {next.action ? (
-            <Button
-              asChild
-              variant={hasStep ? 'primary' : 'secondary'}
-              size="lg"
-              className="shrink-0 self-start"
-              icon={next.kind === 'clear' ? <Exam /> : undefined}
-            >
-              <Link href={next.action.href}>
-                {next.action.verb}
-                {hasStep ? <ArrowRight aria-hidden="true" className="size-4" /> : null}
-              </Link>
-            </Button>
-          ) : null}
-        </div>
-        {next.kind === 'work' && next.deferredDue > 0 ? (
-          <p className="mt-3 text-small text-fg-2">
-            {next.deferredDue === 1 ? '1 more review is' : `${next.deferredDue} more reviews are`} due and not in today&apos;s plan, so{' '}
-            {next.deferredDue === 1 ? 'it comes' : 'they come'} first tomorrow.{' '}
-            <Link href={reviewHref} className="rounded-chip text-fg underline underline-offset-[3px]">
-              Open Review
-            </Link>
-          </p>
-        ) : null}
-        {next.kind === 'reviews_due' && next.dueCount > 1 ? (
-          <p className="mt-3 text-small text-fg-2">
-            <Link href={reviewHref} className={cn('rounded-chip text-fg underline underline-offset-[3px]', touchStandaloneLink)}>
-              See all {next.dueCount} due reviews
-            </Link>
-          </p>
-        ) : null}
-        {next.kind === 'work' && (next.doneToday > 0 || next.minutesLeft > 0) ? (
-          <p className="mt-3 text-caption font-normal tabular text-fg-3">
-            {next.doneToday > 0 ? `${next.doneToday} done today, ` : ''}
-            about {next.minutesLeft} min to go
-          </p>
-        ) : null}
+    <li className="border-t border-border last:border-b">
+      <Link href={item.href} className="group flex min-h-11 items-center gap-4 py-[11px]">
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-[15px] font-medium leading-[22px] text-fg underline-offset-[3px] group-hover:underline">{item.title}</span>
+          <span className="block text-small text-fg-2">
+            {item.reason}
+            {item.partLabel ? ` ${item.partLabel}.` : null}
+            {item.overBudgetLabel ? ` ${item.overBudgetLabel}.` : null}
+          </span>
+        </span>
+        <span className="shrink-0 text-small tabular text-fg-3">{shortTime(item.etaLabel)}</span>
+        <CaretRight aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
+      </Link>
+    </li>
+  )
+}
+
+/** What was finished today stays in the list, ticked, so the day can be seen going down. */
+function DoneRow({ item }: { item: DescribedPlanItem }) {
+  return (
+    <li className="flex min-h-11 items-center gap-3 border-t border-border py-[11px] last:border-b">
+      <Check aria-hidden="true" weight="bold" className="size-4 shrink-0 text-accent" />
+      <span className="min-w-0 flex-1 break-words text-[15px] leading-[22px] text-fg-2">{item.title}</span>
+      <span className="shrink-0 text-small text-fg-3">Done</span>
+    </li>
+  )
+}
+
+function TodayTasks({ courseId, next }: { courseId: string; next: NextStep }) {
+  const base = `/courses/${courseId}`
+  const count = dayCount(next)
+  const rows = next.then.length + next.doneItems.length
+  const waiting =
+    next.kind === 'work' && next.deferredDue > 0
+      ? `${next.deferredDue === 1 ? '1 more review is' : `${next.deferredDue} more reviews are`} due and not in today's plan, so ${next.deferredDue === 1 ? 'it comes' : 'they come'} first tomorrow.`
+      : null
+  return (
+    <section aria-labelledby="today-heading">
+      <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="today-heading" className="text-heading text-fg">
+          Today
+        </h2>
+        {count ? <p className="text-small tabular text-fg-3">{count}</p> : null}
       </div>
-      {next.then.length > 0 ? (
-        <div className="border-t border-border pt-3">
-          <h3 className="px-2 text-caption text-fg-3">Then</h3>
-          <ul className="mt-1">
-            {next.then.map((action) => (
-              <li key={action.id}>
-                <Link
-                  href={action.href}
-                  className="flex min-h-11 items-center gap-3 rounded-control px-2 py-2 transition-colors duration-120 hover:bg-surface-2"
-                >
-                  <span className="min-w-0 flex-1 break-words text-body text-fg">{action.title}</span>
-                  <span className="shrink-0 text-caption font-normal text-fg-3">{action.etaLabel}</span>
-                  <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-fg-3" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <FirstTask next={next} />
+      {rows > 0 ? (
+        <ul>
+          {next.then.map((item) => (
+            <TaskRow key={item.id} item={item} />
+          ))}
+          {next.doneItems.map((item) => (
+            <DoneRow key={item.id} item={item} />
+          ))}
+        </ul>
+      ) : null}
+      {waiting || (next.kind === 'reviews_due' && next.dueCount > 1) ? (
+        <p className={cn('text-small text-fg-2', rows > 0 && 'mt-3')}>
+          {waiting}{' '}
+          <Link href={`${base}/review`} className={cn('rounded-chip text-fg underline underline-offset-[3px]', touchStandaloneLink)}>
+            {waiting ? 'Open Review' : `See all ${next.dueCount} due reviews`}
+          </Link>
+        </p>
       ) : null}
       {next.exam.short && next.exam.shortMessage ? (
         <InlineAlert
           tone="warning"
           title="Time is short"
+          className="mt-4"
           action={
             <Button asChild size="sm" variant="secondary">
-              <Link href={planHref}>See the plan</Link>
+              <Link href={`${base}/plan`}>See the plan</Link>
             </Button>
           }
         >
           {next.exam.shortMessage.replace(/^Time is short\.\s*/, '')}
         </InlineAlert>
       ) : null}
-    </Card>
-  )
-}
-
-const BUCKETS: { level: MasteryLevel; label: string; swatch: string }[] = [
-  { level: 'strong', label: MASTERY_LABELS.strong, swatch: 'bg-accent' },
-  { level: 'getting', label: MASTERY_LABELS.getting, swatch: 'bg-accent/50' },
-  { level: 'learning', label: MASTERY_LABELS.learning, swatch: 'bg-learning' },
-  { level: 'none', label: MASTERY_LABELS.none, swatch: 'bg-surface-3' },
-]
-
-function ProgressCard({ average, counts, topicCount, className }: { average: number | null; counts: MasteryCounts; topicCount: number; className?: string }) {
-  const percent = masteryPercent(average)
-  return (
-    <Card aria-labelledby="progress-heading" role="region" className={cn('flex flex-col gap-4', className)}>
-      <h2 id="progress-heading" className="text-small font-medium text-fg-2">
-        Course mastery
-      </h2>
-      <div className="flex items-center gap-5">
-        <ProgressRing
-          size={96}
-          value={average}
-          label={percent === null ? '--' : `${percent}%`}
-          aria-label={percent === null ? 'Course mastery: not started' : `Course mastery: ${percent}%`}
-        />
-        <dl className="grid flex-1 grid-cols-2 gap-x-4 gap-y-3">
-          {BUCKETS.map((bucket) => (
-            <div key={bucket.level} className="min-w-0">
-              <dt className="flex items-center gap-1.5 text-caption font-normal text-fg-2">
-                <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-[2px]', bucket.swatch)} />
-                <span className="whitespace-nowrap">{bucket.label}</span>
-              </dt>
-              <dd className="mt-0.5 text-heading tabular text-fg">{counts[bucket.level]}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      {/* One definition, the same as the percent on each topic and each unit; the rule for a topic not started is one tap away. */}
-      <p className="flex items-center gap-1 text-small text-fg-2">
-        Average across {pluralize(topicCount, 'topic')}
-        <Popover>
-          <PopoverTrigger asChild>
-            <IconButton label="How course mastery is worked out" icon={<Question />} size="sm" noTooltip className="-my-1" />
-          </PopoverTrigger>
-          <PopoverContent className="text-small text-fg-2">
-            The average of your topics. A topic not started counts as 0%, the same as in the Topics list.
-          </PopoverContent>
-        </Popover>
-      </p>
-    </Card>
-  )
-}
-
-function TopicTile({ courseId, topic }: { courseId: string; topic: TodayTopic }) {
-  const level = masteryLevel(topic.mastery)
-  const percent = masteryPercent(topic.mastery)
-  return (
-    <Card interactive asChild compact className="flex h-full flex-col gap-3">
-      <Link href={`/courses/${courseId}/topics/${topic.id}`}>
-        <div className="flex items-center gap-2">
-          <ProgressRing
-            size={28}
-            value={level === 'none' ? null : topic.mastery}
-            tone={masteryTone(level) === 'warning' ? 'warning' : 'accent'}
-          />
-          <span className="text-small tabular text-fg-2">{percent === null ? '--' : `${percent}%`}</span>
-        </div>
-        <p className="min-h-10 text-body-strong text-fg">{topic.name}</p>
-        {topic.due && topic.dueAt ? (
-          <DueLabel dueAt={topic.dueAt} className="text-caption font-normal max-sm:text-small" />
-        ) : (
-          <p className="text-caption font-normal text-fg-3 max-sm:text-small">{masteryLabel(topic.mastery)}</p>
-        )}
-      </Link>
-    </Card>
-  )
-}
-
-function ScoreBadge({ score }: { score: number | null }) {
-  if (score === null) return <Badge>Grading</Badge>
-  const tone = score >= 80 ? 'accent' : score < 50 ? 'warning' : 'neutral'
-  return (
-    <Badge tone={tone} className="tabular">
-      {formatScore(score)}
-    </Badge>
-  )
-}
-
-function RecentExams({ courseId, exams }: { courseId: string; exams: TodayData['recentExams'] }) {
-  return (
-    <section aria-labelledby="exams-heading" className="min-w-0">
-      <h2 id="exams-heading" className="text-heading text-fg">
-        Recent mock exams
-      </h2>
-      {exams.length === 0 ? (
-        <p className="mt-2 text-small text-fg-2">Take a timed mock exam when you feel ready.</p>
-      ) : (
-        <ul className="mt-3 divide-y divide-border border-y border-border">
-          {exams.map((exam) => (
-            <li key={exam.submissionId} className="flex min-h-12 items-center gap-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-body-strong text-fg">{exam.name}</p>
-                <p className="text-caption font-normal text-fg-3">
-                  Taken <RelativeTime date={exam.submittedAt} />
-                </p>
-              </div>
-              <ScoreBadge score={exam.score} />
-              <Button asChild size="sm" variant="secondary">
-                <Link href={`/courses/${courseId}/exams/${exam.examId}/results/${exam.submissionId}`}>Results</Link>
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Button asChild variant="secondary" className="mt-3" icon={<Exam />}>
-        <Link href={`/courses/${courseId}/exams/new`}>New mock exam</Link>
-      </Button>
     </section>
   )
 }
 
-/** The active course: what to do next, progress, topics, recent exams, content being built. */
+function Upcoming({ courseId, rows, toExam }: { courseId: string; rows: TodayData['upcoming']; toExam: boolean }) {
+  if (rows.length === 0) return null
+  return (
+    <section aria-labelledby="upcoming-heading">
+      <div className="mb-2.5 flex items-baseline justify-between gap-4">
+        <h2 id="upcoming-heading" className="text-heading text-fg">
+          {toExam ? 'Up to the exam' : 'The next days'}
+        </h2>
+        <Link href={`/courses/${courseId}/plan`} className={headingLink}>
+          Whole plan
+        </Link>
+      </div>
+      <ol className="border-t border-border-strong">
+        {rows.map((row) => (
+          <li
+            key={row.key}
+            className={cn(
+              'grid grid-cols-[82px_minmax(0,1fr)_auto] gap-x-3 border-b border-border py-[9px] text-body leading-[22px] sm:grid-cols-[100px_minmax(0,1fr)_auto] sm:gap-x-5 max-[359px]:grid-cols-[minmax(0,1fr)_auto]',
+              row.kind === 'exam' ? 'font-semibold text-fg' : row.kind === 'gap' ? 'text-fg-3' : 'text-fg'
+            )}
+          >
+            <span className={cn('tabular', row.kind === 'day' && 'text-fg-2', 'max-[359px]:col-span-2')}>{row.when}</span>
+            <span className="min-w-0 break-words">{row.what}</span>
+            <span className="text-small leading-[22px] tabular text-fg-3">{row.minutes === null ? null : `${row.minutes} min`}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+/** What today's plan asks of each topic, for the end of its row. */
+function todayWords(next: NextStep): Map<string, string> {
+  const words = new Map<string, string>()
+  const first = next.kind === 'work' && next.action ? [{ topicId: next.action.topicId, kind: next.action.itemKind }] : []
+  for (const task of [...first, ...next.then]) {
+    if (!task.topicId || words.has(task.topicId)) continue
+    const word = task.kind === 'quiz' ? 'Quiz today' : task.kind === 'review' ? 'Review today' : task.kind === 'learn' ? 'Learn today' : null
+    if (word) words.set(task.topicId, word)
+  }
+  return words
+}
+
+function Topics({ courseId, today }: { courseId: string; today: TodayData }) {
+  const { next, topics, topicCount } = today
+  const words = todayWords(next)
+  return (
+    <section aria-labelledby="topics-heading">
+      <div className="mb-2.5 flex items-baseline justify-between gap-4">
+        <h2 id="topics-heading" className="text-heading text-fg">
+          Topics
+        </h2>
+        <Link href={`/courses/${courseId}/topics`} className={headingLink}>
+          {topicCount > topics.length ? `All ${topicCount} topics` : 'All topics'}
+        </Link>
+      </div>
+      <ul className="border-t border-border-strong">
+        {topics.map((topic) => {
+          const percent = masteryPercent(topic.mastery)
+          return (
+            <li key={topic.id} className="border-b border-border">
+              <Link href={`/courses/${courseId}/topics/${topic.id}`} className="group flex min-h-10 items-center gap-4 py-[9px] pointer-coarse:min-h-11">
+                <span className="min-w-0 flex-1 break-words text-body font-medium text-fg underline-offset-[3px] group-hover:underline">{topic.name}</span>
+                <span aria-hidden="true" className="h-1 w-[120px] shrink-0 overflow-hidden rounded-full bg-surface-3 max-sm:w-16 max-[359px]:hidden">
+                  <span
+                    className={cn('block h-full rounded-full', masteryLevel(topic.mastery) === 'learning' ? 'bg-learning' : 'bg-accent')}
+                    style={{ width: `${percent ?? 0}%` }}
+                  />
+                </span>
+                <span className="w-[92px] shrink-0 text-right text-small tabular text-fg-3">
+                  {words.get(topic.id) ?? (topic.due ? 'Review due' : masteryLabel(topic.mastery))}
+                  {percent === null ? null : <span className="sr-only">, topic progress {percent}%</span>}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** A course on a day: what to do now, what is worth another try, the days up to the exam, and the topics. */
 export function TodayView({ course, today }: { course: CourseShell; today: TodayData }) {
   const base = `/courses/${course.id}`
   const building = today.generation.activeJobs > 0 || today.generation.failures.length > 0
   const newTopics = newTopicsLabel(course.setup.topics)
+  const time = minutesLabel(today.dailyMinutes)
 
   return (
-    <Page width="wide">
+    <Page width="sheet">
       <RefreshOnFocus />
-      <PageIntro
-        title={course.name}
-        description={courseSummary(today.topicCount, today.counts, today.next.dueCount, today.next.exam.label)}
-        actions={
-          <>
-            <Button asChild variant="secondary" icon={<ChatCircleText />}>
-              <Link href={`${base}/ask`}>Ask</Link>
-            </Button>
-            <Button asChild variant="secondary" icon={<Exam />}>
-              <Link href={`${base}/exams`}>Mock exam</Link>
-            </Button>
-            <CourseMenu courseId={course.id} topicsToPrepare={today.topicsToPrepare} />
-          </>
-        }
-      />
-
-      {course.credit ? (
-        <div className="-mt-4 mb-6">
-          <SampleCreditNote credit={course.credit} />
-        </div>
-      ) : null}
-
-      {/* The date is the course's, so it is edited from the header: one line, not a card between the next step and the topics. */}
-      {today.examPrompt ? <ExamDateLine courseId={course.id} /> : null}
-
-      <div className="flex flex-col gap-10">
-        <div className="flex flex-col gap-4">
-          {newTopics ? (
-            <InlineAlert
-              tone="accent"
-              title={newTopics}
-              action={
-                <Button asChild size="sm" variant="primary">
-                  <Link href={`${base}/topics?edit=1`}>Review new topics</Link>
-                </Button>
-              }
-            >
-              They join your plan once you confirm them.
-            </InlineAlert>
-          ) : null}
-          {/* What to do next, directly above the topics it is about. The exam-date line is part of the header (above), and the
-              detail (course mastery, mock-exam history) comes after the topics, so the first screen is the next move. */}
-          <UpNext courseId={course.id} next={today.next} />
-        </div>
-
-        <section aria-labelledby="topics-heading">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="topics-heading" className="text-heading text-fg">
-              Topics
-            </h2>
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`${base}/topics`}>View all</Link>
-            </Button>
+      <div className={cn(sheet.today.root, 'min-h-(--page-fill) pb-16 pt-4')}>
+        <div className={cn(sheet.today.row, 'min-[1180px]:grid-rows-[auto_auto_1fr]')}>
+          <div className={sheet.today.print}>
+            <div className="mb-9 flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h1 className="break-words text-title text-fg">{examTitle(today.exam) ?? course.name}</h1>
+                {today.exam ? (
+                  <p className="mt-1 text-[15px] leading-6 text-fg-2">
+                    {dayLabel(today.exam.date, { long: true })}. You planned for {time} a day.
+                  </p>
+                ) : today.examPrompt ? (
+                  <ExamDateLine courseId={course.id} className="mt-1" />
+                ) : (
+                  <p className="mt-1 text-[15px] leading-6 text-fg-2">Planned for {time} a day.</p>
+                )}
+              </div>
+              <CourseMenu courseId={course.id} topicsToPrepare={today.topicsToPrepare} />
+            </div>
+            {newTopics ? (
+              <InlineAlert
+                tone="accent"
+                title={newTopics}
+                className="mb-9"
+                action={
+                  <Button asChild size="sm" variant="secondary">
+                    <Link href={`${base}/topics?edit=1`}>Review new topics</Link>
+                  </Button>
+                }
+              >
+                They join your plan once you confirm them.
+              </InlineAlert>
+            ) : null}
           </div>
-          <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-            {today.tiles.map((topic) => (
-              <li key={topic.id}>
-                <TopicTile courseId={course.id} topic={topic} />
-              </li>
-            ))}
-          </ul>
-        </section>
+          <div className={sheet.today.print}>
+            <TodayTasks courseId={course.id} next={today.next} />
+          </div>
 
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
-          <div className="flex min-w-0 flex-col gap-10 max-lg:order-2">
-            <RecentExams courseId={course.id} exams={today.recentExams} />
+          {/* The margin comes after today's list on a phone, and starts level with it on a wide screen. */}
+          <div className={cn(sheet.today.margin, 'min-[1180px]:row-span-2')}>
+            <WorthAnotherTry courseId={course.id} focus={today.focus} />
+          </div>
+
+          <div className={cn(sheet.today.print, 'flex flex-col gap-10 pt-10')}>
             {building ? <BuildingContent courseId={course.id} generation={today.generation} /> : null}
-          </div>
-          <div className="flex flex-col gap-3 max-lg:order-1">
-            <ProgressCard average={today.averageMastery} counts={today.counts} topicCount={today.topicCount} />
-            <StatusGuide parts={['topic', 'steps', 'quiz']} id="overview-status-guide" />
+            <Upcoming courseId={course.id} rows={today.upcoming} toExam={today.exam !== null} />
+            <Topics courseId={course.id} today={today} />
+            {course.credit ? <SampleCreditNote credit={course.credit} /> : null}
           </div>
         </div>
       </div>

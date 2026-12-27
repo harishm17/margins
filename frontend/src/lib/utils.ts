@@ -8,6 +8,14 @@ const twMerge = extendTailwindMerge({
     theme: {
       text: [
         'display-xl',
+        'hero',
+        'section',
+        'question',
+        'task',
+        'print',
+        'print-heading',
+        'print-note',
+        'answer',
         'display',
         'title',
         'heading',
@@ -38,6 +46,7 @@ const twMerge = extendTailwindMerge({
         'sheet-in-bottom',
         'sheet-out-bottom',
         'slide-in',
+        'lift',
         'shimmer',
         'indeterminate',
         'caret',

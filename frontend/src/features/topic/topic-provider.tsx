@@ -77,6 +77,8 @@ type TopicContextValue = {
 export type AttemptInfo = {
   /** Where Exit goes; the topics list when left out. */
   exitHref?: string
+  /** What the student is on, at the right of the bar: "Recall, 2 of 4". */
+  status?: string
   /** Runs instead of leaving (the quiz asks first whether to save), when the page itself must answer. */
   onExit?: () => void
 }
@@ -112,19 +114,19 @@ export function useActivityInProgress(active: boolean) {
  * so the task and its next action sit on the first screen. A wide screen keeps the path. Outside the topic page (the map's
  * teach-back uses the recall card) it does nothing. `onExit` is read when Exit is pressed, so it may change between renders.
  */
-export function useAttemptFocus(active: boolean, options: { exitHref?: string; onExit?: () => void } = {}) {
+export function useAttemptFocus(active: boolean, options: AttemptInfo = {}) {
   const topic = useOptionalTopic()
   const claim = topic?.claimAttempt
   const onExit = React.useRef(options.onExit)
   React.useEffect(() => {
     onExit.current = options.onExit
   })
-  const exitHref = options.exitHref
+  const { exitHref, status } = options
   const hasExit = !!options.onExit
   React.useEffect(() => {
     if (!active || !claim) return undefined
-    return claim({ exitHref, onExit: hasExit ? () => onExit.current?.() : undefined })
-  }, [active, claim, exitHref, hasExit])
+    return claim({ exitHref, status, onExit: hasExit ? () => onExit.current?.() : undefined })
+  }, [active, claim, exitHref, status, hasExit])
 }
 
 /** Generation state of one kind of content, with the action to start it. */

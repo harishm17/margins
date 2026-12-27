@@ -2,12 +2,12 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { ChatCircleText, CheckCircle, CircleHalf, Question, XCircle } from '@phosphor-icons/react/dist/ssr'
-import { Badge } from '@/components/ui/badge'
+import { CaretDown, ChatCircleText, CheckCircle, CircleHalf, MinusCircle, Question } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
+import { sheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
-import { QuestionText, stemHasBlocks } from '@/components/ui/question-text'
+import { QuestionText, stemHasBlocks, stemIsLong } from '@/components/ui/question-text'
 import { outcomeLabel } from '@/lib/learning/outcome-words'
 import type { RubricLine, RubricResult } from '@/lib/learning/rubric'
 import type { SourceRef } from '@/lib/topics/sources'
@@ -36,13 +36,13 @@ const STATUS_LABEL: Record<ReviewStatus, string> = {
   review: 'Needs review',
 }
 
-/** "I don't know" is not a miss: nothing was attempted, so it gets a neutral mark and its own words (no red "Not quite"). */
+/** "I don't know" is not a miss: nothing was attempted, so it gets a neutral mark and its own words (no amber "Not quite"). */
 const statusLabel = (status: ReviewStatus, unknown: boolean, blank = false) =>
   blank ? 'Not answered' : unknown ? outcomeLabel({ idk: true }) : STATUS_LABEL[status]
 
 function StatusIcon({ status, unknown }: { status: ReviewStatus; unknown: boolean }) {
-  const common = 'size-5 shrink-0'
-  // `unknown` also covers a blank: neither is a mistake, so neither gets the red cross.
+  const common = 'size-4 shrink-0'
+  // `unknown` also covers a blank: neither is a mistake, so neither gets the amber mark.
   if (unknown) return <Question aria-hidden="true" weight="fill" className={cn(common, 'text-fg-3')} />
   switch (status) {
     case 'correct':
@@ -52,7 +52,7 @@ function StatusIcon({ status, unknown }: { status: ReviewStatus; unknown: boolea
     case 'review':
       return <Question aria-hidden="true" weight="fill" className={cn(common, 'text-fg-3')} />
     default:
-      return <XCircle aria-hidden="true" weight="fill" className={cn(common, 'text-danger')} />
+      return <MinusCircle aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
   }
 }
 
@@ -89,6 +89,19 @@ export type ReviewItemProps = {
   explainHref?: string | null
   /** Next to the rubric: the "Disagree" action, when the page can ask for a regrade. */
   gradeAction?: React.ReactNode
+  /**
+   * `row` is one of a list. `sheet` stands on a study step's sheet: the question, the student's answer and how it went on the
+   * page, why and where to look in the margin beside them.
+   */
+  layout?: 'row' | 'sheet'
+  /** The question is shown whole: it is the one the student has just answered, not one of a list. */
+  whole?: boolean
+  /** The row that opens this one already gives its number, outcome and points. */
+  titled?: boolean
+  /** What follows the answer on the page: the way on. */
+  children?: React.ReactNode
+  /** What follows the notes: where to look, a fresh question. */
+  after?: React.ReactNode
   className?: string
 }
 
@@ -97,11 +110,12 @@ const QUESTION_CLAMP_CHARS = 140
 
 const formatPoints = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
 
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+/** A label over what it names, set at the size of the page it stands on. */
+function Detail({ label, large, children }: { label: string; large: boolean; children: React.ReactNode }) {
   return (
     <div>
-      <dt className="text-caption text-fg-3">{label}</dt>
-      <dd className="mt-0.5 text-small text-fg">{children}</dd>
+      <dt className={large ? 'text-small text-fg-3' : 'text-small font-semibold text-fg'}>{label}</dt>
+      <dd className={cn('mt-0.5', large ? 'text-body text-fg' : 'text-small leading-[22px] text-fg-2')}>{children}</dd>
     </div>
   )
 }
@@ -112,53 +126,35 @@ function RubricMark({ result }: { result: RubricResult | null }) {
   const common = 'mt-0.5 size-4 shrink-0'
   if (result === 'met') return <CheckCircle aria-hidden="true" weight="fill" className={cn(common, 'text-accent')} />
   if (result === 'partly') return <CircleHalf aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
-  if (result === 'not_met') return <XCircle aria-hidden="true" weight="fill" className={cn(common, 'text-danger')} />
+  if (result === 'not_met') return <MinusCircle aria-hidden="true" weight="fill" className={cn(common, 'text-warning')} />
   // No verdict recorded: a plain bullet, the line is still what the grader looked for.
   return <span aria-hidden="true" className="mt-2 ml-1.5 mr-1 size-1 shrink-0 rounded-full bg-fg-3" />
 }
 
-/** The key points a written answer is graded against, with the score for the answer as a whole. */
-function Rubric({
-  rubric,
-  points,
-  pointsEarned,
-  action,
-  number,
-}: {
-  number: number
-  rubric: RubricLine[]
-  points: number
-  pointsEarned: number
-  action?: React.ReactNode
-}) {
-  const marked = rubric.some((line) => line.result !== null)
+/** What is missing before what is there: the first lines are the ones to act on. */
+const RUBRIC_ORDER: Record<RubricResult, number> = { not_met: 0, partly: 1, met: 2 }
+
+/** The key points a written answer is graded against. Lines the grader marked come missing first. */
+function RubricLines({ rubric, number, large }: { rubric: RubricLine[]; number: number; large: boolean }) {
+  const lines = rubric.some((line) => line.result !== null) ? [...rubric].sort((a, b) => (a.result ? RUBRIC_ORDER[a.result] : 3) - (b.result ? RUBRIC_ORDER[b.result] : 3)) : rubric
   return (
-    <div role="group" aria-label={`How question ${number} was graded`} className="rounded-control bg-surface-2 px-3.5 py-3">
-      <h3 className="text-caption text-fg-3">{marked ? 'What the grader checked' : 'What the grader looked for'}</h3>
-      <ul className="mt-2 flex flex-col gap-1.5">
-        {rubric.map((line, index) => (
-          <li key={index} className="flex items-start gap-2 text-small text-fg">
-            <RubricMark result={line.result} />
-            <span className="min-w-0 flex-1">
-              <MathText>{line.text}</MathText>
-            </span>
-            {line.result ? <span className="shrink-0 text-caption text-fg-2">{RUBRIC_WORDS[line.result]}</span> : null}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2.5 text-caption font-normal text-fg-2">
-        Scored <span className="tabular">{formatPoints(pointsEarned)}</span> of <span className="tabular">{formatPoints(points)}</span>{' '}
-        for the whole answer. The grader gives one score, not one per line.
-      </p>
-      {action ? <div className="mt-2">{action}</div> : null}
-    </div>
+    <ul aria-label={`How question ${number} was graded`} className="flex flex-col gap-1.5">
+      {lines.map((line, index) => (
+        <li key={index} className={cn('flex items-start gap-2', large ? 'text-body text-fg' : 'text-small leading-[22px] text-fg-2')}>
+          <RubricMark result={line.result} />
+          <span className="min-w-0 flex-1">
+            <MathText>{line.text}</MathText>
+          </span>
+          {line.result ? <span className="shrink-0 text-caption leading-[22px] text-fg-2">{RUBRIC_WORDS[line.result]}</span> : null}
+        </li>
+      ))}
+    </ul>
   )
 }
 
 /**
- * One graded question: status, the question, the points, the student's answer and, when it was
- * not fully right, the correct (or model) answer, the grader's feedback, what a written answer was
- * graded against, the explanation, and a way to ask about it. Shared by the mock exam results and
+ * One graded question: the question, the student's answer, how it went and what was missing, the correct (or model)
+ * answer when it was not fully right, then why, where to look, and a way to ask about it. Shared by the mock exam results and
  * the quiz review.
  */
 export function ReviewItem({
@@ -180,6 +176,11 @@ export function ReviewItem({
   rubric,
   explainHref,
   gradeAction,
+  layout = 'row',
+  whole = false,
+  titled = false,
+  children,
+  after,
   className,
 }: ReviewItemProps) {
   const showKey = status !== 'correct'
@@ -188,119 +189,188 @@ export function ReviewItem({
   // Nothing was written or picked, and not on purpose: not a wrong answer either.
   const blank = !dontKnow && !studentAnswer && status === 'incorrect'
   // A long question is the same text the student just answered: one tap shows all of it, the rest of the card is the new information.
-  const longQuestion = questionText.length > QUESTION_CLAMP_CHARS || blocks
+  const longQuestion = !whole && (questionText.length > QUESTION_CLAMP_CHARS || blocks)
   const [questionOpen, setQuestionOpen] = React.useState(false)
   const questionId = React.useId()
-  return (
-    <li className={cn('flex gap-3 border-b border-border py-5 first:pt-0 last:border-b-0', className)}>
+  const onSheet = layout === 'sheet'
+
+  const verdict = (
+    <p className="flex min-w-0 items-center gap-2 text-body-strong text-fg">
       <StatusIcon status={status} unknown={unknown || blank} />
+      {statusLabel(status, unknown, blank)}
+    </p>
+  )
+  const score = (
+    <span className="shrink-0 tabular text-small text-fg-3">
+      {formatPoints(pointsEarned)} of {formatPoints(points)} {points === 1 ? 'pt' : 'pts'}
+    </span>
+  )
+  const question = (
+    <div className="flex min-w-0 items-start gap-2 text-fg">
+      <span className={cn('tabular text-fg-3', whole || titled ? 'sr-only' : 'text-body')}>{number}</span>
       <div className="min-w-0 flex-1">
-        <span className="sr-only">{statusLabel(status, unknown, blank)}. </span>
-        <div className="flex items-start gap-3">
-          <div className="flex min-w-0 flex-1 items-start gap-2 text-body-strong text-fg">
-            <span className="tabular text-fg-3">{number}</span>
-            <div className="min-w-0 flex-1">
-              <div
-                id={questionId}
-                className={cn(
-                  longQuestion &&
-                    !questionOpen &&
-                    // Two whole lines, never a sliver of the third: plain text is clamped by line; a question with blocks
-                    // (a list, a formula) is cut by height and fades out over its last line instead.
-                    (blocks ? 'max-h-[3.25rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]' : 'line-clamp-2')
-                )}
-              >
-                {blocks ? <QuestionText compact>{questionText}</QuestionText> : <MathText>{questionText}</MathText>}
-              </div>
-              {longQuestion ? (
-                <button
-                  type="button"
-                  aria-expanded={questionOpen}
-                  aria-controls={questionId}
-                  onClick={() => setQuestionOpen((open) => !open)}
-                  className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline pointer-coarse:min-h-11"
-                >
-                  {questionOpen ? 'Hide full question' : 'Show full question'}
-                </button>
-              ) : null}
-            </div>
-          </div>
-          <span className="shrink-0 tabular text-small text-fg-2">
-            {formatPoints(pointsEarned)} of {formatPoints(points)} {points === 1 ? 'pt' : 'pts'}
-          </span>
+        <div
+          id={questionId}
+          className={cn(
+            // Whole, it is set as it was when it was asked.
+            !whole ? 'text-body-strong' : stemIsLong(questionText) ? 'text-[17px] font-medium leading-[27px]' : 'text-pretty text-question',
+            longQuestion &&
+              !questionOpen &&
+              // Two whole lines, never a sliver of the third: plain text is clamped by line; a question with blocks
+              // (a list, a formula) is cut by height and fades out over its last line instead.
+              (blocks ? 'max-h-[3.25rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_45%,transparent)]' : 'line-clamp-2')
+          )}
+        >
+          {blocks ? <QuestionText compact={!whole}>{questionText}</QuestionText> : <MathText>{questionText}</MathText>}
         </div>
-
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          {topicName ? <Badge>{topicName}</Badge> : null}
-          {status === 'review' ? <Badge tone="warning">Needs review</Badge> : null}
-          {status === 'partial' ? <Badge tone="warning">Partly correct</Badge> : null}
-          {unknown ? <Badge>{outcomeLabel({ idk: true })}</Badge> : null}
-          {blank ? <Badge>Not answered</Badge> : null}
-        </div>
-
-        <dl className="mt-3 flex flex-col gap-3">
-          <Detail label="Your answer">
-            {studentAnswer ? (
-              <span className="whitespace-pre-wrap break-words">
-                {studentAnswerIsOption ? <MathText>{studentAnswer}</MathText> : studentAnswer}
-              </span>
-            ) : dontKnow ? (
-              // The student chose this: it is their answer, said in their words.
-              <span>I don&apos;t know</span>
-            ) : (
-              // A blank is not an answer: it reads differently from one.
-              <span className="inline-flex items-center rounded-chip border border-dashed border-control px-1.5 text-caption text-fg-2">
-                Left blank
-              </span>
-            )}
-          </Detail>
-          {showKey && correctAnswer ? (
-            <Detail label={correctLabel}>
-              <span className="whitespace-pre-wrap break-words">
-                <MathText>{correctAnswer}</MathText>
-              </span>
-            </Detail>
-          ) : null}
-          {showKey && pickedMisconception ? (
-            <Detail label="About your pick">
-              <span className="whitespace-pre-wrap break-words">
-                That answer fits a common mix-up: <MathText>{endSentence(pickedMisconception)}</MathText>
-              </span>
-            </Detail>
-          ) : null}
-          {feedback ? (
-            <Detail label="Feedback">
-              <span className="whitespace-pre-wrap break-words text-fg-2">
-                <MathText>{feedback}</MathText>
-              </span>
-            </Detail>
-          ) : null}
-          {showKey && explanation ? (
-            <Detail label="Why">
-              <LazyMarkdown variant="compact">{explanation}</LazyMarkdown>
-            </Detail>
-          ) : null}
-        </dl>
-
-        {rubric && rubric.length > 0 ? (
-          <div className="mt-3">
-            <Rubric number={number} rubric={rubric} points={points} pointsEarned={pointsEarned} action={gradeAction} />
-          </div>
-        ) : gradeAction ? (
-          <div className="mt-3">{gradeAction}</div>
-        ) : null}
-
-        {sources && sources.length > 0 ? <SourceLine sources={sources} className="mt-3" /> : null}
-
-        {/* A blank has no mistake to explain. */}
-        {explainHref && studentAnswer && (status === 'partial' || status === 'incorrect') ? (
-          <div className="mt-3">
-            <Button asChild size="sm" variant="secondary" icon={<ChatCircleText />}>
-              <Link href={explainHref}>Explain this mistake</Link>
-            </Button>
-          </div>
+        {longQuestion ? (
+          <button
+            type="button"
+            aria-expanded={questionOpen}
+            aria-controls={questionId}
+            onClick={() => setQuestionOpen((open) => !open)}
+            className="mt-1 inline-flex min-h-6 items-center rounded-chip text-small font-normal text-fg-2 underline-offset-2 hover:text-fg hover:underline pointer-coarse:min-h-11"
+          >
+            {questionOpen ? 'Hide full question' : 'Show full question'}
+          </button>
         ) : null}
       </div>
+    </div>
+  )
+  // The student's own words are the only blue on the page; an option they picked is Margins' text, so it is not.
+  const answer = (
+    <div className={cn(!whole && !titled && 'pl-[18px]')}>
+      <p className="text-small text-fg-3">Your answer</p>
+      <div className="mt-0.5">
+        {studentAnswer ? (
+          <span className={cn('whitespace-pre-wrap break-words', whole ? 'text-[17px] leading-7' : 'text-body', studentAnswerIsOption ? 'text-fg' : 'text-ink')}>
+            {studentAnswerIsOption ? <MathText>{studentAnswer}</MathText> : studentAnswer}
+          </span>
+        ) : (
+          // A blank is not an answer, and "I don't know" is one the student chose: each says so.
+          <span className="text-body text-fg-2">{dontKnow ? <>I don&apos;t know</> : 'Left blank'}</span>
+        )}
+      </div>
+    </div>
+  )
+  const lines = rubric ?? []
+  const marked = lines.some((line) => line.result !== null)
+  // What the answer was graded against: a written answer has a rubric, or at least its grader's note.
+  const written = lines.length > 0
+  const why = showKey ? explanation : null
+  const key = showKey ? correctAnswer : null
+  const mixUp = showKey ? pickedMisconception : null
+  // First what was missing, then the answer that has it.
+  const result =
+    feedback || mixUp || marked || key ? (
+      <>
+        {feedback ? (
+          <p className={cn('whitespace-pre-wrap break-words', onSheet ? 'text-body text-fg' : 'text-small leading-[22px] text-fg-2')}>
+            <MathText>{feedback}</MathText>
+          </p>
+        ) : null}
+        {mixUp ? (
+          <p className={cn('whitespace-pre-wrap break-words', onSheet ? 'text-body text-fg' : 'text-small leading-[22px] text-fg-2')}>
+            Your pick fits a common mix-up: <MathText>{endSentence(mixUp)}</MathText>
+          </p>
+        ) : null}
+        {marked ? <RubricLines rubric={lines} number={number} large={onSheet} /> : null}
+        {key ? (
+          <dl>
+            <Detail label={correctLabel} large={onSheet}>
+              <span className="whitespace-pre-wrap break-words text-fg">
+                <MathText>{key}</MathText>
+              </span>
+            </Detail>
+          </dl>
+        ) : null}
+      </>
+    ) : null
+  const whyText = why ? (
+    <LazyMarkdown variant="compact" className="text-small! leading-[22px]! text-fg-2!">
+      {why}
+    </LazyMarkdown>
+  ) : null
+  const notes = (
+    <>
+      {written ? (
+        // The model answer already says most of this again, so it waits behind one line.
+        <details className="group/why">
+          <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            {marked ? (why ? 'Why, and how it was scored' : 'How it was scored') : why ? 'Why, and what the grader looked for' : 'What the grader looked for'}
+            <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open/why:rotate-180" />
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-3">
+            {whyText}
+            {marked ? null : <RubricLines rubric={lines} number={number} large={false} />}
+            <p className="text-caption font-normal text-fg-2">
+              Scored <span className="tabular">{formatPoints(pointsEarned)}</span> of <span className="tabular">{formatPoints(points)}</span> for the whole answer. The grader
+              gives one score, not one per line.
+            </p>
+          </div>
+        </details>
+      ) : whyText ? (
+        <dl>
+          <Detail label="Why" large={false}>
+            {whyText}
+          </Detail>
+        </dl>
+      ) : null}
+      {gradeAction ? <div>{gradeAction}</div> : null}
+      {sources && sources.length > 0 ? <SourceLine sources={sources} /> : null}
+      {after}
+      {/* A blank has no mistake to explain. */}
+      {explainHref && studentAnswer && (status === 'partial' || status === 'incorrect') ? (
+        <div>
+          <Button asChild size="sm" variant="secondary" icon={<ChatCircleText />}>
+            <Link href={explainHref}>Explain this mistake</Link>
+          </Button>
+        </div>
+      ) : null}
+    </>
+  )
+  const topic = topicName ? <p className="text-small text-fg-3">{topicName}</p> : null
+
+  if (onSheet) {
+    return (
+      // What follows the answer keeps its place under it beside the margin, and comes after the notes where they stack.
+      <li className={cn(sheet.step.row, 'group/item lg:grid-rows-[auto_1fr]', className)}>
+        <div className={sheet.step.print}>
+          <div className="flex flex-col gap-4 border-t border-border py-6 group-first/item:border-t-0 group-first/item:pt-0">
+            {topic}
+            {question}
+            {answer}
+            {/* The verdict and what was missing stand under the answer they are about; the margin says why and where to look. */}
+            <div className={cn('flex max-w-[68ch] flex-col gap-3', !whole && !titled && 'pl-[18px]')}>
+              <div className="flex items-center gap-3">
+                {verdict}
+                {score}
+              </div>
+              {result}
+            </div>
+          </div>
+        </div>
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-3.5 max-lg:mb-8 max-lg:mt-0 max-lg:empty:hidden lg:row-span-2 lg:py-6 lg:group-first/item:pt-0')}>{notes}</div>
+        {children ? <div className={sheet.step.print}>{children}</div> : null}
+      </li>
+    )
+  }
+  return (
+    <li className={cn('flex flex-col gap-3 border-b border-border py-5 first:pt-0 last:border-b-0', className)}>
+      {titled ? null : (
+        <div className="flex items-center justify-between gap-3">
+          {verdict}
+          {score}
+        </div>
+      )}
+      {topic}
+      {question}
+      {answer}
+      <div className={cn('flex flex-col gap-3.5 empty:hidden', !titled && 'pl-[18px]')}>
+        {result}
+        {notes}
+      </div>
+      {children}
     </li>
   )
 }

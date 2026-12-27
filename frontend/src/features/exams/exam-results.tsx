@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useJob } from '@/features/jobs/use-job'
 import { explainMistakeHref } from '@/lib/ask/explain'
 import { GRADING_WAITING_TITLE, gradingWaitingText } from '@/lib/ai/messages'
+import { NextToday } from '@/features/learning/next-today'
 import { useWaitedFor } from '@/features/ai/ai-status'
 import { calibrationLine, examCalibration, isSureAndWrong } from '@/lib/exams/results'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
@@ -102,7 +103,7 @@ export function GradingFailed({ result }: { result: NotGraded }) {
 }
 
 /** A topic's row under "Where to focus". With one topic only, its score is the whole exam's, shown by the ring above. */
-function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['topics'][number]; courseId: string; showScore: boolean; answered: boolean }) {
+function FocusRow({ topic, courseId, showScore, instead }: { topic: Graded['topics'][number]; courseId: string; showScore: boolean; instead: string | null }) {
   const low = topic.percent < 60
   const href = topic.linkable && topic.topicId ? `/courses/${courseId}/topics/${topic.topicId}` : null
   return (
@@ -117,9 +118,9 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
           topic.topicName
         )}
       </span>
-      {showScore && !answered ? (
-        // A topic whose questions were all left blank was not tested: 0% would say the student knows nothing about it.
-        <span className="shrink-0 text-small text-fg-3">Not answered</span>
+      {showScore && instead ? (
+        // A topic left blank was not tested, and an answer that needs review has no points yet: 0% would say the student knows nothing about it.
+        <span className="shrink-0 text-small text-fg-3">{instead}</span>
       ) : showScore ? (
         <>
           {/* The track has an edge, and 0% is an empty track: a dot at 0% looked like a bar that had not drawn. */}
@@ -138,13 +139,13 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
 }
 
 /**
- * The topics the exam got nothing answered on, as one row: a "Not answered" row for each topic never opened would bury
- * the few that were tested. Each name still opens its topic.
+ * Several topics in one row under what they share: those the exam got nothing answered on (a "Not answered" row each would
+ * bury the few that were tested), and those with full marks, which are no place to focus. Each name still opens its topic.
  */
-function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId: string }) {
+function TopicNamesRow({ label, topics, courseId }: { label: string; topics: Graded['topics']; courseId: string }) {
   return (
     <li className="relative border-b border-border py-3">
-      <p className="text-small text-fg-3">Not answered in this exam</p>
+      <p className="text-small text-fg-3">{label}</p>
       <p className="mt-1 text-body text-fg">
         {topics.map((topic, index) => (
           <React.Fragment key={topic.topicId ?? topic.topicName}>
@@ -169,11 +170,11 @@ function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId:
 
 type RowStatus = ReturnType<typeof reviewStatus> | 'blank'
 
-const STATUS_WORD: Record<RowStatus, { label: string; tone: 'accent' | 'warning' | 'danger' | 'neutral' }> = {
+const STATUS_WORD: Record<RowStatus, { label: string; tone: 'accent' | 'warning' | 'neutral' }> = {
   blank: { label: 'Not answered', tone: 'neutral' },
   correct: { label: 'Correct', tone: 'accent' },
   partial: { label: 'Partly correct', tone: 'warning' },
-  incorrect: { label: 'Missed', tone: 'danger' },
+  incorrect: { label: 'Missed', tone: 'warning' },
   review: { label: 'Needs review', tone: 'neutral' },
 }
 
@@ -220,15 +221,15 @@ function QuestionRow({
           <Badge tone={word.tone} className="shrink-0">
             {word.label}
           </Badge>
-          <span className="min-w-0 flex-1 break-words text-small text-fg-2">
-            <MathText>{preview}</MathText>
-          </span>
-          {/* The open review says the points itself. */}
-          {open ? null : (
-            <span className="shrink-0 tabular text-small text-fg-2 max-sm:sr-only">
-              {pointsText(pointsEarned)} of {pointsText(points)} {points === 1 ? 'pt' : 'pts'}
+          {/* Open, the review below prints the question whole, so the row does not print its start as well. */}
+          <span className="min-w-0 flex-1 text-small text-fg-2">
+            <span className={cn('break-words', open && 'sr-only')}>
+              <MathText>{preview}</MathText>
             </span>
-          )}
+          </span>
+          <span className={cn('shrink-0 tabular text-small text-fg-2', !open && 'max-sm:sr-only')}>
+            {pointsText(pointsEarned)} of {pointsText(points)} {points === 1 ? 'pt' : 'pts'}
+          </span>
           <CaretDown aria-hidden="true" className={cn('size-4 shrink-0 text-fg-3 transition-transform duration-180', open && 'rotate-180')} />
         </button>
       </div>
@@ -281,11 +282,27 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const tested = result.topics.filter(isTopicAnswered)
   const untested = result.topics.filter((topic) => !isTopicAnswered(topic))
   const foldUntested = untested.length > 1
-  // The weakest tested topic that has a page to open and something left to learn (topics come weakest first).
-  const openable = (topic: Graded['topics'][number]) => topic.linkable && topic.topicId && topic.percent < 100
-  const reviewTopic = result.topics.find((topic) => openable(topic) && isTopicAnswered(topic)) ?? result.topics.find(openable) ?? null
-  // Several tested topics level at the lowest score: none of them is "the" weakest.
-  const reviewTied = !!reviewTopic && result.topics.filter((topic) => isTopicAnswered(topic) && topic.percent === reviewTopic.percent).length > 1
+  const fullMarks = tested.filter((topic) => topic.percent >= 100)
+  // An answer that needs review holds no points until it is graded, so its topic's score says nothing yet: it is never "the weakest".
+  const isUngraded = (topic: Graded['topics'][number]) => review.some((q) => (topic.topicId ? q.topicId === topic.topicId : q.topicName === topic.topicName))
+  const isScored = (topic: Graded['topics'][number]) => isTopicAnswered(topic) && !isUngraded(topic)
+  const listed = (foldUntested ? tested : result.topics).filter((topic) => !fullMarks.includes(topic))
+  const focus = [...listed.filter((topic) => !isUngraded(topic)), ...listed.filter(isUngraded)]
+  // The weakest fully graded topic that has a page to open and something left to learn (topics come weakest first), else one left
+  // blank, else one that waits for its grade.
+  const openable = result.topics.filter((topic) => topic.linkable && topic.topicId && topic.percent < 100)
+  const reviewTopic = openable.find(isScored) ?? openable.find((topic) => !isTopicAnswered(topic)) ?? openable[0] ?? null
+  // Several graded topics level at the lowest score: none of them is "the" weakest.
+  const reviewTied = !!reviewTopic && result.topics.filter((topic) => isScored(topic) && topic.percent === reviewTopic.percent).length > 1
+  const reviewReason = !reviewTopic
+    ? null
+    : !isTopicAnswered(reviewTopic)
+      ? 'Not answered in this exam.'
+      : reviewTied || !isScored(reviewTopic)
+        ? 'A good place to start.'
+        : review.length > 0
+          ? 'Your weakest topic among those fully graded.'
+          : 'Your weakest topic in this exam.'
   // The first miss to read: one the student was sure about if there is one, otherwise the first missed. The rest start collapsed.
   const firstMiss = result.questions.find(isSureAndWrong) ?? lostPoints[0] ?? null
   const [open, setOpen] = React.useState<Set<number>>(() => new Set(firstMiss ? [firstMiss.questionIndex] : []))
@@ -317,6 +334,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const renderItem = (question: Graded['questions'][number]) => (
     <ReviewItem
       key={question.questionIndex}
+      titled
       number={question.questionIndex + 1}
       questionText={question.questionText}
       status={reviewStatus(question)}
@@ -372,40 +390,38 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         </div>
       </section>
 
-      {/* One recommended order, said once. Retaking the same questions is the quiet choice: the repair comes first. */}
+      {/* One filled button: the weakest topic of this exam. Practising the misses, today's plan and a retake are quiet beside it. */}
       <section aria-labelledby="exam-next" className="flex flex-col gap-4">
         {reviewTopic || result.practice ? (
           <>
             <h2 id="exam-next" className="text-heading text-fg">
-              What to do next
+              From this exam
             </h2>
-            <ol className="flex flex-col gap-3">
+            <div className="flex flex-col items-start gap-3">
               {reviewTopic ? (
-                <li className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <span aria-hidden="true" className="tabular text-body-strong text-fg-3">1.</span>
-                  <Button asChild variant="primary" size="md">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Button asChild variant="primary" size="lg" className="max-w-full">
                     <Link href={`/courses/${result.courseId}/topics/${reviewTopic.topicId}`}>{`Review ${reviewTopic.topicName}`}</Link>
                   </Button>
-                  <span className="text-small text-fg-2">{reviewTied ? 'A good place to start.' : isTopicAnswered(reviewTopic) ? 'Your weakest topic in this exam.' : 'Not answered in this exam.'}</span>
-                </li>
+                  <span className="text-small text-fg-2">{reviewReason}</span>
+                </div>
               ) : null}
               {result.practice ? (
-                <li className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <span aria-hidden="true" className="tabular text-body-strong text-fg-3">{reviewTopic ? '2.' : '1.'}</span>
+                <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-1', reviewTopic && '-ml-3.5')}>
                   <PracticeMissedButton
                     courseId={result.courseId}
                     submissionId={result.id}
                     count={result.practice.count}
-                    variant={reviewTopic ? 'secondary' : 'primary'}
+                    variant={reviewTopic ? 'ghost' : 'primary'}
                   />
-                  {reviewTopic ? <span className="text-small text-fg-2">Do this after, to check that it stuck.</span> : null}
-                </li>
+                  {reviewTopic ? <span className="text-small text-fg-2 max-sm:pl-3.5">After that, to check that it stuck.</span> : null}
+                </div>
               ) : null}
-            </ol>
+            </div>
           </>
         ) : (
           <h2 id="exam-next" className="sr-only">
-            What to do next
+            From this exam
           </h2>
         )}
         <div>
@@ -417,21 +433,23 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             </Button>
           </div>
         </div>
+        <NextToday courseId={result.courseId} quiet={!!reviewTopic || !!result.practice} className="mt-4" />
       </section>
 
       {result.topics.length > 0 ? (
         <section aria-labelledby="where-to-focus">
           <div className="flex items-baseline justify-between gap-3">
             <h2 id="where-to-focus" className="text-heading text-fg">
-              Where to focus
+              {focus.length > 0 || foldUntested ? 'Where to focus' : 'Topics in this exam'}
             </h2>
-            {result.topics.length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
+            {focus.filter(isScored).length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
           </div>
           <ul className="mt-3 border-t border-border">
-            {(foldUntested ? tested : result.topics).map((topic) => (
-              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} answered={isTopicAnswered(topic)} />
+            {focus.map((topic) => (
+              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} instead={!isTopicAnswered(topic) ? 'Not answered' : isUngraded(topic) ? 'Needs review' : null} />
             ))}
-            {foldUntested ? <UntestedRow topics={untested} courseId={result.courseId} /> : null}
+            {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
+            {fullMarks.length > 0 ? <TopicNamesRow label="Full marks in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
           </ul>
         </section>
       ) : null}

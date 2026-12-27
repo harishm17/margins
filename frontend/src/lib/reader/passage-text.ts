@@ -1,20 +1,36 @@
-/**
- * A chunk's text is markdown with the file's own headings (a chapter title is a `#`). On the reader page those
- * headings sit under the page title and the file's name, so every heading goes down one level (to at most h6)
- * and the page's outline stays in order. Lines in code fences, and `#` lines that are not headings, are kept.
- */
-export function demoteHeadings(markdown: string, by = 1): string {
+const isFence = (line: string) => /^\s*(```|~~~)/.test(line)
+const HEADING = /^(#{1,6})(\s+\S.*)$/
+
+/** Calls `change` for every heading line outside a code fence; other lines, and `#` lines that are no heading, are kept. */
+function mapHeadings(markdown: string, change: (level: number) => number): string {
   let fenced = false
   return markdown
     .split('\n')
     .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) {
+      if (isFence(line)) {
         fenced = !fenced
         return line
       }
-      if (fenced) return line
-      const heading = /^(#{1,6})(\s+\S.*)$/.exec(line)
-      return heading ? '#'.repeat(Math.min(6, heading[1].length + by)) + heading[2] : line
+      const heading = fenced ? null : HEADING.exec(line)
+      return heading ? '#'.repeat(change(heading[1].length)) + heading[2] : line
     })
     .join('\n')
+}
+
+/**
+ * A chunk's text is markdown with the file's own headings, and a file can start anywhere and skip levels. In the reader
+ * they sit under the file's name (an h2), so the highest heading of a passage becomes an h3 and no heading is more than
+ * one level below the one before it: the page's outline stays in order.
+ */
+export function nestHeadings(markdown: string): string {
+  let top = 6
+  mapHeadings(markdown, (level) => {
+    top = Math.min(top, level)
+    return level
+  })
+  let previous = 2
+  return mapHeadings(markdown, (level) => {
+    previous = Math.min(6, previous + 1, level - top + 3)
+    return previous
+  })
 }

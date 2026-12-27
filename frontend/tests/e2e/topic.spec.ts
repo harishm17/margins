@@ -153,8 +153,10 @@ test('the study path: write, read, practise, take a quiz', async ({ page }) => {
   // Examples: mark as done. That also starts the next topic's notes in the background.
   await page.goto(`${base}?view=examples`)
   await expect(page.getByRole('button', { name: /Worked example/ })).toBeVisible({ timeout: 30_000 })
-  // The next topic is the one the header offers (topic finding may have added topics of its own).
-  const nextName = ((await page.getByRole('button', { name: /^Next: / }).getAttribute('aria-label')) ?? '').replace(/^Next: /, '')
+  // The next topic is the one the topic's menu offers (topic finding may have added topics of its own).
+  await page.getByRole('button', { name: 'More actions' }).click()
+  const nextName = ((await page.getByRole('menuitem', { name: /^Next topic: / }).textContent()) ?? '').replace(/^Next topic: /, '').trim()
+  await page.keyboard.press('Escape')
   const list = await (await page.request.get(`/api/projects/${courseId}/topics`)).json()
   const nextTopic = list.topics.find((topic: { name: string }) => topic.name === nextName)
   expect(nextTopic).toBeTruthy()

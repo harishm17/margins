@@ -57,7 +57,7 @@ export function needsWorkOrder<T extends { mastery: number | null; dueAt: string
 }
 
 /**
- * When a topic is next reviewed: "Due today" (or "Overdue 2d") for anything due by the end of
+ * When a topic is next reviewed: "Due today" (or "Due 2 days ago") for anything due by the end of
  * the student's today, otherwise "Next review in 4 days". Null when there is no schedule yet.
  */
 export function reviewTiming(dueAt: string | null, now: number, timeZone = 'UTC'): { due: boolean; text: string } | null {

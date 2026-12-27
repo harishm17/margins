@@ -915,8 +915,10 @@ export function MaterialsManager({
   async function removeKnown(id: string) {
     if (id.startsWith(LOCAL_PREFIX)) {
       const upload = uploads.find((item) => item.key === id.slice(LOCAL_PREFIX.length))
-      if (upload) cancelUpload(upload)
-      return
+      if (!upload) return
+      // An earlier copy that has arrived is a file on the server, even while this browser still shows its own row for it.
+      if (upload.phase !== 'sent' || !upload.materialId) return cancelUpload(upload)
+      id = upload.materialId
     }
     try {
       await apiFetch(`/api/materials/${id}`, { method: 'DELETE' })

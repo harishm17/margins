@@ -1,13 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, Check } from '@phosphor-icons/react/dist/ssr'
+import { Check, CheckCircle } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { InlineAlert } from '@/components/ui/inline-alert'
 
 /**
- * The row after notes or examples: a primary "mark" button, or, once marked, a quiet accent
- * notice with a link to the next view.
+ * The row after notes or examples: the "mark" button, or, once marked, that it is done and the button to the next view.
  */
 export function CompletionRow({
   completed,
@@ -29,19 +27,17 @@ export function CompletionRow({
   return (
     <div className="mt-12 border-t border-border pt-6">
       {completed ? (
-        <InlineAlert
-          tone="accent"
-          action={
-            <Button asChild variant="link" className="text-small font-medium">
-              <Link href={nextHref} scroll={false}>
-                {nextLabel}
-                <ArrowRight className="ml-1 size-3.5" />
-              </Link>
-            </Button>
-          }
-        >
-          {doneText}
-        </InlineAlert>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p role="status" className="flex items-center gap-2 text-body text-fg-2">
+            <CheckCircle aria-hidden="true" weight="fill" className="size-5 shrink-0 text-accent" />
+            {doneText}
+          </p>
+          <Button asChild variant="primary" className="max-sm:w-full">
+            <Link href={nextHref} scroll={false}>
+              {nextLabel}
+            </Link>
+          </Button>
+        </div>
       ) : (
         <Button variant="primary" icon={<Check />} loading={saving} onClick={onMark}>
           {markLabel}

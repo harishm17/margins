@@ -4,22 +4,24 @@ import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { BookOpen, CaretDown, Check, Lightning, Microphone, Sparkle } from '@phosphor-icons/react/dist/ssr'
+import { CaretDown, Check } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
-import { ProgressRing, scoreRingSize } from '@/components/ui/progress-ring'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { toast } from '@/components/ui/toaster'
+import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { apiFetch } from '@/lib/api/client'
 import { CONFIDENCE_LEVELS, CONFIDENCE_WORDS, QUIZ_RATING, type ConfidenceId } from '@/lib/learning/calibration'
 import { formatScore } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { reviewSessionHref } from '@/lib/learning/review-links'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
 import { groupResults, SURE_CONFIDENCE, type QuizReviewItem } from '@/lib/learning/quiz-review'
 import { studyOutcome, nextReviewLabel } from '@/lib/learning/consequence'
 import { browserTimeZone } from '@/lib/utils/timezone'
-import { buildEntries, ReviewList } from './quiz-review-list'
+import { buildEntries, ReviewList, type ReviewEntry } from './quiz-review-list'
 import { partialLine, type PartialQuiz } from '@/lib/learning/quiz-partial'
 
 export type QuizResult = {
@@ -98,8 +100,8 @@ function ConfidencePrompt({ topicId, onSaved }: { topicId: string; onSaved: (nex
   }
 
   return (
-    <div className="mt-8 border-t border-border pt-4">
-      <p id="confidence-label" className="text-small font-medium text-fg">
+    <div>
+      <p id="confidence-label" className="text-body-strong text-fg">
         How sure were you overall?
       </p>
       <SegmentedControl
@@ -118,7 +120,7 @@ function ConfidencePrompt({ topicId, onSaved }: { topicId: string; onSaved: (nex
           ),
         }))}
       />
-      <p className="mt-2 text-caption font-normal text-fg-3" aria-live="polite">
+      <p className="mt-2 text-small text-fg-2" aria-live="polite">
         {next ? `${next}.` : 'Guessing or Unsure brings the next review back tomorrow.'}
       </p>
     </div>
@@ -191,14 +193,15 @@ export function QuizResults({
     const ids = result.missedConcepts?.[String(index)]
     return ids && help ? pointerLine(pointersNotShown(help.pointers.filter((pointer) => ids.includes(pointer.conceptId)), shown)) : []
   }
-  /** One missed question with where to look, as the review shows it in the list and one at a time. */
-  const renderMissed = (entry: (typeof entries)[number]) => {
+  /** What follows the notes of a missed question: where to look, and a fresh question on the same idea. */
+  const afterMissed = (entry: ReviewEntry) => {
     const lines = pointersFor(entry.index, entry.review.sources)
+    const concept = result.missedConcepts?.[String(entry.index)]?.[0]
+    if (lines.length === 0 && !concept) return null
     return (
-      <div>
-        <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
+      <div className="flex flex-col items-start gap-2 text-small text-fg-2">
         {lines.length > 0 ? (
-          <p className="-mt-2 pb-4 text-small text-fg-2" data-testid="where-to-look">
+          <p data-testid="where-to-look">
             Where to look:{' '}
             {lines.map((line, position) => (
               <React.Fragment key={line.conceptId}>
@@ -210,11 +213,42 @@ export function QuizResults({
             ))}
           </p>
         ) : null}
+        {concept ? (
+          <Button asChild variant="link" className="px-0 pointer-coarse:min-h-11">
+            <Link href={reviewSessionHref(courseId, { conceptId: concept })} data-testid="fresh-question">
+              Try a fresh question on this
+            </Link>
+          </Button>
+        ) : null}
       </div>
     )
   }
-  // After a miss the one primary step is going back to what was missed: its first idea, in the student's own pages (or its explanation).
-  // New questions and voice practice are the quieter choices beside it. A quiz with nothing missed has no repair to lead with.
+  const review = (shown: ReviewEntry[], missedOnes: boolean, one = false) => (
+    <ReviewList
+      entries={shown}
+      courseId={courseId}
+      topicId={topicId}
+      attemptId={result.attemptId}
+      layout="sheet"
+      whole={one}
+      after={missedOnes ? afterMissed : undefined}
+    >
+      {one ? (
+        <div className="flex flex-wrap items-center gap-2 pb-10">
+          {missed.length > 1 ? (
+            <Button variant="secondary" onClick={() => setMissedAt((current) => (current + 1) % missed.length)} data-testid="next-missed">
+              Next missed question
+            </Button>
+          ) : null}
+          <Button variant="ghost" onClick={() => setOneAtATime(false)} data-testid="all-questions">
+            All {entries.length} questions
+          </Button>
+        </div>
+      ) : null}
+    </ReviewList>
+  )
+  // The help for a miss: its first idea, in the student's own pages (or its explanation). New questions, a harder set and voice
+  // practice are the quieter choices beside it. The one main button on the screen is the next thing on today's plan, below them.
   const repair =
     missed.length > 0 && !(allRightAndSure && onHarderSet)
       ? help?.pointers[0]
@@ -224,7 +258,7 @@ export function QuizResults({
           : null
       : null
   // New questions lead only when nothing else does: no repair link, no harder set.
-  const primaryIsNewQuestions = !repair && !(allRightAndSure && onHarderSet)
+  const newQuestionsFirst = !repair && !(allRightAndSure && onHarderSet)
   const score = formatScore(result.score)
   // What this quiz changed, in the student's own days (the browser's zone).
   // The review date is the topic's, and a confidence rating below moves it: both lines read the same value.
@@ -235,99 +269,96 @@ export function QuizResults({
   const outcomeText = outcome ? studyOutcome(outcome, new Date(), browserTimeZone()) : null
 
   return (
-    <div className="max-w-[720px]">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <ProgressRing size={scoreRingSize(result.score)} value={result.score / 100} label={score} aria-label={`Score ${score}`} />
-        <div className="min-w-40 flex-1">
-          <h2 ref={headingRef} tabIndex={-1} className="text-heading text-fg outline-none">
-            <span className="tabular">
-              {points(result.earnedPoints)} of {points(result.totalPoints)} points
-            </span>
+    <div data-sheet="" className={topicSheet}>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-10')}>
+          <h2 ref={headingRef} tabIndex={-1} className="tabular text-title text-fg outline-none">
+            {points(result.earnedPoints)} of {points(result.totalPoints)} points
           </h2>
-          <p className="mt-0.5 text-small text-fg-2" data-testid="quiz-counts">
-            <span className="tabular">{correctCount}</span> of <span className="tabular">{entries.length}</span> {entries.length === 1 ? 'question' : 'questions'} right.
-          </p>
-          {result.predicted !== undefined ? (
-            <p className="mt-0.5 text-small text-fg-2">{predictionLine(result.predicted, correctCount)}</p>
-          ) : null}
-          {outcomeText ? <p className="mt-0.5 text-small text-fg-2">{outcomeText}</p> : null}
-          {allRightAndSure ? (
-            <p className="mt-0.5 text-small text-fg-2" data-testid="solid-for-now">
-              {SOLID_FOR_NOW_TEXT}
+          <div className="mt-2 flex flex-col gap-1 text-body text-fg-2">
+            <p data-testid="quiz-counts">
+              <span className="tabular">{correctCount}</span> of <span className="tabular">{entries.length}</span> {entries.length === 1 ? 'question' : 'questions'} right,{' '}
+              <span className="tabular">{score}</span>.
             </p>
-          ) : null}
-          <div aria-live="polite">
-            <ExpectedMiss surface="quiz_results" summaryMissedShare={1 - result.score / 100} />
+            {result.predicted !== undefined ? <p>{predictionLine(result.predicted, correctCount)}</p> : null}
+            {outcomeText ? <p>{outcomeText}</p> : null}
+            {allRightAndSure ? <p data-testid="solid-for-now">{SOLID_FOR_NOW_TEXT}</p> : null}
           </div>
-        </div>
-        {/* One next step leads and nothing else competes with it: the first missed idea after a miss, a harder set after a clean sweep, else
-            new questions. Every other way to study is behind "Other ways to study". */}
-        <div className="flex flex-wrap items-center gap-2">
-          {allRightAndSure && onHarderSet ? (
-            <Button variant="primary" icon={<Lightning />} onClick={onHarderSet}>
-              Harder set
+
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            {allRightAndSure && onHarderSet ? (
+              <Button variant="secondary" onClick={onHarderSet}>
+                Harder set
+              </Button>
+            ) : repair ? (
+              <Button asChild variant="secondary">
+                <Link href={repair.href} scroll={false} data-testid="review-first-missed">
+                  {repair.label}
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={onNewQuestions}>
+                New questions
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              aria-expanded={othersOpen}
+              aria-controls={othersId}
+              onClick={() => setOthersOpen((current) => !current)}
+              data-testid="other-ways"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                Other ways to study
+                <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', othersOpen && 'rotate-180')} />
+              </span>
             </Button>
-          ) : repair ? (
-            <Button asChild variant="primary" icon={<BookOpen />}>
-              <Link href={repair.href} scroll={false} data-testid="review-first-missed">
-                {repair.label}
+          </div>
+          <div id={othersId} hidden={!othersOpen} className="mt-3 flex flex-wrap items-center gap-2" data-testid="quiz-help">
+            {newQuestionsFirst ? null : (
+              <Button variant="secondary" onClick={onNewQuestions}>
+                New questions
+              </Button>
+            )}
+            <Button asChild variant="secondary">
+              <Link href={voiceHref} scroll={false}>
+                Voice practice
               </Link>
             </Button>
-          ) : (
-            <Button variant="primary" icon={<Sparkle />} onClick={onNewQuestions}>
-              New questions
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            aria-expanded={othersOpen}
-            aria-controls={othersId}
-            onClick={() => setOthersOpen((current) => !current)}
-            data-testid="other-ways"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              Other ways to study
-              <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', othersOpen && 'rotate-180')} />
-            </span>
-          </Button>
+            {help?.explainer ? (
+              <Button asChild variant="secondary">
+                <Link href={help.explainer.href} scroll={false}>
+                  Read the explanation of what you missed
+                </Link>
+              </Button>
+            ) : null}
+            {help?.easierStep ? (
+              <Button asChild variant="secondary">
+                <Link href={help.easierStep.href} scroll={false}>
+                  {help.easierStep.label}
+                </Link>
+              </Button>
+            ) : null}
+          </div>
+
+          <NextToday courseId={courseId} className="mt-8" />
+        </div>
+
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:mb-8 max-lg:mt-0')}>
+          <ConfidencePrompt topicId={topicId} onSaved={setNextReviewAt} />
+          <div aria-live="polite" className="text-small leading-[22px] text-fg-2 empty:hidden">
+            <ExpectedMiss surface="quiz_results" summaryMissedShare={1 - result.score / 100} />
+          </div>
+          {result.bestScore > result.score ? (
+            <p className="text-small text-fg-2" data-testid="quiz-best">
+              Your best is <span className="tabular">{formatScore(result.bestScore)}</span>.
+            </p>
+          ) : null}
         </div>
       </div>
 
-      <div id={othersId} hidden={!othersOpen} className="mt-3 flex flex-wrap items-center gap-2" data-testid="quiz-help">
-        {primaryIsNewQuestions ? null : (
-          <Button variant="secondary" icon={<Sparkle />} onClick={onNewQuestions}>
-            New questions
-          </Button>
-        )}
-        <Button asChild variant="secondary" icon={<Microphone />}>
-          <Link href={voiceHref} scroll={false}>
-            Voice practice
-          </Link>
-        </Button>
-        {help?.explainer ? (
-          <Button asChild variant="secondary" icon={<BookOpen />}>
-            <Link href={help.explainer.href} scroll={false}>
-              Read the explanation of what you missed
-            </Link>
-          </Button>
-        ) : null}
-        {help?.easierStep ? (
-          <Button asChild variant="secondary">
-            <Link href={help.easierStep.href} scroll={false}>
-              {help.easierStep.label}
-            </Link>
-          </Button>
-        ) : null}
-      </div>
-
-      <div className="mt-6 sm:mt-8">
-        <Button
-          variant="ghost"
-          className="-ml-3.5 sm:hidden"
-          aria-expanded={reviewOpen}
-          aria-controls={reviewId}
-          onClick={() => setReviewOpen((current) => !current)}
-        >
+      <div className="sm:hidden">
+        <Button variant="ghost" className="-ml-3.5" aria-expanded={reviewOpen} aria-controls={reviewId} onClick={() => setReviewOpen((current) => !current)}>
           <span className="inline-flex items-center gap-1.5">
             {reviewOpen ? 'Hide the question review' : `Review the questions${missed.length > 0 ? ` (${missed.length} missed)` : ''}`}
             <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', reviewOpen && 'rotate-180')} />
@@ -335,74 +366,57 @@ export function QuizResults({
         </Button>
       </div>
 
-      <div id={reviewId} className={cn('sm:mt-2', !reviewOpen && 'max-sm:hidden')}>
-      {oneAtATime && missed.length > 0 ? (
-        <section aria-label="Missed questions" className="max-sm:mt-2" data-testid="missed-one">
-          <p className="tabular text-small text-fg-2" data-testid="missed-position">
-            Missed question {Math.min(missedAt, missed.length - 1) + 1} of {missed.length}
-          </p>
-          {renderMissed(missedList[Math.min(missedAt, missed.length - 1)])}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {missed.length > 1 ? (
-              <Button variant="secondary" onClick={() => setMissedAt((current) => (current + 1) % missed.length)} data-testid="next-missed">
-                Next missed question
-              </Button>
-            ) : null}
-            <Button variant="ghost" onClick={() => setOneAtATime(false)} data-testid="all-questions">
-              All {entries.length} questions
-            </Button>
-          </div>
-        </section>
-      ) : (
-      <>
-      <div className="max-sm:mt-2">
-        <SegmentedControl
-          aria-label="Filter questions"
-          value={filter}
-          onValueChange={setFilter}
-          options={[
-            { value: 'all', label: `All ${entries.length}` },
-            { value: 'missed', label: `Missed ${missed.length}` },
-          ]}
-        />
-      </div>
-
-      <div className="mt-2">
-        {sections.length > 0 ? (
-          sections.map((section) => (
-            <section key={section.key} aria-labelledby={`results-${section.key}`} className="mt-6 first:mt-2">
-              <h3 id={`results-${section.key}`} className="text-body-strong text-fg">
-                {section.title} <span className="tabular text-fg-3">({section.entries.length})</span>
+      <div id={reviewId} className={cn(!reviewOpen && 'max-sm:hidden')}>
+        {oneAtATime && missed.length > 0 ? (
+          <section aria-label="Missed questions" className="max-sm:mt-2" data-testid="missed-one">
+            <div className={sheet.step.row}>
+              <h3 className={cn(sheet.step.print, 'tabular pb-3 text-small text-fg-3')} data-testid="missed-position">
+                Missed question {Math.min(missedAt, missed.length - 1) + 1} of {missed.length}
               </h3>
-              {section.note ? <p className="mt-0.5 text-small text-fg-2">{section.note}</p> : null}
-              {section.missed ? (
-                section.entries.map((entry) => <React.Fragment key={entry.index}>{renderMissed(entry)}</React.Fragment>)
-              ) : (
-                <ReviewList entries={section.entries} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
-              )}
-            </section>
-          ))
+            </div>
+            {review([missedList[Math.min(missedAt, missed.length - 1)]], true, true)}
+          </section>
         ) : (
-          <p className="py-8 text-small text-fg-2">You got every question right. Nothing to review here.</p>
+          <>
+            <SegmentedControl
+              className="max-sm:mt-2"
+              aria-label="Filter questions"
+              value={filter}
+              onValueChange={setFilter}
+              options={[
+                { value: 'all', label: `All ${entries.length}` },
+                { value: 'missed', label: `Missed ${missed.length}` },
+              ]}
+            />
+            {sections.length > 0 ? (
+              sections.map((section) => (
+                <section key={section.key} aria-labelledby={`results-${section.key}`} className="mt-8">
+                  <div className={sheet.step.row}>
+                    <div className={cn(sheet.step.print, 'pb-5')}>
+                      <h3 id={`results-${section.key}`} className="text-heading text-fg">
+                        {section.title} <span className="tabular font-normal text-fg-3">({section.entries.length})</span>
+                      </h3>
+                      {section.note ? <p className="mt-0.5 text-small text-fg-2">{section.note}</p> : null}
+                    </div>
+                  </div>
+                  {review(section.entries, section.missed)}
+                </section>
+              ))
+            ) : (
+              <p className="py-8 text-small text-fg-2">You got every question right. Nothing to review here.</p>
+            )}
+          </>
         )}
       </div>
-      </>
-      )}
-      </div>
 
-      {/* The best score and the overall rating come after the feedback on the answers. */}
-      {result.bestScore > result.score ? (
-        <p className="mt-6 text-small text-fg-2" data-testid="quiz-best">
-          Your best is <span className="tabular">{formatScore(result.bestScore)}</span>.
-        </p>
-      ) : null}
-
-      <ConfidencePrompt topicId={topicId} onSaved={setNextReviewAt} />
-
-      <div className="mt-8 border-t border-border pt-5">
-        <Button variant="ghost" className="-ml-3.5" onClick={onClose}>
-          Back to quiz
-        </Button>
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-16')}>
+          <div className="border-t border-border pt-4">
+            <Button variant="ghost" className="-ml-3.5" onClick={onClose}>
+              Back to quiz
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -417,11 +431,14 @@ export function PartialResults({
   topicId,
   questions,
   partial,
+  waiting,
 }: {
   courseId: string
   topicId: string
   questions: PublicQuizQuestion[]
   partial: PartialQuiz
+  /** The wait for the short answers, said before the answers that are in. */
+  waiting: React.ReactNode
 }) {
   const entries = React.useMemo(() => buildEntries(questions, partial.review, partial.answers), [questions, partial.review, partial.answers])
   const headingRef = React.useRef<HTMLHeadingElement>(null)
@@ -429,14 +446,17 @@ export function PartialResults({
     headingRef.current?.focus({ preventScroll: true })
   }, [])
   return (
-    <section aria-labelledby="partial-results" className="max-w-[720px]" data-testid="partial-results">
-      <h2 id="partial-results" ref={headingRef} tabIndex={-1} className="text-heading text-fg outline-none">
-        Graded so far
-      </h2>
-      <p className="mt-1.5 text-small text-fg-2">{partialLine(partial.summary)}</p>
-      <div className="mt-4">
-        <ReviewList entries={entries} courseId={courseId} topicId={topicId} />
+    <section aria-labelledby="partial-results" data-sheet="" className={topicSheet} data-testid="partial-results">
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-8')}>
+          <h2 id="partial-results" ref={headingRef} tabIndex={-1} className="text-title text-fg outline-none">
+            Graded so far
+          </h2>
+          <p className="mt-1.5 text-body text-fg-2">{partialLine(partial.summary)}</p>
+          <div className="mt-6">{waiting}</div>
+        </div>
       </div>
+      <ReviewList entries={entries} courseId={courseId} topicId={topicId} layout="sheet" />
     </section>
   )
 }

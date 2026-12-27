@@ -25,7 +25,7 @@ export function LoginForm({ googleEnabled, testLoginEnabled, next, initialError 
     <div>
       <h1 className="text-title text-fg">Welcome to {BRAND_NAME}</h1>
       {/* The product picture beside this form is hidden below 1024px, so say in a line what the account is for. */}
-      <p className="mt-1.5 text-body text-fg lg:hidden">Upload your course files and get a plan to your exam date.</p>
+      <p className="mt-1.5 text-pretty text-body text-fg lg:hidden">Upload your course files and get a plan to your exam date.</p>
       <p className="mt-1.5 text-body text-fg-2">
         New and returning students both continue with Google. Free to use, with a{' '}
         <SectionLink section="faq" className={`${touchInlineHit} rounded-chip underline underline-offset-2 hover:text-fg`}>

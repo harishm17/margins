@@ -395,12 +395,7 @@ function FailureNote({ tutor }: { tutor: StepTutor }) {
   )
 }
 
-/** The line under the worked-example button: what it costs (the hint-cost labels of the help policy) and that it comes back. */
-function workedCostNote(failedFirstTry: boolean): string {
-  const cost = failedFirstTry ? HINT_COST_COPY.no_extra_cost : HINT_COST_COPY.counts_as_miss
-  const sentence = cost[0].toUpperCase() + cost.slice(1)
-  return failedFirstTry ? sentence : `${sentence}, and comes back later`
-}
+const MISS_COST = HINT_COST_COPY.counts_as_miss.charAt(0).toUpperCase() + HINT_COST_COPY.counts_as_miss.slice(1)
 
 /**
  * The tutor actions in the step's help. They are hidden while AI is unavailable (the hints and checks still work), and a
@@ -423,6 +418,12 @@ export function TutorActions({
   const askNoteId = React.useId()
   const busy = tutor.pending !== null
   if (tutor.blocked) return <AiBlockedNote />
+  // What asking costs, and what opens later. A step that already counts as a miss has nothing left to say here.
+  const askNote = !tutor.checked
+    ? "Check an answer first, or say you don't know, to open the later hints, a worked example and questions about your working."
+    : failedFirstTry
+      ? null
+      : `If the tutor names the idea, ${HINT_COST_COPY.counts_as_miss}. Asking what a step means never does that.`
   return (
     <div className="flex flex-col gap-2">
       <div role="group" aria-label="Ask the tutor" className="flex flex-wrap gap-2">
@@ -431,7 +432,7 @@ export function TutorActions({
             variant="secondary"
             size="sm"
             icon={<ChatCircleText />}
-            aria-describedby={askNoteId}
+            aria-describedby={askNote ? askNoteId : undefined}
             disabled={!working.trim() || busy}
             disabledReason={busy ? undefined : 'Write your working first.'}
             className="pointer-coarse:min-h-11"
@@ -454,18 +455,16 @@ export function TutorActions({
           >
             <span className="flex flex-col whitespace-normal">
               <span>Show me a worked example</span>
-              <span className="text-caption font-normal text-fg-2">{workedCostNote(failedFirstTry)}</span>
+              {failedFirstTry ? null : <span className="text-caption font-normal text-fg-2">{MISS_COST}, and comes back later</span>}
             </span>
           </Button>
         ) : null}
       </div>
-      <p id={askNoteId} className="text-caption text-fg-3">
-        {tutor.checked
-          ? failedFirstTry
-            ? 'Asking what a step means is free. More help costs nothing extra: this step already counts as a miss.'
-            : `Asking what a step means is free. If the tutor names the idea, ${HINT_COST_COPY.counts_as_miss}.`
-          : "Asking what a step means is free. Check an answer first, or say you don't know, to open the later hints, a worked example and questions about your working."}
-      </p>
+      {askNote ? (
+        <p id={askNoteId} className="text-caption text-fg-3">
+          {askNote}
+        </p>
+      ) : null}
       <FailureNote tutor={tutor} />
     </div>
   )

@@ -15,7 +15,7 @@ Margins asks you to try before it helps. Each topic starts with a few questions 
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Claude](https://img.shields.io/badge/LLM-Claude-D97757)](https://docs.anthropic.com/)
 
-<img src="frontend/public/screens/plan-light-1920.webp" alt="The Margins plan page: Today lists a review, a quiz and a new topic, and each day after it leads to the exam date" width="860">
+<img src="frontend/public/screens/today-light-1920.webp" alt="The Today page of a course: today's tasks with one start button, the days up to the exam, and beside them the ideas worth another try" width="860">
 
 </div>
 
@@ -29,15 +29,15 @@ Margins asks you to try before it helps. Each topic starts with a few questions 
    - **Recall**: close the book and write what you remember, one idea at a time or the whole topic. The grader quotes your words back, says what is not right with the page it is from, and points at what you missed without giving the answer. Opening the reading while a recall card is open means that card does not count.
    - **Explainer**: the AI lesson, opened after recall. It covers only the gaps your recall left, written from your pages.
    - **Worked examples**: solved problems where you predict the next step, then see it. The steps fade as you improve.
-   - **Practice**: problems you solve one step at a time. Hints come in three kinds (locate, connect, structure) and say what they cost before you open them. A practice tutor can ask about your working. It never gives the answer.
+   - **Practice**: problems you solve one step at a time. Hints come in three kinds (where to look, the first step, the method) and say when opening one makes the step count for less. A practice tutor can ask about your working. It never gives the answer.
    - **Quiz**: multiple choice, true/false, numerical and short answer. You say how sure you are on each question, and can show your thinking. Scores are computed on the server; short answers are graded by the model with partial credit. Wrong options name the specific mix-up they stand for.
    - **Voice practice**: a spoken session in ten languages with three styles: quiz me, teach it back (you explain an idea and the coach asks about the gaps), and read it with me (predict a claim from your pages, hear it, answer one check).
 4. **Take practice exams** across topics: timed, autosaved, with per-question feedback and regrading. Upload past exams and **Match my past exams** writes new ones in their style (question mix, points, phrasing, conventions); the topics those exams test are flagged.
-5. **Plan to your exam date.** Give the date and your daily minutes and Margins lays out each day: new topics in prerequisite order, a quiz the next day, spaced reviews, a mock exam after each unit and two full mocks before the exam. Mastery comes from what you answered yourself in quizzes, exams, recall, review, voice and practice, not from reading; **Retry what you missed** and **Fresh review** target weak spots.
+5. **Plan to your exam date.** Give the date and your daily minutes and Margins lays out each day: new topics in prerequisite order, a quiz the next day, spaced reviews, a mock exam after each unit and two full mocks before the exam. Mastery comes from what you answered yourself in quizzes, exams, recall, review, voice and practice, not from reading; **Retry the same questions** and **New questions on what you missed** target weak spots.
 6. **Ask your materials**: a chat that answers from your files with numbered citations, and says so when the files don't cover the question.
    Finding a fact gets a direct, cited answer. Asking to understand an idea first asks what you think, then explains the gap and ends with a check card you answer from memory. Asking for help with a problem of your own never gets the solution: it asks about your attempt, and after a real try you can ask for a worked example with different numbers. While a mock exam is in progress, Ask declines questions that match the exam.
 7. **Review in mixed sessions.** The Review page starts a session of up to 12 questions from the ideas that are due across your topics, never two in a row on the same idea. A miss is followed by a fresh question on the same idea, so you are not re-answering the same wording.
-8. **See where you stand.** The map shows one unit's ideas and what builds on what, with a state on each (Solid, Getting there, Shaky, Fading, Inferred, Not started). This week's focus names the few ideas worth your time. The progress panel shows only what you answered yourself, how much help you used and how well your confidence matched your results. There are no streaks, points or badges.
+8. **See where you stand.** The map shows one unit's ideas and what builds on what, with a state on each (Solid, Getting there, Shaky, Fading, Inferred, Not started). Worth another try names the few ideas worth your time. The progress panel shows only what you answered yourself, how much help you used and how well your confidence matched your results. There are no streaks, points or badges.
 
 <img src="frontend/public/screens/topics-edit-light-1920.webp" alt="The course plan: units and topics, each tied to the file and pages it is taught from" width="860">
 
@@ -45,7 +45,7 @@ Margins asks you to try before it helps. Each topic starts with a few questions 
 
 <img src="frontend/public/screens/notes-detail-light-1920.webp" alt="A topic's Read step: the student's own pages, with links to the original" width="860">
 
-*Read: your own pages for one topic, each linked to the original, with margin notes and an explanation of any passage beside them.*
+*Read: your own pages for one topic, each linked to the original, with your notes and an explanation of any passage in the margin.*
 
 <img src="frontend/public/screens/practice-light-1920.webp" alt="A practice problem solved one step at a time, with a hint that opens after a first try" width="860">
 
@@ -55,7 +55,7 @@ Margins asks you to try before it helps. Each topic starts with a few questions 
 
 *Ask your materials: answers cite numbered passages from your files, and each citation opens the page.*
 
-Every image here and on [the landing page](https://studymargins.com) comes from the real app, with a hand-written showcase course. `npm run screens` in `frontend/` refreshes them (see [Screenshots](#screenshots)).
+Every image here comes from the real app, with a hand-written showcase course. `npm run screens` in `frontend/` refreshes them (see [Screenshots](#screenshots)).
 
 ## How it works
 
@@ -286,7 +286,7 @@ CI (`.github/workflows/ci.yml`) runs the same steps: Prisma validation, lint, ty
 
 ## Screenshots
 
-The product screenshots on the landing page, on the sign-in page and in this README are generated from the running app, so they never show an old navigation. [`frontend/scripts/capture-screens.ts`](frontend/scripts/capture-screens.ts) seeds a showcase student and course (written by hand in [`frontend/scripts/screens/`](frontend/scripts/screens/), no model output), signs in, and captures each screen in light and dark as WebP into `frontend/public/screens/`, with phone-sized crops for the landing page.
+The product screenshots on the sign-in page, on the social card and in this README are generated from the running app, so they never show an old navigation. [`frontend/scripts/capture-screens.ts`](frontend/scripts/capture-screens.ts) seeds a showcase student and course (written by hand in [`frontend/scripts/screens/`](frontend/scripts/screens/), no model output), signs in, and captures each screen as WebP into `frontend/public/screens/` (the sign-in page's in light and dark).
 
 ```bash
 # a migrated database and the e2e stack (scripts/e2e-stack.sh start), then:

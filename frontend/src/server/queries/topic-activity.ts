@@ -1,39 +1,29 @@
 import { loadTopicLearningState, resolveTopicActivity } from '@/lib/learning/next-activity-server'
-import { activityTitle, nextPathStep } from '@/features/topic/activity-copy'
+import { nextPathStep } from '@/features/topic/activity-copy'
 import { nextStepWords, pathGlyphs, pathSteps, type PathGlyph } from '@/features/topic/path-steps'
 import type { NextStep } from '@/lib/learning/next-step'
-import { overlayActivity, wantsTopicActivity, type ActivityOverlay } from '@/features/topic/step-activity'
+import { overlayActivity, overlayPlanItem, wantsTopicActivity, type ActivityOverlay } from '@/features/topic/step-activity'
 
 /**
- * A next step whose item is a topic, worded by that topic's next activity (spec §8.1): the reason is the
- * activity's sentence, the button its verb, the address where it opens. Any other step is returned as it is.
- * The course overview and the home Continue card both go through here, and the topic page uses the same
- * `resolveTopicActivity`, so all three agree.
+ * Today's tasks worded by their topics' next activities (spec §8.1): the reason is the activity's sentence, the button its
+ * verb, the address where it opens. Reviews, exams and a finished day are returned as they are. Today, Home and the end of
+ * a task all go through here, the plan page through `topicActivities`, and the topic page uses the same
+ * `resolveTopicActivity`, so all of them agree.
  */
-export async function withTopicActivity(
-  userId: string,
-  courseId: string,
-  step: NextStep,
-  topics: { id: string; unitId: string | null; confirmed: boolean; name?: string }[],
-  listConfirmed: boolean
-): Promise<NextStep> {
-  const topicId = wantsTopicActivity(step)
-  const topic = topics.find((item) => item.id === topicId)
-  if (!topicId || !topic) return step
-  const activity = await topicActivity(userId, courseId, topicId, topics, listConfirmed)
-  const worded = overlayActivity(step, activity)
-  // The title is the activity's name too, not the plan's generic "Learn <topic>", so the overview, Home and the topic's own
-  // button call one activity by one name (activity-copy.ts), followed by the topic it is in.
-  const name = activityTitle(activity)
-  return { ...worded, title: topic.name ? `${name}: ${topic.name}` : name }
+export async function withTopicActivity(userId: string, courseId: string, step: NextStep, topics: TopicRef[], listConfirmed: boolean): Promise<NextStep> {
+  const first = wantsTopicActivity(step)
+  const rest = step.then.flatMap((item) => (item.topicId && (item.kind === 'learn' || item.kind === 'quiz') ? [item.topicId] : []))
+  const activities = await topicActivities(userId, courseId, [...(first ? [first] : []), ...rest], topics, listConfirmed)
+  const worded = first && activities[first] ? overlayActivity(step, activities[first]) : step
+  return { ...worded, then: worded.then.map((item) => (item.topicId ? overlayPlanItem(item, activities[item.topicId]) : item)) }
 }
 
-type TopicRef = { id: string; unitId: string | null; confirmed: boolean }
+type TopicRef = { id: string; unitId: string | null; confirmed: boolean; name: string }
 
 /** The one place a topic's next activity (with its address) is worked out for a screen; every screen that names it comes here. */
-export async function topicActivity(userId: string, courseId: string, topicId: string, topics: TopicRef[], listConfirmed: boolean): Promise<ActivityOverlay> {
+async function topicActivity(userId: string, courseId: string, topicId: string, topics: TopicRef[], listConfirmed: boolean): Promise<ActivityOverlay> {
   const { kind, reason, href } = await resolveTopicActivity({ userId, courseId, topicId, topics, listConfirmed })
-  return { kind, reason, href }
+  return { kind, reason, href, topicName: topics.find((topic) => topic.id === topicId)?.name ?? '' }
 }
 
 export type TopicPathSummary = { glyphs: PathGlyph[]; nextWords: string }

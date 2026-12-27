@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 /**
  * The exam date, as one small line under the course's name while the course has none and the question was not closed: "No exam
  * date. Set exam date". It lives in the header because the date belongs to the course, and it takes one line instead of a card
- * of its own, so "Up next" is the first thing under the title. The date field and its two buttons open from the line. Saving
+ * of its own, so today's list stays the first thing under the title. The date field and its two buttons open from the line. Saving
  * plans the days up to the date; "Not now" closes the line for good (it is remembered on the course, so it stays closed on every
  * device). A date given when the course was made means this never shows.
  */
@@ -52,7 +52,7 @@ export function ExamDateLine({ courseId, className }: { courseId: string; classN
 
   if (hidden) return null
   return (
-    <section role="region" aria-label="When is your exam?" className={cn('-mt-4 mb-6 flex flex-col gap-2', className)}>
+    <section role="region" aria-label="When is your exam?" className={cn('flex flex-col gap-2', className)}>
       <p className="flex flex-wrap items-center gap-x-2 text-small text-fg-2">
         <span>No exam date.</span>
         {open ? null : (

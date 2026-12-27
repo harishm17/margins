@@ -25,6 +25,7 @@ import { getCourseShell } from '@/server/queries/courses'
 import { getUnitMap, getConceptPanel, listMapUnits, type MapUnit } from '@/server/queries/map'
 import { getPlanData } from '@/server/queries/plan'
 import { requireUser } from '@/server/session'
+import { cn } from '@/lib/utils'
 import { getTimeZone } from '@/server/timezone'
 
 export const metadata: Metadata = { title: 'Idea map' }
@@ -147,7 +148,11 @@ export default async function MapPage({
       />
       {/* An idea's state and a topic's status are different scales that sit side by side here: one place says how. */}
       <StatusGuide parts={['idea', 'topic']} id="map-status-guide" className="mt-2" />
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
+      {/* The map has the whole width until an idea is chosen, and its details then sit beside it. */}
+      {!panel && nodes.length > 0 ? (
+        <p className="mt-2 text-small text-fg-2">Choose an idea to see what your pages say about it, how you have done on it, and to practice it.</p>
+      ) : null}
+      <div className={cn('mt-4 grid gap-6 lg:items-start', panel && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
         <section aria-labelledby="map-unit-heading" className="min-w-0">
           <h2 id="map-unit-heading" className="sr-only">
             {label}
@@ -185,8 +190,6 @@ export default async function MapPage({
               backLabel={view === 'list' ? 'Back to the list' : 'Back to the map'}
             />
           </div>
-        ) : nodes.length > 0 ? (
-          <p className="text-small text-fg-3">Choose an idea to see what your pages say about it, how you have done on it, and to practice it.</p>
         ) : null}
       </div>
     </Page>

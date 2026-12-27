@@ -11,6 +11,13 @@ export function proxy(request: NextRequest) {
   if (pathname.length > 1 && pathname.endsWith('/')) {
     return NextResponse.redirect(new URL(pathname.replace(/\/+$/, '') + search, request.url), 308)
   }
+  // A NUL character in a query (?concept=%00) can never be stored text, and Postgres refuses the query it reaches: the page
+  // opens without it. One in the path names nothing, and each page already answers that with not-found.
+  if (search.includes('%00')) {
+    const url = request.nextUrl.clone()
+    url.search = search.replaceAll('%00', '')
+    return NextResponse.redirect(url, 308)
+  }
   const headers = new Headers(request.headers)
   headers.set('x-pathname', request.nextUrl.pathname + request.nextUrl.search)
   return NextResponse.next({ request: { headers } })

@@ -4,7 +4,7 @@ import { TodayView } from '@/features/course/today-view'
 import { getCourseOverview } from '@/server/queries/course'
 import { getCourseShell } from '@/server/queries/courses'
 import { requireUser } from '@/server/session'
-import { OverviewSkeleton } from '@/features/shell/page-skeletons'
+import { TodaySkeleton } from '@/features/shell/page-skeletons'
 import { getTimeZoneState } from '@/server/timezone'
 
 export async function generateMetadata({ params }: { params: Promise<{ courseId: string }> }) {
@@ -14,11 +14,11 @@ export async function generateMetadata({ params }: { params: Promise<{ courseId:
   return { title: course?.name ?? 'Page not found' }
 }
 
-export default async function CourseOverviewPage({ params }: { params: Promise<{ courseId: string }> }) {
+export default async function CourseTodayPage({ params }: { params: Promise<{ courseId: string }> }) {
   const user = await requireUser()
   const { courseId } = await params
   const { timeZone, known } = await getTimeZoneState()
-  if (!known) return <OverviewSkeleton />
+  if (!known) return <TodaySkeleton />
   const overview = await getCourseOverview(user.id, courseId, timeZone)
   if (!overview) notFound()
 

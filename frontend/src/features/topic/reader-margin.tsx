@@ -8,6 +8,7 @@ import { InlineAlert } from '@/components/ui/inline-alert'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
+import { cn } from '@/lib/utils'
 import { useFocusRequest } from '@/lib/hooks/use-focus'
 import type { MarginNoteView } from '@/lib/reader/load-reader'
 import { CANT_PARSE_TEXT, CHECK_DONT_KNOW_TEXT, isAttempt, MIN_TAKE_CHARS, VERDICT_LABELS, type CheckVerdict } from '@/lib/reader/take'
@@ -18,6 +19,8 @@ type Props = {
   /** "passage 3": names the buttons for a screen reader, since every passage has the same two. */
   passageName: string
   notes: MarginNoteView[]
+  /** The two buttons stay in view instead of waiting for the pointer: on the first passage, so a student learns they are there. */
+  toolsShown?: boolean
   onAdd: (note: MarginNoteView) => void
   onRemove: (id: string) => void
 }
@@ -52,7 +55,7 @@ function Verdict({ verdict }: { verdict: CheckVerdict }) {
  * question that ends a reply has an answer box and "I don't know"; the tutor's verdict (Right, Partly, Not yet)
  * comes back in the same thread, with one more question when the answer was not right (spec §18.6).
  */
-export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRemove }: Props) {
+export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown = false, onAdd, onRemove }: Props) {
   const [mode, setMode] = React.useState<Mode>('idle')
   const [text, setText] = React.useState('')
   const [busy, setBusy] = React.useState<'note' | 'explain' | 'explain_unparsed' | 'answer' | 'answer_unknown' | 'delete' | null>(null)
@@ -162,14 +165,14 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
   return (
     <div className="flex flex-col gap-3" data-margin="">
       {notes.length > 0 ? (
-        <ul className="flex flex-col gap-2.5" aria-label={`Notes on ${passageName}`}>
+        <ul className="flex flex-col gap-4" aria-label={`Notes on ${passageName}`}>
           {notes.map((note) => (
-            <li key={note.id} ref={focus.register(`note:${note.id}`)} tabIndex={-1} className="rounded-control bg-surface-2 px-3 py-2.5 text-small text-fg outline-none" data-note={isAnswer(note) ? 'answer' : note.kind}>
+            <li key={note.id} ref={focus.register(`note:${note.id}`)} tabIndex={-1} className="text-small leading-[22px] text-fg outline-none" data-note={isAnswer(note) ? 'answer' : note.kind}>
               {isAnswer(note) ? (
                 <div className="flex flex-col gap-2">
                   <div>
                     <p className="text-caption text-fg-3">Your answer</p>
-                    <p className="whitespace-pre-wrap break-words">{note.text}</p>
+                    <p className="text-ink whitespace-pre-wrap break-words">{note.text}</p>
                   </div>
                   <div>
                     <p className="text-caption text-fg-3">Tutor</p>
@@ -187,7 +190,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
                 <div className="flex flex-col gap-2">
                   <div>
                     <p className="text-caption text-fg-3">You wrote</p>
-                    <p className="whitespace-pre-wrap break-words">{note.text}</p>
+                    <p className="text-ink whitespace-pre-wrap break-words">{note.text}</p>
                   </div>
                   {note.reply ? (
                     <>
@@ -205,12 +208,12 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
                   ) : null}
                 </div>
               ) : (
-                <p className="whitespace-pre-wrap break-words">{note.text}</p>
+                <p className="whitespace-pre-wrap break-words text-body text-ink">{note.text}</p>
               )}
               <Button
                 size="sm"
                 variant="ghost"
-                className="-ml-2 mt-1.5 text-fg-2"
+                className="-ml-2 mt-0.5 text-fg-2"
                 icon={<Trash />}
                 loading={busy === 'delete'}
                 onClick={() => void remove(note)}
@@ -232,7 +235,8 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
             void sendAnswer(openQuestion.id, false)
           }}
         >
-          <label htmlFor={`answer-${openQuestion.id}`} className="text-small text-fg">
+          {/* Right under the reply that asks it, the question is not printed twice. */}
+          <label htmlFor={`answer-${openQuestion.id}`} className={cn('text-small text-fg', notes[notes.length - 1] === openQuestion && 'sr-only')}>
             <MathText>{openQuestion.reply!.checkQuestion ?? ""}</MathText>
           </label>
           <Textarea id={`answer-${openQuestion.id}`} rows={2} maxRows={6} value={answer} onChange={(event) => setAnswer(event.target.value)} aria-label="Your answer" placeholder="Your answer" maxLength={2000} />
@@ -252,7 +256,13 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, onAdd, onRem
         // Help on request: on a wide screen with a pointer the two buttons show when the passage is hovered or has focus
         // (they stay in the tab order, and focus shows them); on touch and on a phone the passage's one "Margin notes"
         // control opens this panel. Reading comes first.
-        <div className="flex flex-wrap gap-1.5 transition-opacity duration-120 lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within/passage:opacity-100 lg:[@media(hover:hover)]:group-hover/passage:opacity-100">
+        <div
+          className={cn(
+            'flex flex-wrap gap-1.5',
+            !toolsShown &&
+              'transition-opacity duration-120 lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within/passage:opacity-100 lg:[@media(hover:hover)]:group-hover/passage:opacity-100',
+          )}
+        >
           <Button ref={focus.register('add')} size="sm" variant="secondary" icon={<NotePencil />} onClick={() => open('note')} aria-label={`Add a note on ${passageName}`}>
             Add a note
           </Button>

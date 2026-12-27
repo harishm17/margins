@@ -9,7 +9,7 @@ test('while a course is in setup, the pages that are empty until then are not re
 })
 
 test('every page is open once the topics are confirmed', () => {
-  for (const key of ['overview', 'plan', 'topics', 'materials', 'ask', 'exams', 'review', 'map']) {
+  for (const key of ['today', 'plan', 'topics', 'materials', 'ask', 'exams', 'review', 'map']) {
     assert.equal(isSectionNotReady(key, { ready: true }), false, key)
   }
 })

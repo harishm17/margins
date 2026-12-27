@@ -42,7 +42,7 @@ export function QuickPass({ courseId, unplaced, quick }: { courseId: string; unp
   if (offered.length === 0 && quick.length === 0) return null
 
   return (
-    <section aria-labelledby="quick-pass-heading" className="rounded-card border border-border bg-surface p-4" data-testid="quick-pass">
+    <section aria-labelledby="quick-pass-heading" className="border-t border-border-strong pt-4" data-testid="quick-pass">
       <h2 id="quick-pass-heading" className="flex items-center gap-2 text-body-strong text-fg">
         <Lightning aria-hidden="true" className="size-4 text-fg-2" />
         Quick pass

@@ -4,7 +4,7 @@ import { FocusHeader } from '@/components/shell/slots'
 import { AiStatusBanner } from '@/features/ai/ai-status'
 import { ReviewSession } from './review-session'
 
-/** The review session screen: the focus layout's bar with the course name, then one 720px column. */
+/** The review session screen: the focus layout's bar with the course name, then the sheet every study step uses. */
 export function ReviewFocus({
   courseId,
   courseName,
@@ -22,7 +22,7 @@ export function ReviewFocus({
     <>
       <FocusHeader title={courseName} />
       <AiStatusBanner />
-      <div className="mx-auto min-h-[calc(100dvh-var(--topbar-height))] w-full max-w-[720px] px-4 pb-16 pt-8 md:px-6">
+      <div data-attempt="" className="group/topic mx-auto flex min-h-[calc(100dvh-var(--topbar-height))] w-full max-w-[1296px] flex-col px-4 md:px-10">
         <ReviewSession courseId={courseId} topicId={topicId} conceptId={conceptId} sessionId={sessionId} />
       </div>
     </>

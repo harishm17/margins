@@ -80,30 +80,31 @@ test('WF2 first topic: warm-up, reading, recall, practice, quiz', async ({ page,
 
   await test.step('recall: one written answer, one "I don\'t remember"', async () => {
     await page.goto(`${topicUrl}?view=recall`)
-    // The prompts are the list's own items (feedback has lists of its own).
-    const prompts = page.getByRole('region', { name: 'Close the book and say what you remember' }).getByRole('list').first().locator(':scope > li')
-    await expect(prompts.first().getByRole('textbox')).toBeVisible({ timeout: 4 * 60_000 })
-    await prompts.first().getByRole('textbox').fill(
+    // One question is open at a time; the others are a row each, with how they stand.
+    const question = page.locator('main [data-sheet] > section')
+    const others = page.getByRole('region', { name: 'The other ideas' })
+    await expect(question.getByRole('textbox')).toBeVisible({ timeout: 4 * 60_000 })
+    await question.getByRole('textbox').fill(
       'A problem says which answers are acceptable for each input, usually by a rule the answers must meet rather than a full list. A general problem allows inputs of any size, not just one small case.'
     )
     // The student opens the next prompt while the first is still being checked: its answer is held until then.
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
     await page.route('**/api/topics/*/recall', async (route) => (await held, route.continue()), { times: 1 })
-    await prompts.first().getByRole('button', { name: 'Check my answer' }).click()
-    const checking = prompts.first().getByRole('button', { name: 'Check my answer' })
+    await question.getByRole('button', { name: 'Check', exact: true }).click()
+    const checking = question.getByRole('button', { name: 'Check', exact: true })
     await expect(checking).toHaveAttribute('aria-busy', 'true')
     await expect(checking).toBeDisabled()
-    await prompts.nth(1).getByRole('button', { name: /Not answered yet$/ }).click()
+    await others.getByRole('button', { name: /Not answered yet$/ }).first().click()
     const graded = page.waitForResponse((response) => response.url().includes('/recall') && response.request().method() === 'POST')
     release()
     await graded
     await checks.check('WF2.recall-check-kept', "a check's feedback shows when it lands after the student opened another prompt (SW10)", () =>
-      expect(prompts.first().getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 5000 })
+      expect(others.getByRole('button', { name: /(Look again|Covered)$/ })).toHaveCount(1, { timeout: 5000 })
     )
     await look('recall feedback')
-    await prompts.nth(1).getByRole('button', { name: "I don't remember" }).click()
-    await expect(prompts.nth(1).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 2 * 60_000 })
+    await question.getByRole('button', { name: "I don't remember" }).click()
+    await expect(question.getByRole('region', { name: 'Feedback on your answer' })).toBeVisible({ timeout: 2 * 60_000 })
     await look('recall feedback')
   })
   await sameEverywhere('recall', { enoughEvidence: false })
@@ -149,7 +150,7 @@ test('WF2 first topic: warm-up, reading, recall, practice, quiz', async ({ page,
       if (!step) {
         checks.skipped('WF2.practice-help-flow', 'help, a wrong try, then a worked example on a step with answer options', 'every pick was right, or no step with answer options was left: no wrong try to get help after')
       } else {
-        await expect(step.getByRole('alert')).toContainText('Not quite')
+        await expect(step.getByText('Not quite').first()).toBeVisible()
         await step.getByRole('button', { name: /^Show me a worked example/ }).click()
         await expect(step.getByText('Worked example', { exact: true })).toBeVisible({ timeout: 2 * 60_000 })
         await look('practice worked example')

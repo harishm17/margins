@@ -44,6 +44,7 @@ import { normalizeAnswers, answersForGrader, dontKnowIndexes, isAnswered, type Q
 import { buildGradedEvidence } from './quiz-evidence'
 import { dontKnowEvidence } from './dont-know'
 import { helpAfterMiss, type HelpAfterMiss } from './instruction-server'
+import { pastSittings, type PastAnswer } from './idea-history'
 import { localDateParts } from './study-plan-time'
 import { toPublicQuestion } from './quiz-questions'
 import { buildReview, toStoredResults } from './quiz-review'
@@ -758,10 +759,22 @@ export async function sessionView(userId: string, sessionId: string, timeZone: s
   return toView(row)
 }
 
-async function toView(row: { id: string; userId: string; kind: string; projectId: string; items: Prisma.JsonValue; results: Prisma.JsonValue; completedAt: Date | null }): Promise<SessionView> {
+/** The answers given before the session on the first idea of each question, by idea. */
+async function pastAnswers(row: { userId: string; createdAt: Date }, items: SessionItem[]): Promise<Map<string, PastAnswer[]>> {
+  const ids = [...new Set(items.flatMap((item) => item.conceptIds.slice(0, 1)))]
+  const events = await prisma.evidenceEvent.findMany({
+    where: { userId: row.userId, conceptId: { in: ids }, createdAt: { lt: row.createdAt } },
+    select: { conceptId: true, source: true, score: true, assistance: true, sessionKey: true, createdAt: true, metadata: true },
+  })
+  const byIdea = new Map<string, PastAnswer[]>()
+  for (const { conceptId, ...answer } of events) byIdea.set(conceptId, [...(byIdea.get(conceptId) ?? []), answer])
+  return byIdea
+}
+
+async function toView(row: { id: string; userId: string; kind: string; projectId: string; items: Prisma.JsonValue; results: Prisma.JsonValue; createdAt: Date; completedAt: Date | null }): Promise<SessionView> {
   const meta = readMeta(row.results)
   const items = readItems(row.items)
-  const { topicNames, conceptNames } = await nameLookups(row.projectId)
+  const [{ topicNames, conceptNames }, past] = await Promise.all([nameLookups(row.projectId), pastAnswers(row, items)])
   const kind: SessionKind = row.kind === 'drill' ? 'drill' : 'review'
 
   const publicItems: PublicSessionItem[] = items.map((item, index) => ({
@@ -770,6 +783,7 @@ async function toView(row: { id: string; userId: string; kind: string; projectId
     topicId: item.topicId,
     topicName: topicNames.get(item.topicId) ?? '',
     conceptNames: item.conceptIds.flatMap((id) => conceptNames.get(id) ?? []),
+    past: pastSittings(past.get(item.conceptIds[0]) ?? []),
     question: toPublicQuestion(item.question),
   }))
   const help = await missHelp(row, items, meta)

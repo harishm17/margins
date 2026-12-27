@@ -34,7 +34,7 @@ import type { NavCourse, NavTopic } from '@/server/queries/courses'
 import { unitMastery } from '@/lib/topics/units'
 
 /** The pages a course in the first two steps of setup has: its setup steps and its files. */
-const SETUP_KEYS: ReadonlySet<string> = new Set(['overview', 'materials'])
+const SETUP_KEYS: ReadonlySet<string> = new Set(['today', 'materials'])
 
 type NavItem = {
   key: string
@@ -235,23 +235,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
 
   const allItems: NavItem[] = base
     ? [
-        {
-          key: 'overview',
-          label: 'Overview',
-          href: base,
-          icon: House,
-          active: pathname === base,
-          badge:
-            course && course.dueCount > 0 ? (
-              <span
-                className="inline-flex h-5 min-w-5 items-center justify-center rounded-chip bg-warning-soft px-1.5 text-caption text-warning-soft-fg tabular"
-                title={`${course.dueCount} due for review`}
-              >
-                <span className="sr-only">{course.dueCount} due for review</span>
-                <span aria-hidden="true">{course.dueCount}</span>
-              </span>
-            ) : null,
-        },
+        { key: 'today', label: 'Today', href: base, icon: House, active: pathname === base },
         { key: 'plan', label: 'Plan', href: `${base}/plan`, icon: CalendarCheck, active: pathname.startsWith(`${base}/plan`) },
         {
           key: 'topics',
@@ -266,15 +250,31 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
             </span>
           ) : null,
         },
-        { key: 'materials', label: 'Materials', href: `${base}/materials`, icon: Files, active: pathname.startsWith(`${base}/materials`) },
-        { key: 'ask', label: 'Ask', href: `${base}/ask`, icon: ChatCircleText, active: pathname.startsWith(`${base}/ask`) },
+        {
+          key: 'review',
+          label: 'Review',
+          href: `${base}/review`,
+          icon: ArrowsClockwise,
+          active: pathname.startsWith(`${base}/review`),
+          badge:
+            course && course.dueCount > 0 ? (
+              <span
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-chip bg-warning-soft px-1.5 text-caption text-warning-soft-fg tabular"
+                title={`${course.dueCount} due for review`}
+              >
+                <span className="sr-only">{course.dueCount} due for review</span>
+                <span aria-hidden="true">{course.dueCount}</span>
+              </span>
+            ) : null,
+        },
         { key: 'exams', label: 'Mock exams', href: `${base}/exams`, icon: Exam, active: pathname.startsWith(`${base}/exams`) },
-        { key: 'review', label: 'Review', href: `${base}/review`, icon: ArrowsClockwise, active: pathname.startsWith(`${base}/review`) },
+        { key: 'ask', label: 'Ask', href: `${base}/ask`, icon: ChatCircleText, active: pathname.startsWith(`${base}/ask`) },
+        { key: 'materials', label: 'Materials', href: `${base}/materials`, icon: Files, active: pathname.startsWith(`${base}/materials`) },
         { key: 'map', label: 'Map', href: `${base}/map`, icon: TreeStructure, active: pathname.startsWith(`${base}/map`) },
       ]
     : []
   // Steps 1 and 2 of setup: the study pages have nothing behind them, so they are not listed as dead links. The
-  // student sees Overview (the setup steps) and Materials, and a compact setup progress block saying what opens next.
+  // student sees Today (the setup steps) and Materials, and a compact setup progress block saying what opens next.
   const settingUp = !!course && inFirstSetup(course)
   // On a phone every course destination is in the tab bar or its More sheet, so the sheet lists none of them.
   const items = allItems.filter((item) => !phone).filter((item) => !settingUp || SETUP_KEYS.has(item.key))
@@ -315,7 +315,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
       {items.length > 0 ? (
         <nav aria-label="Course" className="mt-3 flex flex-col gap-0.5 px-3">
           {items.map((item) => (
-            <NavLink key={item.key} item={item} rail={rail} />
+            <NavLink key={item.key} item={settingUp && item.key === 'today' ? { ...item, label: 'Setup' } : item} rail={rail} />
           ))}
         </nav>
       ) : (
@@ -342,7 +342,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
         <div className="flex-1" />
       )}
 
-      <div className="flex flex-col gap-0.5 border-t border-border p-3">
+      <div className="mt-auto flex flex-col gap-0.5 border-t border-border p-3">
         {rail ? (
           <Tooltip content="Search" side="right" shortcut={isMac ? 'Cmd K' : 'Ctrl K'}>
             {search}

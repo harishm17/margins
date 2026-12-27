@@ -28,7 +28,7 @@ type TabsProps = {
    */
   stickyPanel?: string
   /**
-   * Something after the tabs on the same line, such as a menu of tools; it sits on the bar's bottom border. A link in it
+   * Something after the tabs on the same line, such as links to tools. A link in it
    * calls `useTabPin()` in its onClick, so it too keeps a stuck bar stuck (see `stickyPanel`).
    */
   trailing?: React.ReactNode
@@ -53,7 +53,7 @@ function PendingUnderline() {
       aria-hidden="true"
       data-tab-indicator=""
       data-tab-pending={pending ? '' : undefined}
-      className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent opacity-0 transition-opacity duration-120 ease-enter data-tab-pending:opacity-100"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-fg opacity-0 transition-opacity duration-120 ease-enter data-tab-pending:opacity-100"
     />
   )
 }
@@ -138,15 +138,14 @@ export function Tabs({ items, activeId, className, scroll = false, stickyPanel, 
           : undefined
 
   return (
-    <nav ref={navRef} data-tabs="" aria-label={aria['aria-label']} className={cn(trailing && 'flex', className)}>
+    <nav ref={navRef} data-tabs="" aria-label={aria['aria-label']} className={className}>
+      <div className="flex h-[41px] border-b border-border pointer-coarse:h-[45px]">
       <div
         ref={rowRef}
         onScroll={measure}
         style={{ maskImage: mask, WebkitMaskImage: mask }}
-        className={cn(
-          'flex h-[41px] pointer-coarse:h-[45px] overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-          trailing && 'min-w-0 flex-1'
-        )}
+        // The 4px on each side is room for the focus ring of the first and last tab.
+        className="-mx-1 -mb-px flex min-w-0 flex-1 gap-6 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {items.map((item) => {
           const active = item.id === activeId
@@ -158,8 +157,8 @@ export function Tabs({ items, activeId, className, scroll = false, stickyPanel, 
               onClick={(event) => noteStuck(event, item.id)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative inline-flex h-10 pointer-coarse:h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-body-strong text-fg-2 transition-colors duration-120 hover:text-fg [&:has([data-tab-pending])]:text-fg',
-                active && 'text-fg after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent'
+                'relative inline-flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap text-body text-fg-2 transition-colors duration-120 hover:text-fg [&:has([data-tab-pending])]:text-fg',
+                active && 'font-semibold text-fg after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-fg'
               )}
             >
               {item.label}
@@ -169,7 +168,8 @@ export function Tabs({ items, activeId, className, scroll = false, stickyPanel, 
           )
         })}
       </div>
-      {trailing ? <div className="flex h-[41px] pointer-coarse:h-[45px] shrink-0 items-center border-b border-border pl-2"><TabPinContext.Provider value={noteStuck}>{trailing}</TabPinContext.Provider></div> : null}
+      {trailing ? <div className="-mb-px flex shrink-0 items-center pl-6"><TabPinContext.Provider value={noteStuck}>{trailing}</TabPinContext.Provider></div> : null}
+      </div>
     </nav>
   )
 }

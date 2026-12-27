@@ -282,7 +282,7 @@ test.describe('S4: review sessions and drills', () => {
     await expect(page.getByRole('heading', { name: 'Drill done' })).toBeVisible()
     await expect(page.getByText(`You got 0 of ${total} questions right.`)).toBeVisible()
     // Not a dead end: what to read leads, the drill is second, and no "not retested" line.
-    const read = page.getByRole('link', { name: 'Read about \u201CHashing\u201D' })
+    const read = page.getByTestId('what-to-read').getByRole('link', { name: 'Hashing' })
     await expect(read).toBeVisible()
     await expect(read).toHaveAttribute('href', /view=read&focus=.*#chunk-/)
     await expect(page.getByTestId('what-to-read')).toContainText('p. 12')
@@ -326,21 +326,23 @@ test.describe('S5: the 10-minute session and quick-pass triage', () => {
     return { email, course }
   }
 
-  test('ten-minute session from Home finishes in at most six items', async ({ page }) => {
+  test('ten-minute session with reviews due finishes in at most six items', async ({ page }) => {
     test.setTimeout(180_000)
-    await dueWorld(page, `s5-home-${stamp}`, 8)
-    await page.goto('/home')
+    const { course } = await dueWorld(page, `s5-home-${stamp}`, 8)
+    // While a review is due, quick practice is on the course's Review page, folded away from the review itself.
+    await page.goto(`/courses/${course.courseId}/review`)
+    await page.getByText('Keep studying (optional)').click()
     const card = page.getByTestId('short-session').locator('visible=true')
     await expect(card.getByRole('heading', { name: 'Quick practice' })).toBeVisible()
     await expect(card).toContainText('About 9 minutes · 6 reviews')
-    await expectNoAxeViolations(page, 'home with the short session')
+    await expectNoAxeViolations(page, 'review page with the short session')
     // A long course name is cut inside its card, not pushed past the screen edge (the page was 402px wide on a 390px phone).
     const original = page.viewportSize()
     await page.setViewportSize({ width: 390, height: 844 })
     await animationsSettled(page)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     if (original) await page.setViewportSize(original)
-    await shot(page, 'home-short-session')
+    await shot(page, 'review-short-session')
     await card.getByRole('button', { name: 'Start' }).click()
 
     await expect(page.getByRole('heading', { name: /^Question 1 of 6/ })).toBeVisible({ timeout: 60_000 })

@@ -3,17 +3,17 @@
 import * as React from 'react'
 import { ArrowSquareOut, CaretDown, Crosshair, NotePencil, X } from '@phosphor-icons/react/dist/ssr'
 import { SourceIcon } from '@/components/learning/source-link'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
 import { formatPages, placeUnit } from '@/lib/topics/sources'
 import { cn } from '@/lib/utils'
 import { figureBaseFor } from '@/lib/markdown/figure-components'
-import { demoteHeadings } from '@/lib/reader/passage-text'
+import { nestHeadings } from '@/lib/reader/passage-text'
 import type { MarginNoteView, ReaderCheckView, ReaderData, ReaderFile, ReaderPassage } from '@/lib/reader/load-reader'
 import type { DetachedNoteView } from '@/lib/reader/detached-notes'
 import { DetachedNotes } from '@/features/notes/detached-notes'
@@ -21,6 +21,7 @@ import { CompletionRow } from './completion-row'
 import { MarginPanel } from './reader-margin'
 import { ReaderCheck } from './reader-check'
 import { useMarkComplete } from './use-mark-complete'
+
 
 type Props = {
   topicId: string
@@ -36,35 +37,28 @@ type Props = {
 }
 
 /**
- * The one row above the reading: what Focus here means (when the warm-up marked passages) and that text taken from a PDF can
+ * The note beside the first file's name: what Focus here means (when the warm-up marked passages) and that text taken from a PDF can
  * lose its layout and maths (when there is one). It replaces two stacked notices, takes one close control, and the close is kept
  * on the student's account (`User.seenReaderNoteAt`), so it does not come back on another device. Each page keeps its own link to
  * the original, and each marked passage says "Focus here" itself, so nothing the row said is lost by closing it.
  */
-function ReaderNote({ focusCount, hasPdf, dismissed }: { focusCount: number; hasPdf: boolean; dismissed: boolean }) {
-  const [closed, setClosed] = React.useState(dismissed)
-  if (closed || (focusCount === 0 && !hasPdf)) return null
-  const close = () => {
-    setClosed(true)
-    // If saving fails the row comes back, so closing it never silently does nothing.
-    apiFetch('/api/me/reader-note', { method: 'POST' }).catch(() => setClosed(false))
-  }
+function ReaderNote({ focusCount, hasPdf, onClose }: { focusCount: number; hasPdf: boolean; onClose: () => void }) {
   return (
     <section
       aria-label="About this reading"
       data-testid="reader-note"
-      className="mb-6 flex max-w-[680px] items-start gap-2 rounded-card border border-border bg-surface-2 py-2 pl-3 pr-1 text-small text-fg-2"
+      className="flex items-start gap-1 text-small leading-[22px] text-fg-2"
     >
-      <p className="min-w-0 flex-1 py-1.5">
+      <p className="min-w-0 max-w-[62ch] flex-1">
         {focusCount > 0 ? (
           <>
-            <Crosshair aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px] text-accent" />
+            <Crosshair aria-hidden="true" className="mr-1.5 inline size-4 align-[-3px] text-accent" />
             {focusCount === 1 ? 'One passage is' : `${focusCount} passages are`} marked Focus here, from your warm-up. You still read everything.{' '}
           </>
         ) : null}
         {hasPdf ? 'Text from a PDF can lose its layout and maths: each page links to the original.' : null}
       </p>
-      <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="shrink-0 pointer-coarse:size-11" onClick={close} />
+      <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="-mt-[5px] shrink-0 pointer-coarse:-mt-3 pointer-coarse:size-11" onClick={onClose} />
     </section>
   )
 }
@@ -141,22 +135,44 @@ function originalHref(file: ReaderFile, page: number | null): string {
   return viewerUrl({ materialId: file.materialId, filename: file.filename, pageStart: page })
 }
 
+const LINK = 'inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
+
+/** The original at a page, or the whole file when the page is not known. */
+function OriginalLink({ file, page }: { file: ReaderFile; page: number | null }) {
+  return (
+    <a href={originalHref(file, page)} target="_blank" rel="noopener noreferrer" className={LINK}>
+      Open the original{page !== null ? ` at p. ${page}` : null}
+      <ArrowSquareOut aria-hidden="true" className="size-3.5" />
+      <span className="sr-only"> ({file.filename})</span>
+    </a>
+  )
+}
+
+/** Where a new page of the file starts. */
 function PageDivider({ file, page }: { file: ReaderFile; page: number }) {
   return (
-    <div className="mb-3 mt-10 flex items-center gap-3 text-caption text-fg-3 first:mt-0">
-      <span className="tabular shrink-0 font-medium text-fg-2">{formatPages(page, null, placeUnit(file.filename))}</span>
+    <div className="mb-4 flex max-w-[660px] items-center gap-3 text-small text-fg-2">
+      <span className="tabular shrink-0">{formatPages(page, null, placeUnit(file.filename))}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      {file.pdf ? (
-        <a
-          href={originalHref(file, page)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
-        >
-          Open the original at p. {page}
-          <ArrowSquareOut aria-hidden="true" className="size-3.5" />
-        </a>
-      ) : null}
+      {file.pdf ? <OriginalLink file={file} page={page} /> : null}
+    </div>
+  )
+}
+
+/** The line a file starts with: its name, the first page and the original. */
+function FileLine({ file, page }: { file: ReaderFile; page: number | null }) {
+  return (
+    <div className="flex max-w-[660px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-2.5 text-small text-fg-2">
+      <h2 id={`file-${file.materialId}`} className="flex min-w-0 items-center gap-2 text-body-strong text-fg">
+        <span aria-hidden="true" className="inline-flex shrink-0 text-fg-3 [&>svg]:size-4">
+          <SourceIcon filename={file.filename} />
+        </span>
+        <span className="min-w-0 break-words">{file.filename}</span>
+      </h2>
+      {page !== null ? <span className="tabular">{formatPages(page, null, placeUnit(file.filename))}</span> : null}
+      <span className="sm:ml-auto">
+        <OriginalLink file={file} page={file.pdf ? page : null} />
+      </span>
     </div>
   )
 }
@@ -170,32 +186,45 @@ type PassageProps = {
   number: number
   notes: MarginNoteView[]
   check: ReaderCheckView | null
+  /** The first passage of a file opens with the file's line, and the reading's note stands beside it. */
+  first: boolean
+  aside?: React.ReactNode
   onAdd: (note: MarginNoteView) => void
   onRemove: (id: string) => void
 }
 
 /** One passage: its text (with Focus here when the warm-up says so), its margin, and the check that follows it. */
-function Passage({ topicId, file, passage, focused, number, notes, check, onAdd, onRemove }: PassageProps) {
+function Passage({ topicId, file, passage, focused, number, notes, check, first, aside, onAdd, onRemove }: PassageProps) {
   const [open, setOpen] = React.useState(false)
   const marginId = `margin-${passage.chunkId}`
   const name = `passage ${number}`
-  const body = React.useMemo(() => demoteHeadings(passage.text), [passage.text])
+  const body = React.useMemo(() => nestHeadings(passage.text), [passage.text])
   const marked = passage.focus || focused
   return (
     <>
-      {passage.divider !== null ? <PageDivider file={file} page={passage.divider} /> : null}
-      <div id={passageDomId(passage.chunkId)} className="group/passage scroll-mt-[140px] lg:grid lg:grid-cols-[minmax(0,680px)_minmax(240px,1fr)] lg:gap-x-10" data-passage="">
-        <div className={marked ? 'border-l-2 border-accent pl-4' : undefined} data-focus={marked ? '' : undefined}>
-          {marked ? (
-            <Badge tone="accent" icon={<Crosshair aria-hidden="true" />} className="mb-2">
-              Focus here
-            </Badge>
-          ) : null}
-          <LazyMarkdown variant="reading" figureBase={figureBaseFor(file.materialId)}>
-            {body}
-          </LazyMarkdown>
+      {/* The note shares the file line's row and the top of the text, so neither pushes the other down. */}
+      <div id={passageDomId(passage.chunkId)} className={cn('group/passage scroll-mt-[140px]', sheet.step.row, aside && 'lg:grid-rows-[auto_auto_1fr]')} data-passage="">
+        {first ? (
+          <div className={cn(sheet.step.print, 'mb-5')}>
+            <FileLine file={file} page={passage.divider} />
+          </div>
+        ) : null}
+        {aside ? <div className="min-w-0 max-lg:mb-5 max-lg:border-l max-lg:border-ink-line max-lg:pl-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:pb-5 lg:pl-7">{aside}</div> : null}
+        <div className={cn(sheet.step.print, aside && 'lg:row-span-2 lg:row-start-2')}>
+          {!first && passage.divider !== null ? <PageDivider file={file} page={passage.divider} /> : null}
+          <div className={marked ? '-ml-3 border-l-2 border-accent pl-2.5 sm:-ml-4 sm:pl-3.5' : undefined} data-focus={marked ? '' : undefined}>
+            {marked ? (
+              <p className="mb-2 flex items-center gap-1.5 text-small font-medium text-accent">
+                <Crosshair aria-hidden="true" className="size-4" />
+                Focus here
+              </p>
+            ) : null}
+            <LazyMarkdown variant="print" figureBase={figureBaseFor(file.materialId)}>
+              {body}
+            </LazyMarkdown>
+          </div>
         </div>
-        <div className="mt-3 lg:mt-1">
+        <div className={cn('in-margin min-w-0 max-lg:mt-2 lg:col-start-2 lg:pl-7', aside && 'lg:row-start-3')}>
           <Button
             size="sm"
             variant="ghost"
@@ -207,12 +236,16 @@ function Passage({ topicId, file, passage, focused, number, notes, check, onAdd,
           >
             {notes.length > 0 ? `Margin notes (${notes.length})` : 'Margin notes'}
           </Button>
-          <div id={marginId} className={open ? 'mt-2 lg:mt-0' : 'hidden lg:block'}>
-            <MarginPanel topicId={topicId} chunkId={passage.chunkId} passageName={name} notes={notes} onAdd={onAdd} onRemove={onRemove} />
+          <div id={marginId} className={open ? 'max-lg:mt-2 max-lg:border-l max-lg:border-ink-line max-lg:pl-4' : 'hidden lg:block'}>
+            <MarginPanel topicId={topicId} chunkId={passage.chunkId} passageName={name} notes={notes} toolsShown={number === 1} onAdd={onAdd} onRemove={onRemove} />
           </div>
         </div>
       </div>
-      {check ? <ReaderCheck topicId={topicId} check={check} filename={file.filename} materialId={file.materialId} pdf={file.pdf} /> : <div className="h-6" aria-hidden="true" />}
+      <div className={sheet.step.row}>
+        <div className={sheet.step.print}>
+          {check ? <ReaderCheck topicId={topicId} check={check} filename={file.filename} materialId={file.materialId} pdf={file.pdf} /> : <div className="h-8" aria-hidden="true" />}
+        </div>
+      </div>
     </>
   )
 }
@@ -241,6 +274,12 @@ export function RemovedFileNotes({ topicId, notes }: { topicId: string; notes: D
 export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, focusConceptId = null, noteDismissed = false }: Props) {
   const [notes, setNotes] = React.useState<MarginNoteView[]>(reader.notes)
   const [questionsOpen, setQuestionsOpen] = React.useState(false)
+  const [noteClosed, setNoteClosed] = React.useState(noteDismissed)
+  const closeNote = () => {
+    setNoteClosed(true)
+    // If saving fails the note comes back, so closing it never silently does nothing.
+    apiFetch('/api/me/reader-note', { method: 'POST' }).catch(() => setNoteClosed(false))
+  }
   const { completed: isCompleted, saving, mark } = useMarkComplete(topicId, 'readAt', completed)
   const checks = React.useMemo(() => new Map(reader.checks.map((check) => [check.afterChunkId, check])), [reader.checks])
   const byChunk = React.useMemo(() => {
@@ -249,6 +288,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
     return map
   }, [notes])
   const hasPdf = reader.files.some((file) => file.pdf)
+  const noteShown = !noteClosed && (reader.focusCount > 0 || hasPdf)
   // Passages are numbered through all the files, for the names a screen reader hears on their buttons.
   const numbers = React.useMemo(() => new Map(reader.files.flatMap((file) => file.passages).map((passage, index) => [passage.chunkId, index + 1])), [reader.files])
   const questions = reader.focusQuestions
@@ -256,70 +296,52 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
   const conceptFocus = useConceptFocus(topicId, focusConceptId, shown)
 
   return (
-    <div className="max-w-[1000px]">
-      <ReaderNote focusCount={reader.focusCount} hasPdf={hasPdf} dismissed={noteDismissed} />
-
+    <div data-sheet="" className={topicSheet}>
       {questions.length > 0 ? (
-        <section aria-labelledby="read-to-answer" className="mb-8 max-w-[680px] rounded-card border border-border bg-surface-2 px-4 py-4 sm:px-5">
-          <h2 id="read-to-answer" className="flex items-center justify-between gap-3 text-body-strong text-fg">
-            Read to answer
-            {/* On a phone the questions fold, so the reading is the first thing under the note. */}
-            <button
-              type="button"
-              aria-expanded={questionsOpen}
-              aria-controls="read-to-answer-list"
-              onClick={() => setQuestionsOpen((current) => !current)}
-              className="-my-2 inline-flex min-h-11 items-center gap-1 rounded-chip text-small font-normal text-fg-2 hover:text-fg sm:hidden"
-            >
-              {questionsOpen ? 'Hide' : `Show ${questions.length}`}
-              <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', questionsOpen && 'rotate-180')} />
-            </button>
-          </h2>
-          <ol id="read-to-answer-list" className={cn('mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-small text-fg max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
-            {questions.map((item) => (
-              <li key={`${item.objectiveIndex}:${item.question}`}>
-                {item.chunkId ? (
-                  <a
-                    href={`#${passageDomId(item.chunkId)}`}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      jumpTo(passageDomId(item.chunkId as string))
-                    }}
-                    className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-                  >
+        <div className={sheet.step.row}>
+          <section aria-labelledby="read-to-answer" className={cn(sheet.step.print, 'mb-10')}>
+            <h2 id="read-to-answer" className="flex items-center justify-between gap-3 text-subheading text-fg">
+              Read to answer
+              {/* On a phone the questions fold, so the reading is the first thing under the note. */}
+              <button
+                type="button"
+                aria-expanded={questionsOpen}
+                aria-controls="read-to-answer-list"
+                onClick={() => setQuestionsOpen((current) => !current)}
+                className="-my-2 inline-flex min-h-11 items-center gap-1 rounded-chip text-small font-normal text-fg-2 hover:text-fg sm:hidden"
+              >
+                {questionsOpen ? 'Hide' : `Show ${questions.length}`}
+                <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', questionsOpen && 'rotate-180')} />
+              </button>
+            </h2>
+            <ol id="read-to-answer-list" className={cn('mt-2.5 flex max-w-[660px] list-decimal flex-col gap-2 pl-5 text-body text-fg marker:text-fg-3 max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
+              {questions.map((item) => (
+                <li key={`${item.objectiveIndex}:${item.question}`}>
+                  {item.chunkId ? (
+                    <a
+                      href={`#${passageDomId(item.chunkId)}`}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        jumpTo(passageDomId(item.chunkId as string))
+                      }}
+                      className="rounded-chip underline decoration-border-strong decoration-1 underline-offset-[3px] hover:decoration-fg-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+                    >
+                      <MathText>{item.question}</MathText>
+                      <span className="sr-only"> (go to the passage)</span>
+                    </a>
+                  ) : (
                     <MathText>{item.question}</MathText>
-                    <span className="sr-only"> (go to the passage)</span>
-                  </a>
-                ) : (
-                  <MathText>{item.question}</MathText>
-                )}
-              </li>
-            ))}
-          </ol>
-        </section>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
       ) : null}
 
-      {reader.files.map((file) => (
-        <section key={file.materialId} aria-labelledby={`file-${file.materialId}`} className="mb-10">
-          <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-3">
-            <h2 id={`file-${file.materialId}`} className="flex min-w-0 items-center gap-2 text-subheading text-fg">
-              <span aria-hidden="true" className="inline-flex shrink-0 text-fg-3 [&>svg]:size-4">
-                <SourceIcon filename={file.filename} />
-              </span>
-              <span className="min-w-0 break-words">{file.filename}</span>
-            </h2>
-            <a
-              href={originalHref(file, null)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-chip text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11"
-            >
-              Open the original
-              <ArrowSquareOut aria-hidden="true" className="size-3.5" />
-              <span className="sr-only"> ({file.filename})</span>
-            </a>
-          </div>
-          {file.passages.map((passage) => (
+      {reader.files.map((file, fileIndex) => (
+        <section key={file.materialId} aria-labelledby={`file-${file.materialId}`} className={fileIndex > 0 ? 'mt-10' : undefined}>
+          {file.passages.map((passage, index) => (
             <Passage
               key={passage.chunkId}
               topicId={topicId}
@@ -329,6 +351,8 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
               number={numbers.get(passage.chunkId) ?? 0}
               notes={byChunk.get(passage.chunkId) ?? []}
               check={checks.get(passage.chunkId) ?? null}
+              first={index === 0}
+              aside={fileIndex === 0 && index === 0 && noteShown ? <ReaderNote focusCount={reader.focusCount} hasPdf={hasPdf} onClose={closeNote} /> : undefined}
               onAdd={(note) => setNotes((current) => [...current, note])}
               onRemove={(id) => setNotes((current) => current.filter((note) => note.id !== id))}
             />
@@ -336,18 +360,19 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
         </section>
       ))}
 
-      <RemovedFileNotes topicId={topicId} notes={reader.detachedNotes} />
-
-      <div className="max-w-[680px]">
-        <CompletionRow
-          completed={isCompleted}
-          saving={saving}
-          markLabel="I've read it"
-          doneText="You've read this topic."
-          nextHref={nextHref}
-          nextLabel={nextLabel}
-          onMark={mark}
-        />
+      <div className={sheet.step.row}>
+        <div className={cn(sheet.step.print, 'pb-16')}>
+          <RemovedFileNotes topicId={topicId} notes={reader.detachedNotes} />
+          <CompletionRow
+            completed={isCompleted}
+            saving={saving}
+            markLabel="I've read it"
+            doneText="You've read this topic."
+            nextHref={nextHref}
+            nextLabel={nextLabel}
+            onMark={mark}
+          />
+        </div>
       </div>
     </div>
   )

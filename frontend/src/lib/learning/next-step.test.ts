@@ -98,7 +98,7 @@ test('overdue reviews: the first one is up next and the count is the number of t
   assert.match(result.title, /^Review /)
   assert.equal(result.action?.verb, 'Review')
   assert.match(result.action?.href ?? '', /^\/courses\/c1\/review\/session\?topic=/)
-  assert.notEqual(result.title, "You're done for today")
+  assert.notEqual(result.title, "That is everything for today")
   // Everything due is in today's plan, so nothing is waiting behind it.
   assert.equal(result.deferredDue, 0)
 })
@@ -117,7 +117,7 @@ test("today's time is used up but reviews are overdue: it never says the day is 
   assert.equal(result.action?.href, '/courses/c1/review/session?topic=hashing')
   assert.match(result.reason, /3 reviews are due/)
   assert.match(result.reason, /tomorrow/)
-  assert.doesNotMatch(`${result.title} ${result.reason}`, /done for today|caught up/i)
+  assert.doesNotMatch(`${result.title} ${result.reason}`, /everything for today|caught up/i)
   // The three screens agree: the same due count whatever the plan says.
   const two = [
     topic('graphs', { orderIndex: 0, reviewDueAt: daysAgo(2) }),

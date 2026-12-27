@@ -55,15 +55,15 @@ export function DetachedNotes({ heading, description, notes, onDelete, idPrefix 
           {error}
         </p>
       ) : null}
-      <ul className="mt-4 flex flex-col gap-4">
+      <ul className="mt-4 divide-y divide-border border-y border-border">
         {shown.map((note) => (
-          <li key={note.id} className="rounded-card border border-border bg-surface-2 px-4 py-3">
+          <li key={note.id} className="py-4">
             {note.quote ? (
-              <blockquote className="border-l-2 border-border-strong pl-3 text-small text-fg-3">
+              <blockquote className="mb-2 font-print text-print-note text-fg-2">
                 <MathText>{note.quote}</MathText>
               </blockquote>
             ) : null}
-            <p className="mt-2 whitespace-pre-wrap text-body text-fg">{note.text}</p>
+            <p className="whitespace-pre-wrap text-body text-ink">{note.text}</p>
             {note.reply ? <p className="mt-2 whitespace-pre-wrap text-small text-fg-2">{note.reply}</p> : null}
             <div className="mt-2 flex items-center justify-between gap-3">
               <time dateTime={note.createdAt} className="text-caption text-fg-3">

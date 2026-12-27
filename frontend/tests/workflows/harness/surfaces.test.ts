@@ -9,7 +9,7 @@ describe('reading a surface', () => {
     assert.equal(stepOf('Read the topic next.'), 'Read')
     assert.equal(stepOf('Read (next up)'), 'Read')
     assert.equal(stepOf('Margins gets this topic ready when you open it, then starts you on a short warm-up.'), 'Warm-up')
-    assert.equal(stepOf('Next: Practise the gap'), 'Practice')
+    assert.equal(stepOf('Next: Practice the gap'), 'Practice')
     assert.equal(stepOf('Recall (next up) 2/6'), 'Recall')
     assert.equal(stepOf('Your first quiz on this topic.'), 'Quiz')
     assert.equal(stepOf('A short check before it fades, mastery 0%.'), undefined)
@@ -101,9 +101,9 @@ describe('a plan item', () => {
   })
 
   it('takes a ticked single step (a quiz, a review) to say only that it was done', () => {
-    const reading = planItemReading([`Quiz: ${topic}`, 'Your first quiz on this topic.', '15 min'], topic, true)
+    const reading = planItemReading([`Quiz on ${topic}`, 'Your first quiz on this topic.', '15 min'], topic, true)
     assert.equal(reading.next, undefined)
-    assert.equal(reading.said, `Quiz: ${topic}, ticked done`)
+    assert.equal(reading.said, `Quiz on ${topic}, ticked done`)
   })
 })
 

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
-import { openMoreHelp } from './helpers/practice'
+import { openAboutTopic, openMoreHelp } from './helpers/practice'
 import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import {
   ZONE,
@@ -66,7 +66,7 @@ test.describe('plan', () => {
     )
 
     // The first quiz is the day after it was learned, and the unit has its mock exam.
-    await expect(page.getByRole('link', { name: 'Quiz: Sorting', exact: true, includeHidden: true })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Quiz on Sorting', exact: true, includeHidden: true })).toHaveCount(1)
     await expect(page.getByRole('link', { name: 'Mock exam: Unit A', exact: true, includeHidden: true })).toHaveCount(1)
     // Unit B has one topic, so no unit mock; two full mocks sit in the final week.
     await expect(page.getByRole('link', { name: 'Mock exam: Unit B', exact: true, includeHidden: true })).toHaveCount(0)
@@ -117,7 +117,7 @@ test.describe('plan', () => {
     await expect(page.locator('section[aria-labelledby="not-scheduled-heading"]').getByRole('link').first()).toHaveAttribute('href', /\/topics\//)
   })
 
-  test('the overview asks "When is your exam?" until a date is set, and Up next reads today\'s plan', async ({ page, context }) => {
+  test('the overview asks "When is your exam?" until a date is set, and Today reads the plan', async ({ page, context }) => {
     await setZoneCookie(context)
     await signUpAndIn(page, 'prompt')
     // A course shows its Today view once it has a file, confirmed topics and some written content.
@@ -135,9 +135,9 @@ test.describe('plan', () => {
     await addContent(course.topics.Sorting, { section_notes: '# Sorting\n\nNotes.' })
 
     await page.goto(`/courses/${course.courseId}`)
-    const upNext = page.getByRole('region', { name: 'Up next' })
+    const upNext = page.getByRole('region', { name: 'Today', exact: true })
     await expect(upNext).toContainText('Sorting')
-    await expect(upNext.getByRole('link', { name: 'See the plan' })).toHaveAttribute('href', `/courses/${course.courseId}/plan`)
+    await expect(page.getByRole('link', { name: 'Whole plan' })).toHaveAttribute('href', `/courses/${course.courseId}/plan`)
     const card = page.getByRole('region', { name: 'When is your exam?' })
     await expect(card).toBeVisible()
 
@@ -159,7 +159,7 @@ test.describe('plan', () => {
     await expect(page.getByRole('region', { name: 'When is your exam?' })).toHaveCount(0)
     await page.reload()
     await expect(page.getByRole('region', { name: 'When is your exam?' })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Up next' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Today', exact: true })).toBeVisible()
   })
 
 })
@@ -177,7 +177,7 @@ test.describe('practice progress', () => {
     await page.goto(`/courses/${course.courseId}/topics/${course.topics.Squares}?view=practice`)
     await answer(page).fill('4')
     await page.getByRole('button', { name: 'Check', exact: true }).click()
-    await expect(page.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     const progress = () => page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`).then((response) => response.json())
     // Nothing has been sent: the timer did not fire.
     expect((await progress()).problems).toHaveLength(0)
@@ -201,7 +201,7 @@ test.describe('practice progress', () => {
     await answer(page).fill('4')
     await page.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(page.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
-    await expect(page.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect
       .poll(async () => (await (await page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`)).json()).problems[0]?.solvedSteps)
       .toEqual([0])
@@ -211,7 +211,7 @@ test.describe('practice progress', () => {
     const phone = await other.newPage()
     await signIn(phone, user.email)
     await phone.goto(squares)
-    await expect(phone.getByText('1 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(phone.getByText('1 of 2 steps solved').locator('visible=true')).toBeVisible()
     // It resumes at the second step, misses once (Connect waits for an attempt), takes the hint, finishes.
     await answer(phone).fill('5')
     await phone.getByRole('button', { name: 'Check', exact: true }).click()
@@ -221,7 +221,7 @@ test.describe('practice progress', () => {
     await answer(phone).fill('9')
     await phone.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(phone.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
-    await expect(phone.getByText('2 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(phone.getByText('2 of 2 steps solved').locator('visible=true')).toBeVisible()
     await phone.getByRole('button', { name: 'Finish' }).click()
     await expect(phone.getByText('Problem complete').locator('visible=true')).toBeVisible()
 
@@ -236,20 +236,21 @@ test.describe('practice progress', () => {
     const schedule = await withPrisma((prisma) => prisma.reviewSchedule.findFirst({ where: { topicId: course.topics.Squares } }))
     expect(schedule?.mastery).toBeCloseTo(0.5, 5)
     await phone.reload()
+    await openAboutTopic(phone)
     await expect(phone.getByText('Getting there').locator('visible=true').first()).toBeVisible()
     await other.close()
 
     // Device one again, after a reload with its own cache cleared: still done.
     await page.evaluate(() => localStorage.clear())
     await page.reload()
-    await expect(page.getByText('2 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('2 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect(
       page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Practice/ }).getByRole('img', { name: 'Completed' })
     ).toBeVisible()
 
     // Starting over is stored too.
     await page.getByRole('button', { name: 'Start over' }).click()
-    await expect(page.getByText('0 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('0 of 2 steps solved').locator('visible=true')).toBeVisible()
     await expect
       .poll(async () => (await (await page.request.get(`/api/topics/${course.topics.Squares}/practice-progress`)).json()).problems[0]?.solvedSteps)
       .toEqual([])
@@ -349,7 +350,7 @@ test.describe('practice progress', () => {
     const notice = page.getByRole('alert').filter({ hasText: 'That change could not be saved.' })
     await expect(notice).toBeVisible()
     await expect(notice).toContainText('This page now shows your last saved progress.')
-    await expect(page.getByText('0 of 2 solved').locator('visible=true')).toBeVisible()
+    await expect(page.getByText('0 of 2 steps solved').locator('visible=true')).toBeVisible()
     // The step itself is open again: no "Correct", no Next step, and Check is back.
     await expect(page.getByText('Correct', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Next step' })).toHaveCount(0)
@@ -389,7 +390,7 @@ test.describe('practice progress', () => {
 })
 
 test.describe('reviews', () => {
-  test('a due topic offers new questions focused on what was missed, and "Retry what you missed" runs a quiz of those questions', async ({ page }) => {
+  test('a due topic offers new questions focused on what was missed, and the retry is a quiz of those questions', async ({ page }) => {
     test.setTimeout(240_000)
     const user = await signUpAndIn(page, 'review')
     const courseId = await createEmptyCourse(page, 'Review course')
@@ -417,9 +418,9 @@ test.describe('reviews', () => {
     const card = page.locator(`#review-${graph}:visible`)
     await expect(card).toContainText('You missed 2 questions lately.')
     // The identical questions wait for the next local day; the new questions do not.
-    await expect(card.getByRole('button', { name: 'Retry what you missed for Graph traversal' })).toBeDisabled()
+    await expect(card.getByRole('button', { name: 'Retry the same questions for Graph traversal' })).toBeDisabled()
     await expect(card).toContainText('Available tomorrow')
-    await expect(card.getByRole('button', { name: 'Fix it now for Graph traversal' })).toBeEnabled()
+    await expect(card.getByRole('button', { name: 'New questions on what you missed for Graph traversal' })).toBeEnabled()
 
     // The server holds it too, not only the page.
     const early = await page.request.post(`/api/topics/${graph}/retry-quiz`)
@@ -431,13 +432,13 @@ test.describe('reviews', () => {
       prisma.quizAttempt.updateMany({ where: { topicId: graph }, data: { takenAt: new Date(Date.now() - 2 * 86_400_000) } })
     )
     await page.reload()
-    await expect(card.getByRole('button', { name: 'Retry what you missed for Graph traversal' })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Fix it now for Graph traversal' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Retry the same questions for Graph traversal' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'New questions on what you missed for Graph traversal' })).toBeVisible()
     await expect(page.locator(`#review-${course.topics['Sorting algorithms']}`)).toHaveCount(0)
 
     // New questions: a new 6-question set, focused on the concepts that were missed, with a question
     // or two from the prerequisite topic. It is written by the regeneration path.
-    await card.getByRole('button', { name: 'Fix it now for Graph traversal' }).click()
+    await card.getByRole('button', { name: 'New questions on what you missed for Graph traversal' }).click()
     await expect(page).toHaveURL(/view=quiz/)
     await expect(page.getByRole('combobox', { name: 'Quiz set' })).toBeVisible({ timeout: 120_000 })
     const job = await withPrisma((prisma) =>
@@ -450,10 +451,10 @@ test.describe('reviews', () => {
     expect(preferences.prerequisite_topic_id).toBe(course.topics['Sorting algorithms'])
     expect(preferences.regeneration).toBe(true)
 
-    // Retry what you missed: a quiz of exactly those two questions, no model call.
+    // The retry: a quiz of exactly those two questions, no model call.
     await page.goto(`/courses/${courseId}/review`)
     const sets = await withPrisma((prisma) => prisma.topicQuiz.count({ where: { topicId: graph } }))
-    await page.locator(`#review-${graph}:visible`).getByRole('button', { name: 'Retry what you missed for Graph traversal' }).click()
+    await page.locator(`#review-${graph}:visible`).getByRole('button', { name: 'Retry the same questions for Graph traversal' }).click()
     await expect(page.getByText('Question 1 of 2').locator('visible=true')).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('heading', { name: 'Statement 2 about graphs holds.' })).toBeVisible()
     expect(await withPrisma((prisma) => prisma.topicQuiz.count({ where: { topicId: graph } }))).toBe(sets + 1)
@@ -480,13 +481,13 @@ test.describe('reviews', () => {
     await page.reload()
     const again = page.locator(`#review-${graph}:visible`)
     await expect(again).toContainText('No missed questions to retry.')
-    await expect(again.getByRole('button', { name: /^Retry what you missed/ })).toHaveCount(0)
-    await expect(again.getByRole('button', { name: 'Fix it now for Graph traversal' })).toBeVisible()
+    await expect(again.getByRole('button', { name: /^Retry the same questions/ })).toHaveCount(0)
+    await expect(again.getByRole('button', { name: 'Review with new questions for Graph traversal' })).toBeVisible()
 
     // The retry is also offered on the topic's own quiz page while it is due.
     await page.goto(`/courses/${courseId}/topics/${graph}?view=quiz`)
     await expect(page.getByRole('heading', { name: 'Due for review' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Fix it now' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Review with new questions' })).toBeVisible()
   })
 })
 
@@ -542,7 +543,7 @@ test.describe('graded exams', () => {
 
     // Opening the results applies it.
     await page.goto(`/courses/${course.courseId}/exams/${examId}/results/${submissionId}`)
-    await expect(page.getByRole('heading', { name: 'Where to focus' })).toBeVisible({ timeout: 120_000 })
+    await expect(page.getByRole('region', { name: 'Your score' })).toBeVisible({ timeout: 120_000 })
     const schedules = await withPrisma((prisma) =>
       prisma.reviewSchedule.findMany({ where: { topicId: { in: [strong, weak] } }, select: { topicId: true, mastery: true, intervalDays: true, dueAt: true } })
     )
@@ -563,8 +564,10 @@ test.describe('graded exams', () => {
 
     // The topic page shows the new mastery, and the weak topic is due for review soon.
     await page.goto(`/courses/${course.courseId}/topics/${strong}?view=read`)
+    await openAboutTopic(page)
     await expect(page.getByText(/Strong\s+(99|100)%/).locator('visible=true').first()).toBeVisible()
     await page.goto(`/courses/${course.courseId}/topics/${weak}?view=read`)
+    await openAboutTopic(page)
     await expect(page.getByText(/Learning\s+0%/).locator('visible=true').first()).toBeVisible()
     void user
   })

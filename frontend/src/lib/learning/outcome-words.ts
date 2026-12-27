@@ -13,8 +13,6 @@ export type Outcome = {
   idk?: boolean
 }
 
-export type OutcomeTone = 'accent' | 'warning' | 'danger' | 'neutral'
-
 /** `short` is for badges and rows, where "Right" and "To learn" fit better than the full words. */
 export function outcomeLabel(outcome: Outcome, form: 'full' | 'short' = 'full'): string {
   if (outcome.idk) return form === 'short' ? 'To learn' : "Here's what to learn"
@@ -23,10 +21,15 @@ export function outcomeLabel(outcome: Outcome, form: 'full' | 'short' = 'full'):
   return 'Not quite'
 }
 
-/** An "I don't know" is neutral, never the red of a wrong answer. */
-export function outcomeTone(outcome: Outcome): OutcomeTone {
-  if (outcome.idk) return 'neutral'
-  if (outcome.correct) return 'accent'
-  if (outcome.partly) return 'warning'
-  return 'danger'
+const LEADING_VERDICT = /^\s*(?:correct|right|that(?:'|\u2019)s right|that is right|not quite|not right|incorrect|wrong)\s*[.!:]+\s+(?=\S)/i
+
+/**
+ * Written feedback without a verdict at its start ("Not quite. Think about..." becomes "Think about..."), for the places that
+ * already show the verdict as a title. Only a verdict that is a sentence of its own goes; the rest is never touched. "Yes" and "No"
+ * stay: they can be the answer itself ("No. It has an odd cycle"), or an abbreviation ("No. of comparisons").
+ */
+export function withoutVerdict<T extends string | null | undefined>(text: T): T {
+  if (!text) return text
+  const rest = text.replace(LEADING_VERDICT, '')
+  return (rest === text ? text : rest.charAt(0).toUpperCase() + rest.slice(1)) as T
 }

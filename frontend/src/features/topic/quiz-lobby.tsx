@@ -1,11 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { CaretDown, Lightning, Plus, Sparkle } from '@phosphor-icons/react/dist/ssr'
-import { Badge } from '@/components/ui/badge'
+import { CaretDown, Plus } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { InlineAlert } from '@/components/ui/inline-alert'
+import { sheet, topicSheet } from '@/components/ui/margin-sheet'
+import { Note } from '@/components/learning/note'
 import { formatDate, formatDateTime, formatScore, pluralize } from '@/lib/format'
 import { RETRY_WAIT_TEXT } from '@/lib/learning/missed'
 import { localDateParts } from '@/lib/learning/study-plan-time'
@@ -36,8 +37,6 @@ export function questionMix(set: QuizSetData): string {
 /** The prediction select's "no prediction" value (an option value cannot be empty). */
 const SKIP = 'skip'
 
-const scoreTone = (score: number) => (score >= 70 ? 'accent' : 'neutral')
-
 function Attempt({
   attempt,
   set,
@@ -65,9 +64,7 @@ function Attempt({
           {formatDateTime(attempt.takenAt)}
           {showSet ? <span className="ml-2 text-fg-3">{set?.label ?? 'Earlier set'}</span> : null}
         </time>
-        <Badge tone={scoreTone(attempt.score)} className="tabular">
-          {formatScore(attempt.score)}
-        </Badge>
+        <span className="text-body-strong tabular text-fg">{formatScore(attempt.score)}</span>
         <Button
           size="sm"
           variant="ghost"
@@ -82,7 +79,7 @@ function Attempt({
         </Button>
       </div>
       {open ? (
-        <div id={panelId} className="mt-2 rounded-card border border-border px-4">
+        <div id={panelId} className="mb-4 mt-4">
           {entries.length > 0 ? (
             <ReviewList entries={entries} courseId={courseId} topicId={topicId} attemptId={attempt.id} />
           ) : (
@@ -144,198 +141,183 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
   // A prediction was for the set it was made on.
   const predictedHere = predicted === SKIP || Number(predicted) <= set.questions.length ? predicted : SKIP
 
-  return (
-    <div className="max-w-[720px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-heading text-fg">Quiz</h2>
-        {/* One way to a new set at a time: once this set has been taken today, "New questions" below is it. */}
-        {showNewSet ? (
-          <GenerateOptions kind="quiz" mode="regenerate" submitLabel="Create quiz set" align="end">
-            <Button size="sm" variant="ghost" icon={<Plus />} disabled={generating}>
-              New quiz set
-            </Button>
-          </GenerateOptions>
-        ) : null}
-      </div>
+  // One main button on the screen. A harder set that was asked for and is not written yet is it; a quiz of this set waits beside it.
+  const wantsHarder = !!harder && !harder.fresh && !generating
+  const guess = predictedHere === SKIP ? undefined : Number(predictedHere)
 
-      {harder && !generating ? (
-        <section aria-labelledby="harder-heading" className="mt-5 rounded-card border border-border bg-surface-2 p-4">
-          <h3 id="harder-heading" className="flex items-center gap-2 text-body-strong text-fg">
-            <Lightning aria-hidden="true" className="size-4 text-accent" />A harder quiz
-          </h3>
-          {harder.fresh ? (
-            <p className="mt-1 text-small text-fg-2">
-              Every question in this set is hard, and you have not taken it yet. It checks that what you know holds up on new questions.
-            </p>
+  return (
+    <div data-sheet="" className={topicSheet}>
+      <div className={sheet.step.row}>
+        <div className={sheet.step.print}>
+          {generating ? (
+            <>
+              <h2 className="sr-only">Quiz</h2>
+              <ViewSkeleton kind="quiz" />
+            </>
           ) : (
             <>
-              <p className="mt-1 text-small text-fg-2">
-                You know this topic well. A set of hard questions you have not seen checks that it holds up on new questions.
+              <h2 className="text-title text-fg">Quiz</h2>
+              <p className="mt-1.5 text-body text-fg-2">
+                {multipleSets ? null : `${set.label}. `}
+                {pluralize(set.questions.length, 'question')}: {questionMix(set)}
               </p>
-              <Button
-                className="mt-3"
-                size="sm"
-                variant="primary"
-                icon={<Lightning />}
-                loading={starting}
-                onClick={() => void generate('regenerate', { question_count: 10, difficulty_level: 'hard' })}
-              >
-                Create a harder set
-              </Button>
-            </>
-          )}
-        </section>
-      ) : null}
-
-      {review.due && !generating ? (
-        <section aria-labelledby="due-review-heading" className="mt-5 rounded-card border border-border bg-surface-2 p-4">
-          <h3 id="due-review-heading" className="text-body-strong text-fg">
-            Due for review
-          </h3>
-          <p className="mt-1 text-small text-fg-2">
-            {review.missedCount > 0
-              ? `You missed ${review.missedCount === 1 ? 'a question' : `${review.missedCount} questions`} lately. ${
-                  review.retryOpensAt ? 'Fix it now with new questions' : `Go over ${review.missedCount === 1 ? 'it' : 'them'} again, or take a fresh set`
-                }.`
-              : 'Take a fresh set of questions to keep this topic strong.'}
-          </p>
-          <div className="mt-3">
-            <ReviewActions courseId={courseId} topicId={topicId} missedCount={review.missedCount} retryOpensAt={review.retryOpensAt} />
-          </div>
-        </section>
-      ) : null}
-
-      {generating ? (
-        <div className="mt-6">
-          <ViewSkeleton kind="quiz" />
-        </div>
-      ) : (
-        <>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <div className="flex min-w-0 items-center gap-3">
               {multipleSets ? (
                 <Select
                   aria-label="Quiz set"
                   value={set.id}
                   onValueChange={onSetChange}
-                  className="w-56"
+                  className="mt-4 w-64 max-w-full"
                   options={sets.map((item) => ({
                     value: item.id,
                     label: hydrated ? `${item.label}, ${formatDate(item.createdAt)}` : item.label,
                     hint: pluralize(item.questions.length, 'question'),
                   }))}
                 />
-              ) : (
-                <p className="text-subheading text-fg">{set.label}</p>
-              )}
-              <span className="whitespace-nowrap text-small text-fg-2">
-                {pluralize(set.questions.length, 'question')}
-              </span>
-            </div>
-            <p className="tabular text-small text-fg-2">
-              {best !== null ? `Best ${formatScore(best)}, ` : ''}
-              {setAttempts.length === 0 ? 'No attempts yet' : pluralize(setAttempts.length, 'attempt')}
-            </p>
-          </div>
-
-          <p className="mt-4 text-small text-fg-2">Mix: {questionMix(set)}</p>
-          <p className="mt-1 text-small text-fg-2">
-            Answers are checked when you submit. Short answers are graded with feedback.
-          </p>
-
-          {savedNote ? (
-            <InlineAlert className="mt-5" tone="accent">
-              Your answers are saved. Pick up where you left off from this quiz&apos;s page.
-            </InlineAlert>
-          ) : null}
-
-          {resume && onResume ? (
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button size="lg" variant="primary" onClick={onResume}>
-                Resume ({resume.answered} of {set.questions.length} answered)
-              </Button>
-              {!takenToday ? (
-                <Button size="lg" variant="ghost" onClick={() => onStart(predictedHere === SKIP ? undefined : Number(predictedHere))}>
-                  Start over
-                </Button>
               ) : null}
-            </div>
-          ) : takenToday ? (
-            <div className="mt-6" data-testid="retry-tomorrow">
-              <p id={retryNoteId} className="text-small text-fg-2">
-                {RETRY_WAIT_TEXT}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                {/* The attempted set has a visible state of its own: it is not lost, it opens tomorrow. */}
-                <Button size="lg" variant="secondary" disabled disabledReason="The same questions open tomorrow.">
-                  Retake tomorrow
-                </Button>
-                {onNewQuestions ? (
-                  <Button size="lg" variant="primary" icon={<Sparkle />} onClick={onNewQuestions}>
-                    New questions
+
+              {savedNote ? (
+                <InlineAlert className="mt-5" tone="accent">
+                  Your answers are saved. Pick up where you left off from this quiz&apos;s page.
+                </InlineAlert>
+              ) : null}
+
+              {resume && onResume ? (
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <Button size="lg" variant="primary" onClick={onResume}>
+                    Resume ({resume.answered} of {set.questions.length} answered)
                   </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <div className="mt-6 flex flex-col items-start gap-3">
-              <Button size="lg" variant="primary" onClick={() => onStart(predictedHere === SKIP ? undefined : Number(predictedHere))}>
-                Start quiz
-              </Button>
-              {/* The guess is a small extra after the way in, only where a quiz can be started: not on a set that opens tomorrow. */}
-              <button
-                type="button"
-                aria-expanded={guessOpen}
-                aria-controls={predictedPanelId}
-                onClick={() => setGuessOpen((current) => !current)}
-                className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
-              >
-                Guess your score (optional)
-                <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', guessOpen && 'rotate-180')} />
-              </button>
-              <div id={predictedPanelId} hidden={!guessOpen}>
-                <label htmlFor={predictedId} className="text-small text-fg-2">
-                  Expected questions correct (optional)
-                </label>
-                <Select
-                  id={predictedId}
-                  value={predictedHere}
-                  onValueChange={setPredicted}
-                  className="mt-1.5 w-56"
-                  placeholder="No prediction"
-                  options={[
-                    { value: SKIP, label: 'No prediction' },
-                    ...Array.from({ length: set.questions.length + 1 }, (_unused, count) => ({
-                      value: String(count),
-                      label: `${count} of ${set.questions.length}`,
-                    })),
-                  ]}
-                />
-                <p className="mt-1.5 text-caption text-fg-3">It is compared with your result at the end.</p>
-              </div>
-            </div>
+                  {!takenToday ? (
+                    <Button size="lg" variant="ghost" onClick={() => onStart(guess)}>
+                      Start over
+                    </Button>
+                  ) : null}
+                </div>
+              ) : takenToday ? (
+                <div className="mt-6" data-testid="retry-tomorrow">
+                  <p id={retryNoteId} className="text-small text-fg-2">
+                    {RETRY_WAIT_TEXT}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    {onNewQuestions ? (
+                      <Button size="lg" variant={wantsHarder ? 'secondary' : 'primary'} onClick={onNewQuestions}>
+                        New questions
+                      </Button>
+                    ) : null}
+                    {/* The attempted set has a visible state of its own: it is not lost, it opens tomorrow. */}
+                    <Button size="lg" variant="ghost" disabled disabledReason="The same questions open tomorrow.">
+                      Retake tomorrow
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6 flex flex-col items-start gap-3">
+                  <Button size="lg" variant={wantsHarder ? 'secondary' : 'primary'} onClick={() => onStart(guess)}>
+                    Start quiz
+                  </Button>
+                  {/* The guess is a small extra after the way in, only where a quiz can be started: not on a set that opens tomorrow. */}
+                  <button
+                    type="button"
+                    aria-expanded={guessOpen}
+                    aria-controls={predictedPanelId}
+                    onClick={() => setGuessOpen((current) => !current)}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg pointer-coarse:min-h-11"
+                  >
+                    Guess your score (optional)
+                    <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', guessOpen && 'rotate-180')} />
+                  </button>
+                  <div id={predictedPanelId} hidden={!guessOpen}>
+                    <label htmlFor={predictedId} className="text-small text-fg-2">
+                      Expected questions correct (optional)
+                    </label>
+                    <Select
+                      id={predictedId}
+                      value={predictedHere}
+                      onValueChange={setPredicted}
+                      className="mt-1.5 w-56"
+                      placeholder="No prediction"
+                      options={[
+                        { value: SKIP, label: 'No prediction' },
+                        ...Array.from({ length: set.questions.length + 1 }, (_unused, count) => ({
+                          value: String(count),
+                          label: `${count} of ${set.questions.length}`,
+                        })),
+                      ]}
+                    />
+                    <p className="mt-1.5 text-small text-fg-3">It is compared with your result at the end.</p>
+                  </div>
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
+        </div>
+
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px]')}>
+          {harder && !generating ? (
+            <Note title="A harder quiz">
+              {harder.fresh ? (
+                'Every question in this set is hard, and you have not taken it yet. It checks that what you know holds up on new questions.'
+              ) : (
+                <>
+                  You know this topic well. A set of hard questions you have not seen checks that it holds up on new questions.
+                  <Button
+                    className="mt-3 flex"
+                    variant="primary"
+                    loading={starting}
+                    onClick={() => void generate('regenerate', { question_count: 10, difficulty_level: 'hard' })}
+                  >
+                    Create a harder set
+                  </Button>
+                </>
+              )}
+            </Note>
+          ) : null}
+          {review.due && !generating ? (
+            <Note title="Due for review">
+              {review.missedCount > 0
+                ? `You missed ${review.missedCount === 1 ? 'a question' : `${review.missedCount} questions`} lately. ${
+                    review.retryOpensAt ? 'Take new questions on the same ideas' : `Answer ${review.missedCount === 1 ? 'it' : 'them'} again, or take new questions on the same ideas`
+                  }.`
+                : 'Take a fresh set of questions to keep this topic strong.'}
+              <div className="mt-3">
+                <ReviewActions courseId={courseId} topicId={topicId} missedCount={review.missedCount} retryOpensAt={review.retryOpensAt} emphasis={false} />
+              </div>
+            </Note>
+          ) : null}
+          <Note title="When it is marked">Answers are checked when you submit. Short answers are graded with feedback.</Note>
+          {/* One way to a new set at a time: once this set has been taken today, "New questions" is it. */}
+          {showNewSet ? (
+            <GenerateOptions kind="quiz" mode="regenerate" submitLabel="Create quiz set" align="start">
+              <Button variant="secondary" icon={<Plus />} className="self-start" disabled={generating}>
+                New quiz set
+              </Button>
+            </GenerateOptions>
+          ) : null}
+        </div>
+      </div>
 
       {attempts.length > 0 ? (
-        <section aria-labelledby="past-attempts" className="mt-12">
-          <h3 id="past-attempts" className="text-subheading text-fg">
-            Past attempts
-          </h3>
-          <ul className="mt-2 divide-y divide-border">
-            {attempts.slice(0, 10).map((attempt) => (
-              <Attempt
-                key={attempt.id}
-                attempt={attempt}
-                set={sets.find((item) => item.id === attempt.setId)}
-                showSet={multipleSets}
-                courseId={courseId}
-                topicId={topicId}
-              />
-            ))}
-          </ul>
-        </section>
+        <div className={sheet.step.row}>
+          <section aria-labelledby="past-attempts" className={cn(sheet.step.print, 'pb-16 pt-12')}>
+            <div className="flex items-baseline justify-between gap-4 border-b border-border pb-2">
+              <h3 id="past-attempts" className="text-heading text-fg">
+                Past attempts
+              </h3>
+              {best !== null ? <p className="tabular text-small text-fg-2">Best on this set {formatScore(best)}</p> : null}
+            </div>
+            <ul className="divide-y divide-border">
+              {attempts.slice(0, 10).map((attempt) => (
+                <Attempt
+                  key={attempt.id}
+                  attempt={attempt}
+                  set={sets.find((item) => item.id === attempt.setId)}
+                  showSet={multipleSets}
+                  courseId={courseId}
+                  topicId={topicId}
+                />
+              ))}
+            </ul>
+          </section>
+        </div>
       ) : null}
     </div>
   )

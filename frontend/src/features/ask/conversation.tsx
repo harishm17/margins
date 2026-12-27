@@ -103,7 +103,7 @@ export function Conversation({
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
           {loadingThread ? (
-            <div aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">
+            <div role="status" aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">
               <Skeleton className="ml-auto h-10 w-2/3 rounded-card" />
               <SkeletonText lines={5} />
             </div>

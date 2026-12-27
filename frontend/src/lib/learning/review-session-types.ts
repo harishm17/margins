@@ -3,6 +3,7 @@
 import type { PublicQuizQuestion } from './quiz-questions'
 import type { QuizReviewItem } from './quiz-review'
 import type { HelpAfterMiss } from './instruction-server'
+import type { PastSitting } from './idea-history'
 
 export type SessionKind = 'review' | 'drill'
 
@@ -15,6 +16,8 @@ export type PublicSessionItem = {
   topicId: string
   topicName: string
   conceptNames: string[]
+  /** How the student did on the first of those ideas before this session, oldest first. Empty with fewer than two sittings. */
+  past: PastSitting[]
   question: PublicQuizQuestion
 }
 

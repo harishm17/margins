@@ -37,7 +37,7 @@ test('why a ring dropped: mastery fades while a review is late', () => {
 test('the quiz result names topic progress with the same whole percent the topic header shows (production walk 2026-12-03)', () => {
   // 55.6 rounds up to 56 but the header reads 55: the result must say 55.
   assert.equal(masteryPercent(0.556), 55)
-  assert.equal(masteryChange(0.16, 0.556), 'Topic progress went from 16% to 55%.')
+  assert.equal(masteryChange(0.16, 0.556), 'Topic progress, from all your answers on this topic, went from 16% to 55%.')
   // Two values the header would show alike are not a change.
   assert.equal(masteryChange(0.551, 0.559), null)
 })

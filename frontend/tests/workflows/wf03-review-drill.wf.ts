@@ -7,9 +7,9 @@ import { buttonLikeActions, ESTIMATE, expectNone } from './harness/page-checks'
 import { notStartedTopics } from './harness/surfaces'
 
 // WF3: review and drill. A studied topic comes due the next day: today's review with misses, a reload and a second
-// browser mid-session, the wait for fresh questions, the end screen, a drill, and "Fix it now" while the topic is due.
+// browser mid-session, the wait for fresh questions, the end screen, a drill, and new questions while the topic is due.
 
-test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, checks, browser }, testInfo) => {
+test('WF3 review and drill: new questions, a due review, a drill', async ({ page, checks, browser }, testInfo) => {
   const { courseUrl, email } = await readyCourse(page, 'WF3')
   await startStudying(page, courseUrl)
   const topicUrl = new URL(page.url()).pathname
@@ -37,27 +37,30 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
     await checks.check('WF3.never-opened-not-due', 'no topic the student never opened is due for review (G1)', () =>
       expectNone(neverOpened.filter((name) => dueNames.includes(name)), 'never-opened topics due')
     )
+    // Voice practice is folded under "Keep studying (optional)".
+    const keepStudying = main.getByText('Keep studying (optional)')
+    if (await keepStudying.isVisible()) await keepStudying.click()
     const voice = main.getByRole('region', { name: 'Voice practice' })
     const weakest = (await voice.count()) ? await voice.innerText() : ''
     await checks.check('WF3.weakest-are-studied', 'voice practice picks its weakest topics from topics the student has studied (G1)', () =>
       expectNone(neverOpened.filter((name) => weakest.includes(name)), 'never-opened topics among the weakest')
     )
-    const focus = main.getByRole('region', { name: "This week's focus" })
-    const reasons = (await focus.getByRole('listitem').allInnerTexts()).map((item) => item.split('\n').find((line) => /mix-up/.test(line)) ?? '')
-    await checks.check('WF3.focus-mix-ups-once', "each mix-up shows once in This week's focus (G7)", () =>
+    const focus = main.getByRole('region', { name: 'Worth another try' })
+    const reasons = (await focus.getByRole('listitem').allInnerTexts()).map((item) => /mix-up/.test(item) ? (item.trim().split('\n').pop() ?? '') : '')
+    await checks.check('WF3.focus-mix-ups-once', "each mix-up shows once in Worth another try (G7)", () =>
       expectNone(reasons.filter((reason, index) => reason && reasons.indexOf(reason) !== index), 'mix-ups repeated')
     )
   })
 
-  await test.step('Fix it now on the due topic', async () => {
+  await test.step('New questions on the due topic', async () => {
     // While the topic is due: after today's review nothing is, and the button is gone.
     await page.goto(`${courseUrl}/review`)
     const letGo = await holdJobs('generate_content')
-    await main.getByRole('button', { name: /^Fix it now for / }).first().click()
+    await main.getByRole('button', { name: /^(New questions on what you missed|Review with new questions) for / }).first().click()
     await expect(page).toHaveURL(/view=quiz/)
     await expect(main.getByRole('progressbar', { name: /^(Writing|Preparing)/ }).first()).toBeVisible({ timeout: 60_000 })
     const waitText = await main.innerText()
-    await checks.check('WF3.fix-it-now-wait-estimate', 'the wait for a Fix it now set says about how long it takes (SW7)', () => expect(waitText).toMatch(ESTIMATE))
+    await checks.check('WF3.fix-it-now-wait-estimate', 'the wait for a set of new questions says about how long it takes (SW7)', () => expect(waitText).toMatch(ESTIMATE))
     await letGo()
     await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible({ timeout: 4 * 60_000 })
   })
@@ -152,19 +155,19 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
   })
 
   await test.step("a drill from the topic's next step", async () => {
-    // Missed twice in a row, an idea's next step is a drill on it ("Practise the gap") or on what it builds on.
+    // Missed twice in a row, an idea's next step is a drill on it ("Practice the gap") or on what it builds on.
     await page.goto(topicUrl)
     await page.waitForLoadState('networkidle')
     if (!waitRead) release = await holdJobs('generate_review_items')
-    const nextStep = main.getByRole('link', { name: /^Practise the (gap|basics)/ })
+    const nextStep = main.getByRole('link', { name: /^Practice the (gap|basics)/ })
     if (await nextStep.count()) await nextStep.first().click()
     else {
-      console.log("note: the topic's next step is not a drill, so the drill starts from This week's focus")
+      console.log("note: the topic's next step is not a drill, so the drill starts from Worth another try")
       await page.goto(`${courseUrl}/review`)
-      // With nothing due, the focus is folded under "Keep studying (optional)".
+      // With nothing due, the weak ideas are folded under "Keep studying (optional)".
       const keepStudying = main.getByText('Keep studying (optional)')
       if (await keepStudying.isVisible()) await keepStudying.click()
-      await main.getByRole('link', { name: /^Practice this: / }).first().click()
+      await main.getByRole('region', { name: 'Worth another try' }).getByRole('link').first().click()
     }
     const sizes = await answerSession('drill')
     expect(waitRead, 'the review or the drill wrote fresh questions, and its wait was read').toBe(true)

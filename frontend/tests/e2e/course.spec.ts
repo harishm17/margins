@@ -241,5 +241,9 @@ test.describe('files and addresses', () => {
       expect(response?.status(), path).toBe(404)
       await expect(page.getByRole('heading', { level: 1, name: "We couldn't find that page" }), path).toBeVisible()
     }
+    // In a query it is dropped, and the page opens.
+    for (const path of [`/courses/${course}/ask?concept=%00`, `/courses/${course}/map?concept=a%00b`]) {
+      expect((await page.goto(path))?.status(), path).toBe(200)
+    }
   })
 })

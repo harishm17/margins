@@ -24,11 +24,11 @@ export function problemSolved(progress: PracticeProgress, problem: PracticeProbl
   return stepKeys(problem, problemIndex).every((key) => stepStatus(progress, key) === 'solved')
 }
 
-/** What opening a hint costs, in words beside its button (draft copy, spec 18.4). The kinds come from the one help policy. */
+/** What opening a hint costs, in words beside its button (spec 18.4); nothing when it costs nothing more. The kinds come from the one help policy. */
 export const HINT_COST_COPY: Record<HintCost, string> = {
-  still_counts_harder: 'your next try still counts, as a harder one',
+  still_counts_harder: 'this step then counts for less',
   counts_as_miss: 'this step will count as a miss',
-  no_extra_cost: 'no extra cost, as this step already counts as a miss',
+  no_extra_cost: '',
 }
 
 export const hintCostCopy = (index: 0 | 1 | 2, state: { attempted: boolean; failedFirstTry: boolean }): string => HINT_COST_COPY[hintCostLabel(index, state)]

@@ -73,9 +73,9 @@ export function createFetchTransport(target: DraftTarget, fetchImpl: FetchLike =
       }
     },
 
-    async delete(): Promise<DeleteResult> {
+    async delete(version): Promise<DeleteResult> {
       try {
-        const response = await fetchImpl(url(target), { method: 'DELETE' })
+        const response = await fetchImpl(url(target) + (version === undefined ? '' : `&version=${version}`), { method: 'DELETE' })
         // Anything but "try later" is final: a 4xx will not get better by repeating it.
         return isTransient(response.status) ? { kind: 'offline' } : { kind: 'ok' }
       } catch {

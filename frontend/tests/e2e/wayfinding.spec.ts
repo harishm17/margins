@@ -26,16 +26,15 @@ test.describe('one next step', () => {
     const base = `/courses/${course.courseId}`
 
     await page.goto(base)
-    await expect(page.getByText(/3 due for review/).first()).toBeVisible()
     // The sidebar badge, on a wide screen.
     await expect(page.getByRole('navigation', { name: 'Course' }).getByText('3 due for review').first()).toBeAttached()
-    const upNext = page.getByRole('region', { name: 'Up next' })
+    const upNext = page.getByRole('region', { name: 'Today', exact: true })
     await expect(upNext).toContainText('Review ')
-    await expect(upNext).not.toContainText("You're done for today")
+    await expect(upNext).not.toContainText("That is everything for today")
 
     await page.goto('/home')
     // The account has this course only, so Home counts exactly its three.
-    await expect(page.getByRole('heading', { level: 2, name: /Due for review/ })).toContainText('(3)')
+    await expect(page.getByRole('region', { name: 'Courses' })).toContainText('3 topics due for review')
     await expect(page.getByRole('region', { name: /Up next/ })).toContainText('Review ')
 
     await page.goto(`${base}/review`)

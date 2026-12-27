@@ -32,13 +32,13 @@ const VERBS: Record<ActivityKind, string> = {
   instruct: 'Read that part again',
   examples: 'See an example',
   done_for_now: 'Try a harder set',
-  fix_misconception: 'Practise the gap',
+  fix_misconception: 'Practice the gap',
   warmup: 'Start warm-up',
   read: 'Start reading',
   recall: 'Start recall',
   explainer: 'Open the explainer',
   review: 'Review',
-  prerequisite_drill: 'Practise the basics',
+  prerequisite_drill: 'Practice the basics',
   quiz: 'Take quiz',
   practice: 'Practice',
   teach_back: 'Explain it',
@@ -67,13 +67,13 @@ const TITLES: Record<ActivityKind, string> = {
   instruct: 'Read that part again',
   examples: 'Worked example',
   done_for_now: 'A harder set',
-  fix_misconception: 'Practise the gap',
+  fix_misconception: 'Practice the gap',
   warmup: 'Warm-up',
   read: 'Read',
   recall: 'Recall',
   explainer: 'Explanation of your gaps',
   review: 'Review',
-  prerequisite_drill: 'Practise the basics',
+  prerequisite_drill: 'Practice the basics',
   quiz: 'Quiz',
   practice: 'Practice',
   teach_back: 'Explain it back',
@@ -82,7 +82,7 @@ const TITLES: Record<ActivityKind, string> = {
 }
 
 /**
- * The short name of an activity as a title or a tag ("Recall", "Practise the gap", "Explanation of your gaps"), the noun
+ * The short name of an activity as a title or a tag ("Recall", "Practice the gap", "Explanation of your gaps"), the noun
  * beside `activityLabel`'s verb. Home, the course overview, the Topics list and the topic page all name one activity with
  * this and `activityLabel`, so the same task never has two names.
  */

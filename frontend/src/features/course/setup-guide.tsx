@@ -8,7 +8,7 @@ import { newTopicsLabel } from '@/lib/course-setup'
 import { pluralize } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { SetupData } from '@/server/queries/course'
-import { COURSE_STAGES, COURSE_STAGES_SUMMARY, TOPIC_STEPS_TEXT } from './course-stages'
+import { COURSE_STAGES, TOPIC_STEPS_TEXT } from './course-stages'
 import { MaterialsManager } from './materials-manager'
 import { CheckTopicsStep, StartStudyingStep } from './setup-steps'
 
@@ -83,7 +83,8 @@ function introLine(setup: SetupData): string {
 /**
  * The setup page until the course has confirmed topics and some study content. A finished stage shrinks to one line
  * (its summary and the link that reopens it), and the stage the student is on has the room: the files while none are
- * read, the topics once they are found, the exam date and the first topic at the end.
+ * read, the topics once they are found, the exam date and the first topic at the end. A stage still to come says in a
+ * sentence what it will ask, so the page answers "what happens next" without a disclosure to open.
  */
 export function SetupGuide({ courseId, name, setup }: { courseId: string; name: string; setup: SetupData }) {
   const { step, materials } = setup
@@ -174,33 +175,28 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
                 Edit topics
               </Link>
             </p>
-          ) : filesProcessing && materials.materials.length > 0 ? (
-            <p className={description}>{`Waiting for your files: ${materials.readyCount} of ${materials.materials.length} read.`}</p>
-          ) : null}
+          ) : (
+            <>
+              <p className={description}>{COURSE_STAGES[1].text}</p>
+              {filesProcessing && materials.materials.length > 0 ? (
+                <p className={description}>{`Waiting for your files: ${materials.readyCount} of ${materials.materials.length} read.`}</p>
+              ) : null}
+            </>
+          )}
         </Step>
 
         <Step number={3} state={step === 3 ? 'current' : 'upcoming'} title={COURSE_STAGES[2].title} last>
           {step === 3 ? (
             <StartStudyingStep courseId={courseId} firstTopic={setup.firstTopic} generation={setup.generation} plan={setup.plan} />
-          ) : null}
+          ) : (
+            <>
+              <p className={description}>{COURSE_STAGES[2].text}</p>
+              <p className={description}>{TOPIC_STEPS_TEXT}</p>
+            </>
+          )}
         </Step>
       </ol>
 
-      {/* The longer text of the stages is help, not the page: it opens from here. Home's "Set up your first course" says the same three. */}
-      <Disclosure summary={step === 1 ? 'What the next steps involve' : 'What each step involves'} className="mt-6 max-w-[720px]">
-        <p className="text-small text-fg-2">{COURSE_STAGES_SUMMARY}</p>
-        <ol className="mt-3 flex flex-col gap-3 text-small text-fg-2">
-          {COURSE_STAGES.map((stage, index) => (
-            <li key={stage.title}>
-              <span className="font-medium text-fg">
-                {index + 1}. {stage.title}.
-              </span>{' '}
-              {stage.text}
-            </li>
-          ))}
-        </ol>
-        <p className="mt-3 text-small text-fg-2">{TOPIC_STEPS_TEXT}</p>
-      </Disclosure>
     </Page>
   )
 }

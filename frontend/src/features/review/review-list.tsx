@@ -18,9 +18,9 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
     <li
       id={`review-${topic.id}`}
       aria-labelledby={headingId}
-      className="scroll-mt-24 rounded-card border border-border bg-surface p-4 target:border-accent target:ring-1 target:ring-accent/30"
+      className="scroll-mt-24 border-b border-border py-4 last:border-b-0 target:-mx-3 target:rounded-control target:bg-accent-soft target:px-3"
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={headingId} className="min-w-0 text-body-strong text-fg">
           <Link
             href={`/courses/${courseId}/topics/${topic.id}`}
@@ -29,7 +29,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
             {topic.name}
           </Link>
         </h3>
-        <DueLabel dueAt={topic.dueAt} className="text-small max-sm:pb-1" />
+        <DueLabel dueAt={topic.dueAt} className="text-small" />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-fg-2">
         <MasteryIndicator mastery={topic.mastery} showPercent className="text-small" />
@@ -65,19 +65,19 @@ function SessionCard({ courseId, dueConceptCount, active }: { courseId: string; 
   return (
     <section
       aria-labelledby="session-heading"
-      className="flex flex-col gap-4 rounded-card border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-4 border-t-2 border-fg py-6 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
     >
       <div className="min-w-0">
-        <h2 id="session-heading" className="text-heading text-fg">
+        <h2 id="session-heading" className="text-task text-fg">
           Today&apos;s review
         </h2>
-        <p className="mt-1 text-small text-fg-2">
+        <p className="mt-1 max-w-[60ch] text-body text-fg-2">
           {dueConceptCount > 0
             ? `${pluralize(dueConceptCount, 'idea')} to bring back, mixed across your topics. A fresh question follows each one you miss.`
             : 'You started a review today. Pick up where you left off.'}
         </p>
       </div>
-      <Button asChild variant="primary" icon={<Play weight="fill" />} className="shrink-0 self-start sm:self-center">
+      <Button asChild variant="primary" size="lg" icon={<Play weight="fill" />} className="shrink-0 self-start px-4 max-sm:w-full">
         {active && resumeHref ? (
           <Link href={resumeHref}>
             Resume {active.short ? 'your quick practice' : "today's review"} ({active.answered} of {active.total})
@@ -91,8 +91,8 @@ function SessionCard({ courseId, dueConceptCount, active }: { courseId: string; 
 }
 
 /**
- * The topics due for review, each with "Retry what you missed" (when there is something to retry) and
- * "Fix it now". "Start today's review" is the one filled button on the page when concepts are due; the
+ * The topics due for review, each with a retry of the questions missed (when there is something to retry) and a set of
+ * new ones (ReviewActions). "Start today's review" is the one filled button on the page when concepts are due; the
  * topic buttons are outlined. Without it (a course from before concepts) the first topic's main action
  * is filled, so the most overdue topic is where to start.
  */
@@ -116,14 +116,14 @@ export function ReviewList({ data, active = null, omitUpcoming = false }: { data
               <p className="mt-1 text-small text-fg-2">
                 Most overdue first. Score 70% or more and the next review moves out; below that it comes back tomorrow.
               </p>
-              <ul className="mt-3 flex flex-col gap-3">
+              <ul className="mt-3 border-t border-border-strong">
                 {data.due.map((topic, index) => (
                   <DueCard key={topic.id} courseId={courseId} topic={topic} first={index === 0 && !hasSession} />
                 ))}
               </ul>
             </>
           ) : (
-            <div className="mt-3 flex items-start gap-3 rounded-card border border-border bg-surface p-4">
+            <div className="mt-3 flex items-start gap-3 border-t border-border pt-4">
               <CheckCircle aria-hidden="true" weight="fill" className="mt-0.5 size-5 shrink-0 text-accent" />
               <div>
                 <h3 className="text-body-strong text-fg">Nothing is due</h3>
