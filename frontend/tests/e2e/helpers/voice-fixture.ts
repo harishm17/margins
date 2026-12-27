@@ -234,6 +234,9 @@ export async function makeLoadFactorStrong(): Promise<void> {
     const user = await prisma.user.findUniqueOrThrow({ where: { email: VOICE_TEST_EMAIL } })
     const concept = await prisma.concept.findFirstOrThrow({ where: { name: 'Load factor', project: { userId: user.id } } })
     const now = new Date()
+    // The seeded memory has no events behind it, so the topic is marked converted: opening its page for the first time would
+    // otherwise convert its history and rebuild the memory from nothing.
+    await prisma.topic.update({ where: { id: concept.topicId }, data: { evidenceBackfilledAt: now } })
     const data = {
       lastEvidenceAt: now,
       nUnassisted: 3,

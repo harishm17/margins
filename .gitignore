@@ -59,6 +59,7 @@ evals/.cache/
 
 # e2e stack logs and uploads (scripts/e2e-stack.sh)
 .e2e/
+e2e-ci/
 
 # Generation eval: source excerpts and model outputs (derived from CC BY-NC-SA course material) stay local
 evals/results/*/raw/

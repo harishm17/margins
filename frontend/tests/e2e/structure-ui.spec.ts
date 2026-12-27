@@ -112,6 +112,10 @@ test.describe('a course built to be edited', () => {
       headers: { 'content-type': 'application/pdf' },
     })
     expect(upload.ok()).toBeTruthy()
+    // Validation sets the role when it ends, also over one chosen while it ran, so the choice is made after it.
+    await expect
+      .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/materials`)).json()).materials.map((item: { validationStatus: string }) => item.validationStatus).join(), { timeout: 120_000 })
+      .toBe('valid')
     await page.goto(`/courses/${courseId}/materials`)
     const row = page.getByRole('row', { name: /notes\.pdf/ })
     await expect(row.getByText('Lecture notes', { exact: true }).filter({ visible: true })).toBeVisible()
