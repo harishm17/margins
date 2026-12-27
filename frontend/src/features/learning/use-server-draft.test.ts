@@ -78,6 +78,10 @@ test('merge: server only, cache only, clean cache, cleared elsewhere, tombstone'
   // A saved cache and no server draft: it was cleared on another device.
   assert.equal(mergeDraft(entry({ dirty: false }), null).take, 'none')
   assert.equal(mergeDraft(entry({ tombstone: true, dirty: false }), server()).take, 'delete')
+  // The same finished answer, with its keys in the database's order, is still the one to delete.
+  const finished = entry({ tombstone: true, keepNewer: true, dirty: false, value: { answers: { b: 1, a: [2, 1] }, index: 3 } })
+  assert.equal(mergeDraft(finished, server({ payload: { index: 3, answers: { a: [2, 1], b: 1 } } })).take, 'delete')
+  assert.equal(mergeDraft(finished, server({ payload: { index: 3, answers: { a: [1, 2], b: 1 } } })).take, 'server')
 })
 
 // ---- The debouncer ----
@@ -412,10 +416,12 @@ test('offline while loading: shows the cache, retries the load, then pushes unsa
   await h.engine.start()
   assert.equal(h.last().status, 'offline')
   assert.deepEqual(h.last().value, { text: 'cache' })
+  // Typing before the retry does not call it off.
+  h.engine.set({ text: 'typed meanwhile' })
   h.script.get = { kind: 'ok', draft: null }
   await h.clock.advance(2000)
   assert.equal(h.log.gets, 2)
-  assert.equal(h.log.puts.length, 1)
+  assert.deepEqual(h.log.puts.map((p) => p.payload), [{ text: 'typed meanwhile' }])
   assert.equal(h.last().status, 'saved')
 })
 

@@ -8,6 +8,7 @@ type Topic = { topicId: string | null; topicName: string; percent: number; linka
 
 export type ReviewReason = 'weakest' | 'weakest_graded' | 'start' | 'blank'
 
+/** The student wrote or picked something: a blank is not a wrong answer. */
 export const isAnswered = (question: { studentAnswer: string | null }) => !!question.studentAnswer?.trim()
 
 /** What a topic's score is worth: a topic left blank was not tested, and an answer that needs review holds no points until it is graded. */

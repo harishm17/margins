@@ -262,7 +262,6 @@ function RegradeBanner({ jobId, waitingForAi }: { jobId: string; waitingForAi: b
   )
 }
 
-/** The student wrote or picked something: a blank is not a wrong answer. */
 const REVIEW_REASON: Record<ReviewReason, string> = {
   weakest: 'Your weakest topic in this exam.',
   weakest_graded: 'Your weakest topic among those fully graded.',

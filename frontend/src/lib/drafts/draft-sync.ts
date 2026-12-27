@@ -37,7 +37,12 @@ export type Merge =
   | { take: 'cache'; baseVersion: number }
   | { take: 'delete' }
 
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** The database returns an object's keys in its own order, so the order says nothing. */
+const inKeyOrder = (_key: string, value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, inKeyOrder) === JSON.stringify(b, inKeyOrder)
 
 /**
  * Which side of a cache entry and the server's draft wins at start.
@@ -396,9 +401,12 @@ export function createDraftEngine(options: EngineOptions) {
       refused = null
       error = null
       writeCache()
-      cancelRetry()
-      failures = 0
-      status = loaded ? 'saving' : status
+      // Before the first load the waiting retry is that load, and nothing is saved until it has worked: it stays.
+      if (loaded) {
+        cancelRetry()
+        failures = 0
+        status = 'saving'
+      }
       emit()
       if (loaded) debouncer.schedule()
     },
