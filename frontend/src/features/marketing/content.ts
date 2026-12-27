@@ -57,7 +57,7 @@ export const LANDING = {
       // The privacy page and the "privacy" answer below.
       {
         term: 'Privacy',
-        text: 'Your files stay in your account. The text of your files, images of the pages Margins cannot read as text, and your questions are sent to Anthropic to write study material and answers. Delete a course and its files go with it. We do not sell your data or train AI models on it.',
+        text: 'Your files stay in your account. The text of your files, images of the pages Margins cannot read as text, and the questions and answers you write are sent to Anthropic to write study material, reply to you and grade your work. Delete a course and its files go with it. We do not sell your data or train AI models on it.',
       },
     ],
   },
@@ -138,7 +138,7 @@ export const FAQ_ITEMS: Faq[] = [
     question: 'What happens to my files?',
     // Privacy page, "What we store", "How it's used", "Services we use", "Your choices".
     answer: [
-      'They stay in your account and are used only to run Margins for you. The text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and your questions are sent to Anthropic to write study material and answers; Anthropic does not use this data to train its models by default. We do not sell your data, show ads or use your files to train AI models.',
+      'They stay in your account and are used only to run Margins for you. The text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write are sent to Anthropic to write study material, reply to you and grade your work; Anthropic does not use this data to train its models by default. We do not sell your data, show ads or use your files to train AI models.',
       `When you delete a course, its files and everything made from them are deleted. You can delete your whole account yourself in Settings (anonymous usage records, without your name or courses, stay under a one-way key so a new account does not restart the day's AI allowance); if you need help, email ${CONTACT_EMAIL}. Voice practice sends your voice to Deepgram to turn it into text; Deepgram does not keep the audio or train on it. You can switch to your browser's own speech recognition before a session.`,
     ],
   },
