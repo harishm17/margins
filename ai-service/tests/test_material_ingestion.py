@@ -283,6 +283,21 @@ class TestMaterialRole:
         material, provider = await self.validate(db, local_uploads, monkeypatch, "lecture_notes", "syllabus")
         assert material["role"] == "syllabus" and material["validation_status"] == "valid"
 
+    async def test_a_role_the_student_chose_while_the_file_was_checked_is_kept(self, db, local_uploads, monkeypatch, dispatched):
+        class StudentIsFaster:
+            async def generate_structured(self, messages, schema, **kwargs):
+                await db.execute("UPDATE materials SET role = 'exam'")
+                return MaterialCheck(is_valid=True, notes="ok", kind="syllabus")
+
+        monkeypatch.setattr(LLMFactory, "get_provider", classmethod(lambda cls: StudentIsFaster()))
+        gcs_path = put_upload(local_uploads, "ok.pdf", text_pdf(3))
+        s = await Setup.create(db, "validate_material", gcs_path, "ok.pdf")
+
+        await jobs.validate_material_job(s.payload)
+
+        material = await s.material()
+        assert material["role"] == "exam" and material["validation_status"] == "valid"
+
     async def test_without_a_model_the_role_is_content(self, db, local_uploads, monkeypatch, dispatched):
         class Down:
             async def generate_structured(self, *args, **kwargs):

@@ -1033,7 +1033,7 @@ KEPT_TOPIC = """(t.user_confirmed
 
 
 class StalePlanError(Exception):
-    """The confirmed topics changed while the plan was being made (the student pressed Confirm)."""
+    """What the plan was made from changed meanwhile: the student confirmed topics, or a file is no longer course content."""
 
 
 def normalize_name(name: str) -> str:
@@ -1066,6 +1066,16 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         # now be covered: nothing is written, and the caller plans again.
         planned_from = {topic.id for topic in job.existing_topics}
         if set(confirmed_ids) != planned_from:
+            raise StalePlanError(project_id)
+        # The same for the files: one the student made a syllabus or past exam (or deleted) meanwhile must not become a
+        # topic source again. The share lock makes a role change that arrives now wait, and it then removes these sources.
+        planned_files = list({section.material_id for section in job.sections})
+        still_content = await conn.fetch(
+            "SELECT id FROM materials WHERE id = ANY($1::text[]) AND role <> ALL($2::text[]) ORDER BY id FOR SHARE",
+            planned_files,
+            list(NON_CONTENT_ROLES),
+        )
+        if len(still_content) != len(planned_files):
             raise StalePlanError(project_id)
         unconfirmed = [row for row in existing if not row["user_confirmed"]]
         reusable = {} if job.mode == "incremental" else {
