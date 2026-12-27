@@ -16,6 +16,8 @@ function Part({
   heading,
   lede,
   margin,
+  marginClass,
+  className,
   children,
 }: {
   id?: string
@@ -23,25 +25,28 @@ function Part({
   heading: string
   lede?: string
   margin: React.ReactNode
+  /** How far the margin starts below the page beside it, so its first note stands level with the row it is about. */
+  marginClass: string
+  className?: string
   children: React.ReactNode
 }) {
   return (
-    <section id={id} aria-labelledby={headingId} className={cn(sheet.landing.row, 'scroll-mt-4 pt-16 lg:pt-[88px]')}>
+    <section id={id} aria-labelledby={headingId} className={cn(sheet.landing.row, 'scroll-mt-4 pt-16 lg:pt-[88px]', className)}>
       <div className={sheet.landing.print}>
         <h2 id={headingId} data-section-heading tabIndex={-1} className="text-section text-fg">
           {heading}
         </h2>
         {lede ? <p className="mt-3.5 max-w-[54ch] text-pretty text-[17px] leading-7 text-fg-2">{lede}</p> : null}
       </div>
-      <div className={cn(sheet.landing.print, 'mt-6 lg:mt-[34px]')}>{children}</div>
-      <div className={cn(sheet.landing.margin, 'flex flex-col gap-[22px] lg:mt-[34px]')}>{margin}</div>
+      <div className={cn(sheet.landing.print, 'mt-6')}>{children}</div>
+      <div className={cn(sheet.landing.margin, 'flex flex-col gap-[22px]', marginClass)}>{margin}</div>
     </section>
   )
 }
 
-function Note({ heading, icon, children }: { heading: string; icon?: React.ReactNode; children: React.ReactNode }) {
+function Note({ heading, icon, className, children }: { heading: string; icon?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-[3px] text-body text-fg-2">
+    <div className={cn('flex flex-col gap-[3px] text-body text-fg-2', className)}>
       <h3 className="flex items-center gap-[7px] font-semibold text-fg">
         {icon}
         {heading}
@@ -59,27 +64,32 @@ export function WriteWhatYouRemember() {
       headingId="write-heading"
       heading={LANDING.write.heading}
       lede={LANDING.write.lede}
+      className="lg:pt-16"
+      marginClass="max-lg:mt-4 lg:mt-[95px] lg:gap-3"
       margin={
         <>
-          <Note heading="Two ideas covered" icon={<CheckCircle aria-hidden="true" weight="fill" className="size-[17px] shrink-0 text-accent" />}>
-            <p>When edges are classified, and what a back edge proves.</p>
-          </Note>
-          <Note heading="One is not right" icon={<WarningCircle aria-hidden="true" weight="fill" className="size-[17px] shrink-0 text-warning" />}>
+          <Note
+            heading="Which way does the edge go?"
+            icon={<WarningCircle aria-hidden="true" weight="fill" className="size-[17px] shrink-0 text-warning" />}
+            className="lg:order-1"
+          >
             <p>Your pages say:</p>
             <p className="font-print text-print-note text-fg">
-              &ldquo;A back edge (<i>u</i>, <i>v</i>) leads to an ancestor <i>v</i> that is still on the stack.&rdquo;
+              &ldquo;A back edge (<i>u</i>, <i>v</i>) leads to an <strong className="font-bold">ancestor</strong> <i>v</i> that is still on the stack.&rdquo;
             </p>
             <p>Look again at p. 8</p>
+          </Note>
+          <Note heading="Two ideas covered" icon={<CheckCircle aria-hidden="true" weight="fill" className="size-[17px] shrink-0 text-accent" />}>
+            <p>Classifying edges, and what a back edge proves.</p>
           </Note>
         </>
       }
     >
       <div className="border-t border-border-strong pt-[18px]">
         <p className="max-w-[46ch] text-[18px] font-medium leading-[27px] text-fg">What does a back edge tell you in a depth-first search?</p>
-        <p className="mt-2.5 text-[20px] leading-10 text-ink lg:text-[27px] lg:leading-[54px]">
-          <span className="mark-right">You classify each edge when you explore it.</span>{' '}
-          <span className="mark-wrong">A back edge goes to a descendant of the vertex you are on.</span>
-          <span className="sr-only"> (marked not right)</span> <span className="mark-right">If the search finds one, the directed graph has a cycle.</span>
+        <p className="mt-2.5 text-pretty text-[20px] leading-9 text-ink lg:text-[27px] lg:leading-[54px]">
+          You classify each edge when you explore it. A back edge goes to a <span className="mark-wrong">descendant</span>
+          <span className="sr-only"> (marked not right)</span> of the vertex you are on. If the search finds one, the directed graph has a cycle.
         </p>
       </div>
     </Part>
@@ -94,6 +104,7 @@ export function UpToTheExam() {
       headingId="days-heading"
       heading={heading}
       lede={lede}
+      marginClass="lg:mt-[39px]"
       margin={notes.map((note) => (
         <Note key={note.heading} heading={note.heading}>
           <p>{note.text}</p>
@@ -126,6 +137,7 @@ export function YourFiles() {
       id="trust"
       headingId="trust-heading"
       heading={LANDING.sources.heading}
+      marginClass="lg:mt-[42px]"
       margin={
         <>
           <Note heading="Checked in the open">
@@ -195,6 +207,7 @@ export function Questions() {
       id="faq"
       headingId="faq-heading"
       heading="Questions"
+      marginClass="lg:mt-[41px]"
       margin={
         <Note heading="To start, bring">
           <p>Your lecture notes, your exam date, and past exams if you have them.</p>

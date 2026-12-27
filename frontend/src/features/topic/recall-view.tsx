@@ -474,7 +474,7 @@ export function Card({
           </div>
         )}
       </div>
-      <div className={cn(inSheet ? [sheet.step.margin, 'lg:row-span-2 lg:pt-9'] : checked && 'mt-6')}>
+      <div className={cn(inSheet ? [sheet.step.margin, 'lg:row-span-2 lg:pt-9', checked && 'max-lg:mt-4'] : checked && 'mt-6')}>
         {checked ? (
           <FeedbackNotes topicId={topicId} feedback={feedback} onFeedback={changeFeedback} regionRef={focus.register('feedback')} heading={inSheet ? 'h3' : 'h4'} />
         ) : inSheet ? (
@@ -495,7 +495,7 @@ const marksOf = (feedback: RecallFeedback) =>
     ...feedback.wrong.map((item) => ({ quote: item.studentQuote, mark: 'wrong' as const })),
   ])
 
-/** What the student wrote, once, in their own colour: a line under the words that say something right, a wavy one under the words that do not. */
+/** What the student wrote, once, in their own colour: a thin green line under the words that say something right, a thicker amber one under the words that do not. */
 function CheckedAnswer({ feedback }: { feedback: RecallFeedback }) {
   if (feedback.idk) return <p className="mt-4 text-body text-fg-2">You said you don&apos;t remember this one yet.</p>
   const runs = marksOf(feedback) ?? [{ text: feedback.answer, mark: null }]
@@ -519,7 +519,7 @@ function CheckedAnswer({ feedback }: { feedback: RecallFeedback }) {
 
 const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 
-/** "Two ideas are not right"; "One is not right" when a note above has already said it is ideas that are counted. */
+/** "Two ideas are not right"; "One is missing" when a note above has already said it is ideas that are counted. */
 function counted(count: number, what: string, short = false): string {
   const number = COUNT_WORDS[count] ?? String(count)
   return `${number}${short ? '' : count === 1 ? ' idea' : ' ideas'} ${count === 1 ? 'is' : 'are'} ${what}`
@@ -605,7 +605,8 @@ function FeedbackNotes({
         </Note>
       ) : null}
       {feedback.wrong.length > 0 ? (
-        <Note heading={heading} mark="notYet" title={counted(wrongIdeas, 'not right', got.length > 0)}>
+        // On a phone what is not right comes first: it is what to act on, and the rest is a scroll away.
+        <Note heading={heading} mark="notYet" title={counted(wrongIdeas, 'not right')} className="max-lg:-order-1">
           <ul className="flex flex-col gap-3.5">
             {feedback.wrong.map((item, index) => {
               const pointer = pointerFor(item.conceptName)

@@ -34,11 +34,11 @@ function examTitle(exam: TodayData['exam']): string | null {
   return `${exam.days} days to your exam`
 }
 
-/** What is left of today, beside the heading: "3 things, about 60 min", then "1 done, about 50 min to go". */
+/** What is left of today, beside the heading: "3 tasks · 60 min", then "1 done · 50 min to go". */
 function dayCount(next: NextStep): string | null {
   if (next.kind !== 'work') return next.doneToday > 0 ? `${next.doneToday} done` : null
-  const time = `about ${next.minutesLeft} min`
-  return next.doneToday > 0 ? `${next.doneToday} done, ${time} to go` : `${pluralize(1 + next.then.length, 'thing')}, ${time}`
+  const time = `${next.minutesLeft} min`
+  return next.doneToday > 0 ? `${next.doneToday} done · ${time} to go` : `${pluralize(1 + next.then.length, 'task')} · ${time}`
 }
 
 /** The one thing to do now, with the page's only main button. */
@@ -60,7 +60,7 @@ function FirstTask({ next }: { next: NextStep }) {
         ) : null}
       </div>
       {next.action ? (
-        <Button asChild size="lg" variant={next.kind === 'clear' ? 'secondary' : 'primary'} className="shrink-0 self-start max-sm:w-full">
+        <Button asChild size="lg" variant={next.kind === 'clear' ? 'secondary' : 'primary'} className="shrink-0 self-start px-4 max-sm:w-full">
           <Link href={next.action.href}>{label}</Link>
         </Button>
       ) : null}
@@ -169,11 +169,11 @@ function WorthAnotherTry({ courseId, focus }: { courseId: string; focus: TodayDa
         Worth another try
       </h2>
       {focus.length === 0 ? (
-        <p className="mt-3.5 border-t-2 border-fg pt-4 text-body text-fg-2">Nothing yet. Ideas you miss will show up here.</p>
+        <p className="mt-4 text-body text-fg-2">Nothing yet. Ideas you miss will show up here.</p>
       ) : (
-        <ul className="mt-3.5 border-t-2 border-fg">
+        <ul className="mt-4">
           {focus.map((idea, index) => (
-            <li key={idea.conceptId} className="relative border-border py-4 not-first:border-t">
+            <li key={idea.conceptId} className="relative border-border py-4 first:pt-0 not-first:border-t">
               {/* The link covers the row, so the reason is part of the target without being part of its name. */}
               <Link
                 data-inline-hit
@@ -286,7 +286,7 @@ export function TodayView({ course, today }: { course: CourseShell; today: Today
     <Page width="sheet">
       <RefreshOnFocus />
       <div className={cn(sheet.today.root, 'min-h-(--page-fill) pb-16 pt-4')}>
-        <div className={cn(sheet.today.row, 'min-[1180px]:grid-rows-[auto_1fr]')}>
+        <div className={cn(sheet.today.row, 'min-[1180px]:grid-rows-[auto_auto_1fr]')}>
           <div className={sheet.today.print}>
             <div className="mb-9 flex items-start justify-between gap-4">
               <div className="min-w-0">
@@ -317,11 +317,13 @@ export function TodayView({ course, today }: { course: CourseShell; today: Today
                 They join your plan once you confirm them.
               </InlineAlert>
             ) : null}
+          </div>
+          <div className={sheet.today.print}>
             <TodayTasks courseId={course.id} next={today.next} />
           </div>
 
-          {/* The margin comes second in the page, so on a phone it follows today's list. */}
-          <div className={cn(sheet.today.margin, 'min-[1180px]:row-span-2 min-[1180px]:pt-1')}>
+          {/* The margin comes after today's list on a phone, and starts level with it on a wide screen. */}
+          <div className={cn(sheet.today.margin, 'min-[1180px]:row-span-2')}>
             <WorthAnotherTry courseId={course.id} focus={today.focus} />
           </div>
 

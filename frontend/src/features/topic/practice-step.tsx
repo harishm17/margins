@@ -176,6 +176,9 @@ export function ActiveStep({
       : step.options.length >= 2
         ? { stem: step.question, options: step.options }
         : splitChoices(step.question)
+  // A letter alone means looking back at the choices to see what it says.
+  const answerOption = choices?.options.find((option) => option.id.toLowerCase() === step.correctAnswer.trim().toLowerCase())
+  const answerWords = answerOption ? `${answerOption.id}. ${answerOption.text}` : step.correctAnswer
   const locked = feedback === 'correct' || feedback === 'revealed'
   // The alert's title is the verdict, so a sentence that opens with it again is shown from its second word on.
   const feedbackRight = withoutVerdict(step.feedbackCorrect)
@@ -365,7 +368,7 @@ export function ActiveStep({
         ) : feedback === 'revealed' ? (
           <Note title="The answer is shown, so this step won't count as solved.">
             <p className="text-body-strong text-fg">
-              <MathText>{step.correctAnswer}</MathText>
+              <MathText>{answerWords}</MathText>
             </p>
             {step.explanation ? (
               <LazyMarkdown variant="compact" className={cn('mt-2', NOTE_TEXT)}>

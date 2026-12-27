@@ -456,16 +456,17 @@
   background-attachment: local, local, scroll, scroll;
 }
 
-/* Marks under the student's own answer. Right: a solid green line. Not right: a wavy amber one. Each also has a hidden
+/* Marks under the student's own answer. Not right: a 2px amber line. Right: a thinner green one, so a whole answer
+   underlined still shows where to look first. Each also has a hidden
    text label where it is used, so the meaning does not hang on colour or line style. */
 @utility mark-right {
-  text-decoration: underline 2px var(--accent);
-  text-underline-offset: 0.35em;
+  text-decoration: underline 1px var(--accent);
+  text-underline-offset: 4px;
   text-decoration-skip-ink: none;
 }
 @utility mark-wrong {
-  text-decoration: underline wavy 1.5px var(--warning);
-  text-underline-offset: 0.35em;
+  text-decoration: underline 2px var(--warning);
+  text-underline-offset: 4px;
   text-decoration-skip-ink: none;
 }
 

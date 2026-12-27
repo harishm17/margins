@@ -1,10 +1,15 @@
 import { BRAND_NAME } from '@/config/brand'
 import { CONTACT_EMAIL, DEFAULT_DESCRIPTION, GITHUB_URL } from '@/config/site'
+import { daysBetween } from '@/lib/learning/plan'
 
 /**
  * The words on the public pages that make claims. Every one of them is checkable against the product, the
  * README or the eval results; the note after each says where. Change a claim here only with its source.
  */
+
+/** The days the sample plan runs from and to. */
+const SAMPLE_START = '2026-11-05'
+const SAMPLE_EXAM = '2026-11-21'
 
 /** The landing page's sections, in order. The first screen's question is in try-it.tsx. */
 export const LANDING = {
@@ -18,10 +23,10 @@ export const LANDING = {
     lede: 'Margins reads your answer against your own pages. It quotes you, says what is not right, and points to the page. It does not write the answer for you.',
   },
   days: {
-    heading: 'Each day says what to do, up to the exam.',
+    heading: `Your next ${daysBetween(SAMPLE_START, SAMPLE_EXAM)} days`,
     // lib/learning/plan.ts: the exam date and the minutes a day decide the plan; a miss shortens the time to the next review.
     lede: 'Give the date and the time you have. New topics, quizzes, reviews and full mock exams are laid out for you, and what you miss comes back sooner.',
-    // A sample plan, in the plan page's own words.
+    // A sample plan, in the plan page's own words. Its first and last rows are SAMPLE_START and SAMPLE_EXAM.
     rows: [
       { day: 'Thu, Nov 5', work: 'Review Sorting algorithms, quiz on Shortest paths, start Dynamic programming', time: '60 min' },
       { day: 'Fri, Nov 6', work: 'Finish Dynamic programming, learn Hash tables, mixed practice', time: '60 min' },
@@ -40,7 +45,7 @@ export const LANDING = {
     ],
   },
   sources: {
-    heading: 'Everything comes from your files.',
+    heading: 'Files and sources',
     facts: [
       // Citations open the passage (Ask, notes, results); Ask says when the files do not cover a question.
       {
