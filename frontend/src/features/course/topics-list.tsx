@@ -142,13 +142,14 @@ function UnitGroup({ courseId, group }: { courseId: string; group: Group }) {
   const mastery = unitMastery(topics.map((topic) => topic.mastery))
   return (
     <section aria-labelledby={headingId}>
+      {/* On a phone the title has its own line and what is said about the unit is one line under it, so nothing wraps alone to the right. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-2">
-        <h2 id={headingId} className="min-w-0 text-heading text-fg">
+        <h2 id={headingId} className="min-w-0 text-heading text-fg max-sm:w-full">
           {unit ? <MathText>{unit.title}</MathText> : 'Not in a unit'}
         </h2>
         {unit?.weekLabel ? <Badge>{unit.weekLabel}</Badge> : null}
         <span className="text-small tabular text-fg-3">{pluralize(topics.length, 'topic')}</span>
-        {unit ? <MasteryIndicator mastery={mastery} showPercent emptyLabel={topics.some(started) ? 'In progress' : undefined} className="ml-auto text-small" /> : null}
+        {unit ? <MasteryIndicator mastery={mastery} showPercent emptyLabel={topics.some(started) ? 'In progress' : undefined} className="text-small sm:ml-auto" /> : null}
       </div>
       {unit?.summary ? <p className="-mt-1 mb-2 max-w-[68ch] px-2 text-small text-fg-2">
           <MathText>{unit.summary}</MathText>
@@ -215,7 +216,7 @@ export function TopicsList({ courseId, topics, units, summary, generation, now, 
           </InlineAlert>
         ) : null}
         {building ? <BuildingContent courseId={courseId} generation={generation} /> : null}
-        <div className="flex flex-col gap-3">
+        <div className={cn('flex flex-col', grouped ? 'gap-6' : 'gap-3')}>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <StatusGuide parts={['topic', 'steps', 'quiz']} id="topics-status-guide" />
             <div className="flex items-center gap-3">

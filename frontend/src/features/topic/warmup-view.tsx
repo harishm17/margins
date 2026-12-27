@@ -98,9 +98,9 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
           <h2 id="warmup-heading" className="text-title text-fg">
             Try a few questions first
           </h2>
-          <p className="mt-1.5 max-w-[56ch] text-body text-fg-2">
-            {state.status === 'ready' ? `${state.total} questions, one at a time. ` : ''}
-            Try what you know; answers and page pointers come at the end.
+          <p className="mt-1.5 max-w-[60ch] text-body text-fg-2">
+            {state.status === 'ready' ? `${plural(state.total, 'question')}, a few minutes, before you read. ` : ''}
+            Missing some is fine: it shows what to focus on when you read, and it won&apos;t affect your quiz score. Answers and page pointers come at the end.
           </p>
           {error ? (
             <InlineAlert className="mt-5" tone="danger">
@@ -117,11 +117,6 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
               </Link>
             </Button>
           </div>
-        </div>
-        <div className={sheet.step.margin}>
-          <Note title="Missing some is fine">
-            It shows what to focus on when you read, and what you read afterwards sticks better. This won&apos;t affect your quiz score.
-          </Note>
         </div>
       </div>
     </section>

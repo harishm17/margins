@@ -1,6 +1,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { KeyDetails } from './key-details'
+import { MapFrame } from './map-frame'
 import { StateIcon, STATE_TONE } from './state-icon'
 import { duplicateNames, frontierKeyText, frontierTexts, KEY_TWO_MEASURES, LABEL_ORDER, LABEL_TEXT, START_HERE_TEXT } from '@/lib/map/copy'
 import { BADGE_RADIUS, NODE_HEIGHT, NODE_WIDTH, type MapLayout } from '@/lib/map/layout'
@@ -73,12 +74,7 @@ export function MapView({
   return (
     <div>
       <p className="mb-2 text-small text-fg-2 sm:hidden">Scroll sideways, or use List view.</p>
-      <div
-        role="region"
-        aria-label={`${label}, scrolls sideways`}
-        tabIndex={0}
-        className="scroll-cue-x overflow-x-auto overflow-y-hidden rounded-card border border-border outline-none focus-visible:ring-2 focus-visible:ring-fg"
-      >
+      <MapFrame label={label} focusId={selectedId ?? nodes.find((node) => frontier[node.id] === START_HERE_TEXT)?.id ?? null}>
         {/* The picture fits the frame, down to 90% of its size (the smallest text is then still about 11px); narrower than that (and always on a phone) it scrolls, with a soft edge on the side that has more. */}
         <svg
           role="group"
@@ -163,7 +159,7 @@ export function MapView({
                 scroll={false}
                 aria-current={selected ? 'true' : undefined}
                 aria-describedby={`${relationsOf(node.id, nodes, edges).length > 0 ? `map-relations-${node.id} ` : ''}map-topic-${node.id}`}
-                data-node-link=""
+                data-node-link={node.id}
                 className="group outline-none"
               >
                 {ringed ? (
@@ -225,7 +221,7 @@ export function MapView({
             )
           })}
         </svg>
-      </div>
+      </MapFrame>
       <MapKey nodes={nodes} edges={edges} />
     </div>
   )

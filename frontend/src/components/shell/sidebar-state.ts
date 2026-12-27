@@ -1,13 +1,14 @@
 'use client'
 
 import { useLayoutEffect, useSyncExternalStore } from 'react'
-import { isStudyPath, SIDEBAR_KEY, STUDY_SIDEBAR_KEY } from '@/config/sidebar'
+import { isStudyPath, SIDEBAR_KEY, STUDY_SIDEBAR_FITS, STUDY_SIDEBAR_KEY } from '@/config/sidebar'
 
 /**
  * Whether the desktop sidebar is collapsed to its rail. The truth is `data-sidebar` on <html>
  * (CSS reads it, so the right width is there from first paint); it is persisted in
  * localStorage and restored by SIDEBAR_INIT_SCRIPT (config/sidebar.ts) before the page paints.
- * A topic page starts as the rail and remembers its own choice; every other page shares the other one.
+ * A topic page starts as the rail where the labelled sidebar does not fit beside the work, and remembers its own choice;
+ * every other page shares the other one.
  */
 
 const EVENT = 'margins:sidebar-change'
@@ -45,12 +46,20 @@ export function setSidebarCollapsed(collapsed: boolean, pathname: string) {
 export function useSidebarForPage(pathname: string) {
   const study = isStudyPath(pathname)
   useLayoutEffect(() => {
-    let saved: string | null = null
-    try {
-      saved = localStorage.getItem(keyFor(study))
-    } catch {
-      // Private mode: the default for this kind of page.
+    const fits = window.matchMedia(STUDY_SIDEBAR_FITS)
+    const apply = () => {
+      let saved: string | null = null
+      try {
+        saved = localStorage.getItem(keyFor(study))
+      } catch {
+        // Private mode: the default for this kind of page.
+      }
+      show(saved ? saved === 'collapsed' : study && !fits.matches)
     }
-    show(saved ? saved === 'collapsed' : study)
+    apply()
+    // Only a topic page's default depends on the width, and only until the student has chosen.
+    if (!study) return
+    fits.addEventListener('change', apply)
+    return () => fits.removeEventListener('change', apply)
   }, [study])
 }

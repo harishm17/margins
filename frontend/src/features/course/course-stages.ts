@@ -22,7 +22,7 @@ export const COURSE_STAGES = [
 ] as const
 
 /**
- * What a topic holds, said once the course exists (the setup page's "What each step involves"), not on Home's three-stage
+ * What a topic holds, said once the course exists (under the setup page's last step), not on Home's three-stage
  * overview, where it made the third stage far longer than the first two.
  */
 export const TOPIC_STEPS_TEXT =

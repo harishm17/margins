@@ -106,10 +106,11 @@ export const FAQ_ITEMS: Faq[] = [
     id: 'free',
     question: 'Is it free?',
     // Terms: "It is free to use". No billing code exists. Budgets: ai-service/app/services/budget.py (per user and
-    // site-wide, reset after midnight UTC); voice has its own daily minutes (VOICE_DAILY_MINUTES).
+    // site-wide, reset after midnight UTC); voice has its own daily minutes (VOICE_DAILY_MINUTES). The allowance is set from
+    // what a first day costs: finding topics, opening four of them, and some Ask turns (docs/design/DECISIONS.md, 2026-12-03).
     answer: [
       `Yes. ${BRAND_NAME} is free to use, with no paid plan and no card.`,
-      'Every AI request costs real money, so each account has a daily AI allowance, and the whole site has a daily cap. When one is used up, anything that needs the AI (new notes, quizzes, chat answers, voice practice) waits until it resets after midnight UTC. What is already written stays readable. Voice practice also has its own daily time limit.',
+      'Each account has a daily allowance for work that needs the AI, sized for a full first day: finding your topics, opening about four of them, and asking questions. If you reach it, or the whole site reaches its own limit, new AI work waits until the reset after midnight UTC. Everything already written stays readable. Voice practice has its own daily time limit.',
     ],
   },
   {

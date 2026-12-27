@@ -80,7 +80,8 @@ const percent = (mastery: number) => `${masteryPercent(mastery)}%`
 /** What a review row says: when it was due and how the topic stands, so five rows do not read the same. */
 function reviewReason(item: PlanItem): string {
   const late = /^Overdue by (\d+) days?$/.exec(item.note ?? '')
-  const mastery = typeof item.mastery === 'number' ? `topic progress ${percent(item.mastery)}` : null
+  // Nothing to say at 0%: a topic with no answers of its own yet is ranked as 0 too.
+  const mastery = item.mastery ? `topic progress ${percent(item.mastery)}` : null
   if (late) {
     const days = Number(late[1])
     const when = days === 1 ? 'Due yesterday' : `Due ${days} days ago`
