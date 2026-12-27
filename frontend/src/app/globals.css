@@ -48,6 +48,11 @@
      4.4:1 against the surface (lighter gaps averaged it down to 2.3:1). */
   --learning-stripe: color-mix(in oklab, var(--warning-soft-fg) 70%, transparent);
 
+  /* The student's own words, and nothing else: never a button, a link, an icon or a status. */
+  --ink: oklch(0.42 0.13 262);
+  /* The rule between a page and its margin (drawn at 55%). */
+  --ink-line: oklch(0.62 0.12 262);
+
   --danger: oklch(0.56 0.19 27);
   --danger-soft: oklch(0.962 0.025 25);
   --danger-soft-fg: oklch(0.45 0.16 27);
@@ -67,6 +72,22 @@
   --sidebar-rail-width: 64px;
   /* The bar and the space a notch takes above it: every sticky offset and screen height that reads this stays clear of both. */
   --topbar-height: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+/* The large sizes step down once, on a phone. */
+@media (max-width: 639px) {
+  :root {
+    --text-hero: 42px;
+    --text-hero--line-height: 44px;
+    --text-section: 27px;
+    --text-section--line-height: 33px;
+    --text-title: 24px;
+    --text-title--line-height: 30px;
+    --text-question: 22px;
+    --text-question--line-height: 29px;
+    --text-answer: 17px;
+    --text-answer--line-height: 34px;
+  }
 }
 
 /* While a study attempt is open the phone hides the app bar (see useShellAttempt); sticky offsets drop its height too. */
@@ -102,6 +123,9 @@
   --warning-soft: oklch(0.29 0.05 75);
   --warning-soft-fg: oklch(0.88 0.1 80);
   --learning-stripe: color-mix(in oklab, var(--surface) 70%, transparent);
+
+  --ink: oklch(0.8 0.09 262);
+  --ink-line: oklch(0.62 0.1 262);
 
   --danger: oklch(0.68 0.17 25);
   --danger-soft: oklch(0.28 0.06 25);
@@ -139,6 +163,8 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-warning-soft-fg: var(--warning-soft-fg);
+  --color-ink: var(--ink);
+  --color-ink-line: var(--ink-line);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-danger-soft-fg: var(--danger-soft-fg);
@@ -154,6 +180,7 @@
 @theme {
   --font-sans:
     var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-print: var(--font-stix), Georgia, 'Times New Roman', serif;
   --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* Shape lock: 6 chips and small controls, 8 buttons and inputs, 12 cards and overlays. */
@@ -169,14 +196,31 @@
   --text-display-xl--line-height: 56px;
   --text-display-xl--letter-spacing: -0.025em;
   --text-display-xl--font-weight: 600;
+  --text-hero: 76px;
+  --text-hero--line-height: 76px;
+  --text-hero--letter-spacing: -0.035em;
+  --text-hero--font-weight: 600;
+  --text-section: 34px;
+  --text-section--line-height: 40px;
+  --text-section--letter-spacing: -0.022em;
+  --text-section--font-weight: 600;
   --text-display: 36px;
   --text-display--line-height: 42px;
   --text-display--letter-spacing: -0.02em;
   --text-display--font-weight: 600;
-  --text-title: 26px;
-  --text-title--line-height: 32px;
-  --text-title--letter-spacing: -0.015em;
+  --text-title: 28px;
+  --text-title--line-height: 34px;
+  --text-title--letter-spacing: -0.018em;
   --text-title--font-weight: 600;
+  /* The question a study step asks, and the first task of the day. */
+  --text-question: 24px;
+  --text-question--line-height: 32px;
+  --text-question--letter-spacing: -0.014em;
+  --text-question--font-weight: 600;
+  --text-task: 21px;
+  --text-task--line-height: 28px;
+  --text-task--letter-spacing: -0.012em;
+  --text-task--font-weight: 600;
   --text-heading: 18px;
   --text-heading--line-height: 26px;
   --text-heading--letter-spacing: -0.01em;
@@ -205,6 +249,16 @@
   --text-reading-h3--line-height: 28px;
   --text-reading-h3--letter-spacing: -0.005em;
   --text-reading-h3--font-weight: 600;
+  /* The student's pages (with `font-print`), and their own checked answer: open lines, so a mark fits under each one. */
+  --text-print: 19px;
+  --text-print--line-height: 31px;
+  --text-print-heading: 24px;
+  --text-print-heading--line-height: 32px;
+  --text-print-heading--font-weight: 600;
+  --text-print-note: 16px;
+  --text-print-note--line-height: 25px;
+  --text-answer: 20px;
+  --text-answer--line-height: 40px;
   --text-code: 13.5px;
   --text-code--line-height: 22px;
 
@@ -231,6 +285,7 @@
   --animate-sheet-out-left: sheet-out-left 180ms var(--ease-leave) both;
   --animate-sheet-in-bottom: sheet-in-bottom 240ms var(--ease-enter) both;
   --animate-sheet-out-bottom: sheet-out-bottom 180ms var(--ease-leave) both;
+  --animate-lift: lift 240ms var(--ease-enter) both;
   --animate-slide-in: slide-in 240ms var(--ease-enter) both;
   --animate-slide-in-back: slide-in-back 240ms var(--ease-enter) both;
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
@@ -305,6 +360,12 @@
   @keyframes sheet-out-bottom {
     to {
       transform: translateY(32px);
+      opacity: 0;
+    }
+  }
+  @keyframes lift {
+    from {
+      transform: translateY(6px);
       opacity: 0;
     }
   }
@@ -393,6 +454,19 @@
   background-size: 36px 100%, 36px 100%, 12px 100%, 12px 100%;
   background-repeat: no-repeat;
   background-attachment: local, local, scroll, scroll;
+}
+
+/* Marks under the student's own answer. Right: a solid green line. Not right: a wavy amber one. Each also has a hidden
+   text label where it is used, so the meaning does not hang on colour or line style. */
+@utility mark-right {
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 7px;
+  text-decoration-skip-ink: none;
+}
+@utility mark-wrong {
+  text-decoration: underline wavy 1.5px var(--warning);
+  text-underline-offset: 7px;
+  text-decoration-skip-ink: none;
 }
 
 /* Numbers that update or are compared. */

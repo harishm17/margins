@@ -19,6 +19,19 @@ const GeistMono = localFont({
   weight: '100 900',
 })
 
+// STIX Two Text, for the student's own pages and nothing else (`font-print`). Latin subset, SIL Open Font License (src/fonts).
+// Not preloaded: most pages have no page text on them, and the fallback is size-matched, so the swap does not move anything.
+const Print = localFont({
+  src: [
+    { path: '../fonts/STIXTwoText-latin.woff2', weight: '400 700', style: 'normal' },
+    { path: '../fonts/STIXTwoText-Italic-latin.woff2', weight: '400 700', style: 'italic' },
+  ],
+  variable: '--font-stix',
+  display: 'swap',
+  preload: false,
+  adjustFontFallback: 'Times New Roman',
+})
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: DEFAULT_TITLE, template: `%s - ${BRAND_NAME}` },
@@ -40,7 +53,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable} ${Print.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT_SCRIPT }} />
       </head>
