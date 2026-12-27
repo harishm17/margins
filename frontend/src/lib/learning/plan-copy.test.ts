@@ -76,7 +76,7 @@ test("Up next is today's items still to do, and done items are kept apart", () =
   assert.deepEqual(data.doneToday.map((entry) => entry.title), ['Learn a'])
   assert.deepEqual(data.upNext, [])
   // Today is full (35 done of 45): b is tomorrow.
-  assert.equal(data.later?.item.title, 'Quiz: a')
+  assert.equal(data.later?.item.title, 'Quiz on a')
   assert.equal(data.later?.date, '2026-10-22')
 })
 

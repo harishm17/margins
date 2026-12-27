@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { activityLabel, opensExplainer, opensHere } from './activity-copy'
 import { clearDraft, draftKey, openDraft, parseDraft, parseRecallPayload, type RecallDraftPayload } from './recall-draft'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
+import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
@@ -79,6 +80,7 @@ const storage = (): Storage | null => {
  */
 export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHref }: Props) {
   const teachBack = state.mode === 'teach_back'
+  const courseId = useOptionalTopic()?.courseId ?? null
   const pathname = usePathname()
   const search = useSearchParams()
   // The first graded answer counts as "recalled" for the topic (the learning model needs one), but the step is only
@@ -206,6 +208,7 @@ export function RecallView({ topicId, state, nextHref, nextLabel, next, voiceHre
           </Button>
         ) : null}
       </div>
+      {graded && complete && courseId ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
     </section>
   )
 }

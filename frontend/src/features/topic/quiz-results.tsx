@@ -9,12 +9,14 @@ import { Button } from '@/components/ui/button'
 import { ProgressRing, scoreRingSize } from '@/components/ui/progress-ring'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { toast } from '@/components/ui/toaster'
+import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { apiFetch } from '@/lib/api/client'
 import { CONFIDENCE_LEVELS, CONFIDENCE_WORDS, QUIZ_RATING, type ConfidenceId } from '@/lib/learning/calibration'
 import { formatScore } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { reviewSessionHref } from '@/lib/learning/review-links'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
 import { groupResults, SURE_CONFIDENCE, type QuizReviewItem } from '@/lib/learning/quiz-review'
 import { studyOutcome, nextReviewLabel } from '@/lib/learning/consequence'
@@ -194,6 +196,7 @@ export function QuizResults({
   /** One missed question with where to look, as the review shows it in the list and one at a time. */
   const renderMissed = (entry: (typeof entries)[number]) => {
     const lines = pointersFor(entry.index, entry.review.sources)
+    const concept = result.missedConcepts?.[String(entry.index)]?.[0]
     return (
       <div>
         <ReviewList entries={[entry]} courseId={courseId} topicId={topicId} attemptId={result.attemptId} />
@@ -210,11 +213,18 @@ export function QuizResults({
             ))}
           </p>
         ) : null}
+        {concept ? (
+          <Button asChild variant="link" className="-mt-1 mb-4 px-0 pointer-coarse:min-h-11">
+            <Link href={reviewSessionHref(courseId, { conceptId: concept })} data-testid="fresh-question">
+              Try a fresh question on this
+            </Link>
+          </Button>
+        ) : null}
       </div>
     )
   }
-  // After a miss the one primary step is going back to what was missed: its first idea, in the student's own pages (or its explanation).
-  // New questions and voice practice are the quieter choices beside it. A quiz with nothing missed has no repair to lead with.
+  // The help for a miss: its first idea, in the student's own pages (or its explanation). New questions, a harder set and voice
+  // practice are the quieter choices beside it. The one main button on the screen is the next thing on today's plan, below them.
   const repair =
     missed.length > 0 && !(allRightAndSure && onHarderSet)
       ? help?.pointers[0]
@@ -224,7 +234,7 @@ export function QuizResults({
           : null
       : null
   // New questions lead only when nothing else does: no repair link, no harder set.
-  const primaryIsNewQuestions = !repair && !(allRightAndSure && onHarderSet)
+  const newQuestionsFirst = !repair && !(allRightAndSure && onHarderSet)
   const score = formatScore(result.score)
   // What this quiz changed, in the student's own days (the browser's zone).
   // The review date is the topic's, and a confidence rating below moves it: both lines read the same value.
@@ -260,21 +270,22 @@ export function QuizResults({
             <ExpectedMiss surface="quiz_results" summaryMissedShare={1 - result.score / 100} />
           </div>
         </div>
-        {/* One next step leads and nothing else competes with it: the first missed idea after a miss, a harder set after a clean sweep, else
-            new questions. Every other way to study is behind "Other ways to study". */}
+      </div>
+
+      <div className="mt-5">
         <div className="flex flex-wrap items-center gap-2">
           {allRightAndSure && onHarderSet ? (
-            <Button variant="primary" icon={<Lightning />} onClick={onHarderSet}>
+            <Button variant="secondary" icon={<Lightning />} onClick={onHarderSet}>
               Harder set
             </Button>
           ) : repair ? (
-            <Button asChild variant="primary" icon={<BookOpen />}>
+            <Button asChild variant="secondary" icon={<BookOpen />}>
               <Link href={repair.href} scroll={false} data-testid="review-first-missed">
                 {repair.label}
               </Link>
             </Button>
           ) : (
-            <Button variant="primary" icon={<Sparkle />} onClick={onNewQuestions}>
+            <Button variant="secondary" icon={<Sparkle />} onClick={onNewQuestions}>
               New questions
             </Button>
           )}
@@ -294,7 +305,7 @@ export function QuizResults({
       </div>
 
       <div id={othersId} hidden={!othersOpen} className="mt-3 flex flex-wrap items-center gap-2" data-testid="quiz-help">
-        {primaryIsNewQuestions ? null : (
+        {newQuestionsFirst ? null : (
           <Button variant="secondary" icon={<Sparkle />} onClick={onNewQuestions}>
             New questions
           </Button>
@@ -320,7 +331,9 @@ export function QuizResults({
         ) : null}
       </div>
 
-      <div className="mt-6 sm:mt-8">
+      <NextToday courseId={courseId} className="mt-8" />
+
+      <div className="mt-6 sm:mt-10">
         <Button
           variant="ghost"
           className="-ml-3.5 sm:hidden"

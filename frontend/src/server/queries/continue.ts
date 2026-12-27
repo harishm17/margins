@@ -1,10 +1,7 @@
-import { applyPendingQuizResults } from '@/lib/learning/quiz-submissions'
 import { prisma } from '@/lib/db/prisma'
-import { nextStepForCourse, type NextStep } from '@/lib/learning/next-step'
+import type { NextStep } from '@/lib/learning/next-step'
 import { mostRecentActivity } from '@/features/home/recent-course'
-import { conceptTopicsOf, dueTopicsOf } from './course'
-import { getPlanData } from './plan'
-import { withTopicActivity } from './topic-activity'
+import { courseNextStep } from './next-step'
 
 export type ContinueAction = {
   course: { id: string; name: string }
@@ -58,25 +55,10 @@ async function continueCourse(userId: string): Promise<{ id: string; name: strin
  * its plan, or the reviews that are due, or the setup step. Null when the user has no courses.
  */
 export async function continueAction(userId: string, timeZone: string): Promise<ContinueAction | null> {
-  await applyPendingQuizResults(userId)
   const course = await continueCourse(userId)
   if (!course) return null
-
-  const data = await getPlanData(userId, course.id, timeZone)
-  if (!data) return null
-  const now = new Date()
-  const planned = nextStepForCourse({
-    courseId: course.id,
-    setup: data.course.setup,
-    plan: data.plan,
-    due: dueTopicsOf(data.course.topics, now, timeZone),
-    now,
-    timeZone,
-    conceptTopicIds: conceptTopicsOf(data.course.topics),
-  })
-  // A topic is the next step: its own next activity words the card (spec §8.1).
-  const step = await withTopicActivity(userId, course.id, planned, data.course.topics, data.course.setup.topics.listConfirmed)
-  return { course, step }
+  const next = await courseNextStep(userId, course.id, timeZone)
+  return next ? { course, step: next.step } : null
 }
 
 /**

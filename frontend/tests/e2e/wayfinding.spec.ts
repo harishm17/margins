@@ -31,7 +31,7 @@ test.describe('one next step', () => {
     await expect(page.getByRole('navigation', { name: 'Course' }).getByText('3 due for review').first()).toBeAttached()
     const upNext = page.getByRole('region', { name: 'Up next' })
     await expect(upNext).toContainText('Review ')
-    await expect(upNext).not.toContainText("You're done for today")
+    await expect(upNext).not.toContainText("That is everything for today")
 
     await page.goto('/home')
     // The account has this course only, so Home counts exactly its three.

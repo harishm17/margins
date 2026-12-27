@@ -152,11 +152,11 @@ test('WF3 review and drill: Fix it now, a due review, a drill', async ({ page, c
   })
 
   await test.step("a drill from the topic's next step", async () => {
-    // Missed twice in a row, an idea's next step is a drill on it ("Practise the gap") or on what it builds on.
+    // Missed twice in a row, an idea's next step is a drill on it ("Practice the gap") or on what it builds on.
     await page.goto(topicUrl)
     await page.waitForLoadState('networkidle')
     if (!waitRead) release = await holdJobs('generate_review_items')
-    const nextStep = main.getByRole('link', { name: /^Practise the (gap|basics)/ })
+    const nextStep = main.getByRole('link', { name: /^Practice the (gap|basics)/ })
     if (await nextStep.count()) await nextStep.first().click()
     else {
       console.log("note: the topic's next step is not a drill, so the drill starts from This week's focus")

@@ -66,7 +66,7 @@ test.describe('plan', () => {
     )
 
     // The first quiz is the day after it was learned, and the unit has its mock exam.
-    await expect(page.getByRole('link', { name: 'Quiz: Sorting', exact: true, includeHidden: true })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Quiz on Sorting', exact: true, includeHidden: true })).toHaveCount(1)
     await expect(page.getByRole('link', { name: 'Mock exam: Unit A', exact: true, includeHidden: true })).toHaveCount(1)
     // Unit B has one topic, so no unit mock; two full mocks sit in the final week.
     await expect(page.getByRole('link', { name: 'Mock exam: Unit B', exact: true, includeHidden: true })).toHaveCount(0)
@@ -822,7 +822,7 @@ test.describe('review sessions', () => {
     await setZoneCookie(context)
     const w = await dueCourse(page, 'gone')
     await page.goto(`/courses/${w.course.courseId}/review/session?session=00000000-0000-4000-8000-000000000000`)
-    await expect(page.getByRole('link', { name: 'Back to Review' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Back to Today' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   })
 

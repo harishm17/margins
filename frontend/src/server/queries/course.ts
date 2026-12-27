@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import { areRecordIds } from '@/lib/ids'
 import { prisma } from '@/lib/db/prisma'
 import { getExamTitles } from '@/server/queries/exams'
-import { dueBoundary, isReviewDue, nextStepForCourse, type DueTopic, type NextStep } from '@/lib/learning/next-step'
+import { dueBoundary, isReviewDue, type NextStep } from '@/lib/learning/next-step'
 import { ACTIVE_JOB_STATUSES } from '@/lib/jobs/active-jobs'
 import { fitReadTime, type ReadTimeModel } from '@/lib/jobs/estimate'
 import {
@@ -21,7 +21,7 @@ import { mergeSources, type SourceRef } from '@/lib/topics/sources'
 import { deriveSetupStep, filesStepDone, type CourseSetup, type TopicListState } from '@/lib/course-setup'
 import { getCourseShell, type CourseShell, type ShellTopic, type ShellUnit } from '@/server/queries/courses'
 import { getPlanData } from '@/server/queries/plan'
-import { withTopicActivity } from '@/server/queries/topic-activity'
+import { nextStepOfPlan } from '@/server/queries/next-step'
 import { jobMaterialId, materialStatusOf } from '@/server/queries/material-status'
 import { materialInProgress, type MaterialStatus } from '@/lib/materials/status'
 import { backfillIfDue } from '@/lib/learning/backfill'
@@ -468,19 +468,6 @@ export function summarizeTopics(topics: ShellTopic[]) {
   }
 }
 
-/** The confirmed topics whose review is due by the end of the student's today (see lib/learning/next-step.ts). */
-export function dueTopicsOf(topics: ShellTopic[], now: Date, timeZone: string): DueTopic[] {
-  const boundary = dueBoundary(now, timeZone)
-  return topics
-    .filter((topic) => topic.confirmed && isReviewDue(topic.dueAt, boundary))
-    .map((topic) => ({ topicId: topic.id, name: topic.name, dueAt: topic.dueAt as string, mastery: topic.mastery, hasConcepts: topic.hasConcepts }))
-}
-
-/** The topics that have concepts, for the links that open a review. */
-export function conceptTopicsOf(topics: ShellTopic[]): Set<string> {
-  return new Set(topics.filter((topic) => topic.hasConcepts).map((topic) => topic.id))
-}
-
 /** Due topics first (most overdue first), the rest in course order. */
 function dueFirst<T extends { due: boolean; dueAt: string | null }>(topics: T[]): T[] {
   const due = topics.filter((topic) => topic.due).sort((a, b) => Date.parse(a.dueAt as string) - Date.parse(b.dueAt as string))
@@ -546,7 +533,6 @@ export async function getCourseOverview(
   ])
 
   if (!planData) return null
-  const { plan } = planData
 
   // A course planned before concepts existed gets them now (once; see lib/learning/prepare-concepts.ts).
   await startPrepareConceptsForCourse(userId, courseId)
@@ -561,17 +547,7 @@ export async function getCourseOverview(
   const now = new Date()
   const summary = summarizeTopics(course.topics)
   const boundary = dueBoundary(now, timeZone)
-  const planned = nextStepForCourse({
-    courseId,
-    setup: course.setup,
-    plan,
-    due: dueTopicsOf(course.topics, now, timeZone),
-    now,
-    timeZone,
-    conceptTopicIds: conceptTopicsOf(course.topics),
-  })
-  // A topic is the next step: its own next activity words the card (spec §8.1).
-  const next = await withTopicActivity(userId, courseId, planned, course.topics, course.setup.topics.listConfirmed)
+  const next = await nextStepOfPlan(userId, planData, now)
   return {
     mode: 'today',
     course,

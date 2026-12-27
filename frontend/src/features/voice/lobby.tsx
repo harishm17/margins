@@ -45,7 +45,7 @@ const STYLE_OPTIONS: { value: VoiceStyle; label: string; hint: string; icon: Rea
 ]
 
 /** How the day's voice minutes are counted (lib/voice/usage.ts), said where the minutes left are shown. */
-const MINUTES_RULE = "Today's minutes count the time you practise. A pause of more than two minutes is not counted."
+const MINUTES_RULE = "Today's minutes count the time you practice. A pause of more than two minutes is not counted."
 
 const LANGUAGE_OPTIONS = VOICE_LANGUAGES.map((language) => ({ value: language.code, label: language.label }))
 

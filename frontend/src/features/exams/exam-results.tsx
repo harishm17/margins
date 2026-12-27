@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useJob } from '@/features/jobs/use-job'
 import { explainMistakeHref } from '@/lib/ask/explain'
 import { GRADING_WAITING_TITLE, gradingWaitingText } from '@/lib/ai/messages'
+import { NextToday } from '@/features/learning/next-today'
 import { useWaitedFor } from '@/features/ai/ai-status'
 import { calibrationLine, examCalibration, isSureAndWrong } from '@/lib/exams/results'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
@@ -377,13 +378,13 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         {reviewTopic || result.practice ? (
           <>
             <h2 id="exam-next" className="text-heading text-fg">
-              What to do next
+              From this exam
             </h2>
             <ol className="flex flex-col gap-3">
               {reviewTopic ? (
                 <li className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span aria-hidden="true" className="tabular text-body-strong text-fg-3">1.</span>
-                  <Button asChild variant="primary" size="md">
+                  <Button asChild variant="secondary" size="md">
                     <Link href={`/courses/${result.courseId}/topics/${reviewTopic.topicId}`}>{`Review ${reviewTopic.topicName}`}</Link>
                   </Button>
                   <span className="text-small text-fg-2">{reviewTied ? 'A good place to start.' : isTopicAnswered(reviewTopic) ? 'Your weakest topic in this exam.' : 'Not answered in this exam.'}</span>
@@ -396,7 +397,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
                     courseId={result.courseId}
                     submissionId={result.id}
                     count={result.practice.count}
-                    variant={reviewTopic ? 'secondary' : 'primary'}
+                    variant="secondary"
                   />
                   {reviewTopic ? <span className="text-small text-fg-2">Do this after, to check that it stuck.</span> : null}
                 </li>
@@ -405,7 +406,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
           </>
         ) : (
           <h2 id="exam-next" className="sr-only">
-            What to do next
+            From this exam
           </h2>
         )}
         <div>
@@ -417,6 +418,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             </Button>
           </div>
         </div>
+        <NextToday courseId={result.courseId} className="mt-4" />
       </section>
 
       {result.topics.length > 0 ? (

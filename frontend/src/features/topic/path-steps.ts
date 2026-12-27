@@ -48,8 +48,8 @@ const OUTSIDE_PATH_WORDS: Partial<Record<ActivityKind, string>> = {
   examples: 'Worked example',
   explainer: 'Explainer',
   review: 'Review',
-  fix_misconception: 'Practise the gap',
-  prerequisite_drill: 'Practise the basics',
+  fix_misconception: 'Practice the gap',
+  prerequisite_drill: 'Practice the basics',
   mock_exam: 'Mock exam',
 }
 

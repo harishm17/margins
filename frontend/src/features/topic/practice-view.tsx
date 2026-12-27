@@ -20,6 +20,7 @@ import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
 import { checkPracticeAnswer } from './practice-check'
 import { problemKey } from './practice-keys'
+import { NextToday } from '@/features/learning/next-today'
 import { usePracticeProgress } from './practice-progress'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
 import type { PracticeContent, PracticeProblem, PracticeStep } from './types'
@@ -268,6 +269,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
           onSave={(answer) => setTrippedUp(problemKey(problemIndex, problem.title), answer)}
         />
       ) : null}
+      {complete && courseId && problems.every((item, index) => problemDone(progress, item, index)) ? <NextToday courseId={courseId} quiet className="mt-8" /> : null}
       {/* "More practice" is here once, after the problem and everything it ends in: the problem is the first thing on the screen,
           and the action to write more is not offered above it while the student is still working. */}
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
@@ -323,7 +325,7 @@ function ProblemComplete({
   const easier = target !== null && !next.offerExample && (last.anyRung3 || last.idk || last.surrendered)
   const focus = problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
   const exampleHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=examples&fade=full${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : null
-  // Nothing is left to practise: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
+  // Nothing is left to practice: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
   // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
   const finishedAll = next.index === null
   const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null

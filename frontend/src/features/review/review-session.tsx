@@ -17,6 +17,7 @@ import { useStartShortSession } from '@/features/home/short-session-card'
 import { ConfidenceRow, optionCountOf, ThinkingBox } from '@/features/topic/quiz-confidence'
 import { ReviewList as ResultList, type ReviewEntry } from '@/features/topic/quiz-review-list'
 import { useAiStatus } from '@/features/ai/ai-status'
+import { NextToday } from '@/features/learning/next-today'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import { apiFetch, isApiError } from '@/lib/api/client'
@@ -616,17 +617,39 @@ function missedTopic(session: SessionView): { id: string; name: string } | null 
 }
 
 /**
- * The end of a review or drill (spec 7.4). Misses are listed with where to read about them, and the main action is the reading,
- * not the same questions again: a drill that went 0 of N shows what to read, never a dead end. Drilling again stays, second.
+ * The end of a review or drill (spec 7.4). Misses are listed with where to read about them and the help for them is a row of
+ * links; the one main button is the next thing on today's plan. A drill that went 0 of N still shows what to read.
  */
 function Summary({ courseId, session, summary, conceptId }: { courseId: string; session: SessionView; summary: SessionSummary; conceptId?: string }) {
   const list = (names: string[]) => names.join(', ')
+  /** The names with a link to the page about each one, where there is one. */
+  const read = (names: string[]) =>
+    names.map((name, index) => {
+      const pointer = help?.pointers.find((item) => item.conceptName === name)
+      return (
+        <React.Fragment key={name}>
+          {index > 0 ? ', ' : null}
+          {pointer ? (
+            <Link href={pointer.href} className="text-fg underline underline-offset-2">
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
+        </React.Fragment>
+      )
+    })
   const help = summary.helpAfterMiss
   const missed = summary.total - summary.correct
-  // Where to go with a miss: read about it first. Without a pointer (a concept with no claim) the topic it came from.
+  // What is still shaky, each idea with the page to read about it. An idea with no pointer keeps its name, and when none has one
+  // the topic it came from is the way in.
   const trouble = missed > 0
-  const topic = trouble ? missedTopic(session) : null
-  const lead = help?.pointers[0] ?? null
+  const pointers = help?.pointers ?? []
+  const shaky = [...new Set([...summary.stillShaky, ...pointers.map((pointer) => pointer.conceptName).filter((name) => !summary.recovered.includes(name) && !summary.notRetested.includes(name) && !summary.leftOut.includes(name))])].map((name) => ({
+    name,
+    pointer: pointers.find((pointer) => pointer.conceptName === name) ?? null,
+  }))
+  const topic = trouble && pointers.length === 0 ? missedTopic(session) : null
   return (
     <section aria-labelledby="summary-heading">
       <h1 id="summary-heading" className="text-title text-fg">
@@ -648,17 +671,33 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
             <dd className="mt-0.5 text-small text-fg-2">{list(summary.recovered)}</dd>
           </div>
         ) : null}
-        {summary.stillShaky.length > 0 ? (
-          <div>
+        {shaky.length > 0 ? (
+          <div data-testid="what-to-read">
             <dt className="text-body-strong text-fg">Still shaky</dt>
-            <dd className="mt-0.5 text-small text-fg-2">{list(summary.stillShaky)}. It comes back in your next review.</dd>
+            <dd className="mt-0.5 text-small text-fg-2">
+              {summary.stillShaky.length === 0 ? 'Read these again before you try more questions.' : shaky.length === 1 ? 'It comes back in your next review.' : 'They come back in your next review.'}
+              <ul className="mt-1.5 divide-y divide-border border-y border-border">
+                {shaky.map(({ name, pointer }) => (
+                  <li key={name} className="flex min-h-10 items-center justify-between gap-4 py-1.5 text-body text-fg pointer-coarse:min-h-11">
+                    {pointer ? (
+                      <Link href={pointer.href} className="min-w-0 rounded-chip underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                        {name}
+                      </Link>
+                    ) : (
+                      name
+                    )}
+                    {pointer?.page ? <span className="tabular shrink-0 text-small text-fg-2">p. {pointer.page}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </dd>
           </div>
         ) : null}
         {summary.notRetested.length > 0 ? (
           <div>
             <dt className="text-body-strong text-fg">Not retested</dt>
             <dd className="mt-0.5 text-small text-fg-2">
-              {list(summary.notRetested)}. No new question could be written just now, so it comes back in your next review.
+              {read(summary.notRetested)}. No new question could be written just now, so it comes back in your next review.
             </dd>
           </div>
         ) : null}
@@ -666,7 +705,7 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
           <div>
             <dt className="text-body-strong text-fg">Left for next time</dt>
             <dd className="mt-0.5 text-small text-fg-2" data-testid="left-out">
-              {list(summary.leftOut)}.{' '}
+              {read(summary.leftOut)}.{' '}
               {summary.retestLimit
                 ? `This session retests ${summary.retestLimit === 1 ? 'one miss' : `only ${summary.retestLimit} misses`}, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`
                 : `This session doesn't retest misses, so ${summary.leftOut.length === 1 ? 'this one comes' : 'these come'} back in your next review.`}
@@ -680,58 +719,32 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
           </div>
         ) : null}
       </dl>
-      {help && help.pointers.length > 0 ? (
-        <section aria-labelledby="read-heading" className="mt-6" data-testid="what-to-read">
-          <h2 id="read-heading" className="text-body-strong text-fg">
-            What to look at
-          </h2>
-          <ul className="mt-2 flex flex-col gap-2">
-            {help.pointers.map((pointer) => (
-              <li key={pointer.conceptId} className="text-small text-fg-2">
-                <Link href={pointer.href} className="text-fg underline underline-offset-2">
-                  {pointer.conceptName}
-                </Link>
-                {pointer.page ? <span className="tabular">, p. {pointer.page}</span> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
+      {trouble && (topic || help?.explainer || help?.easierStep || (session.kind === 'drill' && conceptId)) ? (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          {topic ? (
+            <Button asChild variant="secondary">
+              <Link href={`/courses/${courseId}/topics/${topic.id}`}>Go to {topic.name}</Link>
+            </Button>
+          ) : null}
+          {help?.explainer ? (
+            <Button asChild variant="secondary">
+              <Link href={help.explainer.href}>Read the explanation</Link>
+            </Button>
+          ) : null}
+          {help?.easierStep ? (
+            <Button asChild variant="secondary">
+              <Link href={help.easierStep.href}>{help.easierStep.label}</Link>
+            </Button>
+          ) : null}
+          {session.kind === 'drill' && conceptId ? (
+            <Button asChild variant="secondary">
+              {/* A full page load: the session in the address is this one, and a client move to the same page would keep it. */}
+              <a href={reviewSessionHref(courseId, { conceptId })}>Drill this again</a>
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-      <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-border pt-5">
-        {lead ? (
-          <Button asChild variant="primary" icon={<BookOpen />}>
-            <Link href={lead.href}>Read about {asTitle(lead.conceptName)}</Link>
-          </Button>
-        ) : topic ? (
-          <Button asChild variant="primary">
-            <Link href={`/courses/${courseId}/topics/${topic.id}`}>
-              <span className="inline-flex items-center gap-1.5">
-                Go to {topic.name}
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </span>
-            </Link>
-          </Button>
-        ) : null}
-        {help?.explainer ? (
-          <Button asChild variant="secondary">
-            <Link href={help.explainer.href}>Read the explanation</Link>
-          </Button>
-        ) : null}
-        {help?.easierStep ? (
-          <Button asChild variant="secondary">
-            <Link href={help.easierStep.href}>{help.easierStep.label}</Link>
-          </Button>
-        ) : null}
-        {trouble && session.kind === 'drill' && conceptId ? (
-          <Button asChild variant="secondary">
-            {/* A full page load: the session in the address is this one, and a client move to the same page would keep it. */}
-            <a href={reviewSessionHref(courseId, { conceptId })}>Drill this again</a>
-          </Button>
-        ) : null}
-        <Button asChild variant={trouble ? 'ghost' : 'primary'}>
-          <Link href={`/courses/${courseId}/review`}>Back to Review</Link>
-        </Button>
-      </div>
+      <NextToday courseId={courseId} className="mt-10" />
     </section>
   )
 }

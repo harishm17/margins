@@ -3,6 +3,7 @@ import { EXAM_DAY_REVIEWS, FINAL_DAY_REVIEWS, MIN_PART_MINUTES, type Plan, type 
 import { questionsForMinutes, snapMinutes } from '../exams/form-defaults'
 import { minutesLabel } from './plan-settings'
 import { reviewSessionHref } from './review-links'
+import { etaOf } from './task-time'
 
 /** A plan item in the words, button and link the UI shows. */
 export type DescribedPlanItem = {
@@ -17,7 +18,7 @@ export type DescribedPlanItem = {
   /** The button label: Start, Take quiz, Review... */
   verb: string
   href: string
-  /** "About 35 min". */
+  /** "About 35 min", or for a review "Up to 10 min". */
   etaLabel: string
   minutes: number
   done: boolean
@@ -26,8 +27,6 @@ export type DescribedPlanItem = {
   /** A full mock exam longer than its day: "Longer than your usual 45 minutes", or null. */
   overBudgetLabel: string | null
 }
-
-const eta = (minutes: number) => `About ${minutes} min`
 
 /** Where a plan item leads: the topic, its quiz, a review session or the mock exam form. */
 export function planItemHref(item: PlanItem, courseId: string, conceptTopicIds?: ReadonlySet<string>): string {
@@ -100,7 +99,7 @@ export function describePlanItem(item: PlanItem, courseId: string, context: Desc
     topicId: item.topicId,
     title: item.title,
     href: planItemHref(item, courseId, context.conceptTopicIds),
-    etaLabel: eta(item.minutes),
+    etaLabel: etaOf(item),
     minutes: item.minutes,
     done: item.done,
     partLabel: item.part ? `Part ${item.part.number} of ${item.part.of}` : null,
@@ -109,7 +108,7 @@ export function describePlanItem(item: PlanItem, courseId: string, context: Desc
   switch (item.kind) {
     case 'learn': {
       const unit = item.unitId ? context.unitTitles?.[item.unitId] : undefined
-      let reason = unit ? `${unit}: read it, recall it, then practise.` : 'Read it, recall it, then practise.'
+      let reason = unit ? `${unit}: read it, recall it, then practice.` : 'Read it, recall it, then practice.'
       if (item.part && item.part.number > 1) reason = 'Pick up where you stopped.'
       else if (item.note === 'On past exams') reason = 'This topic is on your past exams.'
       else if (item.note === 'You have started this one') reason = 'You have started this one. Finish the steps that are left.'
@@ -147,7 +146,7 @@ export function dayLabel(day: string, options: { long?: boolean } = {}): string 
   return `${options.long ? weekday : weekday.slice(0, 3)}, ${MONTHS[month - 1]} ${date}`
 }
 
-/** A closed day's line: "Learn Sorting", or "Quiz: Sorting and 2 more tasks" (the count is of tasks, not topics). */
+/** A closed day's line: "Learn Sorting", or "Quiz on Sorting and 2 more tasks" (the count is of tasks, not topics). */
 export function daySummary(titles: string[]): string {
   if (titles.length === 0) return 'Nothing planned'
   if (titles.length === 1) return titles[0]

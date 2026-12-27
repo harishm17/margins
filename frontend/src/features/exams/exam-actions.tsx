@@ -88,7 +88,7 @@ export function PracticeMissedButton({
         body: JSON.stringify({ examSubmissionId: submissionId }),
       })
       if (created.status !== 'created' || !created.sessionId) {
-        toast("There's nothing new to practise from this exam yet.")
+        toast("There's nothing new to practice from this exam yet.")
         setBusy(false)
         return
       }

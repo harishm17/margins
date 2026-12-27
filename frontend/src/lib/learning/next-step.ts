@@ -3,6 +3,7 @@ import { addDays, daysBetween, localDay, REVIEW_MINUTES, type Plan } from './pla
 import { dayLabel, upNextFromPlan, type DescribedPlanItem } from './plan-copy'
 import { reviewSessionHref } from './review-links'
 import { zonedTimeToUtc } from './study-plan-time'
+import { etaOf } from './task-time'
 
 /**
  * What to do next, in one place. The home page's Continue card, the course overview's Up next
@@ -61,22 +62,23 @@ export type NextStep = {
   overdueCount: number
   /** Due reviews that are not in today's plan, waiting behind it. */
   deferredDue: number
-  /** The card's heading: "Review Hash tables", "You're done for today". */
+  /** The card's heading: "Review Hash tables", "That is everything for today". */
   title: string
   /** One plain sentence under it. */
   reason: string
   /** The button, or null when there is nothing to do. `topicId` is the topic it opens, when it opens one. */
   action: { verb: string; href: string; topicId: string | null; /** For a plan item: what kind of item it is. */ itemKind?: DescribedPlanItem['kind'] } | null
-  /** "About 10 min", or null. */
+  /** "About 15 min", "Up to 10 min", or null. */
   etaLabel: string | null
   /** "Part 1 of 2", or null. */
   partLabel: string | null
   /** A full mock exam longer than the day: "Longer than your usual 45 minutes", or null. */
   overBudgetLabel: string | null
-  /** More for today after the first item. */
+  /** Everything else for today after the first item, in order. */
   then: DescribedPlanItem[]
-  /** Items finished today. */
+  /** How many items were finished today, and which. */
   doneToday: number
+  doneItems: DescribedPlanItem[]
   /** Minutes left in today's plan. */
   minutesLeft: number
   /** When today is clear: the next day with work. */
@@ -120,7 +122,7 @@ export function nextStep(input: {
     notScheduledCount:
       (plan.notScheduled?.topics.length ?? 0) + (plan.tooLongForDay ? plan.tooLongForDay.topics.length + plan.tooLongForDay.dependents.length : 0),
   }
-  const shared = { dueCount, overdueCount, exam, then: [], doneToday: 0, minutesLeft: 0, later: null, partLabel: null, overBudgetLabel: null, deferredDue: 0 }
+  const shared = { dueCount, overdueCount, exam, then: [], doneToday: 0, doneItems: [], minutesLeft: 0, later: null, partLabel: null, overBudgetLabel: null, deferredDue: 0 }
 
   // The reviews that wait behind a day that is done or has no room.
   const reviewsFirst = (reason: string): NextStep => {
@@ -135,7 +137,7 @@ export function nextStep(input: {
         href: first.hasConcepts === false ? `${base}/review#review-${first.topicId}` : reviewSessionHref(courseId, { topicId: first.topicId }),
         topicId: first.topicId,
       },
-      etaLabel: `About ${REVIEW_MINUTES} min`,
+      etaLabel: etaOf({ kind: 'review', minutes: REVIEW_MINUTES }),
       deferredDue: dueCount,
     }
   }
@@ -186,8 +188,9 @@ export function nextStep(input: {
       etaLabel: first.etaLabel,
       partLabel: first.partLabel,
       overBudgetLabel: first.overBudgetLabel,
-      then: rest.slice(0, 3),
+      then: rest,
       doneToday: doneToday.length,
+      doneItems: doneToday,
       minutesLeft,
       deferredDue: due.filter((topic) => !planned.has(topic.topicId)).length,
     }
@@ -198,19 +201,22 @@ export function nextStep(input: {
       dueCount === 1
         ? `Due ${agoLabel(daysOverdue(due[0].dueAt, now, timeZone))}. Today's plan is done, so it is first in tomorrow's.`
         : `${dueCount} reviews are due, most overdue first. Today's plan is done, so the rest are first in tomorrow's.`
-    return { ...reviewsFirst(reason), doneToday: doneToday.length }
+    return { ...reviewsFirst(reason), doneToday: doneToday.length, doneItems: doneToday }
   }
 
   return {
     ...shared,
     kind: 'clear',
-    title: doneToday.length > 0 ? "You're done for today" : 'Nothing planned for today',
+    title: doneToday.length > 0 ? 'That is everything for today' : 'Nothing planned for today',
     reason: later
-      ? `Next: ${later.item.title}, ${dayLabel(later.date)}.`
+      ? later.date === addDays(plan.today, 1)
+        ? `Tomorrow starts with: ${later.item.title}.`
+        : `Next: ${later.item.title}, on ${dayLabel(later.date)}.`
       : 'You are all caught up. A mock exam is a good way to find what to look at next.',
     action: later ? null : { verb: 'New mock exam', href: `${base}/exams/new`, topicId: null },
     etaLabel: null,
     doneToday: doneToday.length,
+    doneItems: doneToday,
     later,
   }
 }
@@ -244,6 +250,7 @@ export function nextStepForCourse(input: {
       overBudgetLabel: null,
       then: [],
       doneToday: 0,
+      doneItems: [],
       minutesLeft: 0,
       later: null,
       exam: noExam,
