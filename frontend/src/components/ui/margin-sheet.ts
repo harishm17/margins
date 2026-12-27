@@ -8,7 +8,8 @@
  *       <div className={sheet.today.print}>
  *       <div className={sheet.today.margin}>
  *
- * With no room for two columns the rule goes, and each margin block carries its own line and an indent instead.
+ * The rule is drawn only while a margin block (`in-margin`) holds something: a line through empty space says nothing.
+ * With no room for two columns it goes, and each margin block carries its own line and an indent instead.
  * Class strings and not components, so a page that is only server-rendered stays that way.
  */
 const root =
@@ -17,24 +18,24 @@ const stacked = 'max-lg:mt-8 max-lg:border-l max-lg:border-ink-line max-lg:pl-4'
 
 export const sheet = {
   landing: {
-    root: `${root} mx-auto max-w-[1216px] lg:[--m:376px] lg:before:block xl:[--m:400px]`,
+    root: `${root} mx-auto max-w-[1216px] lg:[--m:376px] lg:has-[.in-margin:not(:empty)]:before:block xl:[--m:400px]`,
     row: 'lg:grid lg:grid-cols-[minmax(0,1fr)_var(--m)]',
     print: 'min-w-0 lg:col-start-1 lg:pr-12 xl:pr-[72px]',
-    margin: `min-w-0 lg:col-start-2 lg:pl-8 ${stacked}`,
+    margin: `in-margin min-w-0 lg:col-start-2 lg:pl-8 ${stacked}`,
   },
   /** Stacks later than the others: the sidebar stands beside it. */
   today: {
-    root: `${root} max-w-[1140px] min-[1180px]:[--m:344px] min-[1180px]:before:block`,
+    root: `${root} max-w-[1140px] min-[1180px]:[--m:344px] min-[1180px]:has-[.in-margin:not(:empty)]:before:block`,
     row: 'min-[1180px]:grid min-[1180px]:grid-cols-[minmax(0,1fr)_var(--m)]',
     print: 'min-w-0 min-[1180px]:col-start-1 min-[1180px]:pr-12',
     margin:
-      'min-w-0 min-[1180px]:col-start-2 min-[1180px]:pl-7 max-[1179px]:mt-9 max-[1179px]:border-l max-[1179px]:border-ink-line max-[1179px]:pl-4',
+      'in-margin min-w-0 min-[1180px]:col-start-2 min-[1180px]:pl-7 max-[1179px]:mt-9 max-[1179px]:border-l max-[1179px]:border-ink-line max-[1179px]:pl-4',
   },
   step: {
-    root: `${root} max-w-[1216px] lg:[--m:320px] lg:before:block min-[1180px]:[--m:400px]`,
+    root: `${root} max-w-[1216px] lg:[--m:320px] lg:has-[.in-margin:not(:empty)]:before:block min-[1180px]:[--m:400px]`,
     row: 'lg:grid lg:grid-cols-[minmax(0,1fr)_var(--m)]',
     print: 'min-w-0 lg:col-start-1 lg:pr-8 min-[1180px]:pr-12',
-    margin: `min-w-0 lg:col-start-2 lg:pl-7 ${stacked}`,
+    margin: `in-margin min-w-0 lg:col-start-2 lg:pl-7 ${stacked}`,
   },
 } as const
 

@@ -29,39 +29,21 @@ import type { PracticeProblem, PracticeStep } from './types'
 import { problemDone, problemSolved, stepFailedFirstTry, stepKeys, stepStatus, type Feedback } from './practice-state'
 
 /** What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no model. */
-function HelpAfterMissNote({ help }: { help: HelpAfterMiss }) {
+const helpLinks = (help: HelpAfterMiss | null): { key: string; href: string; label: string }[] => {
+  if (!help) return []
   const { pointers, explainer, easierStep } = help
-  if (pointers.length === 0 && !explainer && !easierStep) return null
-  const linkClass = 'text-accent underline underline-offset-2 hover:text-accent-hover'
-  return (
-    <Note title="Where this is covered">
-      <ul className="flex flex-col gap-1">
-        {pointers.map((pointer) => (
-          <li key={pointer.conceptId}>
-            <a href={pointer.href} className={linkClass}>
-              Re-read {asTitle(pointer.conceptName)}
-              {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
-            </a>
-          </li>
-        ))}
-        {explainer ? (
-          <li>
-            <a href={explainer.href} className={linkClass}>
-              {explainer.ready ? 'Read a short explanation' : 'Get a short explanation'}
-            </a>
-          </li>
-        ) : null}
-        {easierStep && easierStep.kind !== 'easier_problem' ? (
-          <li>
-            <a href={easierStep.href} className={linkClass}>
-              {easierStep.label}
-            </a>
-          </li>
-        ) : null}
-      </ul>
-    </Note>
-  )
+  return [
+    ...pointers.map((pointer) => ({
+      key: pointer.conceptId,
+      href: pointer.href,
+      label: `Re-read ${asTitle(pointer.conceptName)}${pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}`,
+    })),
+    ...(explainer ? [{ key: 'explainer', href: explainer.href, label: explainer.ready ? 'Read a short explanation' : 'Get a short explanation' }] : []),
+    ...(easierStep && easierStep.kind !== 'easier_problem' ? [{ key: 'easier', href: easierStep.href, label: easierStep.label }] : []),
+  ]
 }
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 type StepDraft = { answer: string; working: string }
 
@@ -72,8 +54,8 @@ function parseStepDraft(raw: unknown): StepDraft | null {
 }
 
 /**
- * The question, the answer control for the step's type, Check and "I don't know" on the left, what Margins says about the answer in
- * the margin, and the hint ladder under the answer. The tutor and Show answer wait behind one button below it.
+ * The question, the answer control for the step's type, the verdict right under it, Check and "I don't know" on the left, what to read
+ * in the margin, and the hint ladder under the answer. The tutor and Show answer wait behind one button below it.
  */
 export function ActiveStep({
   step,
@@ -123,6 +105,9 @@ export function ActiveStep({
   const [working, setWorking] = React.useState('')
   // Why the last check missed, when that can be told for certain from the answer itself.
   const [note, setNote] = React.useState<string | null>(null)
+  // The verdict of the last check stays beside the answer while the student tries again.
+  const [lastMiss, setLastMiss] = React.useState(false)
+  const missFeedback = feedback === 'incorrect' || feedback === 'idk'
   const [helpOpen, setHelpOpen] = React.useState(false)
   const [workingOpen, setWorkingOpen] = React.useState(false)
   const helpId = React.useId()
@@ -153,6 +138,8 @@ export function ActiveStep({
     else draft.set({ answer: nextAnswer, working: nextWorking })
   }
   const changeAnswer = (value: string) => {
+    // After a miss the answer stays open: changing it is the next try.
+    if (missFeedback) onTryAgain()
     setAnswer(value)
     keep(value, working)
   }
@@ -169,13 +156,13 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
+  const toLearn = helpLinks(tutor.help)
   const choices = choicesOf(step)
   const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'
   // The alert's title is the verdict, so a sentence that opens with it again is shown from its second word on.
   const feedbackRight = withoutVerdict(step.feedbackCorrect)
   const feedbackWrong = withoutVerdict(step.feedbackIncorrect)
-  const missFeedback = feedback === 'incorrect' || feedback === 'idk'
   // Content from before hint rungs has the connect hint only. A hint is open once the step's stored
   // rung has reached it, so the hints stay open after a reload and the answer gate reads the same rung.
   const available = availableHints(step.hints)
@@ -194,6 +181,7 @@ export function ActiveStep({
     if (!answer.trim() || feedback) return
     const correct = onCheck(answer)
     setNote(correct ? null : missNote(step, answer))
+    setLastMiss(!correct)
     if (correct) void draft.clear()
     tutor.noteCheck(answer, correct)
   }
@@ -223,10 +211,11 @@ export function ActiveStep({
     tutor.noteHint(index as 0 | 1 | 2)
   }
 
+  const afterIdk = `${sentence([toLearn.length > 0 ? 'read where it is covered' : null, available.length > opened.length ? 'open a hint' : null].filter(Boolean).join(' or ') || 'look at the step again')}, then try it.`
   const draftStatus = statusLabel(draft.status)
   // The working is one line under the answer until it is wanted (or already written).
   const workingShown = workingOpen || working.trim() !== ''
-  // Where it is covered, Show answer and the tutor are behind one button, so a wrong answer does not open a wall of options.
+  // Show answer and the tutor are behind one button, so a wrong answer does not open a wall of options.
   // It opens by itself once the tutor is in use.
   const helpShown = helpOpen || tutor.turns.length > 0 || tutor.pending !== null
 
@@ -245,7 +234,7 @@ export function ActiveStep({
             }}
             value={answer}
             onChange={changeAnswer}
-            disabled={!!feedback}
+            disabled={locked}
             verdict={feedback === 'correct' ? 'right' : feedback === 'incorrect' ? 'wrong' : null}
             showPoints={false}
             size="step"
@@ -262,13 +251,44 @@ export function ActiveStep({
               inputMode={step.answerType === 'numeric' ? 'decimal' : 'text'}
               placeholder={step.answerType === 'multiple_choice' ? 'Type the letter or the answer' : 'Your answer'}
               value={answer}
-              disabled={!!feedback}
+              disabled={locked}
               onChange={(event) => changeAnswer(event.target.value)}
               className="text-ink"
               containerClassName="max-w-sm"
             />
           </>
         )}
+
+        {/* The verdict stands with the answer it is about; the margin holds what to read next. */}
+        <div role="status" className="max-w-[62ch] empty:-mt-4">
+          {feedback === 'correct' ? (
+            <Note mark="right" title={outcomeLabel({ correct: true })}>
+              {feedbackRight ? <LazyMarkdown variant="compact" className={VERDICT_TEXT}>{feedbackRight}</LazyMarkdown> : null}
+            </Note>
+          ) : feedback === 'idk' ? (
+            // Not knowing is a fine answer: never the word or the mark of a wrong one.
+            <Note title="You don't know this one yet">
+              <p className="text-body">{afterIdk}</p>
+              <div className="mt-1 empty:hidden">
+                <ExpectedMiss surface="practice_miss" />
+              </div>
+            </Note>
+          ) : feedback === 'revealed' ? (
+            <Note title="The answer is shown, so this step won't count as solved.">
+              <p className="text-body-strong text-fg">
+                <MathText>{answerWords}</MathText>
+              </p>
+            </Note>
+          ) : feedback === 'incorrect' || lastMiss ? (
+            <Note mark="notYet" title={feedback ? outcomeLabel({}) : `${outcomeLabel({})} (your last try)`}>
+              {feedbackWrong ? <LazyMarkdown variant="compact" className={VERDICT_TEXT}>{feedbackWrong}</LazyMarkdown> : <p className="text-body">That is not the answer.</p>}
+              {note ? <p className="mt-1 text-body">{note}</p> : null}
+              <div className="mt-1 empty:hidden">
+                <ExpectedMiss surface="practice_miss" />
+              </div>
+            </Note>
+          ) : null}
+        </div>
 
         {!locked ? (
           <div className="-mt-2 flex flex-col gap-1.5">
@@ -323,50 +343,36 @@ export function ActiveStep({
         </StepActions>
       </div>
 
-      <div role="status" className={cn(sheet.step.margin, 'max-lg:empty:hidden lg:row-span-2')}>
-        {feedback === 'correct' ? (
-          <Note mark="right" title="Correct">
-            {feedbackRight ? <LazyMarkdown variant="compact" className={NOTE_TEXT}>{feedbackRight}</LazyMarkdown> : null}
-            {step.explanation ? (
-              // The confirmation above is the answer to "was I right"; the worked answer waits behind a click, so a right answer
-              // is not told twice (steps written before the two fields had separate jobs repeat each other).
-              <details className="group mt-1">
-                <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-                  See the worked explanation
-                  <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
-                </summary>
-                <LazyMarkdown variant="compact" className={cn('mt-1', NOTE_TEXT)}>
-                  {step.explanation}
-                </LazyMarkdown>
-              </details>
-            ) : null}
+      <div className={cn(sheet.step.margin, 'max-lg:empty:hidden lg:row-span-2')}>
+        {feedback === 'correct' && step.explanation ? (
+          // The confirmation beside the answer says it was right; the worked answer waits behind a click, so a right answer
+          // is not told twice (steps written before the two fields had separate jobs repeat each other).
+          <details className="group text-small text-fg-2">
+            <summary className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-chip hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+              See the worked explanation
+              <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
+            </summary>
+            <LazyMarkdown variant="compact" className={cn('mt-1', NOTE_TEXT)}>
+              {step.explanation}
+            </LazyMarkdown>
+          </details>
+        ) : feedback === 'revealed' && step.explanation ? (
+          <Note title="Why">
+            <LazyMarkdown variant="compact" className={NOTE_TEXT}>
+              {step.explanation}
+            </LazyMarkdown>
           </Note>
-        ) : feedback === 'incorrect' ? (
-          <Note mark="notYet" title={outcomeLabel({})}>
-            {feedbackWrong ? <LazyMarkdown variant="compact" className={NOTE_TEXT}>{feedbackWrong}</LazyMarkdown> : 'That is not the answer. Try again, or look at the hint.'}
-            {note ? <p className="mt-1">{note}</p> : null}
-            <div className="mt-1 empty:hidden">
-              <ExpectedMiss surface="practice_miss" />
-            </div>
-          </Note>
-        ) : feedback === 'idk' ? (
-          // Not knowing is a fine answer: it reads "Here's what to learn", never the word or the mark of a wrong answer.
+        ) : missed && !locked && toLearn.length > 0 ? (
           <Note title={outcomeLabel({ idk: true })}>
-            <p>Not knowing is a place to start. Look at where it is covered, or open a hint.</p>
-            <div className="mt-1 empty:hidden">
-              <ExpectedMiss surface="practice_miss" />
-            </div>
-          </Note>
-        ) : feedback === 'revealed' ? (
-          <Note title="The answer is shown, so this step won't count as solved.">
-            <p className="text-body-strong text-fg">
-              <MathText>{answerWords}</MathText>
-            </p>
-            {step.explanation ? (
-              <LazyMarkdown variant="compact" className={cn('mt-2', NOTE_TEXT)}>
-                {step.explanation}
-              </LazyMarkdown>
-            ) : null}
+            <ul className="flex flex-col gap-1">
+              {toLearn.map((link) => (
+                <li key={link.key}>
+                  <a href={link.href} className="text-accent underline underline-offset-2 hover:text-accent-hover pointer-coarse:inline-block pointer-coarse:py-1">
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </Note>
         ) : null}
       </div>
@@ -403,7 +409,6 @@ export function ActiveStep({
             <div id={helpId} hidden={!helpShown} className="flex flex-col gap-4">
               {/* The tutor's offer to talk it through (after two wrong checks) lives here, with the rest of the help. */}
               <TalkOffer tutor={tutor} working={working} />
-              {missed && tutor.help ? <HelpAfterMissNote help={tutor.help} /> : null}
               {canReveal ? (
                 <div>
                   <Button variant="secondary" size="sm" className="pointer-coarse:min-h-11" onClick={reveal}>
@@ -429,6 +434,7 @@ export function ActiveStep({
 }
 
 const NOTE_TEXT = 'text-small! leading-[22px]! text-fg-2!'
+const VERDICT_TEXT = 'text-body! text-fg-2!'
 
 /** After a problem with a wrong check: an optional line on what went wrong. Saved when the box loses focus. */
 export function TrippedUp({ saved, onSave }: { saved: string; onSave: (answer: string) => void }) {

@@ -138,7 +138,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
         </div>
         {/* The problem's kind, time and source are one folded line beside it: the problem and its steps come first. */}
         {problem.difficulty || problem.keyConcepts.length > 0 || problem.minutes || problem.sources.length > 0 ? (
-          <div className="min-w-0 max-lg:mt-1 lg:col-start-2 lg:pl-7">
+          <div className="in-margin min-w-0 max-lg:mt-1 lg:col-start-2 lg:pl-7">
             <button
               type="button"
               aria-expanded={aboutOpen}

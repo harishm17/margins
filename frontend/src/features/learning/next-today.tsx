@@ -9,9 +9,14 @@ import { apiFetch } from '@/lib/api/client'
 import type { NextStep } from '@/lib/learning/next-step'
 import { shortTime, startLabel } from '@/lib/learning/task-time'
 import { browserTimeZone } from '@/lib/utils/timezone'
+import { PROGRESS_MEASURE } from '@/lib/learning/progress-words'
 import { cn } from '@/lib/utils'
 
 type Loaded = { step: NextStep | null }
+
+/** This card follows a score, so a topic progress figure on it says what it measures: 52% beside a 100% exam is not a contradiction. */
+const measured = (reason: string) =>
+  reason.toLowerCase().includes(PROGRESS_MEASURE.topic.toLowerCase()) ? `${PROGRESS_MEASURE.topic} counts all your answers on a topic, not only today's.` : null
 
 /**
  * How every planned task ends: what is next today, with its button, or that today is finished and what the next day starts
@@ -64,7 +69,7 @@ export function NextToday({ courseId, quiet = false, className }: { courseId: st
           <div className="mt-1 flex min-h-14 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
             <div className="min-w-0">
               <p className="text-task text-fg">{step.title}</p>
-              <p className="mt-0.5 text-small text-fg-2">{[step.partLabel ? `${step.partLabel}.` : null, step.reason].filter(Boolean).join(' ')}</p>
+              <p className="mt-0.5 text-small text-fg-2">{[step.partLabel ? `${step.partLabel}.` : null, step.reason, measured(step.reason)].filter(Boolean).join(' ')}</p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-col max-sm:items-stretch">
               <Button asChild variant={quiet ? 'secondary' : 'primary'} size="lg">

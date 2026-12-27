@@ -91,8 +91,8 @@ function SessionCard({ courseId, dueConceptCount, active }: { courseId: string; 
 }
 
 /**
- * The topics due for review, each with "Retry what you missed" (when there is something to retry) and
- * "Fix it now". "Start today's review" is the one filled button on the page when concepts are due; the
+ * The topics due for review, each with a retry of the questions missed (when there is something to retry) and a set of
+ * new ones (ReviewActions). "Start today's review" is the one filled button on the page when concepts are due; the
  * topic buttons are outlined. Without it (a course from before concepts) the first topic's main action
  * is filled, so the most overdue topic is where to start.
  */

@@ -139,13 +139,13 @@ function FocusRow({ topic, courseId, showScore, answered }: { topic: Graded['top
 }
 
 /**
- * The topics the exam got nothing answered on, as one row: a "Not answered" row for each topic never opened would bury
- * the few that were tested. Each name still opens its topic.
+ * Several topics in one row under what they share: those the exam got nothing answered on (a "Not answered" row each would
+ * bury the few that were tested), and those with full marks, which are no place to focus. Each name still opens its topic.
  */
-function UntestedRow({ topics, courseId }: { topics: Graded['topics']; courseId: string }) {
+function TopicNamesRow({ label, topics, courseId }: { label: string; topics: Graded['topics']; courseId: string }) {
   return (
     <li className="relative border-b border-border py-3">
-      <p className="text-small text-fg-3">Not answered in this exam</p>
+      <p className="text-small text-fg-3">{label}</p>
       <p className="mt-1 text-body text-fg">
         {topics.map((topic, index) => (
           <React.Fragment key={topic.topicId ?? topic.topicName}>
@@ -282,6 +282,8 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
   const tested = result.topics.filter(isTopicAnswered)
   const untested = result.topics.filter((topic) => !isTopicAnswered(topic))
   const foldUntested = untested.length > 1
+  const fullMarks = tested.filter((topic) => topic.percent >= 100)
+  const focus = (foldUntested ? tested : result.topics).filter((topic) => !fullMarks.includes(topic))
   // The weakest tested topic that has a page to open and something left to learn (topics come weakest first).
   const openable = (topic: Graded['topics'][number]) => topic.linkable && topic.topicId && topic.percent < 100
   const reviewTopic = result.topics.find((topic) => openable(topic) && isTopicAnswered(topic)) ?? result.topics.find(openable) ?? null
@@ -374,36 +376,34 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         </div>
       </section>
 
-      {/* One recommended order, said once. Retaking the same questions is the quiet choice: the repair comes first. */}
+      {/* One filled button: the weakest topic of this exam. Practising the misses, today's plan and a retake are quiet beside it. */}
       <section aria-labelledby="exam-next" className="flex flex-col gap-4">
         {reviewTopic || result.practice ? (
           <>
             <h2 id="exam-next" className="text-heading text-fg">
               From this exam
             </h2>
-            <ol className="flex flex-col gap-3">
+            <div className="flex flex-col items-start gap-3">
               {reviewTopic ? (
-                <li className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <span aria-hidden="true" className="tabular text-body-strong text-fg-3">1.</span>
-                  <Button asChild variant="secondary" size="md">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Button asChild variant="primary" size="lg" className="max-w-full">
                     <Link href={`/courses/${result.courseId}/topics/${reviewTopic.topicId}`}>{`Review ${reviewTopic.topicName}`}</Link>
                   </Button>
                   <span className="text-small text-fg-2">{reviewTied ? 'A good place to start.' : isTopicAnswered(reviewTopic) ? 'Your weakest topic in this exam.' : 'Not answered in this exam.'}</span>
-                </li>
+                </div>
               ) : null}
               {result.practice ? (
-                <li className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <span aria-hidden="true" className="tabular text-body-strong text-fg-3">{reviewTopic ? '2.' : '1.'}</span>
+                <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-1', reviewTopic && '-ml-3.5')}>
                   <PracticeMissedButton
                     courseId={result.courseId}
                     submissionId={result.id}
                     count={result.practice.count}
-                    variant="secondary"
+                    variant={reviewTopic ? 'ghost' : 'primary'}
                   />
-                  {reviewTopic ? <span className="text-small text-fg-2">Do this after, to check that it stuck.</span> : null}
-                </li>
+                  {reviewTopic ? <span className="text-small text-fg-2 max-sm:pl-3.5">After that, to check that it stuck.</span> : null}
+                </div>
               ) : null}
-            </ol>
+            </div>
           </>
         ) : (
           <h2 id="exam-next" className="sr-only">
@@ -419,22 +419,23 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             </Button>
           </div>
         </div>
-        <NextToday courseId={result.courseId} className="mt-4" />
+        <NextToday courseId={result.courseId} quiet={!!reviewTopic || !!result.practice} className="mt-4" />
       </section>
 
       {result.topics.length > 0 ? (
         <section aria-labelledby="where-to-focus">
           <div className="flex items-baseline justify-between gap-3">
             <h2 id="where-to-focus" className="text-heading text-fg">
-              Where to focus
+              {focus.length > 0 || foldUntested ? 'Where to focus' : 'Topics in this exam'}
             </h2>
-            {result.topics.length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
+            {focus.length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
           </div>
           <ul className="mt-3 border-t border-border">
-            {(foldUntested ? tested : result.topics).map((topic) => (
+            {focus.map((topic) => (
               <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} answered={isTopicAnswered(topic)} />
             ))}
-            {foldUntested ? <UntestedRow topics={untested} courseId={result.courseId} /> : null}
+            {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
+            {fullMarks.length > 0 ? <TopicNamesRow label="Full marks in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
           </ul>
         </section>
       ) : null}

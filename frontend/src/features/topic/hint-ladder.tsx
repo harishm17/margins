@@ -47,6 +47,7 @@ export function HintLadder({
   const newest = opened.length > 0 ? Math.max(...opened) : -1
   const canOpen = next !== null && canOpenHint(next as HintIndex, attempted)
   const cost = next === null ? '' : hintCostCopy(next as HintIndex, { attempted, failedFirstTry })
+  const costLine = canOpen ? cost.charAt(0).toUpperCase() + cost.slice(1) : 'Opens after your first try'
   const open = (index: HintIndex) => {
     onOpen(index)
     // The button goes with the last hint: focus goes to what it opened, not to the top of the page.
@@ -71,12 +72,14 @@ export function HintLadder({
           ) : index === next ? (
             // One key for the next hint's row, so focus stays on the button while the hints go by.
             <li key="next" className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-border py-2.5">
-              <Button variant="secondary" disabled={!canOpen} aria-describedby={costId} className="pointer-coarse:min-h-11" onClick={() => open(index as HintIndex)}>
+              <Button variant="secondary" disabled={!canOpen} aria-describedby={costLine ? costId : undefined} className="pointer-coarse:min-h-11" onClick={() => open(index as HintIndex)}>
                 {HINTS[index].action}
               </Button>
-              <span id={costId} className="text-small text-fg-2">
-                {canOpen ? cost[0].toUpperCase() + cost.slice(1) : 'Opens after your first try'}
-              </span>
+              {costLine ? (
+                <span id={costId} className="text-small text-fg-2">
+                  {costLine}
+                </span>
+              ) : null}
             </li>
           ) : (
             <li key={index} className="flex min-h-11 items-center border-b border-border text-body text-fg-3">

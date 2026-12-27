@@ -224,7 +224,7 @@ function Passage({ topicId, file, passage, focused, number, notes, check, first,
             </LazyMarkdown>
           </div>
         </div>
-        <div className={cn('min-w-0 max-lg:mt-2 lg:col-start-2 lg:pl-7', aside && 'lg:row-start-3')}>
+        <div className={cn('in-margin min-w-0 max-lg:mt-2 lg:col-start-2 lg:pl-7', aside && 'lg:row-start-3')}>
           <Button
             size="sm"
             variant="ghost"

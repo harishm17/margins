@@ -556,7 +556,10 @@ function FeedbackNotes({
   const whole = got.filter((group) => !lacking.has(group.conceptName) && group.items.every((item) => !item.partial))
   const partly = got.filter((group) => !whole.includes(group))
   const wrongIdeas = new Set(feedback.wrong.map((item) => item.conceptName)).size
-  const missed = groupByConcept(feedback.missed)
+  // What a partly covered idea still lacks stands with it, so one idea is not counted in two notes.
+  const partlyNames = new Set(partly.map((group) => group.conceptName))
+  const gapsOf = (conceptName: string) => feedback.missed.filter((item) => item.conceptName === conceptName)
+  const missed = groupByConcept(feedback.missed.filter((item) => !partlyNames.has(item.conceptName)))
 
   // Help on request: the explanation, an easier step and "Show me what I missed" wait behind "More help" until it is asked for.
   const hasHelpLinks = !!feedback.help && (!!feedback.help.explainer || !!feedback.help.easierStep)
@@ -586,25 +589,34 @@ function FeedbackNotes({
     }
   }
 
-  const coveredTitle = complete
-    ? 'You covered every idea this question asks about'
-    : whole.length > 0
-      ? counted(whole.length, 'covered')
-      : counted(partly.length, 'partly covered')
+  const quoted = (items: typeof feedback.got) =>
+    marked
+      ? null
+      : items.map((item, index) => (
+          <p key={index} className="mt-1">
+            You wrote <span className="text-ink">“{item.quote}”</span>
+          </p>
+        ))
 
   return (
     <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="flex scroll-mb-24 flex-col gap-[22px] outline-none">
-      {got.length > 0 ? (
-        <Note heading={heading} mark="right" title={coveredTitle}>
-          {whole.length > 0 ? <NameList names={whole.map((group) => group.conceptName)} /> : null}
-          {partly.length > 0 ? <NameList prefix={whole.length > 0 ? 'Partly: ' : undefined} names={partly.map((group) => group.conceptName)} /> : null}
-          {marked
-            ? null
-            : feedback.got.map((item, index) => (
-                <p key={index} className="mt-1">
-                  You wrote <span className="text-ink">“{item.quote}”</span>
-                </p>
-              ))}
+      {whole.length > 0 ? (
+        <Note heading={heading} mark="right" title={complete ? 'You covered every idea this question asks about' : counted(whole.length, 'covered')}>
+          <NameList names={whole.map((group) => group.conceptName)} />
+          {quoted(whole.flatMap((group) => group.items))}
+        </Note>
+      ) : null}
+      {partly.length > 0 ? (
+        <Note heading={heading} mark="partly" title={counted(partly.length, 'partly covered', whole.length > 0)}>
+          <ul className="flex flex-col gap-3">
+            {partly.map((group) => (
+              <li key={group.conceptName}>
+                <NameList names={[group.conceptName]} />
+                {quoted(group.items)}
+                <Gaps items={gapsOf(group.conceptName)} pointer={pointerFor(group.conceptName)} />
+              </li>
+            ))}
+          </ul>
         </Note>
       ) : null}
       {feedback.wrong.length > 0 ? (
@@ -650,12 +662,11 @@ function FeedbackNotes({
       ) : missed.length > 0 ? (
         <Note heading={heading} mark="notYet" title={counted(missed.length, 'missing', got.length + feedback.wrong.length > 0)}>
           <ul className="flex flex-col gap-3">
-            {missed.flatMap((group) => {
-              const pointer = pointerFor(group.conceptName)
-              return group.items.map((item) => (
-                <li key={item.claimId}>{pointer ? <PointerLink pointer={pointer} label={item.pointer} /> : <MathText>{item.pointer}</MathText>}</li>
-              ))
-            })}
+            {missed.map((group) => (
+              <li key={group.conceptName}>
+                <Gaps items={group.items} pointer={pointerFor(group.conceptName)} />
+              </li>
+            ))}
           </ul>
         </Note>
       ) : null}
@@ -706,10 +717,9 @@ function FeedbackNotes({
   )
 }
 
-function NameList({ names, prefix }: { names: string[]; prefix?: string }) {
+function NameList({ names }: { names: string[] }) {
   return (
     <p>
-      {prefix}
       {names.map((name, index) => (
         <React.Fragment key={name}>
           {index > 0 ? ', ' : ''}
@@ -725,16 +735,38 @@ type Pointer = HelpAfterMiss['pointers'][number]
 const HELP_LINK = 'inline-flex min-h-8 items-center rounded-chip text-small text-accent underline underline-offset-2 hover:text-accent-hover pointer-coarse:min-h-11'
 
 /** "Look again at p. 5": a real link to the reader at the idea's first passage; opening it records the instruction (spec 18.5). */
-function PointerLink({ pointer, label }: { pointer: Pointer; label?: string }) {
-  // The grader's pointer reads "Look again at p. 5: What does each bucket hold?": the place is the link, the question is plain text.
-  const split = label?.match(/^(Look again at [^:]{1,40}):\s+(\S[\s\S]*)$/)
-  const linkText = split ? split[1] : (label ?? (pointer.page !== null ? `Look again at ${formatPages(pointer.page, null, pointer.unit)}` : `Look again at ${asTitle(pointer.conceptName)}`))
+function PointerLink({ pointer, text }: { pointer: Pointer; text?: string }) {
+  return (
+    <Link href={pointer.href} data-testid="recall-pointer" className={HELP_LINK}>
+      {text ?? `Look again at ${pointer.page !== null ? formatPages(pointer.page, null, pointer.unit) : asTitle(pointer.conceptName)}`}
+    </Link>
+  )
+}
+
+/** The grader's pointer, "Look again at p. 5: What does each bucket hold?", as its place and its question; either can be missing. */
+function splitPointer(text: string): { place: string | null; question: string | null } {
+  const both = text.match(/^(Look again (?:at|in) [^:]{1,40}):\s+(\S[\s\S]*)$/)
+  if (both) return { place: both[1], question: both[2] }
+  return /^Look again at /.test(text) ? { place: text, question: null } : { place: null, question: text }
+}
+
+/** What an idea still lacks: a question for each gap, never the answer, then the place in the student's pages to look, once per place. */
+function Gaps({ items, pointer }: { items: RecallFeedback['missed']; pointer: Pointer | undefined }) {
+  if (items.length === 0) return pointer ? <PointerLink pointer={pointer} /> : null
+  const parts = items.map((item) => ({ id: item.claimId, ...splitPointer(item.pointer) }))
+  const places = [...new Set(parts.map((part) => part.place))]
   return (
     <>
-      {split ? <span className="block"><MathText>{split[2]}</MathText></span> : null}
-      <Link href={pointer.href} data-testid="recall-pointer" className={HELP_LINK}>
-        {linkText}
-      </Link>
+      {parts.map((part) =>
+        part.question ? (
+          <p key={part.id} className="mt-1 first:mt-0">
+            <MathText>{part.question}</MathText>
+          </p>
+        ) : null
+      )}
+      {pointer
+        ? places.map((place, index) => <PointerLink key={index} pointer={pointer} text={place ?? undefined} />)
+        : places.map((place, index) => (place ? <p key={index}>{place}</p> : null))}
     </>
   )
 }

@@ -192,11 +192,11 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
           <nav aria-label="Questions" className="max-w-[240px]">
             <QuestionNavigator total={total} current={current} answered={answeredSet} onSelect={go} />
           </nav>
-          <div className="-ml-3 mt-5 flex flex-wrap items-center gap-1">
+          <div className="mt-5 flex flex-wrap items-center gap-2">
             {/* Submitting is not only for the last question: a student who is done at question 7 of 10 can say so from any of them (on a
                 phone it is in the Questions sheet). Unanswered questions are named in the dialog before anything is sent. */}
             {isLast ? null : (
-              <Button variant="ghost" onClick={requestSubmit} data-testid="finish-and-submit">
+              <Button variant="secondary" onClick={requestSubmit} data-testid="finish-and-submit">
                 Submit quiz
               </Button>
             )}

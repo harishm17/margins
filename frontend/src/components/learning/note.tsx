@@ -1,9 +1,10 @@
 import * as React from 'react'
-import { CheckCircle, WarningCircle } from '@phosphor-icons/react/dist/ssr'
+import { CheckCircle, CircleHalf, WarningCircle } from '@phosphor-icons/react/dist/ssr'
 
-/** The marks of a note: green for what is right, amber for what is not yet. A miss is never red. */
+/** The marks of a note: green for what is right, a half in amber for what is partly there, amber for what is not yet. A miss is never red. */
 export const NOTE_MARK = {
   right: <CheckCircle aria-hidden="true" weight="fill" className="size-4 text-accent" />,
+  partly: <CircleHalf aria-hidden="true" weight="fill" className="size-4 text-warning" />,
   notYet: <WarningCircle aria-hidden="true" weight="fill" className="size-4 text-warning" />,
 } as const
 

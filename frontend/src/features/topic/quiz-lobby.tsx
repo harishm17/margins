@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { CaretDown } from '@phosphor-icons/react/dist/ssr'
+import { CaretDown, Plus } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { InlineAlert } from '@/components/ui/inline-alert'
@@ -275,7 +275,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
             <Note title="Due for review">
               {review.missedCount > 0
                 ? `You missed ${review.missedCount === 1 ? 'a question' : `${review.missedCount} questions`} lately. ${
-                    review.retryOpensAt ? 'Fix it now with new questions' : `Go over ${review.missedCount === 1 ? 'it' : 'them'} again, or take a fresh set`
+                    review.retryOpensAt ? 'Take new questions on the same ideas' : `Answer ${review.missedCount === 1 ? 'it' : 'them'} again, or take new questions on the same ideas`
                   }.`
                 : 'Take a fresh set of questions to keep this topic strong.'}
               <div className="mt-3">
@@ -287,7 +287,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
           {/* One way to a new set at a time: once this set has been taken today, "New questions" is it. */}
           {showNewSet ? (
             <GenerateOptions kind="quiz" mode="regenerate" submitLabel="Create quiz set" align="start">
-              <Button variant="ghost" className="-ml-3.5 self-start" disabled={generating}>
+              <Button variant="secondary" icon={<Plus />} className="self-start" disabled={generating}>
                 New quiz set
               </Button>
             </GenerateOptions>
