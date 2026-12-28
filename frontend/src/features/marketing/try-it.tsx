@@ -15,64 +15,80 @@ import { cn } from '@/lib/utils'
  * JavaScript at all the <noscript> style below shows the page text and hides the form.
  */
 
-/** Row by row; you stand in 1, 5 is locked. The rooms exactly two moves away are 3 and 7. */
-const ROOMS = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-const LOCKED = 5
-const ANSWER_ROOMS = [3, 7]
-const CELL = 65
+/**
+ * Moves from room 1 to each room by the shortest route, row by row; null is a locked room. Room 3 looks near and is the
+ * farthest, at 10. The opposite corner, the likely guess, is 6.
+ */
+const MOVES = [0, null, 10, 9, 1, 2, null, 8, 2, null, 6, 7, 3, 4, 5, 6]
+const SIDE = 4
+const CELL = 49
+const ANSWER = 3
 
-const CHOICES = ['1', '2', '3', '4']
+const CHOICES = ['3', '4', '13', '16']
 
 type Try = { said: string; result: 'right' | 'wrong' | 'unknown' }
 
+const DISTANCES = MOVES.flatMap((moves, i) => (moves === null ? [] : [`room ${i + 1}, ${moves}`])).join('; ')
+
+/** The rooms by number, then, once there is an answer, by how many moves away each one is. */
 function Rooms({ found }: { found: boolean }) {
   return (
-    <svg
-      viewBox="0 0 198 198"
-      role="img"
-      aria-label="A 3 by 3 grid of rooms numbered 1 to 9. You are in room 1. Room 5 is locked."
-      className="w-full lg:mb-[22px] lg:mt-5 lg:w-72"
-    >
-      {ROOMS.map((room) => {
-        const x = ((room - 1) % 3) * CELL + 1.5
-        const y = Math.floor((room - 1) / 3) * CELL + 1.5
-        return (
-          <g key={room}>
-            <rect
-              x={x}
-              y={y}
-              width={CELL}
-              height={CELL}
-              className={cn('stroke-border-strong', room === 1 ? 'fill-fg' : room === LOCKED ? 'fill-surface-3' : 'fill-surface')}
-            />
-            {/* Inside the cell, so it reads as Margins marking the room, not as the visitor picking it. */}
-            {found && ANSWER_ROOMS.includes(room) ? (
-              <rect x={x + 3} y={y + 3} width={CELL - 6} height={CELL - 6} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" className="stroke-accent" />
-            ) : null}
-            {room === LOCKED ? (
-              <g transform={`translate(${x + 21} ${y + 20})`}>
-                <rect x="2" y="10" width="18" height="13" rx="2" className="fill-fg-3" />
-                <path d="M6 10V7a5 5 0 0 1 10 0v3" fill="none" strokeWidth="2" className="stroke-fg-3" />
-              </g>
-            ) : (
-              <text
-                x={x + CELL / 2}
-                y={y + CELL / 2 + 1}
-                textAnchor="middle"
-                dominantBaseline="central"
-                className={cn('text-[21px] font-medium lg:text-[13px]', room === 1 ? 'fill-canvas' : 'fill-fg-2')}
-              >
-                {room}
-              </text>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <figure className="lg:mb-[22px] lg:mt-5 lg:w-72">
+      <svg
+        viewBox="0 0 199 199"
+        role="img"
+        aria-label={
+          found
+            ? `Moves from room 1 to each room: ${DISTANCES}.`
+            : 'A 4 by 4 grid of rooms numbered 1 to 16, row by row. You are in room 1. Rooms 2, 7 and 10 are locked.'
+        }
+        className="block w-full"
+      >
+        {MOVES.map((moves, index) => {
+          const room = index + 1
+          const x = (index % SIDE) * CELL + 1.5
+          const y = Math.floor(index / SIDE) * CELL + 1.5
+          const marked = found && room === ANSWER
+          return (
+            <g key={room}>
+              <rect
+                x={x}
+                y={y}
+                width={CELL}
+                height={CELL}
+                className={cn('stroke-border-strong', room === 1 ? 'fill-fg' : moves === null ? 'fill-surface-3' : 'fill-surface')}
+              />
+              {/* Inside the cell, so it reads as Margins marking the room, not as the visitor picking it. */}
+              {marked ? (
+                <rect x={x + 3} y={y + 3} width={CELL - 6} height={CELL - 6} strokeWidth="2" vectorEffect="non-scaling-stroke" className="fill-accent-soft stroke-accent" />
+              ) : null}
+              {moves === null ? (
+                <g transform={`translate(${x + 13.5} ${y + 12})`}>
+                  <rect x="2" y="10" width="18" height="13" rx="2" className="fill-fg-3" />
+                  <path d="M6 10V7a5 5 0 0 1 10 0v3" fill="none" strokeWidth="2" className="stroke-fg-3" />
+                </g>
+              ) : (
+                <text
+                  x={x + CELL / 2}
+                  y={y + CELL / 2 + 1}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className={cn('text-[21px] font-medium lg:text-[13px]', room === 1 ? 'fill-canvas' : marked ? 'fill-fg' : 'fill-fg-2')}
+                >
+                  {found ? moves : room}
+                </text>
+              )}
+            </g>
+          )
+        })}
+      </svg>
+      {found ? <figcaption className="mt-1.5 text-small text-fg-2">Moves from room 1</figcaption> : null}
+    </figure>
   )
 }
 
-const EXPLANATION = "First you can reach 2 and 4. From there, the next new rooms are 3 and 7. That's how breadth-first search works."
+const EXPLANATION =
+  'Room 3 is the farthest: two squares from you, but 10 moves away. Room 16, in the opposite corner, is only 6. Breadth-first search works outward one move at a time, so it gets to room 3 last.'
 
 /** What the visitor said, then the way to the answer. The explanation is the same after any try, so no try is a dead end. */
 function Verdict({ attempt }: { attempt: Try }) {
@@ -85,9 +101,9 @@ function Verdict({ attempt }: { attempt: Try }) {
       <p className="mt-3 border-t border-border pt-3 text-pretty text-[15px] leading-6 text-fg">
         {attempt.result === 'right' ? (
           <strong className="font-semibold text-accent">Correct.</strong>
-        ) : (
-          <strong className="font-semibold">{attempt.result === 'wrong' ? 'Not quite, there are 2.' : 'There are 2.'}</strong>
-        )}{' '}
+        ) : attempt.result === 'wrong' ? (
+          <strong className="font-semibold">Not quite.</strong>
+        ) : null}{' '}
         {EXPLANATION}
       </p>
       <p className="mt-2 text-[15px] leading-6 text-fg-2 max-lg:hidden">Page 4 is open, with the line you need marked.</p>
@@ -151,7 +167,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
   function check(form: FormData) {
     const answer = form.get('answer')
     if (form.get('unknown') !== null) setAttempt({ said: "I don't know", result: 'unknown' })
-    else if (typeof answer === 'string') setAttempt({ said: answer, result: Number(answer) === ANSWER_ROOMS.length ? 'right' : 'wrong' })
+    else if (typeof answer === 'string') setAttempt({ said: `Room ${answer}`, result: Number(answer) === ANSWER ? 'right' : 'wrong' })
     else {
       setMissing(true)
       firstChoice.current?.focus()
@@ -176,9 +192,9 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         <p className="text-small text-fg-3">Before you read page 4</p>
         <div className="mt-1 grid grid-cols-[minmax(0,1fr)_132px] items-start gap-3.5 max-[359px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_176px] sm:gap-8 lg:mt-1.5 lg:block">
           <div>
-            <p className="text-pretty text-body text-fg-2">Start in room 1. Room 5 is locked. Move up, down, left or right.</p>
+            <p className="text-pretty text-body text-fg-2">You are in room 1, and three rooms are locked. Move up, down, left or right.</p>
             <p id="try-question" className="mt-2 text-pretty text-[17px] font-bold leading-[23px] text-fg">
-              How many rooms are exactly two moves away by the shortest route?
+              Which room takes the most moves to reach by the shortest route?
             </p>
           </div>
           <div className="max-[359px]:w-[132px]">
@@ -187,7 +203,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         </div>
         <noscript>
           <p className="mt-4 text-[15px] leading-6 text-fg lg:mt-0">
-            <strong className="font-semibold">The answer is {ANSWER_ROOMS.length}.</strong> {EXPLANATION}
+            {EXPLANATION}
           </p>
         </noscript>
         {attempt ? (
@@ -197,7 +213,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         ) : (
           <form data-try-form action={check} noValidate className="mt-4 lg:mt-0">
             <fieldset aria-describedby={missing ? 'try-missing' : undefined}>
-              <legend className="mb-1.5 text-small text-fg-2">Number of rooms</legend>
+              <legend className="mb-1.5 text-small text-fg-2">Room</legend>
               <div className="grid max-w-[336px] grid-cols-4 gap-2">
                 {CHOICES.map((choice, index) => (
                   <label
@@ -226,7 +242,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
               </Button>
             </div>
             <p id="try-missing" role="status" className="mt-2 text-small text-fg-2 empty:hidden">
-              {missing ? 'Pick a number first.' : null}
+              {missing ? 'Pick a room first.' : null}
             </p>
           </form>
         )}
