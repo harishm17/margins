@@ -27,6 +27,25 @@ def test_ledger_figures_count_cache_tokens_as_input_and_give_them_apart():
     assert figures["cost_usd"] == pytest.approx(sum(estimate_cost_usd(u) for u in usages), abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    "model, usage, usd",
+    [
+        # The bug: Sonnet 5.5 cache reads were billed at $0.20 per million, twice the price, so a tutor's or grader's
+        # reuse of its cached prompt used up the student's daily allowance too fast.
+        ("claude-sonnet-5-5", dict(read=1_000_000), 0.10),
+        ("claude-sonnet-5-5", dict(fresh=1_000_000, out=1_000_000, write=1_000_000), 2 + 10 + 2.50),
+        (OPUS, dict(fresh=1_000_000, out=1_000_000, read=1_000_000, write=1_000_000), 4 + 20 + 0.20 + 5),
+        # Haiku 5.5 costs more for a prompt over 100,000 tokens, cache reads and writes included.
+        (HAIKU, dict(fresh=40_000, read=40_000, write=20_000, out=10_000), 0.004 + 0.0004 + 0.0025 + 0.005),
+        (HAIKU, dict(fresh=40_001, read=40_000, write=20_000, out=10_000), 0.0200005 + 0.002 + 0.0125 + 0.025),
+        # A declined request answered by the fallback model costs that model's price, which is above Opus 5.5's.
+        ("claude-opus-4-8", dict(fresh=1_000_000, out=1_000_000), 5 + 25),
+    ],
+)
+def test_a_call_costs_what_the_pricing_page_says(model, usage, usd):
+    assert estimate_cost_usd(call(model=model, **usage)) == pytest.approx(usd)
+
+
 def test_a_job_summary_keeps_its_totals_and_splits_them_by_purpose():
     usages = [
         call("topic_quiz", fresh=100, out=50, read=900),

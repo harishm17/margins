@@ -51,8 +51,8 @@ jobs:
       NEXTAUTH_SECRET: ci-secret
       NEXTAUTH_URL: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       # node_modules as `npm ci` leaves it, restored only for exactly these package files on this system and Node major
@@ -63,7 +63,7 @@ jobs:
         env:
           FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
         run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: node-modules
         with:
           path: frontend/node_modules
@@ -85,13 +85,13 @@ jobs:
             process.exit(native.length && !missing.length ? 0 : 1);
           '
       - if: steps.node-modules.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: frontend/node_modules
           key: ${{ steps.packages.outputs.key }}
       # ESLint's results, kept by each file's content, the rules and ESLint's version (npm run lint), so only changed
       # files are checked again. A new lockfile or config starts from nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: frontend/.eslintcache
           key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
@@ -149,7 +149,7 @@ jobs:
       # No default for ENVIRONMENT: the suites say they run as development (the evals import the settings too).
       ENVIRONMENT: development
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           version: '0.12.23'
@@ -209,8 +209,8 @@ jobs:
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
@@ -219,7 +219,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: ai-service/uv.lock
       - name: Cache the embedding model, the tokenizer and the browser
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .cache/models
@@ -232,7 +232,7 @@ jobs:
         env:
           FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
         run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: node-modules
         with:
           path: frontend/node_modules
@@ -265,7 +265,7 @@ jobs:
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} 3
       - name: Upload the Playwright reports and the service logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}
           path: |
@@ -281,7 +281,7 @@ jobs:
       DOCKER_BUILD_SUMMARY: false
       DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # npm ci in the image takes over a minute, so its stage (deps) is kept in the Actions cache; it runs again when
       # the Node image, package.json or the lockfile changes. Everything after it is always built.
       - name: Build the image
@@ -346,7 +346,7 @@ jobs:
   ai-service-image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f ai-service/Dockerfile -t margins-ai .
       - name: Image runs as a non-root user
         run: |
@@ -393,7 +393,7 @@ jobs:
   backup-image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: shellcheck backup/backup.sh
       - run: docker build -f backup/Dockerfile -t margins-backup .
       - name: pg_dump matches production's Postgres 18, rclone is there, the job runs as a non-root user
