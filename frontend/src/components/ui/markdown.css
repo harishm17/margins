@@ -129,7 +129,6 @@
 .md h6 {
   font-weight: 600;
   color: var(--fg);
-  scroll-margin-top: 120px;
 }
 .md > h1:first-child,
 .md > h2:first-child,

@@ -12,7 +12,7 @@ import { pluralize } from './format'
  * The topic list counts as confirmed once the student pressed Confirm (the project status is active
  * or completed) and at least one topic is confirmed. A topic added by hand is confirmed when it is
  * made, but adding one does not confirm the list: Confirm does. Once confirmed, a course stays
- * active: when topic finding adds new topics, they wait as "new topics to review" (`topics.unconfirmed`)
+ * active: when topic finding adds new topics, they wait as "new topics to check" (`topics.unconfirmed`)
  * while the plan, Up next, the sidebar and exams keep using the confirmed topics, and Confirm adds
  * the new ones. A course with no confirmed topic left (all deleted, or only new ones) is in step 2.
  */
@@ -103,7 +103,7 @@ export function deriveSetupStep(input: { step: 1 | 2 | 3; materialCount: number;
 }
 
 function stepTwoLabel(topics: TopicListState): string {
-  if (topics.total > 0) return topics.unconfirmed > 0 ? 'Review topics' : 'Confirm topics'
+  if (topics.total > 0) return topics.unconfirmed > 0 ? 'Check topics' : 'Confirm topics'
   if (topics.extraction === 'failed') return 'Add topics'
   if (topics.extraction === 'done') return 'Find topics'
   return 'Finding topics'
@@ -128,16 +128,16 @@ export const needsTopicReview = (setup: CourseSetup): boolean =>
 /**
  * What the button to the topic editor says when topics wait for the student: it opens the topic list to check, never
  * the first topic ("Start studying" was the setup step's name and sent a student to review). Step 2 says its own
- * label (Review topics, Confirm topics); a confirmed course with new topics says so.
+ * label (Check topics, Confirm topics); a confirmed course with new topics says so.
  */
 export function reviewTopicsLabel(setup: CourseSetup): string {
   if (setup.mode === 'setup' && setup.step === 2) return setup.label
-  return setup.topics.newSinceConfirm > 0 ? 'Review new topics' : 'Review topics'
+  return setup.topics.newSinceConfirm > 0 ? 'Check new topics' : 'Check topics'
 }
 
-/** "3 new topics to review": shown on a confirmed course while found topics wait for the student. */
+/** "3 new topics to check": shown on a confirmed course while found topics wait for the student. */
 export const newTopicsLabel = (topics: TopicListState): string | null =>
-  topics.listConfirmed && topics.unconfirmed > 0 ? `${pluralize(topics.unconfirmed, 'new topic')} to review` : null
+  topics.listConfirmed && topics.unconfirmed > 0 ? `${pluralize(topics.unconfirmed, 'new topic')} to check` : null
 
 /**
  * Where the topic list came from, in one sentence: "We found 5 topics in your files." Found only

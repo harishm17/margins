@@ -89,6 +89,8 @@ export type MaterialRow = {
   pagesNotRead: number[]
   /** Pages the check found will be read from their images, for this file's own "usually about"; null before the check. */
   imagePages: number | null
+  /** The files this one was uploaded to replace. They go once it has been read; an id not in the list is a file already gone. */
+  replaces: string[]
 }
 
 export type MaterialsData = {
@@ -200,6 +202,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         uploadPosition: true,
         styleProfile: true,
         metadata: true,
+        replacesIds: true,
       },
     }),
     prisma.processingJob.findMany({
@@ -296,6 +299,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
       topics: topicsByMaterial.get(material.id) ?? [],
       pagesNotRead: pagesNotReadOf(material.metadata),
       imagePages: imagePagesIn(material.metadata),
+      replaces: material.replacesIds,
     }
   })
 

@@ -1,7 +1,8 @@
 /**
  * API route for material uploads
- * POST /api/projects/[projectId]/materials?category=lecture_notes&filename=notes.pdf[&id=<uuid>][&position=<n>]
- * (category: lecture_notes, book_chapters, sample_exams or syllabus; id: the file's id, chosen by the browser)
+ * POST /api/projects/[projectId]/materials?category=lecture_notes&filename=notes.pdf[&id=<uuid>][&position=<n>][&replaces=<id>,<id>]
+ * (category: lecture_notes, book_chapters, sample_exams or syllabus; id: the file's id, chosen by the browser; replaces: the
+ * files of this course it takes the place of, deleted once it has been read)
  *
  * The request body is the file itself (not multipart), so it can be checked and streamed to
  * storage without being held in memory. The size limit (MAX_UPLOAD_MB, default 25) is judged
@@ -29,6 +30,7 @@ import {
 import { enqueueValidationJob, TaskEnqueueError } from '@/lib/tasks/dispatch'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
+import { areRecordIds } from '@/lib/ids'
 import { roleForCategory } from '@/lib/materials/role'
 import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
 
@@ -57,6 +59,9 @@ const ALLOWED_MIME_TYPES = new Set([
 ])
 
 const MAX_POSITION = 100_000
+
+/** The most earlier copies one file can replace. */
+const MAX_REPLACES = 50
 
 /**
  * While a file streams in, its row's uploaded_at is touched this often. The AI service's reaper removes an upload row
@@ -172,6 +177,12 @@ export async function POST(
     if (requestedId !== null && !UUID.test(requestedId)) {
       return NextResponse.json({ error: 'Invalid upload id' }, { status: 400 })
     }
+    // Only the shape is checked: an earlier copy may still be on its way, with no row yet. The delete looks the ids up among the
+    // files of this course, so an id from anywhere else finds nothing.
+    const replacesIds = [...new Set((query.get('replaces') ?? '').split(',').filter(Boolean))]
+    if (replacesIds.length > MAX_REPLACES || !areRecordIds(...replacesIds)) {
+      return NextResponse.json({ error: 'Invalid files to replace' }, { status: 400 })
+    }
     const { randomUUID } = await import('crypto')
     const materialId = requestedId ?? randomUUID()
     // The row holds the file's final stored path from the start (what uploadStream returns for this key), so it never
@@ -196,6 +207,7 @@ export async function POST(
             validationStatus: 'uploading',
             gcsPath,
             metadata: { mimeType: mimeType || null, extension },
+            replacesIds,
           },
         })
       })

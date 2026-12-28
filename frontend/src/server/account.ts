@@ -29,7 +29,9 @@ import {
   writeDeletionRecord,
 } from '@/lib/storage/files'
 import { recordOpsEvent } from '@/lib/ops/events'
+import { withTransactionRetry } from '@/lib/learning/transaction-retry'
 import { materialStoragePaths } from '@/lib/materials/references'
+import { lockCourses } from '@/lib/topics/lock-topics'
 
 export type AccountDetails = {
   email: string
@@ -77,12 +79,22 @@ const store: DeletionStore = {
   },
 
   async removeAccount(userId) {
-    // One statement, in the database (migration 20261121000000_account_deletion): lock the user
+    // The account's courses are locked first, in the order every other write uses (lib/topics/lock-topics.ts). Then one
+    // statement, in the database (migration 20261121000000_account_deletion): lock the user
     // row, unlink its ledger rows (kept for the global daily cap), delete the row. The lock makes
     // every concurrent ledger insert for this user wait, then land unlinked, so nothing can slip in
     // between the unlinking and the delete. False when the row was already gone.
-    const [row] = await prisma.$queryRaw<{ deleted: boolean }[]>`SELECT delete_user_account(${userId}) AS deleted`
-    return row?.deleted === true
+    return withTransactionRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          const courses = await tx.project.findMany({ where: { userId }, select: { id: true } })
+          await lockCourses(tx, courses.map((course) => course.id))
+          const [row] = await tx.$queryRaw<{ deleted: boolean }[]>`SELECT delete_user_account(${userId}) AS deleted`
+          return row?.deleted === true
+        },
+        { timeout: 60_000 }
+      )
+    )
   },
 }
 

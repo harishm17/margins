@@ -124,7 +124,7 @@ async function arriveInOrder(page: Page, names: string[]) {
  * missed and the guide offers "Find topics" instead: that is clicked.
  */
 export async function waitForTopics(page: Page, courseUrl: string, timeout = 5 * 60_000) {
-  const review = page.getByRole('link', { name: 'Review topics' }).first()
+  const review = page.getByRole('link', { name: 'Check topics' }).first()
   const find = page.getByRole('button', { name: 'Find topics' }).first()
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
@@ -133,7 +133,7 @@ export async function waitForTopics(page: Page, courseUrl: string, timeout = 5 *
     await page.waitForTimeout(2000)
     if (!new URL(page.url()).pathname.endsWith(courseUrl)) await page.goto(courseUrl)
   }
-  throw new Error(`No "Review topics" on ${courseUrl} after ${timeout / 1000} s`)
+  throw new Error(`No "Check topics" on ${courseUrl} after ${timeout / 1000} s`)
 }
 
 /** Opens the topic check and confirms the topics as found; back on the course page. */

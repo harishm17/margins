@@ -18,7 +18,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
     <li
       id={`review-${topic.id}`}
       aria-labelledby={headingId}
-      className="scroll-mt-24 border-b border-border py-4 last:border-b-0 target:-mx-3 target:rounded-control target:bg-accent-soft target:px-3"
+      className="scroll-mt-6 border-b border-border py-4 last:border-b-0 target:-mx-3 target:rounded-control target:bg-accent-soft target:px-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={headingId} className="min-w-0 text-body-strong text-fg">

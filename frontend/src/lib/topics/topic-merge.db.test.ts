@@ -6,6 +6,9 @@
  */
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { NextRequest } from 'next/server'
 
 type Prisma = typeof import('@/lib/db/prisma').prisma
@@ -13,10 +16,13 @@ type Prisma = typeof import('@/lib/db/prisma').prisma
 let prisma: Prisma
 let available = false
 let userId = ''
+let uploads = ''
 const ids = {} as Record<'project' | 'a' | 'b' | 'c' | 'concept' | 'chunk' | 'content', string>
 const due = new Date('2027-01-15T00:00:00Z')
 
 before(async () => {
+  uploads = mkdtempSync(path.join(tmpdir(), 'margins-topic-uploads-'))
+  process.env.LOCAL_UPLOADS_DIR = uploads
   ;({ prisma } = await import('@/lib/db/prisma'))
   available = await prisma.$queryRaw`SELECT 1 FROM evidence_events LIMIT 1`.then(() => true, () => false)
   if (!available) return
@@ -53,6 +59,7 @@ before(async () => {
 })
 
 after(async () => {
+  rmSync(uploads, { recursive: true, force: true })
   if (!prisma) return
   if (available && userId) await prisma.user.deleteMany({ where: { id: userId } })
   await prisma.$disconnect()
@@ -105,6 +112,64 @@ dbTest('merging a topic whose history was not converted yet into a converted one
   )
   assert.equal(response.status, 200)
   assert.equal((await prisma.topic.findUniqueOrThrow({ where: { id: target.id } })).evidenceBackfilledAt, null)
+})
+
+// A move wrote the topics in course order while a past exam's map took them in id order, so Postgres could end either one: the
+// student's change, or a plan that was already paid for. Deleting a unit or a course had the same fault against a plan and
+// against a job that finishes a replaced file (review of PR 133).
+dbTest('writes to a course take its rows in one order: each waits for the first with none of the later ones in its hands', async () => {
+  const { POST } = await import('@/app/api/projects/[projectId]/topics/merge/route')
+  const { PATCH } = await import('@/app/api/topics/[topicId]/route')
+  const { DELETE: deleteUnit } = await import('@/app/api/units/[unitId]/route')
+  const { DELETE: deleteCourse } = await import('@/app/api/projects/[projectId]/route')
+  const { deleteUserAccount } = await import('@/server/account')
+  const request = (method: string, body?: object) =>
+    new NextRequest('http://localhost/x', { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  const courseOf = async (owner: string) => {
+    const project = await prisma.project.create({ data: { userId: owner, name: 'Lock course' } })
+    const topics = [0, 1, 2, 3].map((n) => `${project.id}-${n}`)
+    // Course order is the other way round, and each change reaches the first topic last.
+    for (const [n, id] of topics.entries()) await prisma.topic.create({ data: { id, projectId: project.id, name: `T${n}`, orderIndex: 3 - n, userConfirmed: true } })
+    const unit = await prisma.unit.create({ data: { projectId: project.id, title: 'Empty', orderIndex: 0 } })
+    await prisma.material.create({ data: { projectId: project.id, category: 'lecture_notes', filename: 'm.pdf', gcsPath: `x/${project.id}.pdf`, sizeBytes: BigInt(10) } })
+    const job = await prisma.processingJob.create({ data: { userId: owner, projectId: project.id, jobType: 'chunk_material', status: 'completed', inputData: {} } })
+    return { id: project.id, topics, unit: unit.id, job: job.id }
+  }
+  const other = await prisma.user.create({ data: { email: `leaves-${Date.now()}@example.com` } })
+  const [mine, theirs] = [await courseOf(userId), await courseOf(other.id)]
+  const course = { params: Promise.resolve({ projectId: mine.id }) }
+
+  // What another write holds, the change that has to wait for it, and what that write takes next.
+  type Course = typeof mine
+  const cases: [name: string, course: Course, held: 'topics' | 'processing_jobs', next: 'topics' | 'units' | 'materials', change: () => Promise<unknown>][] = [
+    ['move', mine, 'topics', 'topics', () => PATCH(request('PATCH', { orderIndex: 3 }), { params: Promise.resolve({ topicId: mine.topics[3] }) })],
+    ['merge', mine, 'topics', 'topics', () => POST(request('POST', { sourceTopicId: mine.topics[2], targetTopicId: mine.topics[1] }), course)],
+    ['unit delete', mine, 'topics', 'units', () => deleteUnit(request('DELETE'), { params: Promise.resolve({ unitId: mine.unit }) })],
+    ['course delete', mine, 'processing_jobs', 'materials', () => deleteCourse(request('DELETE'), course)],
+    ['account delete', theirs, 'processing_jobs', 'materials', () => deleteUserAccount(other.id)],
+  ]
+  for (const [name, { id, topics, job }, held, next, change] of cases) {
+    let answer: Promise<unknown> | undefined
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRawUnsafe(`SELECT id FROM ${held} WHERE id = $1 FOR NO KEY UPDATE`, held === 'topics' ? topics[0] : job)
+        let done = false
+        answer = change().finally(() => (done = true))
+        for (let waiting = false; !waiting; ) {
+          assert.equal(done, false, `the ${name} did not wait`)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+        }
+        const free = await tx.$queryRawUnsafe<unknown[]>(`SELECT id FROM ${next} WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE NOWAIT`, id)
+        assert.ok(free.length > 0, `${name}: nothing left to take`)
+      },
+      { timeout: 15_000 }
+    ).catch((error) => assert.fail(`${name}: ${error.message}`))
+    const result = await answer!
+    if (result instanceof Response) assert.equal(result.status, 200, name)
+  }
+  assert.equal(await prisma.project.count({ where: { id: { in: [mine.id, theirs.id] } } }), 0)
+  assert.equal(await prisma.user.count({ where: { id: other.id } }), 0)
 })
 
 dbTest('deleting a topic keeps its notes under no topic and clears its tutor states (78)', async () => {

@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from app.api.routes import jobs
 from app.config import settings
+from app.db import schema_version
 from app.models.jobs import JobPayload
 from app.services import file_deletions, job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
@@ -19,7 +20,7 @@ from app.services.document_processor.validator import material_role, validate_ma
 from app.services.llm import LLMFactory
 from app.services.llm.base import LLMError
 from app.services.llm.schemas import MaterialCheck
-from tests.db_helpers import get_job, seed_job, seed_material, seed_project, seed_user
+from tests.db_helpers import get_job, new_id, seed_job, seed_material, seed_project, seed_topic, seed_user
 from tests.document_fixtures import PdfBuilder, sentences
 
 
@@ -381,6 +382,87 @@ class TestChunkJob:
         assert await db.fetchval("SELECT count(*) FROM material_chunks") == 0
         job = await setup.job()
         assert (job["status"], job["retryable"]) == ("pending", True)
+
+    @pytest.mark.parametrize("outcome", ["read", "read by an older instance", "no text", "failed"])
+    async def test_a_replaced_file_goes_when_the_new_one_is_read_and_stays_when_it_is_not(
+        self, setup, db, local_uploads, monkeypatch, outcome
+    ):
+        """The page deleted the old copy as soon as the new one had arrived, so a replacement that could not be read left
+        the student with no working copy. During a deploy an instance from before replaces_ids can read the new file: the
+        reaper then removes the old copies (reviews of PR 133)."""
+        old, second = [
+            await seed_material(db, setup.project_id, f"local://u/{setup.project_id}/{name}.pdf", "doc.pdf", "valid") for name in ("old", "second")
+        ]
+        other_course = await seed_project(db, setup.user_id)
+        elsewhere = await seed_material(db, other_course, "local://u/q/x.pdf", "doc.pdf", "valid")
+        await db.execute("UPDATE materials SET replaces_ids = $2 WHERE id = $1", setup.material_id, [old, second, elsewhere, new_id()])
+        # A topic taught from the old copy and from a file that stays, with one idea quoted from the old copy only.
+        kept = await seed_material(db, setup.project_id, f"local://u/{setup.project_id}/kept.pdf", "kept.pdf", "valid")
+        topic, concept, claim = await seed_topic(db, setup.project_id), new_id(), new_id()
+        await db.execute("UPDATE topics SET source_material_ids = $2 WHERE id = $1", topic, [kept, old])
+        await db.execute(
+            "INSERT INTO topic_sources (id, topic_id, material_id, chunk_index_start, chunk_index_end, role) VALUES ($1, $2, $3, 0, 1, 'primary')",
+            new_id(), topic, kept,
+        )
+        await db.execute(
+            "INSERT INTO concepts (id, project_id, topic_id, name, summary, kind, order_index, status, origin) "
+            "VALUES ($1, $2, $3, 'Mean', 's', 'concept', 0, 'active', 'llm')",
+            concept, setup.project_id, topic,
+        )
+        await db.execute(
+            "INSERT INTO concept_claims (id, concept_id, text, quote, material_id, chunk_id, order_index) VALUES ($1, $2, 'c', 'q', $3, 'x', 0)",
+            claim, concept, old,
+        )
+        requoted = []
+
+        async def dispatch(job):
+            requoted.append(job.data["topicId"])
+
+        monkeypatch.setattr(jobs, "dispatch_job", dispatch)
+
+        read = outcome.startswith("read")
+        if read:
+            if outcome != "read":
+
+                async def ignores_replaces(conn, material_id):
+                    return []
+
+                monkeypatch.setattr(jobs, "remove_replaced_files", ignores_replaces)
+            await jobs.chunk_material_job(setup.payload)
+        else:
+            if outcome == "no text":
+                put_upload(local_uploads, "doc.pdf", PdfBuilder())
+            else:
+
+                async def broken(texts):
+                    raise RuntimeError("embedding model failed to load")
+
+                monkeypatch.setattr(jobs, "generate_embeddings", broken)
+            with pytest.raises(HTTPException):
+                await jobs.chunk_material_job(setup.payload)
+
+        # The reaper starts before the web app's deploy has added replaces_ids; until then it must not touch the table (it
+        # wrote a failure to the ops log every minute).
+        await db.execute("UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name >= $1", schema_version.REQUIRED_MIGRATION)
+        schema_version.forget()
+        try:
+            assert await job_reaper.finish_replacements() == 0
+        finally:
+            await db.execute("UPDATE _prisma_migrations SET finished_at = now() WHERE migration_name >= $1", schema_version.REQUIRED_MIGRATION)
+        assert await job_reaper.finish_replacements() == (2 if outcome == "read by an older instance" else 0)
+        left = {row["id"] for row in await db.fetch("SELECT id FROM materials")}
+        queued = {row["path"] for row in await db.fetch("DELETE FROM pending_file_deletions WHERE path LIKE $1 RETURNING path", f"local://u/{setup.project_id}/%")}
+        sources = await db.fetchval("SELECT source_material_ids FROM topics WHERE id = $1", topic)
+        if read:
+            assert left == {setup.material_id, kept, elsewhere}
+            assert queued == {f"local://u/{setup.project_id}/{name}.pdf" for name in ("old", "second")}
+            assert sources == [kept]
+            assert requoted == [topic]
+            # Emptied, so the sweep does not look at every file ever replaced, once a minute, for good.
+            assert await db.fetchval("SELECT replaces_ids FROM materials WHERE id = $1", setup.material_id) == []
+        else:
+            assert left == {setup.material_id, old, second, kept, elsewhere}
+            assert (queued, sources, requoted) == (set(), [kept, old], [])
 
     @pytest.mark.parametrize(
         "builder,code",
