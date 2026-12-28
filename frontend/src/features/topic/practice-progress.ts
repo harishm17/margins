@@ -11,6 +11,7 @@ import {
   progressFromProblems,
   type PracticeProgress,
   type ProblemProgress,
+  type ProblemRef,
 } from './practice-keys'
 
 /**
@@ -21,8 +22,8 @@ import {
  * rows into the cache, and uploads whatever the browser has that the server does not (the first
  * time, that is everything the browser stored before the server did).
  *
- * A step is named by its problem's position and title and its own position, so adding problems to
- * the end keeps earlier progress, while a rewrite with new titles starts clean.
+ * A step is named by its problem's id and its own position, so adding problems keeps earlier
+ * progress, while new problems in place of the old ones start clean.
  */
 
 const EVENT = 'margins:practice-progress'
@@ -103,8 +104,8 @@ async function restoreFromServer(topicId: string, payload: Payload) {
     const response = await fetch(`/api/topics/${topicId}/practice-progress`)
     if (response.ok) {
       const { problems } = (await response.json()) as { problems: ProblemProgress[] }
-      const row = problems.find((item) => item.problemIndex === payload.problemIndex && item.problemTitle === payload.problemTitle)
-      write(topicId, replaceProblem(parseProgress(read(topicId)), payload.problemIndex, payload.problemTitle, row ?? null))
+      const row = problems.find((item) => item.problemId === payload.problemId)
+      write(topicId, replaceProblem(parseProgress(read(topicId)), payload.problemId, row ?? null))
     }
   } catch {
     // Offline: the notice still shows, and the next visit loads the server's rows.
@@ -125,19 +126,17 @@ function enqueue(id: string, task: () => Promise<unknown>) {
 }
 
 /** Sends the problems whose progress changed, a moment after the last change. The latest state is read when it is sent. */
-function scheduleSync(topicId: string, problemKeys: { problemIndex: number; problemTitle: string }[]) {
-  for (const { problemIndex, problemTitle } of problemKeys) {
-    const id = `${topicId}:${problemIndex}:${problemTitle}`
+function scheduleSync(topicId: string, problemIds: string[]) {
+  for (const problemId of problemIds) {
+    const id = `${topicId}:${problemId}`
     const pending = timers.get(id)
     if (pending) clearTimeout(pending.timer)
     const run = () => {
       timers.delete(id)
       enqueue(id, () => {
-        const group = groupProgress(parseProgress(read(topicId))).find(
-          (item) => item.problemIndex === problemIndex && item.problemTitle === problemTitle
-        )
+        const group = groupProgress(parseProgress(read(topicId))).find((item) => item.problemId === problemId)
         // Nothing left locally means the problem was started over.
-        return send(topicId, group ? uploadOf(group) : { problemIndex, problemTitle, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
+        return send(topicId, group ? uploadOf(group) : { problemId, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
       })
     }
     timers.set(id, { timer: setTimeout(run, 250), run })
@@ -159,17 +158,14 @@ if (typeof window !== 'undefined') {
   })
 }
 
-const sameProblem = (a: ProblemProgress, b: { problemIndex: number; problemTitle: string }) =>
-  a.problemIndex === b.problemIndex && a.problemTitle === b.problemTitle
-
 /** The problems whose steps differ between two states, including problems that became empty. */
 function changedProblems(before: PracticeProgress, after: PracticeProgress) {
   const a = groupProgress(before).map(uploadOf)
   const b = groupProgress(after).map(uploadOf)
   const same = (x: ProblemProgress, y: ProblemProgress) => JSON.stringify(x) === JSON.stringify(y)
-  const changed: { problemIndex: number; problemTitle: string }[] = []
-  for (const group of b) if (!a.some((other) => same(other, group))) changed.push(group)
-  for (const group of a) if (!b.some((other) => sameProblem(other, group))) changed.push(group)
+  const changed: string[] = []
+  for (const group of b) if (!a.some((other) => same(other, group))) changed.push(group.problemId)
+  for (const group of a) if (!b.some((other) => other.problemId === group.problemId)) changed.push(group.problemId)
   return changed
 }
 
@@ -259,7 +255,7 @@ export function usePracticeProgress(topicId: string) {
       })),
     [update]
   )
-  /** The one-line answer to "What tripped you up?" for a problem (see problemKey). */
+  /** The one-line answer to "What tripped you up?" for a problem, by its id. */
   const setTrippedUp = React.useCallback(
     (problem: string, answer: string) => update((current) => ({ ...current, trippedUp: { ...current.trippedUp, [problem]: answer } })),
     [update]
@@ -293,15 +289,16 @@ export function usePracticeProgress(topicId: string) {
  * progress kept before the server stored any, without scoring it), and refreshes the page after
  * each save the server stored, since each can move the topic's progress and next step. Renders nothing.
  */
-export function PracticeProgressSync({ topicId, server }: { topicId: string; server: ProblemProgress[] }) {
+export function PracticeProgressSync({ topicId, server, problems }: { topicId: string; server: ProblemProgress[]; problems: ProblemRef[] }) {
   const router = useRouter()
   const done = React.useRef<string | null>(null)
 
   React.useEffect(() => {
-    if (done.current === topicId) return
+    // With no practice on the page there is nothing to compare with: what the browser holds waits.
+    if (done.current === topicId || problems.length === 0) return
     done.current = topicId
     const local = parseProgress(read(topicId))
-    const { merged, toUpload } = mergeServerProgress(local, server)
+    const { merged, toUpload } = mergeServerProgress(local, server, problems)
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
 
     let alreadySynced = false
@@ -320,7 +317,7 @@ export function PracticeProgressSync({ topicId, server }: { topicId: string; ser
     } catch {
       // See above.
     }
-  }, [topicId, server])
+  }, [topicId, server, problems])
 
   React.useEffect(() => {
     const onSaved = () => React.startTransition(() => router.refresh())

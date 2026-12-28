@@ -13,14 +13,17 @@ import { instructionInput } from './instruction'
 import { stateFromMemoryRow, type Db } from './mastery'
 import { loadTopicLearningState, recallGapConcepts } from './next-activity-server'
 import { reviewSessionHref } from './review-links'
-import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
+import type { PlaceUnit } from '@/lib/topics/sources'
+import { conceptPassages } from '@/lib/reader/concept-passages'
+import { blockedCode } from '@/lib/ai/status'
+import { getAiStatus } from '@/server/ai-status'
 
 /** Where a surface shows the help: the practice step shows an easier problem; the others a worked example. */
 export type HelpSurface = 'practice' | 'recall' | 'quiz' | 'review' | 'drill' | 'voice' | 'map' | 'warmup' | 'exam'
 
 export type HelpAfterMiss = {
-  /** One per concept: its first claim, as a link that opens the reader there (and records a `pointer` instruction event). */
-  pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string | null; href: string }[]
+  /** One per concept with a passage the reader shows (`conceptPassages`): that passage, as a link that opens the reader there (and records a `pointer` instruction event). */
+  pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string; href: string }[]
   /** The gap explainer covering these concepts, when one exists or can be made. */
   explainer: { href: string; ready: boolean } | null
   /** Only for a concept in band 0, or one that has failed twice in a row. */
@@ -52,26 +55,15 @@ export async function helpAfterMiss(
   const known = ids.filter((id) => byId.has(id))
   if (known.length === 0) return empty
 
-  const claims = await db.conceptClaim.findMany({
-    where: { conceptId: { in: known } },
-    orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
-    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
-  })
-  const first = new Map<string, { chunkId: string | null; page: number | null; unit: PlaceUnit }>()
-  for (const claim of claims) if (!first.has(claim.conceptId)) first.set(claim.conceptId, { chunkId: claim.chunkId, page: claim.pageStart, unit: placeUnit(claim.material.filename) })
-
-  // An idea with no claim left (its file was deleted) has no page to point at: it is skipped, not pointed at nothing.
-  const pointers = known.filter((conceptId) => first.has(conceptId)).map((conceptId) => {
+  // An idea with no passage left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
+  const topicIds = [...new Set(concepts.map((c) => c.topicId))]
+  const passages = new Map((await Promise.all(topicIds.map((id) => conceptPassages(input.userId, id, known)))).flatMap((found) => [...found]))
+  const pointers = known.flatMap((conceptId) => {
     const concept = byId.get(conceptId)!
-    const claim = first.get(conceptId)!
-    return {
-      conceptId,
-      conceptName: concept.name,
-      page: claim.page,
-      unit: claim.unit,
-      chunkId: claim.chunkId,
-      href: `${topicBase(topic.projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(conceptId)}${claim.chunkId ? `#chunk-${claim.chunkId}` : ''}`,
-    }
+    const passage = passages.get(conceptId)
+    if (!passage) return []
+    const href = `${topicBase(topic.projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(conceptId)}#chunk-${passage.chunkId}`
+    return [{ conceptId, conceptName: concept.name, ...passage, href }]
   })
 
   // The explainer: written for one of these concepts (ready), or a recall left a gap on one (it can be written).
@@ -89,12 +81,13 @@ export async function helpAfterMiss(
     .sort((a, b) => a.mastery - b.mastery)[0]
   let easierStep: HelpAfterMiss['easierStep'] = null
   if (needy) {
-    const prerequisiteId = needy.prerequisiteWeak ? (needy.weakestPrerequisiteId ?? needy.prerequisiteIds[0]) : null
+    const drillable = needy.prerequisiteWeak && (needy.prerequisiteDrillOnHand || !blockedCode(await getAiStatus(input.userId)))
+    const prerequisiteId = drillable ? (needy.weakestPrerequisiteId ?? needy.prerequisiteIds[0]) : null
     if (prerequisiteId) {
       const prerequisite = await db.concept.findFirst({ where: { id: prerequisiteId, projectId: topic.projectId }, select: { name: true } })
       easierStep = {
         kind: 'prerequisite',
-        href: reviewSessionHref(topic.projectId, { conceptId: prerequisiteId, topicId: input.topicId }),
+        href: reviewSessionHref(topic.projectId, { conceptId: prerequisiteId, forConceptId: needy.id }),
         label: prerequisite?.name ? `Practice ${asTitle(prerequisite.name)} first` : 'Practice what it builds on first',
       }
     } else if (input.surface === 'practice') {

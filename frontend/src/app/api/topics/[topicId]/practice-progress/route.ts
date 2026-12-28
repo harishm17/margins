@@ -32,9 +32,8 @@ export const dynamic = 'force-dynamic'
 const steps = z.array(z.number().int().min(0).max(200)).max(200)
 
 const saveSchema = z.object({
-  problemIndex: z.number().int().min(0).max(200),
-  // The problem's title when the student worked on it: a practice that was rewritten starts clean.
-  problemTitle: z.string().max(500),
+  // Empty from a page opened before problems had ids: it is answered as a problem that is gone, and works again once reloaded.
+  problemId: z.string().max(100).default(''),
   solvedSteps: steps,
   revealedSteps: steps,
   hintedSteps: steps,

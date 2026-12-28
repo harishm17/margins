@@ -24,8 +24,7 @@ import { readPracticeStream } from './practice-tutor-client'
 
 export type StepTutorConfig = {
   topicId: string
-  problemIndex: number
-  problemTitle: string
+  problemId: string
   stepIndex: number
   /** The step's key in the practice progress; the offer is remembered under it. */
   stepKey: string
@@ -111,7 +110,7 @@ type StepRead = { state: PracticeTutorState; contentId: string; help?: HelpAfter
 
 async function readState(config: StepTutorConfig): Promise<StepRead | null> {
   try {
-    const query = new URLSearchParams({ problemIndex: String(config.problemIndex), problemTitle: config.problemTitle, stepIndex: String(config.stepIndex) })
+    const query = new URLSearchParams({ problemId: config.problemId, stepIndex: String(config.stepIndex) })
     const response = await fetch(`/api/topics/${config.topicId}/practice-tutor?${query}`)
     return response.ok ? ((await response.json()) as StepRead) : null
   } catch {
@@ -150,15 +149,15 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
     queue.current = run.catch(() => undefined)
     return run
   }, [])
-  const { topicId, problemIndex, problemTitle, stepIndex, stepKey } = config
+  const { topicId, problemId, stepIndex, stepKey } = config
 
-  const base = React.useMemo(() => ({ problemIndex, problemTitle, stepIndex }), [problemIndex, problemTitle, stepIndex])
+  const base = React.useMemo(() => ({ problemId, stepIndex }), [problemId, stepIndex])
   const attempts = checks.map((check) => check.answer)
 
   // Where the conversation stood when the page opened: the server's count of checks, not the browser's.
   React.useEffect(() => {
     let live = true
-    void readState({ topicId, problemIndex, problemTitle, stepIndex, stepKey }).then((read) => {
+    void readState({ topicId, problemId, stepIndex, stepKey }).then((read) => {
       if (!live || !read) return
       setServer((current) => current ?? read.state)
       setContentId(read.contentId)
@@ -167,7 +166,7 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
     return () => {
       live = false
     }
-  }, [topicId, problemIndex, problemTitle, stepIndex, stepKey])
+  }, [topicId, problemId, stepIndex, stepKey])
 
   const addTurn = React.useCallback((who: Turn['who'], text: string) => {
     setTurns((current) => [...current, { id: nextId.current++, who, text }])

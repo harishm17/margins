@@ -6,7 +6,7 @@ import type { PracticeProblem } from './types'
  * Step keys the student solved, was shown the answer to, or took a hint on; the steps with a checked
  * answer and the ones right on the first check; the highest help rung used per step; the rung each
  * step had reached at its first wrong check (a step is in it only if a miss was recorded); and the
- * answers to "What tripped you up?" by problem (`<problem index>|<title>`).
+ * answers to "What tripped you up?" by problem id.
  */
 export type PracticeProgress = {
   solved: string[]
@@ -25,15 +25,59 @@ export type PracticeProgress = {
 const LEGACY_HINT_RUNG = 3
 
 export const EMPTY: PracticeProgress = { solved: [], revealed: [], hinted: [], attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {}, idk: [] }
-export const practiceStepKey = (problemIndex: number, title: string, stepIndex: number): string =>
-  `${problemIndex}|${title}|${stepIndex}`
-export const problemKey = (problemIndex: number, title: string): string => `${problemIndex}|${title}`
+export const practiceStepKey = (problemId: string, stepIndex: number): string => `${problemId}|${stepIndex}`
 
 /** Every step key of the current practice content, in order. */
 export function practiceKeys(problems: PracticeProblem[] | undefined): string[] {
-  return (problems ?? []).flatMap((problem, problemIndex) =>
-    problem.steps.map((_step, stepIndex) => practiceStepKey(problemIndex, problem.title, stepIndex))
-  )
+  return (problems ?? []).flatMap((problem) => problem.steps.map((_step, stepIndex) => practiceStepKey(problem.id, stepIndex)))
+}
+
+/**
+ * The problem of the current practice a stored progress row is about, or undefined when it has been replaced. A row from
+ * before problems had ids names a position and a title: it is about the problem there only if that one is as old.
+ */
+export function problemOfRow<T extends { id: string; title: string }>(
+  row: { problemId: string | null; problemIndex: number; problemTitle: string },
+  problems: readonly T[]
+): T | undefined {
+  if (row.problemId !== null) return problems.find((problem) => problem.id === row.problemId)
+  const there = problems[row.problemIndex]
+  return there?.id === String(row.problemIndex) && there.title === row.problemTitle ? there : undefined
+}
+
+/** What a page that shows no practice still needs to know of its problems. */
+export type ProblemRef = Pick<PracticeProblem, 'id' | 'title'>
+
+/** A key the browser kept before problems had ids ("2|Title|1", or "2|Title" for a problem) under the problem's id; null when that problem is gone. */
+function renamed(key: string, problems: readonly ProblemRef[], ofStep: boolean): string | null {
+  const [, index, title, step] = key.match(ofStep ? /^(\d+)\|([^]*)\|(\d+)$/ : /^(\d+)\|([^]*)$/) ?? []
+  if (index === undefined) return key
+  const problem = problemOfRow({ problemId: null, problemIndex: Number(index), problemTitle: title }, problems)
+  if (!problem) return null
+  return ofStep ? practiceStepKey(problem.id, Number(step)) : problem.id
+}
+
+/** Browser progress from before problems had ids, brought to today's keys. What is about a replaced problem goes. */
+function renameOldKeys(progress: PracticeProgress, problems: readonly ProblemRef[]): PracticeProgress {
+  const list = (keys: string[]) => keys.flatMap((key) => renamed(key, problems, true) ?? [])
+  const map = <T,>(entries: Record<string, T>, ofStep = true): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(entries).flatMap(([key, value]) => {
+        const name = renamed(key, problems, ofStep)
+        return name === null ? [] : [[name, value]]
+      })
+    )
+  return {
+    solved: list(progress.solved),
+    revealed: list(progress.revealed),
+    hinted: list(progress.hinted),
+    attempted: list(progress.attempted),
+    firstTry: list(progress.firstTry),
+    rungs: map(progress.rungs),
+    missRungs: map(progress.missRungs),
+    trippedUp: map(progress.trippedUp, false),
+    idk: list(progress.idk),
+  }
 }
 
 const isRung = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 5
@@ -83,15 +127,10 @@ export const PRACTICE_DONE_SHARE = 0.8
 // ---------------------------------------------------------------------------------------
 // Step keys and the server's per-problem rows
 
-/** A key taken apart: "2|Title with | in it|1" is problem 2, that title, step 1. Null when it is not a key. */
-export function parseStepKey(key: string): { problemIndex: number; title: string; stepIndex: number } | null {
-  const first = key.indexOf('|')
-  const last = key.lastIndexOf('|')
-  if (first <= 0 || last <= first) return null
-  const problemIndex = Number(key.slice(0, first))
-  const stepIndex = Number(key.slice(last + 1))
-  if (!Number.isInteger(problemIndex) || !Number.isInteger(stepIndex) || problemIndex < 0 || stepIndex < 0) return null
-  return { problemIndex, title: key.slice(first + 1, last), stepIndex }
+/** A key taken apart, or null when it is not a key. */
+export function parseStepKey(key: string): { problemId: string; stepIndex: number } | null {
+  const [, problemId, step] = key.match(/^([^|]+)\|(\d+)$/) ?? []
+  return problemId === undefined ? null : { problemId, stepIndex: Number(step) }
 }
 
 /**
@@ -100,8 +139,7 @@ export function parseStepKey(key: string): { problemIndex: number; title: string
  * no practice evidence for the problem.
  */
 export type ProblemProgress = {
-  problemIndex: number
-  problemTitle: string
+  problemId: string
   solvedSteps: number[]
   revealedSteps: number[]
   hintedSteps: number[]
@@ -119,7 +157,7 @@ export type ProblemProgress = {
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 
-/** Local progress grouped by problem (a problem is its position and title). */
+/** Local progress grouped by problem. */
 export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
   type Group = ProblemProgress & {
     attemptedSteps: number[]
@@ -129,11 +167,9 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
     dontKnowSteps: number[]
   }
   const groups = new Map<string, Group>()
-  const groupOf = (parsed: { problemIndex: number; title: string }): Group => {
-    const id = problemKey(parsed.problemIndex, parsed.title)
-    const group = groups.get(id) ?? {
-      problemIndex: parsed.problemIndex,
-      problemTitle: parsed.title,
+  const groupOf = ({ problemId }: { problemId: string }): Group => {
+    const group = groups.get(problemId) ?? {
+      problemId,
       solvedSteps: [],
       revealedSteps: [],
       hintedSteps: [],
@@ -143,7 +179,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
       missRungs: {},
       dontKnowSteps: [],
     }
-    groups.set(id, group)
+    groups.set(problemId, group)
     return group
   }
   const add = (keys: string[], field: 'solvedSteps' | 'revealedSteps' | 'hintedSteps' | 'attemptedSteps' | 'firstTrySteps') => {
@@ -165,27 +201,23 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
     const parsed = parseStepKey(key)
     if (parsed) groupOf(parsed).missRungs[String(parsed.stepIndex)] = rung
   }
-  for (const [id, answer] of Object.entries(progress.trippedUp)) {
-    const first = id.indexOf('|')
-    const problemIndex = Number(id.slice(0, first))
-    if (first > 0 && Number.isInteger(problemIndex) && answer.trim()) groupOf({ problemIndex, title: id.slice(first + 1) }).trippedUp = answer
+  for (const [problemId, answer] of Object.entries(progress.trippedUp)) {
+    if (!problemId.includes('|') && answer.trim()) groupOf({ problemId }).trippedUp = answer
   }
   // An I don't know is an attempt on its step, so it only adds to a problem that has progress: alone it is no problem to save.
   for (const key of progress.idk) {
     const parsed = parseStepKey(key)
-    if (parsed) groups.get(problemKey(parsed.problemIndex, parsed.title))?.dontKnowSteps.push(parsed.stepIndex)
+    if (parsed) groups.get(parsed.problemId)?.dontKnowSteps.push(parsed.stepIndex)
   }
-  return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      solvedSteps: sortedUnique(group.solvedSteps),
-      revealedSteps: sortedUnique(group.revealedSteps).filter((step) => !group.solvedSteps.includes(step)),
-      hintedSteps: sortedUnique(group.hintedSteps),
-      attemptedSteps: sortedUnique(group.attemptedSteps),
-      firstTrySteps: sortedUnique(group.firstTrySteps),
-      dontKnowSteps: sortedUnique(group.dontKnowSteps),
-    }))
-    .sort((a, b) => a.problemIndex - b.problemIndex)
+  return [...groups.values()].map((group) => ({
+    ...group,
+    solvedSteps: sortedUnique(group.solvedSteps),
+    revealedSteps: sortedUnique(group.revealedSteps).filter((step) => !group.solvedSteps.includes(step)),
+    hintedSteps: sortedUnique(group.hintedSteps),
+    attemptedSteps: sortedUnique(group.attemptedSteps),
+    firstTrySteps: sortedUnique(group.firstTrySteps),
+    dontKnowSteps: sortedUnique(group.dontKnowSteps),
+  }))
 }
 
 /** A problem's progress as it is sent and compared: without the I don't knows, which are the server's own record. */
@@ -196,7 +228,7 @@ export function uploadOf(problem: ProblemProgress): ProblemProgress {
 
 /** Server rows back into local keys. */
 export function progressFromProblems(problems: ProblemProgress[]): PracticeProgress {
-  const key = (problem: ProblemProgress, step: number) => practiceStepKey(problem.problemIndex, problem.problemTitle, step)
+  const key = (problem: ProblemProgress, step: number) => practiceStepKey(problem.problemId, step)
   const rungs: Record<string, number> = {}
   const missRungs: Record<string, number> = {}
   const trippedUp: Record<string, string> = {}
@@ -205,7 +237,7 @@ export function progressFromProblems(problems: ProblemProgress[]): PracticeProgr
     for (const [step, rung] of Object.entries(problem.maxRungs ?? {})) rungs[key(problem, Number(step))] = rung
     // A hint opened before rungs were stored was the connect hint.
     for (const step of problem.hintedSteps) rungs[key(problem, step)] ??= LEGACY_HINT_RUNG
-    if (problem.trippedUp) trippedUp[problemKey(problem.problemIndex, problem.problemTitle)] = problem.trippedUp
+    if (problem.trippedUp) trippedUp[problem.problemId] = problem.trippedUp
   }
   return {
     solved: problems.flatMap((problem) => problem.solvedSteps.map((step) => key(problem, step))),
@@ -224,11 +256,8 @@ export function progressFromProblems(problems: ProblemProgress[]): PracticeProgr
 }
 
 /** Progress with everything of one problem taken out (to put the server's state of it in its place). */
-export function withoutProblem(progress: PracticeProgress, problemIndex: number, title: string): PracticeProgress {
-  const other = (key: string) => {
-    const parsed = parseStepKey(key)
-    return !parsed || parsed.problemIndex !== problemIndex || parsed.title !== title
-  }
+export function withoutProblem(progress: PracticeProgress, problemId: string): PracticeProgress {
+  const other = (key: string) => parseStepKey(key)?.problemId !== problemId
   const keep = <T,>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([key]) => other(key)))
   return {
     solved: progress.solved.filter(other),
@@ -238,7 +267,7 @@ export function withoutProblem(progress: PracticeProgress, problemIndex: number,
     firstTry: progress.firstTry.filter(other),
     rungs: keep(progress.rungs),
     missRungs: keep(progress.missRungs),
-    trippedUp: Object.fromEntries(Object.entries(progress.trippedUp).filter(([id]) => id !== problemKey(problemIndex, title))),
+    trippedUp: Object.fromEntries(Object.entries(progress.trippedUp).filter(([id]) => id !== problemId)),
     idk: progress.idk.filter(other),
   }
 }
@@ -250,11 +279,10 @@ export function withoutProblem(progress: PracticeProgress, problemIndex: number,
  */
 export function replaceProblem(
   progress: PracticeProgress,
-  problemIndex: number,
-  title: string,
+  problemId: string,
   server: ProblemProgress | null
 ): PracticeProgress {
-  const rest = withoutProblem(progress, problemIndex, title)
+  const rest = withoutProblem(progress, problemId)
   if (!server) return rest
   const theirs = progressFromProblems([server])
   return {
@@ -270,23 +298,19 @@ export function replaceProblem(
   }
 }
 
-const sameProblem = (a: { problemIndex: number; problemTitle: string }, b: { problemIndex: number; problemTitle: string }) =>
-  a.problemIndex === b.problemIndex && a.problemTitle === b.problemTitle
-
 /**
  * What a browser holds after loading: the server's rows are authoritative for the problems they cover
  * (another device may have worked on them, or started one over), and local progress is kept for
- * problems the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
+ * problems of the practice the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
  */
 export function mergeServerProgress(
   local: PracticeProgress,
-  server: ProblemProgress[]
+  server: ProblemProgress[],
+  problems: readonly ProblemRef[]
 ): { merged: PracticeProgress; toUpload: ProblemProgress[] } {
-  const localGroups = groupProgress(local)
-  const localOnly = localGroups.filter((group) => !server.some((row) => row.problemIndex === group.problemIndex))
-  // A server row for the same position but another title is an older rewrite: the local group is stale too.
-  const staleLocal = localGroups.filter((group) => server.some((row) => row.problemIndex === group.problemIndex && !sameProblem(row, group)))
-  const keep = localOnly.filter((group) => !staleLocal.includes(group))
+  const keep = groupProgress(renameOldKeys(local, problems)).filter(
+    (group) => problems.some((problem) => problem.id === group.problemId) && !server.some((row) => row.problemId === group.problemId)
+  )
   return { merged: progressFromProblems([...server, ...keep]), toUpload: keep.map(uploadOf) }
 }
 

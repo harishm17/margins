@@ -22,8 +22,7 @@ import { blockedCode } from '@/lib/ai/status'
 import { getAiStatus } from '@/server/ai-status'
 import { createJobOrFindActive, reviewItemsTarget } from '@/lib/jobs/active-jobs'
 import { enqueueReviewItemsJob, TaskEnqueueError } from '@/lib/tasks/dispatch'
-import { asDrillConcept, loadReviewContext, weakestPrerequisite, type ReviewContext } from './review-bank'
-import { selectDrillItems } from './drill-select'
+import { asDrillConcept, loadReviewContext, ruleGradedOnly, selectDrill, type ReviewContext } from './review-bank'
 import { recordEvidence } from './evidence'
 import { dueBoundary } from './next-step'
 import { requestsByTopic, type ReviewItemRequest } from './review-requests'
@@ -96,6 +95,8 @@ type SessionMeta = {
   scope: {
     topicId?: string
     conceptId?: string
+    /** The failing concept a prerequisite's drill was opened for: finishing it is that concept's easier step too (next-activity rule 7). */
+    forConceptId?: string
     topicIds?: string[]
     /** Practice on what a mock exam's missed questions were about (needs `includeNotDue` for the topic form): the concepts to draw on. */
     conceptIds?: string[]
@@ -249,12 +250,10 @@ async function planDrill(
   timeZone: string
 ): Promise<Plan> {
   const conceptId = meta.scope.conceptId as string
-  const concept = asDrillConcept(context, conceptId, now)
-  if (!concept) return { add: [], missing: [], unwritten: [] }
-  const prerequisite = await weakestPrerequisite(context, userProject.projectId, conceptId, now)
-  const selected = selectDrillItems({ concept, prerequisite, bank: context.bank, served: served.map(asBankItem), now, timeZone })
+  const selected = await selectDrill(context, { projectId: userProject.projectId, conceptId, served: served.map(asBankItem), now, timeZone })
+  if (!selected) return { add: [], missing: [], unwritten: [] }
   const add = selected.items.flatMap((item) => {
-    const phase: SessionPhase = prerequisite && item.conceptIds.includes(prerequisite.conceptId) ? 'prerequisite' : 'drill'
+    const phase: SessionPhase = selected.prerequisiteId && item.conceptIds.includes(selected.prerequisiteId) ? 'prerequisite' : 'drill'
     return toSessionItem(item, context, phase) ?? []
   })
   // Any missing slot of a drill is a question it needs.
@@ -430,6 +429,8 @@ export async function startSession(input: {
   kind: SessionKind
   topicId?: string
   conceptId?: string
+  /** For a drill on a prerequisite: the failing concept it is for. */
+  forConceptId?: string
   timeZone: string
   now?: Date
   /** How many items a review holds, at most (default 12). */
@@ -447,18 +448,18 @@ export async function startSession(input: {
 }): Promise<StartResult> {
   const { userId, projectId, kind, timeZone } = input
   const now = input.now ?? new Date()
+  // A session left unfinished on an earlier day is over (spec 18.7).
+  await closeStaleSessions({ userId, projectId, now, timeZone })
+  const context = await loadReviewContext({ userId, projectId, now, timeZone })
   const scope: SessionMeta['scope'] = input.fromExam
     ? { ...(input.fromExam.conceptIds ? { conceptIds: input.fromExam.conceptIds } : input.topicIds?.length ? { topicIds: input.topicIds } : {}), from: 'exam' }
     : kind === 'drill'
-      ? { conceptId: input.conceptId }
+      ? { conceptId: input.conceptId, ...(input.forConceptId && context.concepts.has(input.forConceptId) ? { forConceptId: input.forConceptId } : {}) }
       : input.topicIds?.length
         ? { topicId: input.topicIds[0], topicIds: input.topicIds }
         : input.topicId
           ? { topicId: input.topicId }
           : {}
-  // A session left unfinished on an earlier day is over (spec 18.7).
-  await closeStaleSessions({ userId, projectId, now, timeZone })
-  const context = await loadReviewContext({ userId, projectId, now, timeZone })
   const meta = emptyMeta(scope)
   if (input.limit !== undefined) meta.limit = Math.max(1, Math.min(MAX_REVIEW_ITEMS, Math.floor(input.limit)))
   if (input.includeNotDue) meta.includeNotDue = true
@@ -534,13 +535,9 @@ function planRetests(context: ReviewContext, items: SessionItem[], meta: Session
   return { add: add.slice(0, room), missing: room > add.length ? missing.slice(0, room - add.length) : [], unwritten: [] }
 }
 
-/** An answer the model must grade (a short answer) cannot be graded while the AI is unavailable. */
-const needsModel = (question: RawQuestion | undefined) => !question || question.question_type === 'short_answer'
-
 /** The context with only the items that can be graded by rule, for a session that starts or goes on while the AI is blocked. */
 function restrictToRuleGraded(context: ReviewContext, blocked: string | null): ReviewContext {
-  if (!blocked) return context
-  return { ...context, bank: context.bank.filter((item) => !needsModel(context.stored.get(item.itemKey)?.question)) }
+  return blocked ? ruleGradedOnly(context) : context
 }
 
 type Advanced = { items: SessionItem[]; meta: SessionMeta; finished: boolean; changed: boolean; toSend: JobToSend[] }

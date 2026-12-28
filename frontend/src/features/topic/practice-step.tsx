@@ -33,7 +33,7 @@ import { problemDone, problemSolved, stepFailedFirstTry, stepKeys, stepStatus, t
  * What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no
  * model. Each leads back to this problem.
  */
-const helpLinks = (help: HelpAfterMiss | null, topicId: string, problem: { index: number; title: string }): { key: string; href: string; label: string }[] => {
+const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemId: string): { key: string; href: string; label: string }[] => {
   if (!help) return []
   const { pointers, explainer, easierStep } = help
   return [
@@ -44,7 +44,7 @@ const helpLinks = (help: HelpAfterMiss | null, topicId: string, problem: { index
     })),
     ...(explainer ? [{ key: 'explainer', href: explainer.href, label: explainer.ready ? 'Read a short explanation' : 'Get a short explanation' }] : []),
     ...(easierStep && easierStep.kind !== 'easier_problem' ? [{ key: 'easier', href: easierStep.href, label: easierStep.label }] : []),
-  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problem }) }))
+  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problemId }) }))
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -123,7 +123,7 @@ export function ActiveStep({
 
   // The answer and the working are a draft that follows the student across reloads and devices (spec 18.7).
   const projectId = useOptionalTopic()?.courseId ?? null
-  const draftKey = tutor.contentId ? `${tutor.contentId}:${tutorConfig.problemIndex}:${tutorConfig.stepIndex}` : null
+  const draftKey = tutor.contentId ? `${tutor.contentId}:${tutorConfig.problemId}:${tutorConfig.stepIndex}` : null
   const draft = useServerDraft<StepDraft>('practice', draftKey, { projectId, parse: parseStepDraft })
   const seeded = React.useRef(false)
   React.useEffect(() => {
@@ -158,7 +158,7 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
-  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, { index: tutorConfig.problemIndex, title: tutorConfig.problemTitle })
+  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, tutorConfig.problemId)
   const choices = choicesOf(step)
   const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'
@@ -498,12 +498,12 @@ export function ProblemList({
     <nav aria-label="Problems">
       <ul className="border-t border-border">
         {problems.map((problem, index) => {
-          const statuses = stepKeys(problem, index).map((key) => stepStatus(progress, key))
-          const solved = problemSolved(progress, problem, index)
+          const statuses = stepKeys(problem).map((key) => stepStatus(progress, key))
+          const solved = problemSolved(progress, problem)
           const begun = statuses.some((status) => status !== 'open')
           const state = solved
             ? 'Solved'
-            : problemDone(progress, problem, index)
+            : problemDone(progress, problem)
               ? 'Done'
               : begun
                 ? `${statuses.filter((status) => status !== 'open').length} of ${statuses.length} steps`
@@ -511,7 +511,7 @@ export function ProblemList({
                   ? 'You are here'
                   : 'Not started'
           return (
-            <li key={`${index}-${problem.title}`} className="border-b border-border">
+            <li key={problem.id} className="border-b border-border">
               <button
                 type="button"
                 aria-current={index === current ? 'true' : undefined}

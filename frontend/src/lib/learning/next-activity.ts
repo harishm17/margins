@@ -56,7 +56,7 @@ export type TopicConceptState = {
   band: Band
   /** Its latest retrieval failed and nothing has shown the idea since (`needsInstruction`, instruction.ts). */
   needsInstruction: boolean
-  /** A worked example was delivered on it, or a drill held it, after its last fail. */
+  /** After its last fail a worked example was delivered on it, or a drill on it or for it (on its prerequisite) was finished or could not be made. */
   easierStepSinceFail: boolean
   /** The pages were opened at it after its last fail. Loaded, like the easier step, for concepts that failed twice. */
   rereadSinceFail: boolean
@@ -70,6 +70,8 @@ export type TopicConceptState = {
   weakestPrerequisiteId?: string | null
   /** That prerequisite has R under 0.8 or mastery under 0.4. */
   prerequisiteWeak: boolean
+  /** A drill on that prerequisite can start without the model (its questions are written). Loaded only while rule 7 may offer it. */
+  prerequisiteDrillOnHand: boolean
 }
 
 export type TopicLearningState = {
@@ -81,7 +83,7 @@ export type TopicLearningState = {
   practiceDone: boolean
   /** Practice problems are written for the topic. Without them, opening Practice has to write them, which needs the model. */
   practiceWritten: boolean
-  /** The concepts the written worked examples work through, or null when none are written yet (opening them writes them). */
+  /** The concepts the written worked examples work through (none when what is stored cannot be read), or null when none are written yet (opening them writes them). */
   exampleConceptIds: string[] | null
   /** The warm-up bank exists. */
   warmupReady: boolean
@@ -256,12 +258,12 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
   }
 
   // 7. The easier step: a concept missed twice in a row (so an instruction came between the fails), with no easier step
-  // since its last fail. A weak prerequisite is drilled; otherwise the worked examples at full support. When examples are
+  // since its last fail. A weak prerequisite is drilled when the drill can start; otherwise the worked examples at full support. When examples are
   // written and none covers the concept, its pages stand in, unless they were what it was shown after that fail: then
   // there is no easier step to offer and the rules below go on.
   const stuck = s.concepts.filter((c) => c.consecutiveFails >= FAILS_BEFORE_EASIER_STEP && !c.easierStepSinceFail).sort(byLowest((c) => c.mastery))
   for (const c of stuck) {
-    if (c.prerequisiteWeak && c.prerequisiteIds.length > 0) {
+    if (c.prerequisiteWeak && c.prerequisiteIds.length > 0 && (aiUp || c.prerequisiteDrillOnHand)) {
       return pick({
         kind: 'prerequisite_drill',
         // The drill targets the weakest prerequisite; the failing concept follows it.
@@ -359,8 +361,10 @@ export function activityHref(kind: ActivityKind, ctx: ActivityContext): string {
     case 'start':
       // The bare topic address: the topic sends the student on to its first step (bareTopicRedirect).
       return base
-    case 'fix_misconception':
     case 'prerequisite_drill':
+      // On the prerequisite, for the failing concept that follows it.
+      return reviewSessionHref(ctx.courseId, { conceptId: ctx.conceptIds[0] ?? null, forConceptId: ctx.conceptIds[1], topicId: ctx.topicId })
+    case 'fix_misconception':
       // A drill on one concept; the session adds its weakest prerequisite or confusable.
       return reviewSessionHref(ctx.courseId, { conceptId: ctx.conceptIds[0] ?? null, topicId: ctx.topicId })
     case 'review':

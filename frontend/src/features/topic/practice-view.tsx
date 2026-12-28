@@ -19,8 +19,7 @@ import { cn } from '@/lib/utils'
 import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
 import { answerText, checkPracticeAnswer } from './practice-check'
-import { titleMark, withOnward, type Onward, type ProblemTarget } from './onward'
-import { problemKey } from './practice-keys'
+import { practiceStart, withOnward, type Onward } from './onward'
 import { NextToday } from '@/features/learning/next-today'
 import { usePracticeProgress } from './practice-progress'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
@@ -40,7 +39,7 @@ export function PracticeView({
   practice,
   exampleConceptIds,
   passageConceptIds,
-  startAt = null,
+  startAt,
 }: {
   topicId: string
   practice: PracticeContent
@@ -48,8 +47,8 @@ export function PracticeView({
   exampleConceptIds: string[] | null
   /** The concepts with a passage in the reader to go back to (`conceptsWithPassage`). */
   passageConceptIds: string[]
-  /** `?problem=`: what a detour out of practice leads back to. A problem since rewritten or finished is ignored. */
-  startAt?: ProblemTarget | null
+  /** `?problem=`: what a detour out of practice leads back to (`practiceStart`). */
+  startAt?: string
 }) {
   const problems = practice.items
   const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId)
@@ -62,16 +61,16 @@ export function PracticeView({
   const feedback = shown && shown.rejections === rejections ? shown : null
   const setFeedback = (next: Feedback | null) => setShown(next && { ...next, rejections })
 
-  const firstOpenProblem = problems.findIndex((problem, index) => !problemDone(progress, problem, index))
-  const target = startAt !== null && startAt !== 'choose' && problems[startAt.index] ? startAt : null
-  const askedFor = target && titleMark(problems[target.index].title) === target.mark && !problemDone(progress, problems[target.index], target.index) ? target.index : null
-  // No problem was fit to recommend: the student picks from the list before any opens.
-  const [choose, setChoose] = React.useState(startAt === 'choose')
-  const choosing = choose && firstOpenProblem >= 0
+  const firstOpenProblem = problems.findIndex((problem) => !problemDone(progress, problem))
+  // Read on each render: the progress that says a problem is finished arrives after the first one. Once the student has picked, the address is spent.
+  const start = picked === null ? practiceStart(startAt, problems.map((item) => ({ id: item.id, done: problemDone(progress, item) }))) : null
+  // No problem was fit to recommend, or the one to come back to is gone or finished: the student picks from the list before any opens.
+  const [choose, setChoose] = React.useState(false)
+  const choosing = (choose || start === 'choose') && firstOpenProblem >= 0
   // Until the student picks one, start at the problem the address asks for, else where they left off.
-  const problemIndex = Math.min(picked ?? askedFor ?? Math.max(0, firstOpenProblem), problems.length - 1)
+  const problemIndex = Math.min(picked ?? (start && start !== 'choose' ? start.index : null) ?? Math.max(0, firstOpenProblem), problems.length - 1)
   const problem = problems[problemIndex]
-  const keys = stepKeys(problem, problemIndex)
+  const keys = stepKeys(problem)
   const statuses = keys.map((key) => stepStatus(progress, key))
 
   const feedbackIndex = feedback ? keys.indexOf(feedback.key) : -1
@@ -80,7 +79,7 @@ export function PracticeView({
   const complete = activeIndex >= problem.steps.length
   const stepsAhead = Math.max(0, problem.steps.length - activeIndex - 1)
 
-  const allKeys = problems.flatMap((item, index) => stepKeys(item, index))
+  const allKeys = problems.flatMap((item) => stepKeys(item))
   const solvedTotal = allKeys.filter((key) => progress.solved.includes(key)).length
   // The header's progress and the next-activity card are read again after each save reaches the server
   // (PracticeProgressSync), not here: a refresh at the check ran before the save and showed the figure from a step back.
@@ -89,7 +88,7 @@ export function PracticeView({
   // away until every problem is done; it used to come back at the start of each problem and leave again at the first check.
   const [begun, setBegun] = React.useState(false)
   if (underWay && !begun) setBegun(true)
-  const allDone = problems.every((item, index) => problemDone(progress, item, index))
+  const allDone = problems.every((item) => problemDone(progress, item))
   useActivityInProgress(begun && !allDone)
   // A problem with a step still to do is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // The closing line of a problem (Problem complete) is a result, and keeps the whole path.
@@ -236,7 +235,7 @@ export function PracticeView({
                   pin()
                   markHinted(key, rung)
                 }}
-                tutorConfig={{ topicId, problemIndex, problemTitle: problem.title, stepIndex: index, stepKey: key }}
+                tutorConfig={{ topicId, problemId: problem.id, stepIndex: index, stepKey: key }}
                 onReveal={() => {
                   pin()
                   markRevealed(key)
@@ -269,16 +268,16 @@ export function PracticeView({
               states={problemStates(progress, problems)}
               exampleConceptIds={exampleConceptIds}
               passageConceptIds={passageConceptIds}
-              onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
+              onStartOver={() => clear(keys, problem.id)}
               onGo={select}
               onChoose={() => setChoose(true)}
             />
           ) : null}
           {complete && keys.some((key) => progress.missRungs[key] !== undefined) ? (
             <TrippedUp
-              key={problemKey(problemIndex, problem.title)}
-              saved={progress.trippedUp[problemKey(problemIndex, problem.title)] ?? ''}
-              onSave={(answer) => setTrippedUp(problemKey(problemIndex, problem.title), answer)}
+              key={problem.id}
+              saved={progress.trippedUp[problem.id] ?? ''}
+              onSave={(answer) => setTrippedUp(problem.id, answer)}
             />
           ) : null}
           {complete && courseId && allDone ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
@@ -353,7 +352,7 @@ function ProblemComplete({
   // Problems are left, but only harder ones or a third try at the same idea: the student chooses, nothing is promised.
   const chooses = next.index === null && !finishedAll
   const quizHref = courseId ? `${base}?view=quiz` : null
-  const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problem: next.index !== null && target ? { index: next.index, title: target.title } : null }
+  const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problemId: target?.id ?? null }
   // A written example on the idea, else its pages when the reader shows any, else the page that writes examples when there are none.
   const covered = exampleConceptIds !== null && (focus === null || exampleConceptIds.includes(focus))
   const reread = focus !== null && passageConceptIds.includes(focus)
@@ -376,7 +375,7 @@ function ProblemComplete({
         {supportHref && support ? ` ${support.words}${finishedAll ? ', then the quiz.' : '.'}` : ''}
         {finishedAll && !supportHref ? ' That is all the practice for this topic.' : ''}
       </p>
-      {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} onward={onward} /> : null}
+      {solved === 0 ? <NoneSolved topicId={topicId} problem={problem} helps={helps} onward={onward} /> : null}
       <StepActions className="mt-6">
         {supportHref && support ? (
           <Button asChild size="lg" variant="primary">
@@ -409,7 +408,7 @@ function ProblemComplete({
 }
 
 /** "None of these came easily": the expected-miss line with the page where the first missed concept is covered, and a link to it. */
-function NoneSolved({ topicId, problemIndex, problem, helps, onward }: { topicId: string; problemIndex: number; problem: PracticeProblem; helps: Record<string, HelpAfterMiss>; onward: Onward }) {
+function NoneSolved({ topicId, problem, helps, onward }: { topicId: string; problem: PracticeProblem; helps: Record<string, HelpAfterMiss>; onward: Onward }) {
   const [read, setRead] = React.useState<HelpAfterMiss | null>(null)
   const known = Object.values(helps).flatMap((help) => help.pointers)
   const stepIndex = problem.steps.findIndex((step) => step.conceptIds.length > 0)
@@ -417,7 +416,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps, onward }: { topicId
     // After a reload no step holds what it said: the server still knows, so ask it for the first step with concepts.
     if (known.length > 0 || stepIndex < 0) return
     let live = true
-    const query = new URLSearchParams({ problemIndex: String(problemIndex), problemTitle: problem.title, stepIndex: String(stepIndex) })
+    const query = new URLSearchParams({ problemId: problem.id, stepIndex: String(stepIndex) })
     void fetch(`/api/topics/${topicId}/practice-tutor?${query}`)
       .then((response) => (response.ok ? (response.json() as Promise<{ help?: HelpAfterMiss }>) : null))
       .then((body) => live && body?.help && setRead(body.help))
@@ -425,7 +424,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps, onward }: { topicId
     return () => {
       live = false
     }
-  }, [known.length, stepIndex, topicId, problemIndex, problem.title])
+  }, [known.length, stepIndex, topicId, problem.id])
   const pointer = [...known, ...(read?.pointers ?? [])][0]
   return (
     <div className="mt-1 flex flex-col gap-1 text-small text-fg-2">

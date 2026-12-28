@@ -5,20 +5,34 @@
 
 import { prisma } from '@/lib/db/prisma'
 import { ownedTopic } from '@/server/owned'
+import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 import { loadTopicChunkRefs, resolveMergedChunks } from './load-reader'
 
-/** The chunks the topic's reader has on its page (one that only repeats the chunk before it is shown inside that one). */
-export async function shownChunkIds(userId: string, topicId: string): Promise<Set<string>> {
-  const topic = await ownedTopic(userId, topicId)
-  return new Set(topic ? (await loadTopicChunkRefs(topic)).map((ref) => ref.id) : [])
-}
+export type ConceptPassage = { page: number | null; unit: PlaceUnit; chunkId: string }
 
-/** The topic's active concepts with a claim on a passage the reader shows: those a student can be sent back to read. */
-export async function conceptsWithPassage(userId: string, topicId: string): Promise<string[]> {
-  const shown = await shownChunkIds(userId, topicId)
-  if (shown.size === 0) return []
-  const claims = await prisma.conceptClaim.findMany({ where: { concept: { topicId, status: 'active' }, chunkId: { in: [...shown] } }, select: { conceptId: true }, distinct: ['conceptId'] })
-  return claims.map((claim) => claim.conceptId)
+/**
+ * Where to send a student back to read about each of these concepts (all the topic's active ones when none are given): the
+ * first claim on a passage the topic's reader shows. The one lookup behind every re-read link. A claim keeps its chunk's id
+ * when a file is read again and the chunks are written anew, so a concept with no claim on a shown passage is left out.
+ */
+export async function conceptPassages(userId: string, topicId: string, conceptIds?: string[]): Promise<Map<string, ConceptPassage>> {
+  const out = new Map<string, ConceptPassage>()
+  const topic = conceptIds?.length === 0 ? null : await ownedTopic(userId, topicId)
+  if (!topic) return out
+  const refs = await loadTopicChunkRefs(topic)
+  const shown = new Set(refs.map((ref) => ref.id))
+  const claims = await prisma.conceptClaim.findMany({
+    where: { concept: { topicId, status: 'active' }, ...(conceptIds ? { conceptId: { in: conceptIds } } : {}) },
+    orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
+    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
+  })
+  for (const { conceptId, chunkId, pageStart, material } of claims) {
+    if (chunkId && shown.has(chunkId) && !out.has(conceptId)) out.set(conceptId, { page: pageStart, unit: placeUnit(material.filename), chunkId })
+  }
+  // A chunk that only repeats the end of the one before it is on the page inside that one.
+  const merged = await resolveMergedChunks(refs, [...out.values()].map((passage) => passage.chunkId))
+  for (const passage of out.values()) passage.chunkId = merged.get(passage.chunkId) ?? passage.chunkId
+  return out
 }
 
 /**

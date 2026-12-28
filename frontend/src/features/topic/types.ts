@@ -156,6 +156,8 @@ export type PracticeStep = {
 }
 
 export type PracticeProblem = {
+  /** What the student's work on the problem is kept under. Not its position or title: both are used again when practice is replaced. */
+  id: string
   title: string
   problem: string
   steps: PracticeStep[]

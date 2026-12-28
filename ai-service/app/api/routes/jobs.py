@@ -778,8 +778,9 @@ async def _save_generated_content(job: JobContext, topic, content_type: str, gen
     id before the upsert, so the stored content points at it.
     """
     if content_type == "interactive_examples" and not append:
-        # The row keeps its id, and a practice step's tutor state (hints opened, checks, "I don't know") is keyed by that
-        # id and the step's position: what was recorded on the old problems must not carry over to the new ones.
+        # The new problems have ids of their own, so nothing reads the tutor states of the replaced ones again: they go with
+        # them. A tutor write under way checks its problem under a lock on this row (frontend, `practiceProblemStands`), so
+        # none is left behind.
         async def replace_practice(conn):
             saved = await conn.fetchrow(
                 _SAVE_CONTENT_SQL,

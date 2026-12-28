@@ -7,6 +7,7 @@ import {
   cleanStepList,
   cleanSteps,
   problemFinished,
+  problemOfRow,
   problemScore,
   unionSteps,
   type ProblemProgress,
@@ -31,8 +32,7 @@ import { localDateParts } from './study-plan-time'
 export const PRACTICE_PASS_SCORE = 0.5
 
 export type PracticeSaveInput = {
-  problemIndex: number
-  problemTitle: string
+  problemId: string
   solvedSteps: number[]
   revealedSteps: number[]
   hintedSteps: number[]
@@ -72,6 +72,17 @@ export async function currentPractice(topic: OwnedTopic) {
 }
 
 /**
+ * Whether the problem is still in its practice, read in the transaction that writes about it. The lock on the content row
+ * holds back a replacement (the AI service rewrites the row, then deletes the tutor states of what it replaced) until the
+ * write is in, so a write about a replaced problem is either refused here or cleaned up there. Take it before the tutor
+ * state's own lock: the replacement takes them in that order.
+ */
+export async function practiceProblemStands(tx: Db, contentId: string, problemId: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ content_data: unknown }[]>`SELECT content_data FROM topic_content WHERE id = ${contentId} FOR SHARE`
+  return !!row && !!parsePracticeProblems(row.content_data, '')?.items.some((problem) => problem.id === problemId)
+}
+
+/**
  * Stores the steps solved, shown and hinted of one practice problem. The row is the student's
  * state of that problem (unique on user, content and problem); sending a smaller state is how
  * "Start over" works. When the last step is closed the problem is finished: that moment, once per
@@ -90,9 +101,9 @@ export async function savePracticeProgress(
   input: PracticeSaveInput
 ): Promise<PracticeSaveResult> {
   const practice = await currentPractice(topic)
-  const problem = practice?.problems[input.problemIndex]
-  if (!practice || !problem || problem.title !== input.problemTitle) return { status: 'stale' }
-  return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, problem, input), { maxWait: 15_000, timeout: 30_000 })
+  const problemIndex = practice?.problems.findIndex((problem) => problem.id === input.problemId) ?? -1
+  if (!practice || problemIndex < 0) return { status: 'stale' }
+  return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, practice.problems, problemIndex, input), { maxWait: 15_000, timeout: 30_000 })
 }
 
 type PracticeProblemContent = NonNullable<Awaited<ReturnType<typeof currentPractice>>>['problems'][number]
@@ -102,15 +113,18 @@ async function saveLocked(
   userId: string,
   topic: { id: string; projectId: string },
   contentId: string,
-  problem: PracticeProblemContent,
+  problems: PracticeProblemContent[],
+  problemIndex: number,
   input: PracticeSaveInput
 ): Promise<PracticeSaveResult> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${input.problemIndex}`}, 0))`
+  const problem = problems[problemIndex]
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${problemIndex}`}, 0))`
+  if (!(await practiceProblemStands(tx, contentId, problem.id))) return { status: 'stale' }
   const stepsTotal = problem.steps.length
-  const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex: input.problemIndex } }
+  const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
   const existing = await tx.practiceProgress.findUnique({ where })
-  // A row of a rewritten problem (another title) is not what this save continues.
-  const sameRow = existing && existing.problemTitle === input.problemTitle ? existing : null
+  // The row of a replaced problem is not what this save continues.
+  const sameRow = existing && problemOfRow(existing, problems) === problem ? existing : null
   const before = withHintFloor(stateOfRow(sameRow, stepsTotal), sameRow?.hintedSteps ?? [])
 
   let steps = cleanSteps(input, stepsTotal)
@@ -147,17 +161,18 @@ async function saveLocked(
   }
   if (legacy) next = withHintFloor(next, steps.hintedSteps)
 
-  const progress: ProblemProgress = { problemIndex: input.problemIndex, problemTitle: input.problemTitle, ...steps }
+  const progress: ProblemProgress = { problemId: problem.id, ...steps }
   const finished = problemFinished(progress, stepsTotal)
-  const wasFinished = !!existing?.completedAt && existing.problemTitle === input.problemTitle
-  const completedAt = finished ? (wasFinished ? existing.completedAt : new Date()) : null
+  const wasFinished = !!sameRow?.completedAt
+  const completedAt = finished ? (sameRow?.completedAt ?? new Date()) : null
   const trippedUp = legacy ? (reset ? null : (sameRow?.trippedUp ?? null)) : input.trippedUp?.trim().slice(0, 300) || null
   const finishedSteps = [...new Set([...steps.solvedSteps, ...steps.revealedSteps])]
   // "Start over" begins a new run: the ladder and the evidence start again with it.
   const written = reset ? [] : (sameRow?.evidenceSteps ?? [])
   const data = {
     topicId: topic.id,
-    problemTitle: input.problemTitle,
+    problemId: problem.id,
+    problemTitle: problem.title,
     stepsSolved: steps.solvedSteps.length,
     stepsTotal,
     hintsUsed: steps.hintedSteps.length,
@@ -174,17 +189,17 @@ async function saveLocked(
   const writeRow = (db: Db, evidenceSteps: number[]) =>
     db.practiceProgress.upsert({
       where,
-      create: { userId, contentId, problemIndex: input.problemIndex, ...data, evidenceSteps },
+      create: { userId, contentId, problemIndex, ...data, evidenceSteps },
       update: { ...data, evidenceSteps },
     })
 
-  if (reset) await tx.tutorState.deleteMany({ where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:${input.problemIndex}:` } } })
+  if (reset) await tx.tutorState.deleteMany({ where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:${problem.id}:` } } })
 
   // Progress uploaded from the browser for the first time is not scored, nor are its steps written later.
   // Otherwise the steps that finished, and those checked and already decided (an I don't know, help above locate, a
   // third check: spec 18.4), whose evidence is not written yet are read from the server's record.
   const pending = !legacy && !input.migrated ? [...new Set([...finishedSteps, ...next.attemptedSteps])].filter((step) => !written.includes(step)) : []
-  const evidence = pending.length > 0 ? await practiceStepEvidence(tx, { userId, topic, contentId, problem, problemIndex: input.problemIndex, pending, steps, timeZone: input.timeZone ?? 'UTC' }) : null
+  const evidence = pending.length > 0 ? await practiceStepEvidence(tx, { userId, topic, contentId, problem, pending, steps, timeZone: input.timeZone ?? 'UTC' }) : null
   const settled = input.migrated ? finishedSteps : [...new Set([...written, ...(evidence?.settled ?? [])])]
   if (evidence && evidence.inputs.length > 0) {
     try {
@@ -208,7 +223,7 @@ async function saveLocked(
       topicId: topic.id,
       source: 'practice',
       score,
-      metadata: { contentId, problemIndex: input.problemIndex, problemTitle: input.problemTitle },
+      metadata: { contentId, problemId: problem.id, problemTitle: problem.title },
       db: tx,
     })
     const mastery = await computeTopicMastery(userId, topic.projectId, topic.id, tx)
@@ -297,7 +312,6 @@ async function practiceStepEvidence(
     topic: { id: string; projectId: string }
     contentId: string
     problem: PracticeProblemContent
-    problemIndex: number
     pending: number[]
     steps: { solvedSteps: number[]; revealedSteps: number[] }
     timeZone: string
@@ -311,7 +325,7 @@ async function practiceStepEvidence(
     where: {
       userId: input.userId,
       scope: 'practice',
-      scopeKey: { in: input.pending.map((step) => practiceScopeKey(input.contentId, input.problemIndex, step)) },
+      scopeKey: { in: input.pending.map((step) => practiceScopeKey(input.contentId, input.problem.id, step)) },
     },
   })
   const byStep = new Map(rows.map((row) => [Number(row.scopeKey.split(':').pop()), row]))
@@ -356,7 +370,7 @@ async function practiceStepEvidence(
     projectId: input.topic.projectId,
     topicId: input.topic.id,
     contentId: input.contentId,
-    problemIndex: input.problemIndex,
+    problemId: input.problem.id,
     conceptIdsOf: (step) => (input.problem.steps[step]?.conceptIds ?? []).filter((id) => known.has(id)),
     newlyFinished: ready,
     next: state,
@@ -431,8 +445,8 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
   const today = localDayKey(now, timeZone)
   let settled = 0
   for (const row of rows) {
-    const [, problemPart, stepPart] = row.scopeKey.split(':')
-    const problemIndex = Number(problemPart)
+    const [, problemId, stepPart] = row.scopeKey.split(':')
+    const problemIndex = practice.problems.findIndex((item) => item.id === problemId)
     const step = Number(stepPart)
     const problem = practice.problems[problemIndex]
     if (!problem?.steps[step]) continue
@@ -441,16 +455,16 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
       settled += await prisma.$transaction(
         async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${practice.contentId}:${problemIndex}`}, 0))`
+          if (!(await practiceProblemStands(tx, practice.contentId, problem.id))) return 0
           const progress = await tx.practiceProgress.findUnique({ where: { userId_contentId_problemIndex: { userId, contentId: practice.contentId, problemIndex } } })
           // A step the student finished is the save's to write; a problem the browser has not saved yet has nowhere to say what is written.
-          if (!progress || progress.problemTitle !== problem.title || progress.evidenceSteps.includes(step)) return 0
+          if (!progress || problemOfRow(progress, practice.problems) !== problem || progress.evidenceSteps.includes(step)) return 0
           if (progress.solvedSteps.includes(step) || progress.revealedSteps.includes(step)) return 0
           const evidence = await practiceStepEvidence(tx, {
             userId,
             topic,
             contentId: practice.contentId,
             problem,
-            problemIndex,
             pending: [step],
             steps: { solvedSteps: progress.solvedSteps, revealedSteps: progress.revealedSteps },
             timeZone,
@@ -487,21 +501,31 @@ export async function loadPracticeProgress(userId: string, topicId: string, time
     }),
     loadDontKnowSteps(userId, practice.contentId),
   ])
-  return rows
-    .filter((row) => practice.problems[row.problemIndex]?.title === row.problemTitle)
-    .map((row) => practiceRowProgress(row, practice.problems[row.problemIndex].steps.length, dontKnow.get(row.problemIndex)))
+  return practiceRowsProgress(rows, practice.problems, dontKnow)
+}
+
+/** The stored rows that are about the practice's problems, as the browser holds them. */
+export function practiceRowsProgress(
+  rows: (Parameters<typeof practiceRowProgress>[0] & Parameters<typeof problemOfRow>[0])[],
+  problems: PracticeProblemContent[],
+  dontKnow: Map<string, number[]>
+): ProblemProgress[] {
+  return rows.flatMap((row) => {
+    const problem = problemOfRow(row, problems)
+    return problem ? [practiceRowProgress(row, problem, dontKnow.get(problem.id))] : []
+  })
 }
 
 /** The steps of a practice where the student pressed "I don't know", by problem, from the tutor state ("Start over" deletes it). */
-export async function loadDontKnowSteps(userId: string, contentId: string): Promise<Map<number, number[]>> {
+export async function loadDontKnowSteps(userId: string, contentId: string): Promise<Map<string, number[]>> {
   const rows = await prisma.tutorState.findMany({
     where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:` }, dontKnowAt: { not: null } },
     select: { scopeKey: true },
   })
-  const steps = new Map<number, number[]>()
+  const steps = new Map<string, number[]>()
   for (const row of rows) {
-    const [problemIndex, step] = row.scopeKey.split(':').slice(1).map(Number)
-    steps.set(problemIndex, [...(steps.get(problemIndex) ?? []), step].sort((a, b) => a - b))
+    const [, problemId, step] = row.scopeKey.split(':')
+    steps.set(problemId, [...(steps.get(problemId) ?? []), Number(step)].sort((a, b) => a - b))
   }
   return steps
 }
@@ -509,8 +533,6 @@ export async function loadDontKnowSteps(userId: string, contentId: string): Prom
 /** A stored row as the progress the browser holds (rows from before rungs have empty attempts and no rungs). */
 export function practiceRowProgress(
   row: {
-    problemIndex: number
-    problemTitle: string
     solvedSteps: number[]
     revealedSteps: number[]
     hintedSteps: number[]
@@ -520,19 +542,18 @@ export function practiceRowProgress(
     missRungs: unknown
     trippedUp: string | null
   },
-  stepsTotal: number,
+  problem: { id: string; steps: readonly unknown[] },
   dontKnowSteps: number[] = []
 ): ProblemProgress {
   return {
-    problemIndex: row.problemIndex,
-    problemTitle: row.problemTitle,
+    problemId: problem.id,
     solvedSteps: row.solvedSteps,
     revealedSteps: row.revealedSteps,
     hintedSteps: row.hintedSteps,
     attemptedSteps: row.attemptedSteps,
     firstTrySteps: row.firstTrySteps,
-    maxRungs: cleanRungs(row.maxRungs as Record<string, number> | null, stepsTotal),
-    missRungs: cleanRungs(row.missRungs as Record<string, number> | null, stepsTotal),
+    maxRungs: cleanRungs(row.maxRungs as Record<string, number> | null, problem.steps.length),
+    missRungs: cleanRungs(row.missRungs as Record<string, number> | null, problem.steps.length),
     ...(row.trippedUp ? { trippedUp: row.trippedUp } : {}),
     // An I don't know is an attempt: one on a step this row has no attempt on belongs to a problem since rewritten.
     dontKnowSteps: dontKnowSteps.filter((step) => row.attemptedSteps.includes(step)),

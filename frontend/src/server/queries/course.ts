@@ -612,7 +612,7 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
     getGenerationState(userId, course),
     prisma.practiceProgress.findMany({
       where: { userId, topic: { projectId: courseId } },
-      select: { topicId: true, contentId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
+      select: { topicId: true, contentId: true, problemId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
     }),
     prisma.topicContent.findMany({
       where: { contentType: 'interactive_examples', topic: { projectId: courseId, project: { userId } } },

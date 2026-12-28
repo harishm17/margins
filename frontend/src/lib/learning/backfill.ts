@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { ownedTopic } from '@/server/owned'
 import { prisma } from '@/lib/db/prisma'
 import { parsePracticeProblems } from '@/features/topic/content'
+import { problemOfRow } from '@/features/topic/practice-keys'
 import type { GradedQuestion } from '@/lib/ai-service/grading'
 import type { ItemAnswerInput } from './evidence-types'
 import { rebuildConcepts, recordEvidence } from './evidence'
@@ -249,9 +250,9 @@ async function practiceRows(userId: string, projectId: string, known: Known, sco
   const rows: { id: string; inputs: ItemAnswerInput[] }[] = []
   for (const row of progress) {
     if (known.backfilled.has(row.id)) continue
-    const problem = problemsByContent.get(row.contentId)?.[row.problemIndex]
-    // Progress on a problem that was rewritten since is not evidence about the new one.
-    if (!problem || problem.title !== row.problemTitle) continue
+    // Progress on a problem that was replaced since is not evidence about the new one.
+    const problem = problemOfRow(row, problemsByContent.get(row.contentId) ?? [])
+    if (!problem) continue
     if (!readyFor(known, [row.topicId])) continue
     const state = stateOfRow(row, problem.steps.length)
     const finished = [...state.solvedSteps, ...state.revealedSteps]
@@ -262,18 +263,18 @@ async function practiceRows(userId: string, projectId: string, known: Known, sco
     // A row from before checks were stored: a solved step was checked.
     if (row.attemptedSteps.length === 0) state.attemptedSteps = [...state.solvedSteps]
     const newlyFinished = finished.filter(
-      (step) => !known.itemKeys.has(itemKey({ kind: 'practice', contentId: row.contentId, problem: row.problemIndex, step }))
+      (step) => !known.itemKeys.has(itemKey({ kind: 'practice', contentId: row.contentId, problemId: problem.id, step }))
     )
     const inputs = buildPracticeEvidence({
       userId,
       projectId,
       topicId: row.topicId,
       contentId: row.contentId,
-      problemIndex: row.problemIndex,
+      problemId: problem.id,
       conceptIdsOf: (step) => (problem.steps[step]?.conceptIds ?? []).filter((id) => known.conceptIds.has(id)),
       newlyFinished,
       next: state,
-      sessionKey: `practice:${row.contentId}:backfill:${row.problemIndex}`,
+      sessionKey: `practice:${row.contentId}:backfill:${problem.id}`,
       at: row.completedAt ?? row.updatedAt,
     })
     if (inputs.length > 0) rows.push({ id: row.id, inputs: withBackfillOf(inputs, row.id) })

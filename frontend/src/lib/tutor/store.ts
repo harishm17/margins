@@ -127,18 +127,20 @@ export async function saveTutorState(
  * Applies one event to the stored state and saves the result. The row is locked for the read and
  * write, so two events for one conversation (a double submit) apply one after the other instead of
  * both starting from the same state. Returns the new state, the one before it, and the flags the reply needs.
- * `conceptIds` are added to the concepts the conversation has been about.
+ * `conceptIds` are added to the concepts the conversation has been about. `guard` runs first, in the same transaction, and
+ * throws when what the conversation is about is gone: nothing is written then.
  */
 export async function recordTutorEvent(
   userId: string,
   scope: TutorScope,
   scopeKey: string,
   event: TutorEvent,
-  ctx: { gapId?: string | null; progressed?: boolean; conceptIds?: readonly string[]; helpRung?: number } = {}
+  ctx: { gapId?: string | null; progressed?: boolean; conceptIds?: readonly string[]; helpRung?: number; guard?: (tx: Prisma.TransactionClient) => Promise<void> } = {}
 ) {
   const where = { userId_scope_scopeKey: { userId, scope, scopeKey } }
   const run = () =>
     prisma.$transaction(async (tx) => {
+      await ctx.guard?.(tx)
       // Make sure the row exists, then lock it. A racing first insert loses on the unique key.
       await tx.tutorState.upsert({ where, create: { userId, scope, scopeKey }, update: {} })
       await tx.$queryRaw`SELECT id FROM tutor_states WHERE user_id = ${userId} AND scope = ${scope} AND scope_key = ${scopeKey} FOR UPDATE`

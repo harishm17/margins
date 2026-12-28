@@ -662,8 +662,11 @@ model PracticeProgress {
   topicId       String    @map("topic_id")
   // The topic's interactive_examples content row the problem belongs to.
   contentId     String    @map("content_id")
+  // The problem's own id. Null on rows from before problems had ids: those name it by position and title (`problemOfRow`).
+  problemId     String?   @map("problem_id")
+  // Where the problem stood and its title when the progress was stored. One row per position: a problem keeps its position
+  // while it lives, and the first work on what replaced it takes the row over.
   problemIndex  Int       @map("problem_index")
-  // The problem's title when the progress was stored: a rewrite with new titles starts clean.
   problemTitle  String    @map("problem_title")
   stepsSolved   Int       @default(0) @map("steps_solved")
   stepsTotal    Int       @map("steps_total")

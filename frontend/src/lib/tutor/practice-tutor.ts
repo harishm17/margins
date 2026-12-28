@@ -7,6 +7,7 @@
 
 import { logServerError } from '@/lib/ops/log'
 import type { OwnedTopic } from '@/server/owned'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { checkPracticeAnswer } from '@/features/topic/practice-check'
 import type { PracticeProblem, PracticeStep } from '@/features/topic/types'
@@ -14,7 +15,7 @@ import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorReque
 import { recordEvidence } from '@/lib/learning/evidence'
 import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, WORKED_RUNG, buildSurrenderEvidence, practiceScopeKey } from '@/lib/learning/practice-evidence'
-import { currentPractice, practiceSessionKey } from '@/lib/learning/practice-server'
+import { currentPractice, practiceProblemStands, practiceSessionKey } from '@/lib/learning/practice-server'
 import { firstWrongStep } from './first-wrong-step'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from './practice-api'
 import { loadPracticeContext, type PracticeContext } from './practice-context'
@@ -75,12 +76,12 @@ async function helpFor(userId: string, topicId: string, step: PracticeStep): Pro
 export async function readPracticeTutorState(
   userId: string,
   topic: OwnedTopic,
-  at: { problemIndex: number; problemTitle: string; stepIndex: number }
+  at: { problemId: string; stepIndex: number }
 ): Promise<(PracticeTutorState & { contentId: string; help?: HelpAfterMiss }) | null> {
   const practice = await currentPractice(topic)
-  const problem = practice?.problems[at.problemIndex]
-  if (!practice || !problem || !problem.steps[at.stepIndex] || problem.title !== at.problemTitle) return null
-  const state = await getTutorState(userId, 'practice', practiceScopeKey(practice.contentId, at.problemIndex, at.stepIndex))
+  const problem = practice?.problems.find((item) => item.id === at.problemId)
+  if (!practice || !problem || !problem.steps[at.stepIndex]) return null
+  const state = await getTutorState(userId, 'practice', practiceScopeKey(practice.contentId, problem.id, at.stepIndex))
   const missed = state.wrongChecks >= 1 && !state.checkedCorrect
   const help = missed ? await helpFor(userId, topic.id, problem.steps[at.stepIndex]) : undefined
   return { ...stateOut(state, { workedAllowed: state.attempts >= 1, offerWorked: false, askWhatIsUnclear: false }), contentId: practice.contentId, ...(help ? { help } : {}) }
@@ -145,19 +146,37 @@ export function buildPracticeTutorRequest(input: {
 const cleanAttempts = (attempts: string[] | undefined) =>
   (attempts ?? []).map((attempt) => attempt.trim().slice(0, MAX_ATTEMPT_CHARS)).filter(Boolean)
 
+type RunOptions = { timeZone: string; admit?: Admit; /** Each sentence of the reply as the service releases it (it is the tutor's words, already leak-checked). */ onSentence?: (text: string) => void }
+
+/** The practice was replaced while the request ran: nothing of it is recorded. */
+class ProblemReplaced extends Error {}
+
 export async function runPracticeTutor(
   userId: string,
   topic: OwnedTopic,
   body: PracticeTutorBody,
-  options: { timeZone: string; admit?: Admit; /** Each sentence of the reply as the service releases it (it is the tutor's words, already leak-checked). */ onSentence?: (text: string) => void },
+  options: RunOptions,
   deps: PracticeTutorDeps = defaultDeps
 ): Promise<PracticeTutorResult> {
-  const practice = await currentPractice(topic)
-  const problem = practice?.problems[body.problemIndex]
-  const step = problem?.steps[body.stepIndex]
-  if (!practice || !problem || !step || problem.title !== body.problemTitle) return { status: 'stale' }
+  try {
+    return await runOnProblem(userId, topic, body, options, deps)
+  } catch (error) {
+    if (error instanceof ProblemReplaced) return { status: 'stale' }
+    throw error
+  }
+}
 
-  const scopeKey = practiceScopeKey(practice.contentId, body.problemIndex, body.stepIndex)
+async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTutorBody, options: RunOptions, deps: PracticeTutorDeps): Promise<PracticeTutorResult> {
+  const practice = await currentPractice(topic)
+  const problem = practice?.problems.find((item) => item.id === body.problemId)
+  const step = problem?.steps[body.stepIndex]
+  if (!practice || !problem || !step) return { status: 'stale' }
+
+  const scopeKey = practiceScopeKey(practice.contentId, problem.id, body.stepIndex)
+  // Every write below is about this problem, and a reply can take long enough for the practice to be replaced under it.
+  const guard = async (tx: Prisma.TransactionClient) => {
+    if (!(await practiceProblemStands(tx, practice.contentId, problem.id))) throw new ProblemReplaced()
+  }
   const attempts = cleanAttempts(body.attempts)
   const working = (body.working ?? '').trim()
   const message = (body.message ?? working).trim()
@@ -171,27 +190,27 @@ export async function runPracticeTutor(
       return { status: 'ok', body: { state: stateOut(unchanged, { workedAllowed: unchanged.attempts >= 1, offerWorked: false, askWhatIsUnclear: false }), correct: false } }
     }
     const correct = checkPracticeAnswer(step, answer)
-    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'attempt', text: answer, correct }, { progressed: correct })
+    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'attempt', text: answer, correct }, { progressed: correct, guard })
     const help = correct ? undefined : await helpFor(userId, topic.id, step)
     return { status: 'ok', body: { state: stateOut(recorded.state, recorded), correct, ...(help ? { help } : {}) } }
   }
   if (body.event === 'dont_know') {
-    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'dont_know' }, {})
+    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'dont_know' }, { guard })
     const help = await helpFor(userId, topic.id, step)
     return { status: 'ok', body: { state: stateOut(recorded.state, recorded), correct: false, ...(help ? { help } : {}) } }
   }
   if (body.event === 'hint') {
     const hintIndex = body.hintIndex ?? 0
     if (!gateHelp(await getTutorState(userId, 'practice', scopeKey), { type: 'hint_opened', index: hintIndex }).ok) return { status: 'attempt_first' }
-    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'hint_opened', index: hintIndex }, {})
+    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'hint_opened', index: hintIndex }, { guard })
     return { status: 'ok', body: { state: stateOut(recorded.state, recorded) } }
   }
   if (body.event === 'reveal') {
     const current = await getTutorState(userId, 'practice', scopeKey)
     if (!gateHelp(current, { type: 'reveal' }).ok) return { status: 'attempt_first' }
     // Show answer is the same surrender as a delivered worked example (spec 18.4), flagged as a reveal. No model call.
-    await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, { reveal: true })
-    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'clarify' }, { helpRung: WORKED_RUNG })
+    await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, guard, { reveal: true })
+    const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'clarify' }, { helpRung: WORKED_RUNG, guard })
     return { status: 'ok', body: { state: stateOut(recorded.state, recorded), surrendered: true } }
   }
 
@@ -273,12 +292,12 @@ export async function runPracticeTutor(
   // leaves the rung where it was and a retry writes it.
   const notDelivered = answer.from_authored_hint || cut
   const surrendered = body.event === 'show_worked' && !notDelivered
-  if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone)
+  if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, guard)
   const hintIndex = AUTHORED_HINT_RUNG.findIndex((rung) => rung === answer.rung_used)
   const applied: TutorEvent =
     body.event === 'show_worked' && notDelivered ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event
   // The rung of the help the reply gave (the worked example is rung 5): practice evidence reads it from the state.
-  const recorded = await recordTutorEvent(userId, 'practice', scopeKey, applied, { gapId, helpRung: surrendered ? WORKED_RUNG : answer.rung_used })
+  const recorded = await recordTutorEvent(userId, 'practice', scopeKey, applied, { gapId, helpRung: surrendered ? WORKED_RUNG : answer.rung_used, guard })
   return {
     status: 'ok',
     body: {
@@ -302,6 +321,7 @@ async function recordSurrender(
   body: PracticeTutorBody,
   step: PracticeStep,
   timeZone: string,
+  guard: (tx: Prisma.TransactionClient) => Promise<void>,
   flags: { reveal?: boolean } = {}
 ) {
   const known = new Set(
@@ -317,7 +337,7 @@ async function recordSurrender(
     projectId: topic.projectId,
     topicId: topic.id,
     contentId,
-    problemIndex: body.problemIndex,
+    problemId: body.problemId,
     step: body.stepIndex,
     conceptIds: step.conceptIds.filter((id) => known.has(id)),
     sessionKey: practiceSessionKey(contentId, timeZone),
@@ -328,11 +348,13 @@ async function recordSurrender(
   await recordEvidence([event], {
     timeZone,
     userId,
-    onlyIf: async (tx) =>
-      !(await tx.evidenceEvent.findFirst({
+    onlyIf: async (tx) => {
+      await guard(tx)
+      return !(await tx.evidenceEvent.findFirst({
         where: { userId, itemKey: event.itemKey, source: 'practice', assistance: 3, metadata: { path: ['surrendered'], equals: true } },
         select: { id: true },
-      })),
+      }))
+    },
   })
 }
 

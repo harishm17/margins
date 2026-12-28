@@ -3,7 +3,7 @@ import type { ConceptEvent, ItemAnswerInput } from './evidence-types'
 export type ItemRef =
   | { kind: 'quiz'; setId: string; index: number }
   | { kind: 'exam'; examId: string; index: number }
-  | { kind: 'practice'; contentId: string; problem: number; step: number }
+  | { kind: 'practice'; contentId: string; problemId: string; step: number }
   | { kind: 'recall'; topicId: string; objective: number | 'all' }
   | { kind: 'teach_back'; topicId: string; conceptId: string | 'all' }
   | { kind: 'review'; sessionId: string; index: number }
@@ -17,7 +17,7 @@ export function itemKey(ref: ItemRef): string {
     case 'exam':
       return `exam:${ref.examId}:${ref.index}`
     case 'practice':
-      return `practice:${ref.contentId}:${ref.problem}:${ref.step}`
+      return `practice:${ref.contentId}:${ref.problemId}:${ref.step}`
     case 'recall':
       return `recall:${ref.topicId}:${ref.objective}`
     case 'teach_back':

@@ -77,7 +77,7 @@ export function practiceStepEvidence(step: {
 }
 
 /** The key of one tutor conversation: this step of this problem of this practice (spec §6.2). */
-export const practiceScopeKey = (contentId: string, problemIndex: number, stepIndex: number) => `${contentId}:${problemIndex}:${stepIndex}`
+export const practiceScopeKey = (contentId: string, problemId: string, stepIndex: number) => `${contentId}:${problemId}:${stepIndex}`
 
 /** One problem's stored state, by step position (0-based). `maxRungs` is step -> highest rung used. */
 export type PracticeState = {
@@ -176,7 +176,7 @@ export function buildPracticeEvidence(input: {
   projectId: string
   topicId: string
   contentId: string
-  problemIndex: number
+  problemId: string
   /** Step position -> the concept ids it practises (active ones only). */
   conceptIdsOf: (step: number) => string[]
   newlyFinished: number[]
@@ -207,7 +207,7 @@ export function buildPracticeEvidence(input: {
       userId: input.userId,
       projectId: input.projectId,
       topicId: input.topicId,
-      itemKey: itemKey({ kind: 'practice', contentId: input.contentId, problem: input.problemIndex, step }),
+      itemKey: itemKey({ kind: 'practice', contentId: input.contentId, problemId: input.problemId, step }),
       conceptIds,
       source: 'practice' as const,
       gradedBy: 'rule' as const,
@@ -229,7 +229,7 @@ export function buildPracticeEvidence(input: {
  * The evidence written the moment the student asks for the worked example (spec §6.2): level 3, so the
  * concept's next review is pulled to tomorrow, and flagged `surrendered` so the closing retest of a
  * review session (§7.4) can find the item and serve it again in a fresh form. `metadata` names the
- * item (`contentId`, `problemIndex`, `step`; the item key is on the event) for that. The problem stays
+ * item (`contentId`, `problemId`, `step`; the item key is on the event) for that. The problem stays
  * open; when the step is finished later its own evidence follows (buildPracticeEvidence). Null for a
  * step without concepts.
  */
@@ -238,7 +238,7 @@ export function buildSurrenderEvidence(input: {
   projectId: string
   topicId: string
   contentId: string
-  problemIndex: number
+  problemId: string
   step: number
   conceptIds: string[]
   sessionKey: string
@@ -249,7 +249,7 @@ export function buildSurrenderEvidence(input: {
     userId: input.userId,
     projectId: input.projectId,
     topicId: input.topicId,
-    itemKey: itemKey({ kind: 'practice', contentId: input.contentId, problem: input.problemIndex, step: input.step }),
+    itemKey: itemKey({ kind: 'practice', contentId: input.contentId, problemId: input.problemId, step: input.step }),
     conceptIds: input.conceptIds,
     source: 'practice',
     score: 0,
@@ -257,6 +257,6 @@ export function buildSurrenderEvidence(input: {
     gradedBy: 'rule',
     sessionKey: input.sessionKey,
     at: input.at,
-    metadata: { maxRung: WORKED_RUNG, surrendered: true, contentId: input.contentId, problemIndex: input.problemIndex, step: input.step },
+    metadata: { maxRung: WORKED_RUNG, surrendered: true, contentId: input.contentId, problemId: input.problemId, step: input.step },
   }
 }

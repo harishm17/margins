@@ -37,7 +37,7 @@ const KEY_SHAPE: Record<DraftSurface, { parts: number; indexes: number[]; topicA
   reader_check: { parts: 1, indexes: [] }, // <claimId>
   explainer_check: { parts: 2, indexes: [], topicAt: 0 }, // <topicId>:<blockId>
   review: { parts: 2, indexes: [1] }, // <sessionId>:<index>
-  practice: { parts: 3, indexes: [1, 2] }, // <contentId>:<problemIndex>:<stepIndex>
+  practice: { parts: 3, indexes: [2] }, // <contentId>:<problemId>:<stepIndex>
   ask: { parts: 2, indexes: [] }, // <courseId>:<threadId, or "new" (or "new-<topicId>" in a topic's sheet) before the first message>
   worked_example: { parts: 2, indexes: [], topicAt: 0 }, // <topicId>:examples (every example of the topic in one draft)
 }

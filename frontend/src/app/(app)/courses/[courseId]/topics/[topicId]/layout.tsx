@@ -83,7 +83,7 @@ export default async function TopicLayout({
           concepts: data.concepts,
         }}
       />
-      <PracticeProgressSync topicId={topicId} server={data.practiceProgress} />
+      <PracticeProgressSync topicId={topicId} server={data.practiceProgress} problems={(content.practice?.items ?? []).map(({ id, title }) => ({ id, title }))} />
       <Page width="step">
         <AttemptBar courseId={courseId} name={topic.name} />
         <TopicHeading name={topic.name} />
