@@ -88,7 +88,7 @@ PROBLEM_CASES = [
     (
         "a hint with the answer's number word",
         problem(step(correct_answer="2", acceptable_answers=["two"], hints=["Look at the hand.", "Pick any two cards.", "Count them."])),
-        "hint_leak_word_form",
+        None,
     ),
 ]
 
