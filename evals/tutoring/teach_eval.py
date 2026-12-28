@@ -359,6 +359,7 @@ class Session:
                 said_dont_know or told,
                 int(self.scenario.get("band", 1)),
                 told,
+                one_thing=self.grader_led,
             )
             facts = {"prerequisite": prerequisite, "dont_know": said_dont_know, "told": told, "look_again": output.get("look_again"), "confirmed": confirmed_probe(before, claims, plan)}
         else:
@@ -759,7 +760,8 @@ def grader_agreement(items: List[Dict[str, Any]], graded: Dict[str, Dict[str, An
 
 async def grade_script(provider, items: List[Dict[str, Any]], grader_dir: Path, concurrency: int, log) -> Dict[str, Dict[str, Any]]:
     """Each item through the app's `grade_recall` (its quote checks and abstaining included), with the app's provider
-    for the purpose pointed at the metered one. A finished item is kept in grader_dir and not graded again."""
+    for the purpose pointed at the metered one. A finished item is kept in grader_dir and not graded again; an item
+    with no file there is a paid call (evals/README.md, "Resuming the 2026-11-10 runs with --grader")."""
     from spend import SpendLimitReached
 
     from app.services.llm.factory import LLMFactory

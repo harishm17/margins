@@ -244,11 +244,12 @@ def example_check_tool() -> str:
     return "record_example_check" if prompts_v2("voice") else "record_check"
 
 
-# teach-tools.ts ONE_THING_ASKED: the end of the new example's instruction.
+# teach-tools.ts ONE_THING_ASKED: the end of the new example's instruction in the app. A coach-only run (no --grader-led)
+# leaves it out, as it did when its stored runs were made, so that baseline does not move.
 ONE_THING_ASKED = ' Ask one thing about it: the student hears the question once, so do not join a second one on with "and" (no ", and why?").'
 
 
-def plan_output(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisite: Optional[str]) -> Dict[str, Any]:
+def plan_output(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisite: Optional[str], one_thing: bool = True) -> Dict[str, Any]:
     action = plan["action"]
     if action == "probe":
         gap = plan["gap"]
@@ -283,7 +284,7 @@ def plan_output(plan: Dict[str, Any], claims: List[Dict[str, Any]], prerequisite
     if action == "ask_new_example":
         return {
             "action": "ask_new_example",
-            "instruction": f"The student covered every claim. Ask one small new example or prediction, then call {example_check_tool()} with their answer.{ONE_THING_ASKED}",
+            "instruction": f"The student covered every claim. Ask one small new example or prediction, then call {example_check_tool()} with their answer.{ONE_THING_ASKED if one_thing else ''}",
         }
     return {"action": "wrap_up"}
 
@@ -296,6 +297,7 @@ def assessment_result(
     dont_know: bool = False,
     band: int = DEFAULT_BAND,
     told: bool = False,
+    one_thing: bool = True,
 ):
     plan, state = plan_next(claims, before, prerequisite, dont_know, band, told, voice_v2())
     look_again = []
@@ -306,7 +308,7 @@ def assessment_result(
             if claim and page:
                 # A deck's place is a slide (teach-tools.ts assessmentResult, pageLabel).
                 look_again.append(f"slide {page}" if claim.get("unit") == "slide" else f"p. {page}")
-    output: Dict[str, Any] = {"concept": concept_name, **findings_output(claims), **plan_output(plan, claims, prerequisite)}
+    output: Dict[str, Any] = {"concept": concept_name, **findings_output(claims), **plan_output(plan, claims, prerequisite, one_thing)}
     if plan["action"] == "wrap_up":
         output["outcome"] = state["outcome"]
         if look_again:
