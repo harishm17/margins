@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   groupProgress,
   heldWithOldMarks,
+  losesWork,
   mergeServerProgress,
   parseProgress,
   parseStepDraft,
@@ -11,6 +12,8 @@ import {
   problemOfRow,
   problemScore,
   progressFromProblems,
+  EMPTY,
+  type PracticeProgress,
   type ProblemProgress,
 } from './practice-keys'
 
@@ -102,6 +105,27 @@ test('a problem started over on another device stays started over', () => {
   // Also when this browser has a change the server never answered: it was made in the run before.
   const stale = mergeServerProgress(local, [{ ...server[0], version: 3, run: 'theirs' }], problems, problems, { '0': { version: 2, run: '', unsaved: true } })
   assert.deepEqual([stale.merged.solved, stale.toUpload, stale.toResend, stale.held], [[], [], [], { '0': { version: 3, run: 'theirs', unsaved: false } }])
+  // That drop is worth a notice; without an unanswered change there is nothing to tell.
+  const answered = mergeServerProgress(local, [{ ...server[0], version: 3, run: 'theirs' }], problems, problems, { '0': { version: 2, run: '', unsaved: false } })
+  assert.deepEqual([stale.lost, answered.lost], [['0'], []])
+})
+
+test('taking the server\'s row costs the student something only when the row lacks it', () => {
+  const row = { problemId: '0', version: 3, run: 'r', solvedSteps: [0, 1], revealedSteps: [], hintedSteps: [0], attemptedSteps: [0, 1], maxRungs: { '0': 3 }, trippedUp: 'the sign' }
+  const cases: [string, Partial<PracticeProgress>, boolean][] = [
+    ['less than the row', { solved: [key('0', 0)], attempted: [key('0', 0), key('0', 1)], revealed: [key('0', 1)], rungs: { [key('0', 0)]: 1 } }, false],
+    ['the same answer', { trippedUp: { '0': 'the sign' } }, false],
+    ['a solved step', { solved: [key('0', 2)] }, true],
+    ['a shown answer', { revealed: [key('0', 2)] }, true],
+    ['a checked step', { attempted: [key('0', 2)] }, true],
+    ['a further hint', { rungs: { [key('0', 0)]: 4 } }, true],
+    ['another answer', { trippedUp: { '0': 'the unit' } }, true],
+    ['work on another problem', { solved: [key('2', 0)] }, false],
+  ]
+  for (const [name, mine, loses] of cases) assert.equal(losesWork({ ...EMPTY, ...mine }, '0', row), loses, name)
+  // A "Start over" made here and undone by the row, unless the row is of that run.
+  const held = (run: string) => ({ version: 2, run, unsaved: true, startedOver: true })
+  assert.deepEqual([losesWork(EMPTY, '0', row, held('mine')), losesWork(EMPTY, '0', row, held('r'))], [true, false])
 })
 
 test('progress kept before problems had ids is carried to them, and what is about a replaced problem goes', () => {

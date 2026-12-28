@@ -16,7 +16,7 @@ import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorReque
 import { recordEvidence } from '@/lib/learning/evidence'
 import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, WORKED_RUNG, buildSurrenderEvidence, practiceScopeKey } from '@/lib/learning/practice-evidence'
-import { PracticeRunOver, currentPractice, practiceProblemStands, practiceSessionKey, refuseOtherRun } from '@/lib/learning/practice-server'
+import { PracticeRunOver, beginRun, currentPractice, practiceProblemStands, practiceSessionKey, refuseOtherRun } from '@/lib/learning/practice-server'
 import { firstWrongStep } from './first-wrong-step'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from './practice-api'
 import { loadPracticeContext, type PracticeContext } from './practice-context'
@@ -177,6 +177,8 @@ async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTut
   if (!practice || !problem || !step) return { status: 'stale' }
 
   const scopeKey = practiceScopeKey(practice.contentId, problem.id, body.stepIndex)
+  // A check goes out before the save of the "Start over" it follows: it starts the new run itself, on an empty record.
+  await beginRun(userId, practice, problem, body)
   await refuseOtherRun(prisma, userId, practice, problem, body)
   // Every write below is about this problem and this run of it, and a reply can take long enough for either to be over.
   const stands = async (tx: Prisma.TransactionClient, options?: { lock: boolean }) => {

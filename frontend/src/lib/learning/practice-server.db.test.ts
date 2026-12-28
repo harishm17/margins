@@ -174,13 +174,21 @@ dbTest('a save made on a row that has moved since is refused, unless it follows 
   assert.deepEqual([await at(5, 'c', steps()), await at(5, 'c', steps(0)), await at(5, 'c', steps(0, 1))], [6, 7, 8])
   // That "Start over" sent once more takes nothing of it away.
   assert.deepEqual(await at(5, 'c', steps()), [8, [0, 1]])
+  // Started over with no connection and worked on: the first save names the new run on the row as it is. The problem starts over,
+  // the tutor's record of the old run goes, and the steps follow, also when they would fit the old row.
+  for (const [version, run, done] of [[8, 'd', [1]], [10, 'e', [1]]] as const) {
+    await seen(w, 0, { checks: 2, wrongChecks: 2 })
+    assert.equal(await at(version, run, steps(...done)), version + 2)
+    const row = await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })
+    assert.deepEqual([row.run, row.solvedSteps, await prisma.tutorState.count({ where: { userId: w.user.id } })], [run, done, 0])
+  }
   // A page opened before rows had versions still saves, and its "Start over" is a run of its own.
   assert.equal((await save(w, steps())).status, 'saved')
-  assert.deepEqual(await at(8, 'c', steps(0, 1)), [9, []])
+  assert.deepEqual(await at(12, 'e', steps(0, 1)), [13, []])
   // A problem in the place of another goes on from the version of its row, so what is newer always counts higher; its first save can be lost too.
   await prisma.topicContent.updateMany({ where: { topicId: w.topic.id }, data: { contentData: [{ title: 'P2', problem_statement: 'x', steps: [step(1), step(2), step(3)] }] } })
   const next = { ...steps(0), problemTitle: 'P2' }
-  assert.deepEqual([await at(0, '', next), await at(0, '', { ...steps(0, 1), problemTitle: 'P2' })], [10, 11])
+  assert.deepEqual([await at(0, '', next), await at(0, '', { ...steps(0, 1), problemTitle: 'P2' })], [14, 15])
 })
 
 dbTest('the evidence level is the server\'s record, not what the browser says', async () => {

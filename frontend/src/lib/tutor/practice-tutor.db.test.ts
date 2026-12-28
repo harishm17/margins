@@ -260,6 +260,25 @@ dbTest('a page whose problem was started over elsewhere records nothing in the n
   assert.equal(await prisma.tutorState.count({ where: { userId: w.user.id } }), 0)
 })
 
+dbTest('a check that arrives before the "Start over" it follows counts in the new run, and only there', async () => {
+  const w = await world()
+  const { savePracticeProgress } = await import('@/lib/learning/practice-server')
+  const topic = (await ownedTopic(w.user.id, w.topic.id))!
+  const save = (done: number[]) =>
+    savePracticeProgress(w.user.id, topic, { problemId: '0', problemTitle: 'P1', solvedSteps: done, revealedSteps: [], hintedSteps: [], attemptedSteps: done, firstTrySteps: done, version: 1, run: 'mine' })
+  await savePracticeProgress(w.user.id, topic, { problemId: '0', problemTitle: 'P1', solvedSteps: [0], revealedSteps: [], hintedSteps: [], attemptedSteps: [0], firstTrySteps: [0], version: 0, run: '' })
+  for (const answer of ['25', '26']) await run(w, { event: 'check', answer, version: 1, run: '' })
+  // The worked example waits for an attempt in the new run, whatever was tried in the old one.
+  assert.equal((await run(w, { event: 'show_worked', version: 1, run: 'mine' })).status, 'attempt_first')
+  await run(w, { event: 'check', answer: '30', version: 1, run: 'mine' })
+  // The "Start over" itself comes last: it is stored already and takes nothing away.
+  assert.equal((await save([])).status, 'saved')
+  const state = await stateOf(w)
+  assert.deepEqual([state.checks, state.wrongChecks, state.checkedCorrect], [1, 0, true])
+  assert.equal((await save([1])).status, 'saved')
+  assert.deepEqual((await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })).solvedSteps, [1])
+})
+
 dbTest('practice rewritten while the tutor was answering: nothing of the old problem is stored on the new one', async () => {
   const w = await world()
   await withConceptSteps(w)
