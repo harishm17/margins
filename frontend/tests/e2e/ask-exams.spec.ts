@@ -220,7 +220,8 @@ async function holdChatStream(page: Page) {
 const LONG_REPLY = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1} of the reply.`).join('\n\n')
 
 /** Where the messages and the page are scrolled to. */
-const scrolledTo = (page: Page) => page.locator('article').first().evaluate((article) => [article.closest('.overflow-y-auto')?.scrollTop, window.scrollY])
+const messagesBox = (page: Page) => page.locator('[data-ask-messages]')
+const scrolledTo = (page: Page) => messagesBox(page).evaluate((box) => [box.scrollTop, window.scrollY])
 
 /** Waits until nothing has scrolled for half a second, so a smooth scroll that starts late is seen too. */
 const scrollingDone = (page: Page) =>
@@ -239,7 +240,7 @@ const scrollingDone = (page: Page) =>
 /** Scrolls up over the messages, as a student reading back does. */
 async function scrollBack(page: Page) {
   const before = await scrolledTo(page)
-  const messages = await page.locator('article').first().evaluate((article) => article.closest('.overflow-y-auto')!.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number })
+  const messages = (await messagesBox(page).boundingBox())!
   await page.mouse.move(messages.x + messages.width / 2, messages.y + messages.height / 2)
   await page.mouse.wheel(0, -500)
   await expect.poll(() => scrolledTo(page)).not.toEqual(before)
@@ -455,7 +456,27 @@ test.describe('attempt-first Ask', () => {
     const push = (event: unknown) => page.evaluate((e) => (window as unknown as { __chat: { push: (x: unknown) => void } }).__chat.push(e), event)
     await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __chat?: unknown }).__chat))).toBe(true)
     await push({ type: 'route', intent: 'understand', has_attempt: true, wants_answer: false, concepts: ['Load factor'], concept_ids: [], broad: false, degraded: false })
+    // The reply grows in steps, each a moment after the messages were scrolled to its end and before the page hears of that
+    // scroll, as when its text is laid out late: the view stayed part way up (review of PR 133).
+    await messagesBox(page).evaluate((box) => {
+      let steps = 0
+      window.addEventListener(
+        'scroll',
+        () => {
+          const reply = [...box.querySelectorAll('article')].at(-1)
+          if (!reply || steps >= 3) return
+          steps += 1
+          reply.style.minHeight = `${reply.offsetHeight + 400}px`
+          box.dataset.grown = String(steps)
+        },
+        { capture: true }
+      )
+    })
     await push({ type: 'text', delta: LONG_REPLY })
+    await expect(messagesBox(page)).toHaveAttribute('data-grown', '3')
+    await scrollingDone(page)
+    expect(await messagesBox(page).evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop)).toBeLessThanOrEqual(1)
+    await messagesBox(page).evaluate((box) => box.querySelectorAll('article').forEach((article) => (article.style.minHeight = '')))
     await expect(page.getByText('Paragraph 30 of the reply.')).toBeInViewport()
 
     // Scrolled back up to read while the reply is still being written: its check card arrives below and pulls nobody down.
@@ -480,10 +501,23 @@ test.describe('attempt-first Ask', () => {
     await composer(page).click()
     await scrollBack(page)
     const writing = await scrolledTo(page)
+    // What screen readers are told: each time the answer is put into a live region.
+    await page.evaluate(() => {
+      const w = window as unknown as { __told: number }
+      w.__told = 0
+      new MutationObserver((records) => {
+        for (const { target, addedNodes } of records) {
+          const region = (target instanceof Element ? target : target.parentElement)?.closest('[aria-live], [role="status"], [role="alert"]')
+          const added = addedNodes.length > 0 ? [...addedNodes].map((node) => node.textContent).join(' ') : target.textContent
+          if (region && added?.includes('Keys divided by buckets.')) w.__told += 1
+        }
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
     release()
     await expect(page.locator('[data-late-result]')).toContainText('Keys divided by buckets.')
     await scrollingDone(page)
     expect(await scrolledTo(page)).toEqual(writing)
+    expect(await page.evaluate(() => (window as unknown as { __told: number }).__told)).toBe(1)
     await expect(composer(page)).toBeFocused()
   })
 

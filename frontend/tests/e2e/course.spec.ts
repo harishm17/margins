@@ -262,6 +262,43 @@ test.describe('files and addresses', () => {
   })
 
   // A NUL byte is not valid database input: it must be "not found", not a server error.
+  // A file read by an instance from before Replace is ready next to its earlier copy, until the AI service's next round.
+  test('a replaced file that is read before its earlier copy goes says so, and looks again by itself', async ({ page }) => {
+    const id = await courseWithFile(page, 'ws1-read')
+    const file = { name: 'algorithms.pdf', mimeType: 'application/pdf', buffer: readFileSync(FIXTURE_PDF) }
+    await addFileRow(id, file.name, file.buffer.length)
+    const old = await withPrisma((prisma) => prisma.material.findFirstOrThrow({ where: { projectId: id, filename: file.name }, select: { id: true } }))
+    await page.clock.install()
+    await page.goto(`/courses/${id}/materials`)
+    await page.clock.resume()
+    const notice = page.getByTestId('materials-notice')
+    const release = await holdJobs('validate_material')
+    try {
+      await page.getByLabel('Choose files to upload').setInputFiles(file)
+      await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
+      const held = await waitForHeld('validate_material')
+      await withPrisma(async (prisma) => {
+        await prisma.material.updateMany({ where: { projectId: id, id: { not: old.id }, filename: file.name }, data: { validationStatus: 'valid' } })
+        await prisma.processingJob.updateMany({ where: { id: { in: held }, projectId: id }, data: { status: 'completed', completedAt: new Date() } })
+      })
+      const read = 'algorithms.pdf has been read. The earlier copy will be removed in a few minutes.'
+      await expect(notice).toHaveText(read, { timeout: 30_000 })
+
+      // The refreshes that follow a finished file (after 3 and 8 seconds) are over; from here on only the notice's own look is left.
+      const refreshed = page.waitForResponse((response) => response.url().includes('_rsc='))
+      await page.clock.fastForward(9_000)
+      await (await refreshed).finished()
+      await page.waitForTimeout(1000)
+      await withPrisma((prisma) => prisma.material.delete({ where: { id: old.id } }))
+      await expect(notice).toHaveText(read)
+      await page.clock.fastForward(15_000)
+      await expect(notice).toHaveText('Replaced the earlier copy of algorithms.pdf.')
+      await expect(fileRows(page, file.name)).toHaveCount(1)
+    } finally {
+      await release()
+    }
+  })
+
   test('an address that names nothing answers 404, in the app and in the exam shell', async ({ page }) => {
     const { course } = demoIds()
     await signIn(page, DEMO_EMAIL)
