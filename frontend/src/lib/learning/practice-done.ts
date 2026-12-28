@@ -23,17 +23,19 @@ export function practiceDoneTopics(contents: PracticeContentRow[], rows: Practic
   return done
 }
 
-/** Whether one topic's practice is written, and whether this student has worked through it. */
-export async function loadPracticeState(userId: string, topicId: string): Promise<{ written: boolean; done: boolean }> {
-  const [rows, contents] = await Promise.all([
-    prisma.practiceProgress.findMany({
-      where: { userId, topicId },
-      select: { contentId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
-    }),
-    prisma.topicContent.findMany({
-      where: { topicId, contentType: 'interactive_examples' },
-      select: { id: true, topicId: true, contentData: true, updatedAt: true },
-    }),
-  ])
-  return { written: contents.length > 0, done: practiceDoneTopics(contents, rows).has(topicId) }
+/**
+ * The topics among these whose practice this student has worked through. The problems themselves are read only for
+ * topics with a solved step: a topic nobody started cannot be done.
+ */
+export async function loadPracticeDone(userId: string, topicIds: string[]): Promise<Set<string>> {
+  const rows = await prisma.practiceProgress.findMany({
+    where: { userId, topicId: { in: topicIds }, stepsSolved: { gt: 0 } },
+    select: { contentId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
+  })
+  if (rows.length === 0) return new Set()
+  const contents = await prisma.topicContent.findMany({
+    where: { id: { in: [...new Set(rows.map((row) => row.contentId))] }, topicId: { in: topicIds }, contentType: 'interactive_examples' },
+    select: { id: true, topicId: true, contentData: true, updatedAt: true },
+  })
+  return practiceDoneTopics(contents, rows)
 }

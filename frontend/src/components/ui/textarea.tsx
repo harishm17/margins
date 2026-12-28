@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useEarlyTyping } from '@/lib/hooks/use-early-typing'
 import { cn } from '@/lib/utils'
 
 export type TextareaProps = React.ComponentProps<'textarea'> & {
@@ -29,6 +30,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(fun
   }, [autoGrow, maxRows])
 
   React.useLayoutEffect(resize, [resize, value])
+  useEarlyTyping(innerRef)
 
   return (
     <textarea

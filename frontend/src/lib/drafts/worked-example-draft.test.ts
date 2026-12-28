@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseDraftKey, validateDraftPayload } from './draft-contract'
+import { parseDraftKey } from './draft-contract'
+import { validateDraftPayload } from './draft-payloads'
 import { exampleSig, parseWorkedExampleDraft, savedItem, toWorkedExampleDraft, workedExampleKey } from './worked-example-draft'
 
 const item = (title: string, extra: Record<string, unknown> = {}) => ({ sig: exampleSig(title), drafts: {}, done: {}, ...extra })

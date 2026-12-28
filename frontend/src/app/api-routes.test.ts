@@ -39,7 +39,7 @@ const serverFiles = [
 ]
 
 /** Files that declare request schemas outside the route files. */
-const schemaFiles = [path.join(SRC, 'lib', 'jobs', 'regenerate.ts'), path.join(SRC, 'lib', 'exams', 'attempt-timing.ts')]
+const schemaFiles = [path.join(SRC, 'lib', 'jobs', 'regenerate.ts'), path.join(SRC, 'lib', 'exams', 'answers-schema.ts')]
 
 /** Allowed body readers, with the reason each is not `readJson`. Empty on purpose. */
 const BODY_READER_ALLOW = new Map<string, string>()

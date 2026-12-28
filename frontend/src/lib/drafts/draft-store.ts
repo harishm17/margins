@@ -26,9 +26,9 @@ import {
   quizSetOfKey,
   surfaceNamesTopic,
   topicOfKey,
-  validateDraftPayload,
   type DraftSurface,
 } from './draft-contract'
+import { validateDraftPayload } from './draft-payloads'
 
 export { MAX_DRAFTS_PER_USER, MAX_DRAFT_BYTES, DRAFT_TTL_MS } from './draft-contract'
 

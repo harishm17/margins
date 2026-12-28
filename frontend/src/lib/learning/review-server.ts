@@ -1,7 +1,7 @@
 import { applyPendingQuizResults } from '@/lib/learning/quiz-submissions'
 import { ownedTopic, ownedTopics } from '@/server/owned'
 import { prisma } from '@/lib/db/prisma'
-import { loadAllQuizQuestionSets } from './quiz-sets'
+import { loadAllQuizQuestionSets, loadQuizQuestionSetsOf } from './quiz-sets'
 import { topicStanding, topicStandings } from './topic-standing'
 import {
   FRESH_REVIEW_PREREQUISITE_QUESTIONS,
@@ -48,7 +48,7 @@ export async function getLastAttemptAt(userId: string, topicId: string): Promise
 
 /**
  * How many questions each topic has to retry, and when its newest attempt was taken, for the review
- * list. One query for the attempts of all the topics.
+ * list. The query count does not grow with the topics.
  */
 export async function countMissedByTopic(
   userId: string,
@@ -68,11 +68,10 @@ export async function countMissedByTopic(
     if (list.length < 2) list.push(attempt)
     byTopic.set(attempt.topicId, list)
   }
-  const owned = new Map((await ownedTopics(userId, [...byTopic.keys()])).map((topic) => [topic.id, topic]))
+  const setsByTopic = await loadQuizQuestionSetsOf(await ownedTopics(userId, [...byTopic.keys()]))
   for (const [topicId, list] of byTopic) {
-    const topic = owned.get(topicId)
-    if (!topic) continue
-    const sets = await loadAllQuizQuestionSets(topic)
+    const sets = setsByTopic.get(topicId)
+    if (!sets) continue
     const missed = missedQuestions(
       list.flatMap((attempt) => {
         const questions = sets.get(attempt.quizSetId ?? null)

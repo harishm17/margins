@@ -43,27 +43,35 @@ export async function loadQuizQuestions(
 }
 
 /**
- * Every quiz set of a topic, keyed by set id. Attempts taken on the first quiz (stored before sets
+ * Every quiz set of each topic, by topic id and then by set id. Attempts taken on the first quiz (stored before sets
  * existed) have no set id, so that quiz is under the key `null`: it is the topic_content copy, until
  * the topic gets a set row. Writing the first set row copies the first quiz into it (oldest), and the
  * content row is then overwritten by the new set, so from then on `null` is the oldest set.
  */
-export async function loadAllQuizQuestionSets(
-  topic: OwnedTopic
-): Promise<Map<string | null, RawQuestion[]>> {
+export async function loadQuizQuestionSetsOf(topics: OwnedTopic[]): Promise<Map<string, Map<string | null, RawQuestion[]>>> {
+  const byTopic = new Map<string, Map<string | null, RawQuestion[]>>(topics.map((topic) => [topic.id, new Map()]))
+  if (topics.length === 0) return byTopic
+  const topicId = { in: topics.map((topic) => topic.id) }
   const [sets, legacy] = await Promise.all([
-    prisma.topicQuiz.findMany({ where: { topicId: topic.id, kind: { in: ['standard', 'retry'] } }, orderBy: { createdAt: 'asc' }, select: { id: true, questions: true } }),
-    loadLegacyQuestions(topic),
+    prisma.topicQuiz.findMany({ where: { topicId, kind: { in: ['standard', 'retry'] } }, orderBy: { createdAt: 'asc' }, select: { id: true, topicId: true, questions: true } }),
+    prisma.topicContent.findMany({ where: { topicId, contentType: 'topic_quiz' }, select: { topicId: true, contentData: true } }),
   ])
-  const map = new Map<string | null, RawQuestion[]>()
-  let oldest: RawQuestion[] | null = null
   for (const set of sets) {
     const questions = asQuestionList(set.questions)
-    if (!questions) continue
+    const map = byTopic.get(set.topicId)
+    if (!questions || !map) continue
     map.set(set.id, questions)
-    oldest ??= questions
+    if (!map.has(null)) map.set(null, questions)
   }
-  const first = oldest ?? legacy
-  if (first) map.set(null, first)
-  return map
+  for (const row of legacy) {
+    const questions = asQuestionList(row.contentData)
+    const map = byTopic.get(row.topicId)
+    if (questions && map && !map.has(null)) map.set(null, questions)
+  }
+  return byTopic
+}
+
+/** Every quiz set of one topic, keyed by set id (`loadQuizQuestionSetsOf` says what `null` is). */
+export async function loadAllQuizQuestionSets(topic: OwnedTopic): Promise<Map<string | null, RawQuestion[]>> {
+  return (await loadQuizQuestionSetsOf([topic])).get(topic.id) ?? new Map()
 }

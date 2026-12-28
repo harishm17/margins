@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validateDraftPayload } from './draft-contract'
+import { validateDraftPayload } from './draft-payloads'
 import { LEGACY_IDK_MARKER } from '@/lib/learning/quiz-answers'
 
 const quiz = (answers: unknown) => validateDraftPayload('quiz', { answers, index: 1 })
