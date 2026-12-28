@@ -4,10 +4,14 @@
 # the production build and nothing else: each has its own database, ports, uploads and logs (scripts/e2e-stack.sh), and
 # its own demo course (global-setup.ts).
 #
-# Every spec file in frontend/tests/e2e goes to exactly one stack: the longest file first, each to the stack with the
-# least to do so far. scripts/e2e-seconds.txt has each file's time in CI; a file it does not name counts as its lines
-# at the usual pace, 15 a second, and still runs. The times only need to be roughly right: write them again with
-# `seconds` when the stacks finish far apart.
+# Every spec file that Playwright finds goes to exactly one stack: the longest file first, each to the stack with the
+# least to do so far (scripts/e2e-lanes.mjs). Each runner makes all the stacks' lists and checks that they hold every
+# file once; after the specs, the job fails if a test of its own lists was not run. scripts/e2e-seconds.txt has each
+# file's time in CI; a file it does not name counts as its lines at the usual pace, 15 a second, and still runs. The
+# times only need to be roughly right: write them again with `seconds` when the stacks finish far apart.
+#
+# A failed test is tried twice more in CI (playwright.config.ts). One that then passed does not fail the job, but it is a
+# warning on the run and is listed in the job's summary.
 #
 #   scripts/e2e-ci.sh migrate              migrate the two databases (created when missing)
 #   scripts/e2e-ci.sh test <n> <runners>   start both stacks and run runner n's specs
@@ -31,24 +35,26 @@ use_stack() {
   export PLAYWRIGHT_HTML_OUTPUT_DIR="$E2E_RUN_DIR/playwright-report"
 }
 
-spec_files() { # <n> <stacks>
-  (cd "$ROOT/frontend" && wc -l tests/e2e/*.spec.ts) |
-    awk 'NR == FNR { seconds["tests/e2e/" $2] = $1; next }
-      $2 != "total" { print ($2 in seconds ? seconds[$2] : $1 / 15), $2 }' "$ROOT/scripts/e2e-seconds.txt" - |
-    sort -k1,1nr -k2 |
-    awk -v n="$1" -v stacks="$2" '{
-      least = 1
-      for (i = 2; i <= stacks; i++) if (load[i] + 0 < load[least] + 0) least = i
-      load[least] += $1
-      if (least == n) print $2
-    }'
+# Every test Playwright finds, as JSON in $1. Some specs read the demo course's ids while they load, and it is not made yet.
+list_tests() {
+  (
+    cd "$ROOT/frontend"
+    export E2E_DEMO_IDS='{"course":"-","setupCourse":"-","topics":["-","-","-","-"],"mathTopic":"-"}'
+    PLAYWRIGHT_JSON_OUTPUT_FILE="$1" npx playwright test --list --reporter=json >/dev/null ||
+      { echo "Playwright could not list the tests:"; jq -r '.errors[].message' "$1"; exit 1; } >&2
+  )
 }
 
 case "${1:-}" in
-  files) spec_files "${2:?}" "${3:?}" ;;
+  files)
+    tests="$(mktemp)"
+    trap 'rm -f "$tests"' EXIT
+    list_tests "$tests"
+    node "$ROOT/scripts/e2e-lanes.mjs" plan "$tests" "${2:?}" "${3:?}"
+    ;;
   seconds)
     # The list reporter's lines: "✓  1 [chromium] › tests/e2e/map.spec.ts:69:5 › title (1.2s)".
-    gh run view "${2:?}" --log | sed -nE 's/.*[✓✘] +[0-9]+ .*tests\/e2e\/([^:]+\.spec\.ts):.* \(([0-9.]+)(ms|s|m)\).*/\2 \3 \1/p' |
+    gh run view "${2:?}" --log | sed -nE 's/.*[✓✘] +[0-9]+ .*tests\/e2e\/([^:]+):.* \(([0-9.]+)(ms|s|m)\).*/\2 \3 \1/p' |
       awk '{ total[$3] += $1 * ($2 == "ms" ? 0.001 : $2 == "m" ? 60 : 1) }
         END { for (file in total) printf "%.0f %s\n", total[file], file }' | sort -k1,1nr -k2
     ;;
@@ -65,15 +71,23 @@ case "${1:-}" in
     ;;
   stack) # stack <stack> <n>/<stacks>: one stack's lane of `test`
     use_stack "$2"
+    mkdir -p "$E2E_RUN_DIR"
+    # Beside the start of the stack, so it adds no time.
+    list_tests "$E2E_RUN_DIR/tests.json" &
+    listing=$!
     trap '"$ROOT/scripts/e2e-stack.sh" stop' EXIT
     "$ROOT/scripts/e2e-stack.sh" start
     echo "the stack was up after $SECONDS s"
-    list="$(spec_files "${3%/*}" "${3#*/}")"
-    # Without a file name Playwright would run every spec.
-    [ -n "$list" ] || { echo "no spec files for stack $3"; exit 1; }
-    mapfile -t files <<<"$list"
+    wait "$listing"
+    node "$ROOT/scripts/e2e-lanes.mjs" plan "$E2E_RUN_DIR/tests.json" "${3%/*}" "${3#*/}" >"$E2E_RUN_DIR/specs.txt"
     cd "$ROOT/frontend"
-    npx playwright test --output="$E2E_RUN_DIR/test-results" "${files[@]}"
+    # --test-list takes exact paths. A file name as an argument is a regular expression, which can match other files too.
+    # (A test has to be written in its spec file: --test-list leaves one made by a helper out, and `report` then fails.)
+    code=0
+    PLAYWRIGHT_JSON_OUTPUT_FILE="$E2E_RUN_DIR/results.json" \
+      npx playwright test --output="$E2E_RUN_DIR/test-results" --test-list="$E2E_RUN_DIR/specs.txt" || code=$?
+    node "$ROOT/scripts/e2e-lanes.mjs" report "$E2E_RUN_DIR"/{tests.json,specs.txt,results.json} || code=1
+    exit "$code"
     ;;
   *) echo "usage: $0 migrate | test <n> <runners> | files <n> <stacks> | seconds <run id>" >&2; exit 2 ;;
 esac

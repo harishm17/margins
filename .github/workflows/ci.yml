@@ -249,7 +249,7 @@ jobs:
       - name: Everything the specs need is ready
         wait-all:
       - name: Playwright
-        run: scripts/e2e-ci.sh test ${{ matrix.shard }} 4
+        run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
       - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v4
