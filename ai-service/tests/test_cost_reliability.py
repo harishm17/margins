@@ -66,17 +66,19 @@ class TestPromptCaching:
 
 
 class FakeGenerators:
-    """Stand in for the model-backed generators and record how they were called."""
+    """Stand in for the model-backed generators and record how they were called.
+
+    With `meet` set to a barrier, each call waits there until that many calls are running at once."""
 
     calls: list = []
-    delay = 0.0
+    meet: asyncio.Barrier | None = None
     active = 0
     max_active = 0
     fail_with = None
 
     @classmethod
     def reset(cls):
-        cls.calls, cls.delay, cls.active, cls.max_active, cls.fail_with = [], 0.0, 0, 0, None
+        cls.calls, cls.meet, cls.active, cls.max_active, cls.fail_with = [], None, 0, 0, None
 
     async def _run(self, label, kwargs):
         cls = FakeGenerators
@@ -84,7 +86,10 @@ class FakeGenerators:
         cls.active += 1
         cls.max_active = max(cls.max_active, cls.active)
         try:
-            await asyncio.sleep(cls.delay)
+            await asyncio.sleep(0)
+            if cls.meet is not None:
+                async with asyncio.timeout(10):  # fails when the jobs run one after another
+                    await cls.meet.wait()
             if cls.fail_with is not None:
                 raise cls.fail_with
         finally:
@@ -354,9 +359,9 @@ class TestTopicSerialisation:
     async def test_generation_jobs_for_one_topic_overlap_and_the_extraction_excludes_them(self, db, course, generators):
         from app.services.locks import topic_lock
 
-        generators.delay = 0.05
         topic = course.topics[0]
         # Content jobs take the topic's lock shared, so jobs of one topic run side by side.
+        generators.meet = asyncio.Barrier(3)
         await asyncio.gather(
             run_job(db, course, topic, "solved_examples"),
             run_job(db, course, topic, "interactive_examples"),
@@ -364,6 +369,7 @@ class TestTopicSerialisation:
         )
         assert len(generators.calls) == 3
         assert generators.max_active == 3
+        generators.meet = None
 
         # Concept extraction takes it exclusive: a generation job waits until it is done.
         generators.calls.clear()
@@ -473,7 +479,7 @@ class TestGenerationChain:
     async def test_siblings_finishing_together_queue_the_quiz_once(self, db, course, generators, dispatched):
         topic = course.topics[0]
         await put_concept(db, course, topic)
-        generators.delay = 0.05  # all three writers are running when any one finishes
+        generators.meet = asyncio.Barrier(3)  # all three writers are running when any one finishes
         await asyncio.gather(
             run_job(db, course, topic, "section_notes", prepare_rest=True),
             run_job(db, course, topic, "solved_examples", prepare_rest=True),

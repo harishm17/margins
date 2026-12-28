@@ -78,7 +78,7 @@ async def test_unit_complete_queues_link_concepts(db, course, generators, dispat
 
 async def test_overlapping_extractions_queue_one_link(db, course, generators, dispatched):
     unit_id = await put_in_unit(db, course, course.topics[:2])
-    generators.delay = 0.05  # both extractions are running when either one finishes
+    generators.meet = asyncio.Barrier(2)  # both extractions are running when either one finishes
     await asyncio.gather(
         run_job(db, course, course.topics[0], "concepts"),
         run_job(db, course, course.topics[1], "concepts"),
