@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/errors'
 import { moveInOrder } from '@/lib/topics/ordering'
 import { ownedUnit } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { compactUnitOrder, normalizeTopicOrder } from '@/lib/topics/normalize-order'
 
 const updateUnitSchema = z.object({
@@ -50,6 +51,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { orderIndex, summary, weekLabel, title } = parsed.data
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (orderIndex !== undefined) await lockCourseTopics(tx, unit.projectId)
       const row = await tx.unit.update({
         where: { id: unitId },
         data: {

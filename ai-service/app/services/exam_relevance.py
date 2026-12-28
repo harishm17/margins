@@ -263,8 +263,10 @@ async def _write(project_id: str, files: Sequence[Dict[str, Any]], maps: Dict[st
     ids = list(relevant)
 
     async def run(conn):
-        # Files before topics, each in id order, as every write to both takes them (material_replace.py, course_planner.py,
-        # the web app's deleteMaterial): two of them then wait for each other instead of deadlocking.
+        # Files before topics, each in id order. Every write that locks files and topics, or more than one topic, does the
+        # same: write_plan in course_planner.py, material_replace.py, and in the web app lib/topics/lock-topics.ts (deleting
+        # a file, a topic or a course; merging, moving and confirming topics). Two of them then wait for each other
+        # instead of deadlocking.
         await conn.execute(
             "SELECT id FROM materials WHERE project_id = $1 AND (id = ANY($2::text[]) OR exam_topic_map IS NOT NULL) "
             "ORDER BY id FOR NO KEY UPDATE",

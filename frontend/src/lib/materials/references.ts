@@ -24,6 +24,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 
 export type Rule = 'keep-and-mark' | 're-anchor-by-text' | 'remove'
 export const RULES: readonly Rule[] = ['keep-and-mark', 're-anchor-by-text', 'remove']
@@ -98,7 +99,7 @@ export const REFERENCES: readonly Reference[] = [
     onCourseDelete: 'remove',
     onAccountDelete: 'remove',
     how: 'left-in-place',
-    note: 'The earlier copies a new file was uploaded to replace. The readers look the ids up among the course’s files, so one whose file is gone finds nothing.',
+    note: 'The earlier copies a new file was uploaded to replace. The readers look the ids up among the course’s files, so one whose file is gone finds nothing. Emptied when the new file has been read.',
   },
   {
     id: 'topic-sources',
@@ -314,10 +315,8 @@ type Db = Pick<Prisma.TransactionClient, 'topic' | 'studyDraft' | 'conceptClaim'
  */
 export async function removeMaterialReferences(tx: Db, material: { id: string; projectId: string }): Promise<void> {
   // Topic.sourceMaterialIds: the id leaves the array (a plain array, no foreign key). The topics are locked in id order, after
-  // the file, as the AI service locks them (material_replace.py, exam_relevance.py), so two such writes never deadlock.
-  await tx.$executeRaw`
-    SELECT id FROM topics WHERE project_id = ${material.projectId} AND ${material.id} = ANY(source_material_ids)
-    ORDER BY id FOR NO KEY UPDATE`
+  // the file, as every write to both does (lock-topics.ts).
+  await lockCourseTopics(tx, material.projectId)
   await tx.$executeRaw`
     UPDATE topics SET source_material_ids = array_remove(source_material_ids, ${material.id})
     WHERE project_id = ${material.projectId} AND ${material.id} = ANY(source_material_ids)`
@@ -328,7 +327,7 @@ export async function removeMaterialReferences(tx: Db, material: { id: string; p
   }
 }
 
-type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion'>
+type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion' | '$executeRaw'>
 
 /**
  * Deletes one file: the explicit steps, the row (the database applies the foreign-key rules: chunks, mappings, sources and
@@ -375,6 +374,9 @@ export async function deleteMaterial(
  */
 export async function deleteCourse(tx: ProjectTx, course: { id: string; userId: string }): Promise<string[]> {
   const paths = await materialStoragePaths(tx, { projectId: course.id })
+  // The cascade takes the files and topics in no set order, so they are locked in the order every other write uses.
+  await tx.$executeRaw`SELECT id FROM materials WHERE project_id = ${course.id} ORDER BY id FOR UPDATE`
+  await lockCourseTopics(tx, course.id)
   await tx.project.delete({ where: { id: course.id } })
   const [{ queueFileDeletions }, { storedFolderPath }] = await Promise.all([import('@/lib/storage/pending-deletions'), import('@/lib/storage/files')])
   return queueFileDeletions(tx, [...paths, storedFolderPath(`${course.userId}/${course.id}/`)], 'project_deleted')

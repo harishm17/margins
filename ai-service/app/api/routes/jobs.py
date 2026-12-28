@@ -446,6 +446,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
     )
 
     async def replace_chunks_transaction(conn):
+        # The file's row before its chunks, as a role change and a delete take them.
+        await conn.execute("SELECT id FROM materials WHERE id = $1 FOR NO KEY UPDATE", input_data.materialId)
         await conn.execute(
             "DELETE FROM material_chunks WHERE material_id = $1",
             input_data.materialId,
@@ -465,7 +467,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         return len(records)
 
     try:
-        chunks_created = await execute_in_transaction(replace_chunks_transaction)
+        chunks_created = await execute_in_transaction(replace_chunks_transaction, attempts=3)
     except BaseException:
         await discard_figures(stored_figures)
         raise

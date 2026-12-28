@@ -12,6 +12,7 @@ import { stateOfRow } from './practice-server'
 import { normalizeAnswers } from './quiz-answers'
 import { buildQuizEvidence } from './quiz-evidence'
 import { loadAllQuizQuestionSets } from './quiz-sets'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { isRecord } from '@/lib/utils/is-record'
 
 /**
@@ -382,6 +383,7 @@ async function run(userId: string, projectId: string, timeZone: string, scope?: 
   if (converted.length > 0) {
     const conceptIds = [...known.conceptTopic].filter(([, topicId]) => converted.includes(topicId)).map(([id]) => id)
     await rebuildConcepts(userId, conceptIds, timeZone, async (tx) => {
+      await lockCourseTopics(tx, projectId)
       await tx.topic.updateMany({ where: { id: { in: converted }, evidenceBackfilledAt: null }, data: { evidenceBackfilledAt: new Date() } })
     })
   }

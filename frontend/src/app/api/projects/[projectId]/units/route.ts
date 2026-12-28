@@ -26,6 +26,7 @@ import {
 } from '@/lib/api/errors'
 import { moveInOrder } from '@/lib/topics/ordering'
 import { ownedProject } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { compactUnitOrder, normalizeTopicOrder } from '@/lib/topics/normalize-order'
 
 const createUnitSchema = z.object({
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const unit = await prisma.$transaction(async (tx) => {
       await assertQuota(tx, session.user, 'units', { projectId })
+      await lockCourseTopics(tx, projectId)
       const last = await tx.unit.findFirst({ where: { projectId }, orderBy: { orderIndex: 'desc' }, select: { orderIndex: true } })
       const created = await tx.unit.create({
         data: { projectId, title, summary: summary || null, weekLabel: weekLabel || null, orderIndex: (last?.orderIndex ?? -1) + 1 },

@@ -17,6 +17,7 @@ import { prisma } from '@/lib/db/prisma'
 import { requireAuth } from '@/lib/auth/get-session'
 import { z } from 'zod'
 import { ownedProject } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { normalizeTopicOrder } from '@/lib/topics/normalize-order'
 
 const createTopicSchema = z.object({
@@ -129,6 +130,7 @@ export async function POST(
     // Create topic
     const topic = await prisma.$transaction(async (tx) => {
       await assertQuota(tx, session.user, 'topics', { projectId })
+      if (unitId) await lockCourseTopics(tx, projectId)
       const created = await tx.topic.create({
         data: {
           projectId,
