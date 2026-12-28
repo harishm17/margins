@@ -7,6 +7,20 @@ import { prisma } from '@/lib/db/prisma'
 import { ownedTopic } from '@/server/owned'
 import { loadTopicChunkRefs, resolveMergedChunks } from './load-reader'
 
+/** The chunks the topic's reader has on its page (one that only repeats the chunk before it is shown inside that one). */
+export async function shownChunkIds(userId: string, topicId: string): Promise<Set<string>> {
+  const topic = await ownedTopic(userId, topicId)
+  return new Set(topic ? (await loadTopicChunkRefs(topic)).map((ref) => ref.id) : [])
+}
+
+/** The topic's active concepts with a claim on a passage the reader shows: those a student can be sent back to read. */
+export async function conceptsWithPassage(userId: string, topicId: string): Promise<string[]> {
+  const shown = await shownChunkIds(userId, topicId)
+  if (shown.size === 0) return []
+  const claims = await prisma.conceptClaim.findMany({ where: { concept: { topicId, status: 'active' }, chunkId: { in: [...shown] } }, select: { conceptId: true }, distinct: ['conceptId'] })
+  return claims.map((claim) => claim.conceptId)
+}
+
 /**
  * The ids of the passages the reader shows that hold a claim of this concept, in reading order, once each. A claim on a
  * chunk that is only the repeated tail of the one before it is on that one (the reader and the warm-up marks agree). The

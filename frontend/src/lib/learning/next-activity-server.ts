@@ -18,6 +18,7 @@ import { CONTENT_TYPE_BY_KIND } from '@/features/topic/types'
 import { loadPracticeState } from './practice-done'
 import { warmupPriorByConcept } from './warmup-bracket'
 import { latestWarmupResults } from './warmup-session'
+import { shownChunkIds } from '@/lib/reader/concept-passages'
 
 /**
  * Gathers the state the next-activity cascade reads (spec §8.1) for one student and one topic.
@@ -173,15 +174,19 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
     latestWarmupResults(userId, topicId),
     prisma.conceptClaim.findMany({ where: { conceptId: { in: ids } }, orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }], select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } } }),
   ])
+  const states = new Map(memories.map((m) => [m.conceptId, stateFromMemoryRow(m)]))
+  // Only a concept that failed is ever sent to its pages, and only to a passage the reader shows: a claim keeps its chunk's
+  // id when a file is read again and the chunks are written anew.
+  const failed = claims.filter((claim) => states.get(claim.conceptId)?.lastFailAt)
+  const shown = failed.length > 0 ? await shownChunkIds(userId, topicId) : new Set<string>()
   const firstClaim = new Map<string, { page: number | null; unit: PlaceUnit; chunkId: string | null }>()
-  for (const claim of claims) if (!firstClaim.has(claim.conceptId)) firstClaim.set(claim.conceptId, { page: claim.pageStart, unit: placeUnit(claim.material.filename), chunkId: claim.chunkId })
+  for (const claim of failed) if (claim.chunkId && shown.has(claim.chunkId) && !firstClaim.has(claim.conceptId)) firstClaim.set(claim.conceptId, { page: claim.pageStart, unit: placeUnit(claim.material.filename), chunkId: claim.chunkId })
   const prior = warmupPriorByConcept(warmup ?? [])
   const memoryOf = new Map(memories.map((m) => [m.conceptId, m]))
   const quizzed = new Set(quizEvents.map((e) => e.conceptId))
   // Only concepts that have failed twice need their weakest prerequisite.
   const failing = new Set(rows.filter((c) => (memoryOf.get(c.id)?.consecutiveFails ?? 0) >= 2).map((c) => c.id))
   const weakest = await weakestPrerequisites(userId, edges.filter((e) => failing.has(e.targetId)), now)
-  const states = new Map(memories.map((m) => [m.conceptId, stateFromMemoryRow(m)]))
   // Concepts that failed twice and whose last fail may have had an easier step since.
   const lastFails = new Map(
     [...failing].flatMap((id) => {

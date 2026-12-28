@@ -153,9 +153,14 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
     prisma.concept.create({ data: { projectId: w.project.id, topicId: w.topic.id, name, summary: 's', kind: 'concept', orderIndex } })
   const a = await mk('A', 0)
   const b = await mk('B', 1)
-  const material = await prisma.material.create({ data: { projectId: w.project.id, category: 'lecture_notes', filename: 'notes.pdf', gcsPath: 'x', sizeBytes: 1 } })
-  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'second', quote: 'q', materialId: material.id, chunkId: 'chunk-2', pageStart: 9, pageEnd: 9, orderIndex: 1 } })
-  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'first', quote: 'q', materialId: material.id, chunkId: 'chunk-1', pageStart: 3, pageEnd: 4, orderIndex: 0 } })
+  const material = await prisma.material.create({ data: { projectId: w.project.id, category: 'lecture_notes', filename: 'notes.pdf', gcsPath: 'x', sizeBytes: 1, validationStatus: 'valid' } })
+  const chunk = (chunkIndex: number) => prisma.materialChunk.create({ data: { materialId: material.id, chunkText: `text ${chunkIndex}`, chunkIndex } })
+  const [chunk1, chunk2] = [await chunk(0), await chunk(1)]
+  await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: material.id, chunkIndexStart: 0, chunkIndexEnd: 1, role: 'primary' } })
+  // A claim whose chunk is gone (the file was read again) has no passage to open, so the next claim stands in.
+  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'gone', quote: 'q', materialId: material.id, chunkId: 'gone', pageStart: 1, pageEnd: 1, orderIndex: -1 } })
+  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'second', quote: 'q', materialId: material.id, chunkId: chunk2.id, pageStart: 9, pageEnd: 9, orderIndex: 1 } })
+  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'first', quote: 'q', materialId: material.id, chunkId: chunk1.id, pageStart: 3, pageEnd: 4, orderIndex: 0 } })
   const now = new Date()
   const evidence = await import('./evidence')
   const answer = (conceptId: string, score: number) => ({
@@ -185,7 +190,7 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   assert.equal(sa.needsInstruction, true)
   assert.ok(sa.lastFailAt)
   assert.equal(sa.hasCard, true)
-  assert.deepEqual(sa.firstClaim, { page: 3, unit: 'page', chunkId: 'chunk-1' })
+  assert.deepEqual(sa.firstClaim, { page: 3, unit: 'page', chunkId: chunk1.id })
   assert.equal(sb.needsInstruction, false)
   assert.equal(sb.firstClaim, null)
   assert.equal(sb.latestGroupGoodToday, true)

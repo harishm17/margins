@@ -105,6 +105,8 @@ test('prerequisite drill when a prerequisite is weak, else examples', () => {
   assert.equal(activityHref(weak.kind, { courseId: 'c1', topicId: 't1', conceptIds: weak.conceptIds }), '/courses/c1/review/session?concept=p2')
   const strong = nextActivity(solid({ concepts: [stuck({ prerequisiteWeak: false })] }))
   assert.equal(strong.kind, 'examples')
+  // None are written yet: the page writes them, so with the AI down the rules go on.
+  assert.notEqual(nextActivity(solid({ concepts: [stuck({ prerequisiteWeak: false })] }), { ...UP, ai: 'down' }).kind, 'examples')
   // No prerequisite at all: the examples at full support.
   assert.equal(nextActivity(solid({ concepts: [concept('c', { consecutiveFails: 3, mastery: 0.5 })] })).kind, 'examples')
   // Written examples are offered only on a concept they cover; else its pages, once after a fail, and then the rules go on.

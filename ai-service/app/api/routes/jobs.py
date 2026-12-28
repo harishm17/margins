@@ -777,6 +777,26 @@ async def _save_generated_content(job: JobContext, topic, content_type: str, gen
     (`source_job_id`), so a retry after a crash finds it and does not add a second one. `metadata` gets the set's
     id before the upsert, so the stored content points at it.
     """
+    if content_type == "interactive_examples" and not append:
+        # The row keeps its id, and a practice step's tutor state (hints opened, checks, "I don't know") is keyed by that
+        # id and the step's position: what was recorded on the old problems must not carry over to the new ones.
+        async def replace_practice(conn):
+            saved = await conn.fetchrow(
+                _SAVE_CONTENT_SQL,
+                topic['id'],
+                content_type,
+                json.dumps(generated_content),
+                json.dumps(metadata) if metadata is not None else None,
+                append,
+            )
+            await conn.execute(
+                "DELETE FROM tutor_states WHERE scope = 'practice' AND split_part(scope_key, ':', 1) = $1",
+                saved["id"],
+            )
+            return saved
+
+        return await execute_in_transaction(replace_practice)
+
     if content_type != "topic_quiz":
         return await execute_one(
             _SAVE_CONTENT_SQL,

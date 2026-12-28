@@ -64,7 +64,7 @@ export type TopicConceptState = {
   latestGroupGoodToday: boolean
   /** When its latest retrieval failed (an Again group or an IDK), or null. */
   lastFailAt: Date | null
-  /** Where the source first makes its first claim: the page and chunk a pointer opens, or null when it has no claim. */
+  /** For a concept that failed: its first claim on a passage the reader shows, the page and chunk a pointer opens. Null when it has none. */
   firstClaim: { page: number | null; unit?: PlaceUnit; chunkId: string | null } | null
   /** The prerequisite with the lowest mastery (any topic); the loader resolves it for concepts that keep failing. */
   weakestPrerequisiteId?: string | null
@@ -269,8 +269,12 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
         reason: 'You have missed this more than once. A drill on what it builds on may help.',
       })
     }
-    if (s.exampleConceptIds === null || s.exampleConceptIds.includes(c.id)) {
+    if (s.exampleConceptIds?.includes(c.id)) {
       return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. See one worked through, then try again.' })
+    }
+    // None to read yet: the page writes them, which needs the AI.
+    if (s.exampleConceptIds === null && aiUp) {
+      return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. Have an example written out, then try again.' })
     }
     if (c.firstClaim && !c.rereadSinceFail) {
       return pick({ kind: 'instruct', conceptIds: [c.id], reason: instructReason(c, 'reread'), target: { conceptId: c.id, via: 'reread', chunkId: c.firstClaim.chunkId } })

@@ -10,7 +10,7 @@ import type { InstructionKind } from './evidence-types'
 import { newestAttempts, writtenGapConcepts } from './explainer-server'
 import { recordEvidence } from './evidence'
 import { instructionInput } from './instruction'
-import type { Db } from './mastery'
+import { stateFromMemoryRow, type Db } from './mastery'
 import { loadTopicLearningState, recallGapConcepts } from './next-activity-server'
 import { reviewSessionHref } from './review-links'
 import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
@@ -100,11 +100,12 @@ export async function helpAfterMiss(
     } else if (input.surface === 'practice') {
       easierStep = { kind: 'easier_problem', href: `${topicBase(topic.projectId, input.topicId)}?view=practice`, label: 'Try an easier problem' }
     } else if (state.exampleConceptIds === null || state.exampleConceptIds.includes(needy.id)) {
-      // With examples written and none on this idea there is none to offer: the pointers above lead to its pages.
+      // With examples written and none on this idea there is none to offer: the pointers above lead to its pages. With none
+      // to read yet, the link opens the page that writes them, and says so.
       easierStep = {
         kind: 'examples',
         href: `${topicBase(topic.projectId, input.topicId)}?view=examples&focus=${encodeURIComponent(needy.id)}&fade=full`,
-        label: 'See one worked through first',
+        label: state.exampleConceptIds === null ? 'Have a worked example written first' : 'See one worked through first',
       }
     }
   }
@@ -114,8 +115,8 @@ export async function helpAfterMiss(
 export type RecordInstructionResult = { status: 'recorded' } | { status: 'present' } | { status: 'invalid' }
 
 /**
- * Writes an instruction event on these concepts (spec 18.5), idempotent per (user, item key, local day): the same
- * instruction shown twice in a day is one event. The concepts must be active concepts of the student's own course; those
+ * Writes an instruction event on these concepts (spec 18.5), idempotent per (user, item key, local day, latest fail of the
+ * concepts that day): the same instruction shown twice in a day is one event, unless one of them failed in between. The concepts must be active concepts of the student's own course; those
  * that are not are dropped, and with none left nothing is written. The item key is `instruction:<kind>:<ref>`.
  */
 export async function recordInstruction(
@@ -130,14 +131,18 @@ export async function recordInstruction(
   })
   if (concepts.length === 0) return { status: 'invalid' }
   const timeZone = input.timeZone ?? (await studentTimeZone())
+  const at = input.at ?? new Date()
+  const memories = await db.conceptMemory.findMany({ where: { userId: input.userId, conceptId: { in: concepts.map((c) => c.id) } } })
+  const fails = memories.flatMap((memory) => stateFromMemoryRow(memory).lastFailAt ?? []).filter((fail) => fail <= at)
   const event = instructionInput(input.kind, {
     userId: input.userId,
     projectId: topic.projectId,
     topicId: topic.id,
     conceptIds: concepts.map((c) => c.id),
     ref: input.ref,
-    at: input.at ?? new Date(),
+    at,
     timeZone,
+    lastFailAt: fails.sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
   })
   const present = await db.evidenceEvent.count({ where: { userId: input.userId, itemKey: event.itemKey, sessionKey: event.sessionKey } })
   if (present > 0) return { status: 'present' }

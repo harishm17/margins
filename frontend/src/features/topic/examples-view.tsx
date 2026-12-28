@@ -246,14 +246,15 @@ function ExampleCard({
   // Steps stop at the first hidden one the student has not yet predicted: what comes after it waits for them.
   const stop = example.steps.findIndex((_, step) => fade.hidden.includes(step) && !done[`step-${step}`])
   const pending = stop !== -1 && stop < visible
-  // The idea was shown (spec 18.5) once every step on it can be read: not on opening, when "Try each step" or the fading holds
+  // The idea was shown (spec 18.5) once every step on it can be read, its explanation with it: not on opening, when "Try each step" or the fading holds
   // some back, and never by an example that does not work with it. Without the event the examples would be offered again for the same gap.
   const readable = pending ? stop : visible
+  const whyHidden = (step: number) => fade.hideWhy && !!example.steps[step].explanation && !done[`why-${step}`]
   const focusSteps = example.steps.flatMap((step, at) => (focusConceptId && step.conceptIds.includes(focusConceptId) ? [at] : []))
-  const focusShown = open && focusSteps.length > 0 && focusSteps.every((step) => step < readable)
+  const focusShown = open && focusSteps.length > 0 && focusSteps.every((step) => step < readable && !whyHidden(step))
   // A "why" the student was asked to guess and has not (written or "I don't know") is a prediction still owed: the answer waits for it,
   // as it does for a hidden step, so the closing line is never read before the guess is made.
-  const whyOwed = fade.hideWhy && example.steps.some((step, step_index) => !!step.explanation && !done[`why-${step_index}`])
+  const whyOwed = example.steps.some((_, step) => whyHidden(step))
   const stepsOwed = stop !== -1
   const allShown = visible >= example.steps.length && !stepsOwed && !whyOwed
 

@@ -33,7 +33,7 @@ import { problemDone, problemSolved, stepFailedFirstTry, stepKeys, stepStatus, t
  * What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no
  * model. Each leads back to this problem.
  */
-const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemIndex: number): { key: string; href: string; label: string }[] => {
+const helpLinks = (help: HelpAfterMiss | null, topicId: string, problem: { index: number; title: string }): { key: string; href: string; label: string }[] => {
   if (!help) return []
   const { pointers, explainer, easierStep } = help
   return [
@@ -44,7 +44,7 @@ const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemIndex: nu
     })),
     ...(explainer ? [{ key: 'explainer', href: explainer.href, label: explainer.ready ? 'Read a short explanation' : 'Get a short explanation' }] : []),
     ...(easierStep && easierStep.kind !== 'easier_problem' ? [{ key: 'easier', href: easierStep.href, label: easierStep.label }] : []),
-  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problem: problemIndex }) }))
+  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problem }) }))
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -158,7 +158,7 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
-  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, tutorConfig.problemIndex)
+  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, { index: tutorConfig.problemIndex, title: tutorConfig.problemTitle })
   const choices = choicesOf(step)
   const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'
@@ -490,7 +490,8 @@ export function ProblemList({
 }: {
   problems: PracticeProblem[]
   progress: PracticeProgress
-  current: number
+  /** The problem on screen, or null when the list is all there is. */
+  current: number | null
   onSelect: (index: number) => void
 }) {
   return (

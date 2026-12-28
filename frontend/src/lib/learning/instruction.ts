@@ -29,13 +29,16 @@ const localDay = (at: Date, timeZone: string): string => {
  * answers excludes it.
  *
  * The session key holds the local day, so the same instruction shown twice in a day is one event
- * (`recordInstruction` writes it with `skipIfPresent`).
+ * (`recordInstruction` writes it with `skipIfPresent`). A fail earlier that day (`lastFailAt`) is in the key too: showing
+ * the idea again after it answers a new miss, so it is a new event, once per fail.
  */
 export function instructionInput(
   kind: InstructionKind,
-  input: { userId: string; projectId: string; topicId: string | null; conceptIds: string[]; ref: string; at: Date; timeZone?: string }
+  input: { userId: string; projectId: string; topicId: string | null; conceptIds: string[]; ref: string; at: Date; timeZone?: string; lastFailAt?: Date | null }
 ): ItemAnswerInput {
   const itemKey = `instruction:${kind}:${input.ref}`
+  const day = localDay(input.at, input.timeZone ?? 'UTC')
+  const fail = input.lastFailAt && input.lastFailAt <= input.at && localDay(input.lastFailAt, input.timeZone ?? 'UTC') === day ? `:after-${input.lastFailAt.getTime()}` : ''
   return {
     userId: input.userId,
     projectId: input.projectId,
@@ -46,7 +49,7 @@ export function instructionInput(
     score: 0,
     assistance: 3,
     gradedBy: 'rule',
-    sessionKey: `${itemKey}:${localDay(input.at, input.timeZone ?? 'UTC')}`,
+    sessionKey: `${itemKey}:${day}${fail}`,
     metadata: { kind },
     at: input.at,
   }

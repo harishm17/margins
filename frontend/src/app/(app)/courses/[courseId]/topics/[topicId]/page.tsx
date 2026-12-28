@@ -25,6 +25,7 @@ import { InstructionSeen } from '@/features/topic/instruction-seen'
 import { teachBackClaims } from '@/lib/voice/topic-claims'
 import { loadRecallState } from '@/lib/learning/recall-server'
 import { latestWarmupResults, loadWarmupState } from '@/lib/learning/warmup-session'
+import { conceptsWithPassage } from '@/lib/reader/concept-passages'
 import { withFocusCount } from '@/lib/reader/focus'
 import { loadReader } from '@/lib/reader/load-reader'
 import { getTopicPage } from '@/server/queries/topic'
@@ -163,15 +164,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'read': {
       // The student's own pages as text (spec §5.2). A topic with no text to read from shows its notes instead.
       const reader = await loadReader(user.id, topicId)
-      // Opening a pointer (the reader at a concept) is an instruction event (spec 18.5), posted once the reading is on screen.
-      const pointerSeen = focusConceptId ? <InstructionSeen topicId={topicId} kind="pointer" conceptId={focusConceptId} /> : null
       if (reader && reader.files.length > 0) {
         // Whether the student closed the "About this reading" row before, on any device.
         const noteDismissed = (await prisma.user.findUnique({ where: { id: user.id }, select: { seenReaderNoteAt: true } }))?.seenReaderNoteAt != null
         return (
           <>
             <RecallAbandonOnOpen topicId={topicId} />
-            {pointerSeen}
             <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterReading.href} nextLabel={afterReading.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
           </>
         )
@@ -180,18 +178,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       if (reader && reader.detachedNotes.length > 0) {
         return (
           <>
-            {pointerSeen}
             {notesView()}
             <RemovedFileNotes topicId={topicId} notes={reader.detachedNotes} />
           </>
         )
       }
-      return (
-        <>
-          {pointerSeen}
-          {notesView()}
-        </>
-      )
+      return notesView()
     }
     // The explainer (spec §5.4): locked until a recall or the thin-source unlock, and the server refuses its text until then.
     case 'explainer': {
@@ -199,10 +191,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       if (!access?.open) return <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
       const gaps = await loadGapExplainer(user.id, topicId)
       // The explainer opened for a concept (from the next activity, a pointer list or the map) is instruction on it
-      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen.
+      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen, and only when
+      // it is written.
+      const explained = gaps.status === 'none' ? !!content.notes : gaps.gaps.some((gap) => gap.conceptId === focusConceptId)
       return (
         <>
-          {focusConceptId ? <InstructionSeen topicId={topicId} kind={gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'} conceptId={focusConceptId} /> : null}
+          {focusConceptId && explained ? <InstructionSeen topicId={topicId} kind={gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'} conceptId={focusConceptId} /> : null}
           <ExplainerView
             topicId={topicId}
             gaps={gaps}
@@ -243,7 +237,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={exampleConcepts(content.examples)} startAt={problemParam(first(problem))} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={exampleConcepts(content.examples)} passageConceptIds={await conceptsWithPassage(user.id, topicId)} startAt={problemParam(first(problem))} /> : null}
         </ContentGate>
       )
     case 'quiz':

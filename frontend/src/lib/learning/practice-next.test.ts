@@ -48,10 +48,10 @@ test('after a struggle the next problem tries the idea that went badly again', (
   // A harder problem on the same idea is not a retest after a struggle.
   const hardA = finishing(tagged(['hard', 'medium', 'medium'], ['a', 'a', 'b']), 1)
   assert.deepEqual(nextPracticeProblem(hardA, struggled), { index: 2, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
-  // Nor is a harder one chosen because it comes first; with only harder ones open, support is what is recommended.
+  // Nor is a harder one chosen because it comes first; with only harder ones open, support is recommended and no problem.
   const hardAhead = finishing(tagged(['medium', 'medium', 'hard'], ['b', 'a', 'a']), 1)
   assert.deepEqual(nextPracticeProblem(hardAhead, struggled), { index: 0, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
-  assert.deepEqual(nextPracticeProblem(finishing(hardAhead, 0), struggled), { index: 2, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
+  assert.deepEqual(nextPracticeProblem(finishing(hardAhead, 0), struggled), { index: null, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
 })
 
 test('the same-level retest looks forward, follows the concept it shares, and is given once', () => {
@@ -72,7 +72,10 @@ test('the same-level retest looks forward, follows the concept it shares, and is
   // With no easier one open, a same-level problem on another idea comes before the third on idea a, and support before both.
   const sameLevel = again.map((p, i) => (i === 3 ? { ...p, difficulty: 'medium' as const } : p))
   assert.deepEqual(nextPracticeProblem(sameLevel, onA), { index: 3, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
-  assert.deepEqual(nextPracticeProblem(finishing(sameLevel, 3), onA), { index: 2, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
+  assert.deepEqual(nextPracticeProblem(finishing(sameLevel, 3), onA), { index: null, supportFirst: true, sameIdea: false, focusConceptId: 'a' })
+  // The limit is per idea: a problem on both a and b is still a retest of b, which has not had one.
+  const mixed = finishing(sameLevel, 3).map((p, i) => (i === 2 ? { ...p, conceptIds: ['a', 'b'] } : p))
+  assert.deepEqual(nextPracticeProblem(mixed, onAB), { index: 2, supportFirst: true, sameIdea: true, focusConceptId: 'b' })
   // Idea a going badly on a problem of another level does not use up the retest at this one.
   const otherLevel = again.map((p, i) => (i === 0 ? { ...p, difficulty: 'hard' as const } : p))
   assert.deepEqual(nextPracticeProblem(otherLevel, onA), { index: 2, supportFirst: true, sameIdea: true, focusConceptId: 'a' })

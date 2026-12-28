@@ -208,7 +208,7 @@ test.describe('practice: help after an attempt', () => {
     const example = (title: string, conceptId: string) => ({
       title,
       problem_statement: `Work out ${title}.`,
-      solution_steps: [1, 2].map((n) => ({ step_number: n, description: `${title}, move ${n}`, work: 'Multiply.', concept_ids: [conceptId] })),
+      solution_steps: [1, 2].map((n) => ({ step_number: n, description: `${title}, move ${n}`, work: 'Multiply.', explanation: 'Two equal factors.', concept_ids: [conceptId] })),
       final_answer: 'Done.',
     })
     await addContent(topicId, { solved_examples: [example('a cube', 'cubes'), example('a square', squares)] })
@@ -252,12 +252,41 @@ test.describe('practice: help after an attempt', () => {
     await expect(next).toBeVisible()
     expect(await shown()).toBe(0)
     await next.click()
+    // Both steps are on screen, but not yet why they work: the idea counts as shown once those can be read too.
+    const guesses = page.getByRole('button', { name: "I don't know" }).locator('visible=true')
+    await expect(guesses).toHaveCount(2)
+    expect(await shown()).toBe(0)
+    await guesses.first().click()
+    await expect(guesses).toHaveCount(1)
+    await guesses.first().click()
     await expect.poll(shown).toBe(1)
 
     // The way on is the problem practice had chosen, not the first unfinished one (the hard problem).
     await page.getByRole('button', { name: 'Mark as done' }).click()
     await page.getByRole('link', { name: 'Next: Practice' }).click()
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 5 of 5' })).toContainText('More squares')
+
+    // The idea goes badly a third time and only a harder problem and another idea's easy one at this level are left: that one
+    // is offered. Once it is done badly too, nothing left is fit to recommend, and the student chooses from the list.
+    const struggleThrough = async () => {
+      await button(page, "I don't know").click()
+      await button(page, 'Try again').click()
+      await check(page, '4')
+      await button(page, 'Next step').click()
+      await check(page, '9')
+      await button(page, 'Finish').click()
+      await expect(visible(page, 'Problem complete')).toBeVisible()
+    }
+    await struggleThrough()
+    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 5' })).toContainText('Easy cubes')
+    await struggleThrough()
+    await expect(page.getByText('The problems left are harder').locator('visible=true')).toBeVisible()
+    await page.getByRole('link', { name: 'See one worked through first' }).click()
+    await page.getByRole('link', { name: 'Next: Practice' }).click()
+    await expect(page.getByRole('heading', { name: 'Choose a problem' })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: 'Hard squares' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 5' })).toContainText('Hard squares')
   })
 
 })

@@ -113,7 +113,7 @@ export type ProblemProgress = {
   missRungs?: Record<string, number>
   /** The student's answer to "What tripped you up?". */
   trippedUp?: string
-  /** Steps where "I don't know" was pressed, from the server's tutor state. A save does not store what the browser says here. */
+  /** Steps where "I don't know" was pressed, from the server's tutor state. The browser never sends it (`uploadOf`). */
   dontKnowSteps?: number[]
 }
 
@@ -146,7 +146,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
     groups.set(id, group)
     return group
   }
-  const add = (keys: string[], field: 'solvedSteps' | 'revealedSteps' | 'hintedSteps' | 'attemptedSteps' | 'firstTrySteps' | 'dontKnowSteps') => {
+  const add = (keys: string[], field: 'solvedSteps' | 'revealedSteps' | 'hintedSteps' | 'attemptedSteps' | 'firstTrySteps') => {
     for (const key of keys) {
       const parsed = parseStepKey(key)
       if (parsed) groupOf(parsed)[field].push(parsed.stepIndex)
@@ -157,7 +157,6 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
   add(progress.hinted, 'hintedSteps')
   add(progress.attempted, 'attemptedSteps')
   add(progress.firstTry, 'firstTrySteps')
-  add(progress.idk, 'dontKnowSteps')
   for (const [key, rung] of Object.entries(progress.rungs)) {
     const parsed = parseStepKey(key)
     if (parsed) groupOf(parsed).maxRungs[String(parsed.stepIndex)] = rung
@@ -171,6 +170,11 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
     const problemIndex = Number(id.slice(0, first))
     if (first > 0 && Number.isInteger(problemIndex) && answer.trim()) groupOf({ problemIndex, title: id.slice(first + 1) }).trippedUp = answer
   }
+  // An I don't know is an attempt on its step, so it only adds to a problem that has progress: alone it is no problem to save.
+  for (const key of progress.idk) {
+    const parsed = parseStepKey(key)
+    if (parsed) groups.get(problemKey(parsed.problemIndex, parsed.title))?.dontKnowSteps.push(parsed.stepIndex)
+  }
   return [...groups.values()]
     .map((group) => ({
       ...group,
@@ -182,6 +186,12 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
       dontKnowSteps: sortedUnique(group.dontKnowSteps),
     }))
     .sort((a, b) => a.problemIndex - b.problemIndex)
+}
+
+/** A problem's progress as it is sent and compared: without the I don't knows, which are the server's own record. */
+export function uploadOf(problem: ProblemProgress): ProblemProgress {
+  const { dontKnowSteps: _, ...rest } = problem
+  return rest
 }
 
 /** Server rows back into local keys. */
@@ -277,7 +287,7 @@ export function mergeServerProgress(
   // A server row for the same position but another title is an older rewrite: the local group is stale too.
   const staleLocal = localGroups.filter((group) => server.some((row) => row.problemIndex === group.problemIndex && !sameProblem(row, group)))
   const keep = localOnly.filter((group) => !staleLocal.includes(group))
-  return { merged: progressFromProblems([...server, ...keep]), toUpload: keep }
+  return { merged: progressFromProblems([...server, ...keep]), toUpload: keep.map(uploadOf) }
 }
 
 /** Score of a finished problem: steps solved without a hint, over all its steps. */

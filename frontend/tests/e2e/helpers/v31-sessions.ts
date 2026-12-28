@@ -138,17 +138,20 @@ export async function expectNoLeftoverDialog(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-/** A claim on a page for a concept, so a pointer to it names the page. */
+/** A claim on a page for a concept, on a passage its topic's reader shows, so a pointer to it names the page and leads there. */
 export async function addClaim(conceptId: string, projectId: string, page: number) {
   await withPrisma(async (prisma) => {
     const material = await prisma.material.findFirstOrThrow({ where: { projectId }, select: { id: true } })
+    const concept = await prisma.concept.findUniqueOrThrow({ where: { id: conceptId }, select: { topicId: true } })
+    const chunk = await prisma.materialChunk.create({ data: { materialId: material.id, chunkText: 'It is explained here.', chunkIndex: page, pageStart: page, pageEnd: page } })
+    await prisma.topicChunkMapping.create({ data: { topicId: concept.topicId, chunkId: chunk.id, relevanceScore: 1 } })
     await prisma.conceptClaim.create({
       data: {
         conceptId,
         text: 'It is explained here.',
         quote: 'It is explained here.',
         materialId: material.id,
-        chunkId: `chunk-${conceptId.slice(0, 8)}`,
+        chunkId: chunk.id,
         pageStart: page,
         pageEnd: page,
         orderIndex: 0,

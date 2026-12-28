@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import {
   groupProgress,
+  uploadOf,
   replaceProblem,
   mergeServerProgress,
   parseProgress,
@@ -136,7 +137,7 @@ function scheduleSync(topicId: string, problemKeys: { problemIndex: number; prob
           (item) => item.problemIndex === problemIndex && item.problemTitle === problemTitle
         )
         // Nothing left locally means the problem was started over.
-        return send(topicId, group ?? { problemIndex, problemTitle, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
+        return send(topicId, group ? uploadOf(group) : { problemIndex, problemTitle, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
       })
     }
     timers.set(id, { timer: setTimeout(run, 250), run })
@@ -163,8 +164,8 @@ const sameProblem = (a: ProblemProgress, b: { problemIndex: number; problemTitle
 
 /** The problems whose steps differ between two states, including problems that became empty. */
 function changedProblems(before: PracticeProgress, after: PracticeProgress) {
-  const a = groupProgress(before)
-  const b = groupProgress(after)
+  const a = groupProgress(before).map(uploadOf)
+  const b = groupProgress(after).map(uploadOf)
   const same = (x: ProblemProgress, y: ProblemProgress) => JSON.stringify(x) === JSON.stringify(y)
   const changed: { problemIndex: number; problemTitle: string }[] = []
   for (const group of b) if (!a.some((other) => same(other, group))) changed.push(group)

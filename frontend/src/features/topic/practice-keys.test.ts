@@ -95,6 +95,13 @@ test('progress for a problem that was rewritten (same place, new title) is not c
   assert.deepEqual(toUpload, [])
 })
 
+test('an I don\'t know is never uploaded, and alone it is no problem to save', () => {
+  const local = { ...none, revealed: [], hinted: [], solved: [key(0, 'A', 0)], attempted: [key(0, 'A', 0)], idk: [key(0, 'A', 0), key(1, 'B', 0)] }
+  const { merged, toUpload } = mergeServerProgress(local, [])
+  assert.deepEqual(toUpload.map((group) => [group.problemIndex, 'dontKnowSteps' in group]), [[0, false]])
+  assert.deepEqual(merged.idk, [key(0, 'A', 0)])
+})
+
 test('the score is the steps solved without a hint over all steps', () => {
   assert.equal(problemScore({ solvedSteps: [0, 1, 2], hintedSteps: [] }, 3), 1)
   assert.equal(problemScore({ solvedSteps: [0, 1, 2], hintedSteps: [1] }, 3), 2 / 3)
