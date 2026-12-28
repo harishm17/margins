@@ -1,10 +1,10 @@
 # Retrieval eval: parser-and-key
 
 - Date: 2026-12-28
-- Code: `805ecad6ab`, search.py `8d36f875bf`
-- Topics: 38, chunks: 331 (python-loops-functions 102, biology-cellular-respiration 68, psychology-learning-memory 161)
+- Code: `a71670498b`, search.py `8d36f875bf`
+- Topics: 38, chunks: 323 (python-loops-functions 94, biology-cellular-respiration 68, psychology-learning-memory 161)
 - K = 24 (the app's TOPIC_CHUNK_LIMIT), embeddings: `local:BAAI/bge-small-en-v1.5`
-- Runtime: 147.0s total, 129.3s ingestion, 17.2s scoring
+- Runtime: 91.8s total, 84.5s ingestion, 7.1s scoring
 
 Relevance is by document section (see README): a chunk counts when it sits inside the topic's section. Averages are macro averages over topics.
 
@@ -12,17 +12,17 @@ Relevance is by document section (see README): a chunk counts when it sits insid
 
 | System | recall@24 | precision@24 | MRR | nDCG@24 | hit@5 | same-doc share |
 |---|---|---|---|---|---|---|
-| app: hybrid_search_chunks (current) | 0.977 | 0.281 | 0.974 | 0.931 | 1.000 | 0.996 |
-| reference: vector cosine, query = name + description | 0.950 | 0.272 | 0.947 | 0.883 | 1.000 | 1.000 |
-| reference: vector cosine, query = name + description + keywords | 0.971 | 0.279 | 0.961 | 0.919 | 1.000 | 1.000 |
+| app: hybrid_search_chunks (current) | 0.981 | 0.276 | 0.974 | 0.932 | 1.000 | 0.992 |
+| reference: vector cosine, query = name + description | 0.949 | 0.265 | 0.947 | 0.881 | 1.000 | 0.998 |
+| reference: vector cosine, query = name + description + keywords | 0.972 | 0.273 | 0.961 | 0.919 | 1.000 | 1.000 |
 
 Same ranked lists, cut shorter (how good is the ordering if fewer chunks are used):
 
 | System | recall@5 | nDCG@5 | recall@10 | nDCG@10 |
 |---|---|---|---|---|
-| app: hybrid_search_chunks (current) | 0.646 | 0.884 | 0.872 | 0.884 |
-| reference: vector cosine, query = name + description | 0.582 | 0.804 | 0.794 | 0.811 |
-| reference: vector cosine, query = name + description + keywords | 0.638 | 0.867 | 0.853 | 0.867 |
+| app: hybrid_search_chunks (current) | 0.649 | 0.879 | 0.873 | 0.883 |
+| reference: vector cosine, query = name + description | 0.588 | 0.802 | 0.805 | 0.816 |
+| reference: vector cosine, query = name + description + keywords | 0.639 | 0.862 | 0.854 | 0.866 |
 
 ## Per document
 
@@ -30,9 +30,9 @@ Same ranked lists, cut shorter (how good is the ordering if fewer chunks are use
 
 | System | recall@24 | precision@24 | MRR | nDCG@24 | hit@5 |
 |---|---|---|---|---|---|
-| app: hybrid_search_chunks (current) | 0.960 | 0.318 | 0.955 | 0.912 | 1.000 |
-| reference: vector cosine, query = name + description | 0.923 | 0.307 | 0.864 | 0.832 | 1.000 |
-| reference: vector cosine, query = name + description + keywords | 0.956 | 0.318 | 0.909 | 0.888 | 1.000 |
+| app: hybrid_search_chunks (current) | 0.975 | 0.303 | 0.955 | 0.915 | 1.000 |
+| reference: vector cosine, query = name + description | 0.919 | 0.284 | 0.864 | 0.827 | 1.000 |
+| reference: vector cosine, query = name + description + keywords | 0.960 | 0.299 | 0.909 | 0.886 | 1.000 |
 
 ### biology-cellular-respiration (11 topics)
 
@@ -57,15 +57,15 @@ Same ranked lists, cut shorter (how good is the ordering if fewer chunks are use
 | Topic | doc | \|R\| | hybrid recall@24 | hybrid rank | hybrid kw-only | vector recall@24 | vector rank |
 |---|---|---|---|---|---|---|---|
 | py-while | python | 8 | 1.000 | 1 | 0.00 | 0.875 | 1 |
-| py-for | python | 9 | 0.889 | 2 | 0.00 | 1.000 | 2 |
+| py-for | python | 8 | 1.000 | 2 | 0.00 | 1.000 | 2 |
 | py-range | python | 5 | 1.000 | 1 | 0.00 | 1.000 | 1 |
-| py-nested | python | 8 | 1.000 | 1 | 0.04 | 1.000 | 1 |
-| py-break-continue | python | 8 | 1.000 | 1 | 0.08 | 0.875 | 2 |
-| py-loop-else | python | 5 | 1.000 | 1 | 0.00 | 1.000 | 1 |
-| py-define | python | 12 | 0.667 | 1 | 0.00 | 0.833 | 2 |
+| py-nested | python | 7 | 1.000 | 1 | 0.08 | 1.000 | 1 |
+| py-break-continue | python | 8 | 1.000 | 1 | 0.12 | 0.875 | 2 |
+| py-loop-else | python | 4 | 1.000 | 1 | 0.00 | 1.000 | 1 |
+| py-define | python | 11 | 0.727 | 1 | 0.00 | 0.818 | 2 |
 | py-scope | python | 9 | 1.000 | 1 | 0.04 | 0.889 | 1 |
 | py-params | python | 9 | 1.000 | 1 | 0.08 | 0.778 | 1 |
-| py-return | python | 10 | 1.000 | 1 | 0.04 | 0.900 | 1 |
+| py-return | python | 8 | 1.000 | 1 | 0.08 | 0.875 | 1 |
 | py-kwargs | python | 6 | 1.000 | 1 | 0.00 | 1.000 | 1 |
 | bio-redox | biology | 3 | 1.000 | 1 | 0.00 | 1.000 | 1 |
 | bio-atp | biology | 6 | 1.000 | 1 | 0.00 | 1.000 | 1 |

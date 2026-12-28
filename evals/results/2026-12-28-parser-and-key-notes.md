@@ -10,7 +10,7 @@ The October chunks were rebuilt with the October code (`701a42cb`). They match t
 
 | Document | Chunks then | Chunks now |
 |---|---|---|
-| python-loops-functions | 74 | 102 |
+| python-loops-functions | 74 | 94 |
 | biology-cellular-respiration | 70 | 68 |
 | psychology-learning-memory | 162 | 161 |
 
@@ -27,15 +27,10 @@ One run, local embeddings, no paid call. App retrieval, 38 topics, K = 24:
 | Run | recall@24 | precision@24 | MRR | nDCG@24 | hit@5 | recall@5 | recall@10 |
 |---|---|---|---|---|---|---|---|
 | 2026-10-20-rrf (306 chunks) | 0.989 | 0.265 | 0.961 | 0.932 | 1.000 | 0.684 | 0.876 |
-| 2026-12-28-parser-and-key (331 chunks) | 0.977 | 0.281 | 0.974 | 0.931 | 1.000 | 0.646 | 0.872 |
+| 2026-12-28-parser-and-key (323 chunks) | 0.981 | 0.276 | 0.974 | 0.932 | 1.000 | 0.649 | 0.873 |
 
 The chunks and `search.py` both changed between the runs, so the small differences are not a measure of either alone.
 
-Recall is lower in the Python chapter only (1.000 to 0.960). Two topics miss chunks there, and all five are text the October parser did not have:
-
-- `py-define` misses a video link, two exercises ("Cinema concession stand", "Terms and conditions prompt") and a chunk that holds only a page header and two figure marks.
-- `py-for` misses a chunk that holds only page headers and two figure marks.
-
-They stay in the key because they are inside the topic's section, which is the rule for every topic. `bio-other-fuels`, `psy-memory-stages` and `psy-explicit-implicit` miss one chunk each, as they did in October.
+Recall is lower in the Python chapter only (1.000 to 0.975). One topic misses chunks there: `py-define` misses a video link and two exercises ("Cinema concession stand", "Terms and conditions prompt"), all text the October parser did not have. They stay in the key because they are inside the topic's section, which is the rule for every topic. `bio-other-fuels`, `psy-memory-stages` and `psy-explicit-implicit` miss one chunk each, as they did in October.
 
 The app reads 16 pages of these chapters from an image with a model (11 Python, 1 biology, 4 psychology). This run makes no paid call, so it used the parser's text for those pages.
