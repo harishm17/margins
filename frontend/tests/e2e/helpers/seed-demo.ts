@@ -342,7 +342,8 @@ async function verifyResults(courseId: string, topicId: string, ids: Results, de
     deadline.left()
   )
   const missing: string[] = []
-  if (!Array.isArray(quiz?.results) || quiz.results.length === 0) missing.push(`a graded quiz (attempt ${ids.quizAttempt})`)
+  // One entry for each question, by its number.
+  if (Object.keys((quiz?.results as Json | undefined) ?? {}).length === 0) missing.push(`a graded quiz (attempt ${ids.quizAttempt})`)
   const score = (exam?.aiGrading as Json | null | undefined)?.overall_score
   if (exam?.status !== 'submitted' || !exam.gradedAt || typeof score !== 'number') missing.push(`a graded exam (submission ${ids.examSubmission})`)
   if (!answer?.content.trim()) missing.push(`a saved chat answer (message ${ids.chatAnswer})`)

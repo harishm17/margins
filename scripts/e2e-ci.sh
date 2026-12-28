@@ -89,7 +89,9 @@ case "${1:-}" in
     echo "manifest $(manifest_hash), here after $SECONDS s"
     ;;
   verify)
-    node "$ROOT/scripts/e2e-lanes.mjs" verify "$MANIFEST" "${2:?}"
+    # Without any result there is no folder; the check then names every stack.
+    mkdir -p "${2:?}"
+    node "$ROOT/scripts/e2e-lanes.mjs" verify "$MANIFEST" "$2"
     ;;
   seconds)
     # The list reporter's lines: "✓  1 [chromium] › tests/e2e/map.spec.ts:69:5 › title (1.2s)".
