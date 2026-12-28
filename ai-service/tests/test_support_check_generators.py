@@ -98,6 +98,40 @@ async def test_an_exam_refill_that_repeats_a_kept_question_does_not_add_it():
         await run_exam(Repeating(), total=6)
 
 
+async def test_two_topics_top_ups_that_write_the_same_question_put_it_in_the_exam_once():
+    """Found in the second review of PR #132: top-ups were compared inside their own topic only, so an exam under its
+    minimum was served with one question asked twice."""
+
+    class Sharing(MockProvider):
+        """One question a topic at first; asked again, every topic writes `top_up`."""
+
+        def __init__(self, *top_up):
+            super().__init__()
+            self.top_up = top_up
+            self.asked = set()
+
+        async def generate_structured(self, messages, schema, **kwargs):
+            prompt = "\n".join(m.content for m in messages)
+            if not issubclass(schema, QuestionSet):
+                ids = re.findall(r'<item id="(\d+)"', prompt)
+                return SupportReport(items=[verdict(int(i), True, citations=((1, "learns patterns"),)) for i in ids])
+            name = "Topic 1" if 'on "Topic 1"' in prompt else "Topic 2"
+            texts = self.top_up if name in self.asked else ["{name} first"]
+            self.asked.add(name)
+            return QuestionSet(questions=[question(text.format(name=name)) for text in texts])
+
+    # Four a topic: two first questions and one shared top-up make three, under the minimum of four.
+    with pytest.raises(LLMOutputError, match="3 usable questions of 8"):
+        await run_exam(Sharing("Shared"), total=8)
+
+    # The second topic's own question takes the repeat's place, and only the top-ups that joined are counted.
+    exam = await run_exam(Sharing("Shared", "{name} more"), total=8)
+    assert sorted(q["question_text"] for q in exam["questions"]) == [
+        "Shared", "Topic 1 first", "Topic 1 more", "Topic 2 first", "Topic 2 more",
+    ]
+    assert exam["refilled"] == 3 and exam["short_by"] == 3
+
+
 async def test_mismatched_ids_do_not_record_a_provider_failure():
     # The model call worked and was reported as such; only our reading of the reply failed, so
     # nothing here can mark the AI unavailable for other users.

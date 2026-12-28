@@ -14,6 +14,7 @@ import { pickWeakestPrerequisite } from './drill-select'
 import { itemKey } from './item-key'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState } from './level'
 import { stateFromMemoryRow } from './mastery'
+import { questionKey } from './question-key'
 import { toMissKind, toRung, type BankItem, type Difficulty, type DueConcept, type Mode } from './review-select'
 import { isRecord } from '@/lib/utils/is-record'
 
@@ -40,8 +41,6 @@ const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard']
 const MODES: Mode[] = ['recall', 'discrimination', 'composition']
 // A proposed link counts at this confidence or above (the link job's floor, ai-service MIN_LINK_CONFIDENCE).
 const LINK_CONFIDENCE = 0.6
-
-const textKey = (question: RawQuestion) => String(question.question_text ?? '').toLowerCase().split(/\s+/).join(' ').trim()
 
 const KIND_ORDER: Record<string, number> = { standard: 0, retry: 1, review_bank: 2 }
 
@@ -72,7 +71,7 @@ export async function loadBank(
       )
       if (conceptIds.length === 0) return
       const key = itemKey({ kind: 'quiz', setId: row.id, index })
-      const text = textKey(raw)
+      const text = questionKey(raw)
       const seen = byText.get(text)
       if (seen) {
         seen.keys.push(key)

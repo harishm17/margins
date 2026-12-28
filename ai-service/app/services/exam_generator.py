@@ -93,6 +93,19 @@ def plan_exam(topic_ids: List[str], total_questions: int, type_distribution: Map
     return plan
 
 
+def within_quota(questions: List[Dict], type_counts: Mapping[str, int]) -> List[Dict]:
+    """The questions in order, up to the planned number of each type."""
+    quota = dict(type_counts)
+    kept: List[Dict] = []
+    for question in questions:
+        q_type = question["question_type"]
+        if quota.get(q_type, 0) <= 0:
+            continue
+        quota[q_type] -= 1
+        kept.append(question)
+    return kept
+
+
 class ExamGenerator:
     """Generate sample exams across multiple topics."""
 
@@ -146,28 +159,39 @@ class ExamGenerator:
 
         semaphore = asyncio.Semaphore(TOPIC_CONCURRENCY)
 
-        async def run(topic: Dict) -> tuple[List[Dict], int, int]:
+        async def run(topic: Dict) -> tuple[List[Dict], int, List[Dict]]:
             async with semaphore:
                 return await self._generate_topic_questions(topic, plan[topic["id"]], difficulty, style, context_of[topic["id"]])
 
         planned_topics = [t for t in topics if t["id"] in plan]
         results = await asyncio.gather(*(run(t) for t in planned_topics), return_exceptions=True)
 
-        all_questions: List[Dict] = []
+        written: List[tuple[Dict, List[Dict], List[Dict]]] = []
         dropped = 0
-        refilled = 0
-        empty: List[str] = []
         errors: List[BaseException] = []
         for topic, result in zip(planned_topics, results):
             if isinstance(result, BaseException):
                 logger.warning("Exam questions failed for topic %s: %s", topic["id"], result)
                 errors.append(result)
                 continue
-            if not result[0]:
+            questions, topic_dropped, top_up = result
+            written.append((topic, questions, top_up))
+            dropped += topic_dropped
+
+        # The topics are topped up side by side and cannot see each other's questions, so a top-up joins here, where it
+        # is compared with the whole exam: every topic's first questions, then the top-ups already taken.
+        all_questions: List[Dict] = []
+        in_exam = [question for _, questions, _ in written for question in questions]
+        refilled = 0
+        empty: List[str] = []
+        for topic, questions, top_up in written:
+            merged = within_quota(questions + new_questions(in_exam, top_up), plan[topic["id"]])
+            added = merged[len(questions):]
+            in_exam += added
+            refilled += len(added)
+            if not merged:
                 empty.append(topic["name"])
-            all_questions.extend(result[0])
-            dropped += result[1]
-            refilled += result[2]
+            all_questions += merged
 
         # A configuration or billing problem fails every topic the same way: report it as such.
         for error in errors:
@@ -255,10 +279,10 @@ Difficulty: {difficulty}. {guidance}
         difficulty: str,
         style: str = "",
         context=None,
-    ) -> tuple[List[Dict], int, int]:
+    ) -> tuple[List[Dict], int, List[Dict]]:
         """Questions for one topic, in the planned type mix, in the style of the past exams when
         `style` (their guidance block) is given. Also the number of questions the answer-key support
-        check dropped and the number a refill added."""
+        check dropped, and the questions of a refill (spares and repeats included: `generate_exam` picks from them)."""
         context = context or await fetch_topic_context(topic["id"])
         chunks = context.chunks
         if not chunks:
@@ -300,37 +324,17 @@ Difficulty: {difficulty}. {guidance}
                 questions.append(question)
             return await check_support(questions, chunks)
 
-        def trim(questions: List[Dict]) -> List[Dict]:
-            quota = dict(type_counts)
-            trimmed: List[Dict] = []
-            for question in questions:
-                q_type = question["question_type"]
-                if quota.get(q_type, 0) <= 0:
-                    continue
-                quota[q_type] -= 1
-                trimmed.append(question)
-            return trimmed
-
         checked, dropped = await ask(with_spares(type_counts))
-        questions = trim(checked)
-        wanted = sum(type_counts.values())
-
-        async def regenerate(_missing: int) -> List[Dict]:
+        questions = within_quota(checked, type_counts)
+        top_up: List[Dict] = []
+        if len(questions) < minimum_usable(sum(type_counts.values())):
             # Finding 102: once, for the types the check left short, with the usual spares on top.
-            nonlocal dropped
             have: Dict[str, int] = {}
             for question in questions:
                 have[question["question_type"]] = have.get(question["question_type"], 0) + 1
             short = {t: n - have.get(t, 0) for t, n in type_counts.items() if n > have.get(t, 0)}
-            more, more_dropped = await ask(with_spares(short), do_not_repeat_block(questions))
+            top_up, more_dropped = await ask(with_spares(short), do_not_repeat_block(questions))
             dropped += more_dropped
-            return questions + new_questions(questions, more)
-
-        refilled = 0
-        if len(questions) < minimum_usable(wanted):
-            merged = trim(await regenerate(wanted - len(questions)))
-            refilled = max(0, len(merged) - len(questions))
-            questions = merged
-        resolve_concept_ids(questions, concepts, chunks, neighbours)
-        attach_sources(questions, chunks)
-        return questions, dropped, refilled
+        resolve_concept_ids(questions + top_up, concepts, chunks, neighbours)
+        attach_sources(questions + top_up, chunks)
+        return questions, dropped, top_up

@@ -11,12 +11,31 @@ scope like every other call.
 The second call is told not to repeat the questions already kept, but a model can still do it, and a repeat used to be
 stored beside the original and to count toward the floor. So a refill's questions join the set through `new_questions`.
 """
+import re
 from typing import Any, Awaitable, Callable, Dict, List, Sequence, Tuple
+
+# Fenced code (to its closing fence, or to the end), inline code and maths, where spacing can carry meaning.
+# frontend/src/lib/learning/question-key.ts has the same pattern: change both together.
+_VERBATIM = re.compile(
+    r"^[ \t]*(`{3,}|~{3,})[^\n`]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))"
+    r"|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)"
+    r"|\$\$[\s\S]+?\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]"
+    r"|(?<!\\)\$(?!\s)(?:\\.|[^$\n\\])+?(?<!\s)\$(?!\d)",
+    re.MULTILINE,
+)
+_SPACE = re.compile(r"\s+")
 
 
 def question_key(question: Dict[str, Any]) -> str:
-    """A question's text for telling whether two are the same one: case and spacing do not count."""
-    return " ".join(str(question.get("question_text") or "").lower().split())
+    """A question's text for telling whether two are the same one. Only spacing in prose is evened out: case counts
+    everywhere (`X` and `x` are two names), and code and maths are compared as written (indentation is part of Python)."""
+    text = str(question.get("question_text") or "")
+    parts: List[str] = []
+    end = 0
+    for span in _VERBATIM.finditer(text):
+        parts += [_SPACE.sub(" ", text[end:span.start()]), span.group()]
+        end = span.end()
+    return "".join([*parts, _SPACE.sub(" ", text[end:])]).strip()
 
 
 def new_questions(kept: Sequence[Dict[str, Any]], candidates: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:

@@ -6,6 +6,7 @@ import pytest
 
 from app.services.content_generator.examples import ExampleType, ExamplesGenerator
 from app.services.content_generator.quiz import QuizGenerator
+from app.services.content_generator.refill import new_questions
 from app.services.content_generator.warmup import generate_warmup
 from app.services.llm.base import LLMOutputError
 from app.services.llm.schemas import (
@@ -138,10 +139,10 @@ class TestWarmupRefill:
         """Found in the review of PR #132: a model that wrote the kept questions again filled the bank with them, so the
         stored warm-up asked two of its four questions twice."""
         first = WarmupSet(questions=[_bare(0), _bare(1), _bare(2), _choice(8, "medium"), _choice(9, "hard")])
-        shouted = _choice(9, "hard")
-        shouted.question_text = "  QUESTION   9 "
+        respaced = _choice(9, "hard")
+        respaced.question_text = "  Question   9 "
         llm = _warmup_llm([])
-        llm.generate_structured = AsyncMock(side_effect=[first, WarmupSet(questions=[_choice(8, "medium"), shouted])])
+        llm.generate_structured = AsyncMock(side_effect=[first, WarmupSet(questions=[_choice(8, "medium"), respaced])])
         with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             with pytest.raises(LLMOutputError, match="2 usable questions of 5"):  # under the floor of 3: not served
                 await generate_warmup(world.topic_id)
@@ -153,6 +154,24 @@ class TestWarmupRefill:
             result = await generate_warmup(world.topic_id)
         assert [q["question_text"] for q in result["questions"]] == ["Question 10", "Question 8", "Question 9"]
         assert result["refilled"] == 1 and result["short_by"] == 2
+
+
+def _loop(indent, gap="\n\n"):
+    return f"What does this print?{gap}```python\nfor i in range(2):\n    n += i\n{indent}print(n)\n```"
+
+
+@pytest.mark.parametrize("kept, other, same", [
+    # Found in the second review of PR #132: these pairs were taken for one question, so a valid refill was thrown away.
+    ("Is `X` bound after this line?", "Is `x` bound after this line?", False),
+    ("Find $P(X)$.", "Find $P(x)$.", False),
+    (_loop(""), _loop("    "), False),
+    ("What does `'a  b'.split(' ')` return?", "What does `'a b'.split(' ')` return?", False),
+    # Spacing in the prose around code and maths still does not make a new question.
+    (_loop(""), "  " + _loop("", gap="\n") + "\n", True),
+    ("With \\$5 to spend,  what is $x$?", "With \\$5 to\nspend, what is $x$? ", True),
+])
+def test_which_refilled_questions_count_as_repeats(kept, other, same):
+    assert len(new_questions([{"question_text": kept}], [{"question_text": other}])) == (0 if same else 1)
 
 
 def _mcq(text, answer="B"):
