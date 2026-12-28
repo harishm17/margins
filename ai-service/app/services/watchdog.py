@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.errors import describe_exception
 from app.config import settings
-from app.db.connection import UTC_NOW, execute_one, execute_query, execute_update
+from app.db.connection import UTC_NOW, as_utc, execute_one, execute_query, execute_update
 from app.services import ops
 
 logger = logging.getLogger(__name__)
@@ -92,17 +92,11 @@ def install_error_counter() -> None:
         root.addHandler(error_counter)
 
 
-def _utc(value: datetime | None) -> datetime | None:
-    if value is None:
-        return None
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-
-
 def _parse_time(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
-        return _utc(datetime.fromisoformat(value))
+        return as_utc(datetime.fromisoformat(value))
     except ValueError:
         return None
 
@@ -137,7 +131,7 @@ async def check_ai_status() -> list[Finding]:
     row = await execute_one("SELECT state, reason, since FROM ai_status WHERE id = 'global'")
     if row is None or row["state"] != "unavailable":
         return []
-    since = _utc(row["since"])
+    since = as_utc(row["since"])
     when = f" since {since:%Y-%m-%d %H:%M} UTC" if since else ""
     return [Finding("ai_unavailable", "AI unavailable", f"The AI is marked unavailable ({row['reason']}){when}.")]
 
@@ -267,7 +261,7 @@ async def check_storage_orphans(now: datetime) -> list[Finding]:
         for key, modified in await storage.list_bucket_objects()
         if not key.startswith(NON_MATERIAL_PREFIXES)
     ]
-    orphans = [key for key, modified in objects if key not in known and _utc(modified) < cutoff]
+    orphans = [key for key, modified in objects if key not in known and as_utc(modified) < cutoff]
     # Recorded only after a scan that finished, so a failed one is tried again on the next run.
     await ops.set_state("orphan_scan_at", now.isoformat())
     if not orphans:

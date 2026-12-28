@@ -2,7 +2,7 @@
 linker. With PROMPTS_V2 empty every request is the v1 text; with "ingest" it is the v2 text. No database."""
 import contextlib
 import tempfile
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import pytest
 

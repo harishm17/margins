@@ -8,7 +8,6 @@ import io
 import logging
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,15 +15,15 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.api.routes.voice import VoiceTurnRequest, stream_voice_turn
-from app.errors import PUBLIC_MESSAGES, describe_exception, public_message
+from app.errors import PUBLIC_MESSAGES, public_message
 from app.logging_utils import LogScrubFilter, configure_logging
 from app.main import app
 from app.models.jobs import JobPayload
 from app.services import dispatch as dispatch_module
 from app.services.document_processor import validator
 from app.services.document_processor.parse_types import ExtractedDocument, ExtractedPage
-from app.services.job_runner import job_handler, JobOutcome
-from app.services.llm.base import LLMMessage, LLMRequestError, LLMUnavailableError
+from app.services.job_runner import job_handler
+from app.services.llm.base import LLMRequestError, LLMUnavailableError
 from app.services.llm.factory import LLMFactory
 from tests.db_helpers import get_job, seed_job, seed_user
 

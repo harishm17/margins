@@ -2,8 +2,8 @@
 import pytest
 from fastapi import HTTPException
 
-from app.api.routes.jobs import _classify_failure
 from app.services.content_generator.context import NoSourceMaterialError
+from app.services.job_runner import classify_failure
 from app.services.llm.base import (
     LLMAuthError,
     LLMCreditError,
@@ -32,5 +32,5 @@ from app.services.llm.base import (
         (RuntimeError("authentication service timed out"), ("JOB_FAILED", True, 500)),
     ],
 )
-def test_classify_failure(error, expected):
-    assert _classify_failure(error, "JOB_FAILED") == expected
+def testclassify_failure(error, expected):
+    assert classify_failure(error, "JOB_FAILED") == expected

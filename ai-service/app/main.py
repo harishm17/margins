@@ -131,7 +131,7 @@ app = FastAPI(
 # CORS middleware
 # In production, allow requests from frontend URL
 # In development, allow all origins for ease of testing
-frontend_url = getattr(settings, "FRONTEND_URL", None)
+frontend_url = settings.FRONTEND_URL
 if settings.is_development:
     dev_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
     if frontend_url:

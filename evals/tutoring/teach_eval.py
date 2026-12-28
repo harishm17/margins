@@ -36,9 +36,7 @@ nothing. --mock uses the app's mock provider (whose scripted coach follows the s
 import asyncio
 import datetime
 import json
-import os
 import re
-import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path

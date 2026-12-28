@@ -141,7 +141,7 @@ class ExtractedPage:
     # A PDF page read from its own text layer because the markdown read of it came back much shorter (finding 104).
     from_text_layer: bool = False
     figures: List[ExtractedFigure] = field(default_factory=list)
-    # Why this page is read from an image (`vision_routing.REASONS`); None when the text read stands. A page with a
+    # Why this page is read from an image (the reasons in `vision_routing`); None when the text read stands. A page with a
     # reason and no `image` met a cap (it keeps its text read).
     image_reason: Optional[str] = None
     image: Optional[PageImage] = None

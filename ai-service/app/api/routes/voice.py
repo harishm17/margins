@@ -245,7 +245,7 @@ async def stream_voice_turn(provider: LLMProvider, payload: VoiceTurnRequest) ->
     except DailyBudgetExceeded as exc:  # the allowance ran out between the route's check and this call
         logger.info("Voice turn refused: %s", exc.code)
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": False}
-    except Exception as exc:  # the stream has started: report it in-band
+    except Exception:  # the stream has started: report it in-band
         logger.exception("Voice turn crashed")
         yield {
             "type": "error",

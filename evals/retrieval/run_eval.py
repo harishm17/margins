@@ -47,7 +47,6 @@ sys.path.insert(0, str(EVALS_DIR))
 from common.ingest import (  # noqa: E402
     IngestDocument,
     check_db_name,
-    chunker_fingerprint,
     file_sha256,
     git,
     ingest_documents,

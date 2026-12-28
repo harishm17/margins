@@ -22,15 +22,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import asyncpg  # noqa: E402
 
 from app.config import settings  # noqa: E402
+from app.services.concepts.vectors import vector_literal  # noqa: E402
 from app.services.embeddings.generator import (  # noqa: E402
     embedding_text,
     generate_embeddings,
     get_embedder,
 )
-
-
-def _vector_literal(values: list[float]) -> str:
-    return "[" + ",".join(repr(float(v)) for v in values) + "]"
 
 
 async def main(batch_size: int, dry_run: bool, missing_only: bool) -> None:
@@ -62,7 +59,7 @@ async def main(batch_size: int, dry_run: bool, missing_only: bool) -> None:
             )
             await conn.executemany(
                 "UPDATE material_chunks SET chunk_embedding = $2::vector WHERE id = $1",
-                [(row["id"], _vector_literal(vector)) for row, vector in zip(rows, vectors)],
+                [(row["id"], vector_literal(vector)) for row, vector in zip(rows, vectors)],
             )
             done += len(rows)
             last_id = rows[-1]["id"]

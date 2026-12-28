@@ -38,7 +38,6 @@ QUADRATIC = (
     + math_run("2a")
     + "</m:den></m:f>"
 )
-EMC2_LATEX = "E=mc^{2}"
 QUADRATIC_LATEX = r"\frac{-b\pm \sqrt{b^{2}-4ac}}{2a}"
 
 
