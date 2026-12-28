@@ -328,19 +328,22 @@ test.describe('practice: help after an attempt', () => {
         },
       })
     })
-    const wayBack = async (problemId: string) => {
-      await page.goto(url.replace('view=practice', `view=examples&then=practice&problem=${problemId}`))
+    const wayBack = async (asked: string) => {
+      await page.goto(url.replace('view=practice', `view=examples&then=practice&problem=${encodeURIComponent(asked)}`))
       await page.getByTestId('way-back').click()
       await expect(page).toHaveURL(/view=practice/)
     }
     const list = page.getByRole('heading', { name: 'Choose a problem' })
     await wayBack('choose')
     await expect(list).toBeVisible()
-    await wayBack('1')
+    await wayBack('1|More squares')
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 2' })).toContainText('More squares')
     // Practice is rewritten meanwhile, with a problem of the same title in the same place: it is not the one that was left.
     await addContent(topicId, { interactive_examples: [{ ...problem('Squares', 'easy'), id: 'new-a' }, { ...problem('More squares', 'medium'), id: 'new-b' }] })
-    await wayBack('1')
+    // The page still shows the old one: an answer checked there is refused, and says so.
+    await check(page, '5')
+    await expect(visible(page, 'This practice changed')).toBeVisible()
+    await wayBack('1|More squares')
     await expect(list).toBeVisible()
 
     // Only a harder problem is left after this one goes badly: the button to the list goes, and the keyboard is on the list.

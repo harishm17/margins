@@ -213,3 +213,30 @@ dbTest('concurrent writers keep both events', async () => {
   assert.deepEqual(rebuilt.card, memory.card)
   assert.equal(rebuilt.nUnassisted, memory.nUnassisted)
 })
+
+for (const change of ['merged into another', 'deleted'] as const) {
+  dbTest(`an answer written while its topic is being ${change} waits for that, and does not fail on the topic that is gone`, async () => {
+    // The topic was read, the change committed, and the insert named a topic that was not there: the answer that was paid for failed,
+    // and a retry paid again (review of PR 144).
+    const w = await world(['concept'])
+    const target = await prisma.topic.create({ data: { projectId: w.project.id, name: 'Target', orderIndex: 1, userConfirmed: true } })
+    let writing: Promise<unknown> | undefined
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM topics WHERE project_id = ${w.project.id} ORDER BY id FOR NO KEY UPDATE`
+        if (change === 'merged into another') await tx.concept.updateMany({ where: { topicId: w.topic.id }, data: { topicId: target.id } })
+        await tx.topic.delete({ where: { id: w.topic.id } })
+        writing = mod.recordEvidence([answer(w)])
+        writing.catch(() => undefined) // looked at below, once this has committed
+        for (let waiting = false; !waiting; ) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+        }
+      },
+      { timeout: 15_000 }
+    )
+    await writing
+    const events = await prisma.evidenceEvent.findMany({ where: { userId: w.user.id }, select: { topicId: true } })
+    assert.deepEqual(events, change === 'deleted' ? [] : [{ topicId: target.id }])
+  })
+}

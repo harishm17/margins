@@ -8,7 +8,7 @@ from app.config import settings
 
 from app.services.concepts import linker, store
 from app.services.concepts.validate import ValidatedGraph
-from app.services.llm.schemas import ConceptLinks, ExtractedClaim, ExtractedConcept, ProposedLink
+from app.services.llm.schemas import ConceptLinks, ExtractedClaim, ExtractedConcept, ExtractedEdge, ProposedLink
 from tests.db_helpers import add_chunk, new_id, seed_material, seed_project, seed_topic, seed_user
 
 
@@ -112,9 +112,26 @@ async def test_a_file_deleted_while_its_claims_are_written_costs_only_those_clai
     assert [row["material_id"] for row in rows] == [kept]
 
 
-async def test_a_topic_deleted_while_its_links_are_written_costs_only_those_links(db, course, monkeypatch):
-    """The same for the links between the topics of a unit: the look for the concept and the insert were two moments."""
+async def test_an_idea_deleted_while_new_ideas_are_linked_to_it_costs_only_that_link(db, course):
+    """The new ideas of a topic can point at an idea of another topic. When that topic was deleted meanwhile, the insert failed on
+    the deleted idea and the whole extraction was lost (review of PR 143)."""
     project_id, topic_id, _, _, other = course
+    linked = await seed_topic(db, project_id, "Spread")
+    idea = await _concept(db, project_id, linked, "Variance")
+    graph = _graph()
+    graph.edges = [ExtractedEdge(source=idea, target="c1", type="prerequisite", weight=1.0, confidence=0.9)]
+    async with other.transaction():
+        await other.execute("DELETE FROM topics WHERE id = $1", linked)
+        write = asyncio.create_task(store.store_graph(topic_id, graph))
+        await _until_waiting(other, write)
+    await write
+    assert await db.fetchval("SELECT count(*) FROM concepts WHERE topic_id = $1 AND name = 'Mean'", topic_id) == 1
+    assert await db.fetchval("SELECT count(*) FROM concept_edges") == 0
+
+
+async def _unit_of_three(db, course, monkeypatch):
+    """A unit of three topics with an idea each, for which the model links the first to the second and the second to the third."""
+    project_id, topic_id, *_ = course
     unit_id = await db.fetchval("INSERT INTO units (id, project_id, title, order_index) VALUES ($1, $2, 'Unit', 0) RETURNING id", new_id(), project_id)
     topics = [topic_id, await seed_topic(db, project_id, "Spread"), await seed_topic(db, project_id, "Shape")]
     await db.execute("UPDATE topics SET unit_id = $1", unit_id)
@@ -130,6 +147,33 @@ async def test_a_topic_deleted_while_its_links_are_written_costs_only_those_link
 
     monkeypatch.setattr(linker, "_candidate_pairs", candidates)
     monkeypatch.setattr(linker.LLMFactory, "get_provider", lambda *_: Links())
+    return unit_id, topics, pairs
+
+
+@pytest.mark.parametrize("kind", ["extraction", "re-quote", "links"])
+async def test_a_paid_write_that_postgres_ends_in_a_deadlock_is_done_again(db, course, monkeypatch, kind):
+    """Another write took the rows the other way round, and the job paid for the model call again (review of PR 143)."""
+    _, topic_id, files, writes, other = course
+    if kind == "links":
+        unit_id, topics, _ = await _unit_of_three(db, course, monkeypatch)
+        table, first, last, write = "topics", min(topics), max(topics), lambda: linker.link_unit(unit_id)
+    else:
+        table, first, last, write = "materials", files[0], topic_id, writes[kind]
+    async with other.transaction():
+        await other.execute("SELECT id FROM topics WHERE id = $1 FOR NO KEY UPDATE", last)
+        task = asyncio.create_task(write())
+        await _until_waiting(other, task)
+        # The write has waited longer, so Postgres ends the write and not this one.
+        await other.execute(f"SELECT id FROM {table} WHERE id = $1 FOR NO KEY UPDATE", first)
+    await task
+    stored = "concept_edges" if kind == "links" else "concept_claims"
+    assert await db.fetchval(f"SELECT count(*) FROM {stored}") == 2
+
+
+async def test_a_topic_deleted_while_its_links_are_written_costs_only_those_links(db, course, monkeypatch):
+    """The same for the links between the topics of a unit: the look for the concept and the insert were two moments."""
+    *_, other = course
+    unit_id, topics, pairs = await _unit_of_three(db, course, monkeypatch)
     async with other.transaction():
         await other.execute("DELETE FROM topics WHERE id = $1", topics[0])
         write = asyncio.create_task(linker.link_unit(unit_id))

@@ -10,7 +10,7 @@ REQUIRED_MIGRATION is always the newest migration in frontend/prisma/migrations:
 """
 from app.db.connection import execute_one
 
-REQUIRED_MIGRATION = "20261228120000_material_replaces"
+REQUIRED_MIGRATION = "20261228190000_merged_topic_ids"
 
 _seen = {"ok": False}
 

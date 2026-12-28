@@ -1117,7 +1117,7 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 project_id,
                 [row["unit_id"] for row in unconfirmed if row["unit_id"]],
             )
-        # A unit the student deleted while the model was working is made again, with the name the plan knew it by.
+        # A unit the student deleted while the model was working is made again, with the name and the place the plan knew it by.
         left = {row["id"] for row in await conn.fetch("SELECT id FROM units WHERE project_id = $1", project_id)}
         unit_ids_by_key = {unit.key: unit.id for unit in job.existing_units if unit.id in left}
         gone_units = {unit.key: unit for unit in job.existing_units if unit.id not in left}
@@ -1150,7 +1150,7 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 if gone:
                     unit_ids_by_key[gone.key] = unit_id
                 next_unit += 1
-                joined_existing = False
+                joined_existing = gone is not None
             for topic in unit.topics:
                 sections = section_rows(topic.section_ids)
                 material_ids = list(dict.fromkeys(section.material_id for section in sections))
@@ -1210,6 +1210,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 topic_id, [section.material_id for section in sections],
             )
 
+        if gone_units:
+            await _place_recreated_units(conn, project_id, [(unit_ids_by_key.get(u.key), u.key in gone_units) for u in job.existing_units])
         await _place_in_existing_units(conn, project_id, created_topics)
 
         if plan.units or job.mode == "full":
@@ -1264,19 +1266,44 @@ async def _write_sources(conn, topic_id: str, sections: Sequence[Section], *, re
     return len(sections)
 
 
+async def _place_recreated_units(conn, project_id: str, known: Sequence[Tuple[Optional[str], bool]]) -> None:
+    """A unit that was made again goes back after the units that were before it. `known` has the units the plan was made with,
+    in course order: the id each has now (None: gone, and nothing was planned for it) and whether it was made again. Its old
+    number is not enough: deleting a unit renumbers the others."""
+    order = [row["id"] for row in await conn.fetch(
+        "SELECT id FROM units WHERE project_id = $1 ORDER BY order_index, created_at, id", project_id)]
+    before: List[str] = []
+    for unit_id, recreated in known:
+        if unit_id is None:
+            continue
+        if recreated:
+            order.remove(unit_id)
+            order.insert(max((order.index(uid) + 1 for uid in before), default=0), unit_id)
+        before.append(unit_id)
+    for index, unit_id in enumerate(order):
+        await conn.execute("UPDATE units SET order_index = $2 WHERE id = $1", unit_id, index)
+
+
 async def _place_in_existing_units(conn, project_id: str, created: Sequence[Tuple[str, Optional[str]]]) -> None:
-    """Topics added to a unit that already existed go right after that unit's last topic."""
+    """Topics added to a unit that already existed go right after that unit's last topic, or after the topics of the units
+    before it when the student took its topics out."""
     joined = [(topic_id, unit_id) for topic_id, unit_id in created if unit_id]
     if not joined:
         return
     rows = await conn.fetch(
         "SELECT id, unit_id FROM topics WHERE project_id = $1 ORDER BY order_index, created_at, id", project_id
     )
-    order = [row["id"] for row in rows]
+    # Without the new ones: a unit that gets several would find its last topic among those still at the end of the course.
+    moving = {topic_id for topic_id, _ in joined}
+    order = [row["id"] for row in rows if row["id"] not in moving]
     unit_of = {row["id"]: row["unit_id"] for row in rows}
+    units = [row["id"] for row in await conn.fetch(
+        "SELECT id FROM units WHERE project_id = $1 ORDER BY order_index, created_at, id", project_id)]
     for topic_id, unit_id in joined:
-        order.remove(topic_id)
-        last = max((i for i, tid in enumerate(order) if unit_of[tid] == unit_id and tid != topic_id), default=None)
-        order.insert(len(order) if last is None else last + 1, topic_id)
+        places = [i for i, tid in enumerate(order) if unit_of[tid] == unit_id]
+        if not places:
+            earlier = set(units[:units.index(unit_id)])
+            places = [i for i, tid in enumerate(order) if unit_of[tid] in earlier]
+        order.insert(max(places, default=-1) + 1, topic_id)
     for index, topic_id in enumerate(order):
         await conn.execute("UPDATE topics SET order_index = $2 WHERE id = $1", topic_id, index)
