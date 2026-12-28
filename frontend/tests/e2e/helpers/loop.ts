@@ -107,10 +107,10 @@ export async function createCourse(
 }
 
 /** A read file in the course, written straight into the database (no upload, no text to teach from). */
-export async function addFileRow(courseId: string, filename = 'notes.pdf') {
+export async function addFileRow(courseId: string, filename = 'notes.pdf', sizeBytes = 1024) {
   await withPrisma(async (prisma) => {
     await prisma.material.create({
-      data: { projectId: courseId, category: 'lecture_notes', filename, gcsPath: `e2e/${courseId}/${filename}`, sizeBytes: BigInt(1024), validationStatus: 'valid' },
+      data: { projectId: courseId, category: 'lecture_notes', filename, gcsPath: `e2e/${courseId}/${filename}`, sizeBytes: BigInt(sizeBytes), validationStatus: 'valid' },
     })
   })
 }

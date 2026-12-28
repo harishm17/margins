@@ -413,8 +413,19 @@ test.describe('the reader', () => {
     const kept = async () => (await (await page.request.get(`/api/drafts?surface=reader&key=${topicId}`)).json()).draft?.payload.chunkId ?? null
     await openReader(page, `${topicUrl}?view=read`)
     await expect(page.getByText(/^You stopped/)).toHaveCount(0)
+    // Being taken to a passage by a link is not reading up to it.
+    await page.evaluate((id) => (location.hash = `#passage-${id}`), chunkIds[chunkIds.length - 1])
+    await expect(page.locator(`#passage-${chunkIds[chunkIds.length - 1]}`)).toBeInViewport()
+    await page.waitForTimeout(3500)
+    expect(await kept()).toBeNull()
+    // The place follows the student back to the passage they read, and on.
+    const read = (index: number) => page.locator(`#passage-${chunkIds[index]}`).evaluate((element) => element.scrollIntoView({ block: 'start' }))
     const third = page.locator(`#passage-${chunkIds[2]}`)
-    await third.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+    await read(2)
+    await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[2])
+    await read(1)
+    await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[1])
+    await read(2)
     await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[2])
 
     await openReader(page, `${topicUrl}?view=read`)
@@ -426,6 +437,12 @@ test.describe('the reader', () => {
     await expect(third).toBeInViewport()
     await expect(offer).toHaveCount(0)
 
+    // It goes only once "I've read it" has been saved.
+    await page.route('**/progress', (route) => route.fulfill({ status: 500, json: { error: 'no' } }))
+    await page.getByRole('button', { name: "I've read it" }).click()
+    await expect(page.getByText("Couldn't save your progress. Try again.")).toBeVisible()
+    expect(await kept()).toBe(chunkIds[2])
+    await page.unroute('**/progress')
     await page.getByRole('button', { name: "I've read it" }).click()
     await expect.poll(kept, { timeout: 15_000 }).toBeNull()
     await openReader(page, `${topicUrl}?view=read`)

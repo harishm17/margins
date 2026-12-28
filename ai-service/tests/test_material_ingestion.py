@@ -433,7 +433,7 @@ class TestChunkJob:
                 await jobs.chunk_material_job(setup.payload)
 
         left = {row["id"] for row in await db.fetch("SELECT id FROM materials")}
-        queued = {row["path"] for row in await db.fetch("SELECT path FROM pending_file_deletions WHERE path LIKE $1", f"local://u/{setup.project_id}/%")}
+        queued = {row["path"] for row in await db.fetch("DELETE FROM pending_file_deletions WHERE path LIKE $1 RETURNING path", f"local://u/{setup.project_id}/%")}
         sources = await db.fetchval("SELECT source_material_ids FROM topics WHERE id = $1", topic)
         if outcome == "read":
             assert left == {setup.material_id, kept, elsewhere}

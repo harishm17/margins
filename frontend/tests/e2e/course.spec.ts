@@ -1,4 +1,6 @@
-import { expect, test, type Page, type Route } from './helpers/page-loads'
+import { readFileSync } from 'node:fs'
+import { holdJobs, waitForHeld } from '../workflows/harness/hold'
+import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
 import { addFileRow, signUpAndIn } from './helpers/loop'
@@ -218,25 +220,45 @@ test.describe('files and addresses', () => {
     await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Keep both' }).click()
     await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(2, { timeout: 30_000 })
 
-    // Replace, while the earlier copies cannot be removed: the page says so and never calls them replaced.
-    const replace = async () => {
+    // Replace: while the new copy waits to be read the earlier ones are there and are not called replaced.
+    const release = await holdJobs('validate_material')
+    try {
       await input.setInputFiles(FIXTURE_PDF)
       await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
+      await waitForHeld('validate_material')
+      await page.reload()
+      await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(3)
+    } finally {
+      await release()
     }
-    const notice = page.getByTestId('materials-notice')
-    const refuseDeletes = (route: Route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { error: 'no' } }) : route.fallback())
-    await page.route('**/api/materials/*', refuseDeletes)
-    await replace()
-    await expect(notice).toContainText("couldn't be removed", { timeout: 60_000 })
-    await expect(notice).not.toContainText('Replaced')
-    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(3)
-    await page.unroute('**/api/materials/*', refuseDeletes)
+    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(1, { timeout: 60_000 })
+    await expect(fileRows(page, 'algorithms.pdf').getByText('Ready')).toBeVisible()
+  })
 
-    // Replace: the new copy goes in and, by the time the page says so, the earlier ones are out.
-    await replace()
-    await expect(notice).toContainText('Replaced the earlier copy', { timeout: 60_000 })
+  // Replace deleted the earlier copy before the new file had been read, and reported a batch by its first file (review of PR 133).
+  test('replacing two files, one of them unreadable: each is reported, and the unreadable one keeps its earlier copy', async ({ page }) => {
+    const id = await courseWithFile(page, 'ws1-replace')
+    const good = { name: 'algorithms.pdf', mimeType: 'application/pdf', buffer: readFileSync(FIXTURE_PDF) }
+    const broken = { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nnot really a PDF') }
+    for (const file of [good, broken]) await addFileRow(id, file.name, file.buffer.length)
+    await page.goto(`/courses/${id}/materials`)
+    const notice = page.getByTestId('materials-notice')
+    const release = await holdJobs('validate_material')
+    try {
+      await page.getByLabel('Choose files to upload').setInputFiles([good, broken])
+      await page.getByRole('dialog', { name: 'These files are already here' }).getByRole('button', { name: 'Replace' }).click()
+      await expect(notice).toHaveText('Replacing algorithms.pdf, broken.pdf. The earlier copies go once the new ones are read.')
+      await expect(page.getByText('step 1 of 3')).toHaveCount(2)
+      await expect(notice).not.toContainText('Replaced')
+      for (const file of [good, broken]) await expect(fileRows(page, file.name)).toHaveCount(2)
+    } finally {
+      await release()
+    }
+    await expect(notice).toHaveText("Couldn't read broken.pdf, so your earlier copy is kept. Replaced the earlier copy of algorithms.pdf.", { timeout: 60_000 })
+    await expect(notice).toHaveRole('alert')
     await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(1)
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(fileRows(page, 'broken.pdf')).toHaveCount(2)
+    await expect(fileRows(page, 'broken.pdf').filter({ hasText: 'Your earlier copy is kept.' })).toHaveCount(1)
   })
 
   // A NUL byte is not valid database input: it must be "not found", not a server error.
