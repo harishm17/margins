@@ -154,7 +154,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
       await apiFetch(`/api/topics/${topicId}/margin-notes?id=${encodeURIComponent(note.id)}`, { method: 'DELETE' })
       onRemove(note.id)
       // The note (and the button that was pressed) is gone: focus goes to the button that adds one.
-      focus.request('add', stays)
+      focus.request('add', stays, 'Deleted.')
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not delete that. Try again.')
     } finally {
