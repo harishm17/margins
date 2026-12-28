@@ -7,9 +7,17 @@
 # tests' many small commits do not wait for the disk.
 set -euo pipefail
 
+image=pgvector/pgvector:pg18
+
+# Three tries, as GitHub gives a service container: one network failure should not fail the run.
+for try in 1 2 3; do
+  if docker pull -q "$image"; then break; fi
+  [ "$try" -lt 3 ] || { echo "could not pull $image" >&2; exit 1; }
+  sleep $((try * 3))
+done
 docker run -d --name postgres -p 5432:5432 \
   -e POSTGRES_DB=margins -e POSTGRES_USER=dev -e POSTGRES_PASSWORD=devpass \
-  pgvector/pgvector:pg18 -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+  "$image" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
 
 # Over TCP: while the image creates the database it runs a first server on the socket only, and then stops it.
 for _ in $(seq 1 150); do
