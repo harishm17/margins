@@ -569,13 +569,27 @@ A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844
 
 **After Next, the student is at the next thing.** "Next step", "Finish", "Next problem" and "Start over" in practice took away the button that had the keyboard and left it at the top of the document. Focus now goes to the new step, the closing line or the problem's title, and brings the whole block into view.
 
-**A reading keeps its place.** A topic's reading is about 16 phone screens long, the plan splits it over two days and says "Pick up where you stopped", and it opened at the top every time. How far the student got is now kept with their other unfinished work (draft surface `reader`, one per topic), and the reader offers "You stopped at p. 6 of notes.pdf" with "Go on from there". It offers and does not jump: a page that opens in the middle hides the questions to read for, and a screen reader would start in the middle of a text. The place only moves forward, needs two seconds on a passage (a flick to the end is not reading), is left alone by a visit that opened at one idea, and goes when the reading is marked read. Like every draft it lasts 14 days after the last write.
+**A reading keeps its place.** A topic's reading is about 16 phone screens long, the plan splits it over two days and says "Pick up where you stopped", and it opened at the top every time. Where the student stopped is now kept with their other unfinished work (draft surface `reader`, one per topic), and the reader offers "You stopped at p. 6 of notes.pdf" with "Go on from there". It offers and does not jump: a page that opens in the middle hides the questions to read for, and a screen reader would start in the middle of a text.
+
+- The place is the last passage the student settled on for two seconds, not the furthest one. Someone who looks ahead and then goes back to read is offered the part they were reading.
+- Where a link lands ("Read to answer", an address that names a passage) is not a place. Reading on from there is.
+- The place belongs to one version of the reading. When the notes are written again the offer goes, even if a passage keeps its id.
+- It goes when "I've read it" has been saved, not when the button is pressed, so a save that fails loses nothing. Like every draft it lasts 14 days after the last write.
+
+**A late result moves only a student who is still there.** The reply in Ask, the check card after it and the grade of an answer take seconds to arrive. They scroll or take the keyboard only for the action the student just took, and not if the student has scrolled, typed or tapped since (`studentStays` in `lib/hooks/use-focus.ts`). Opening an old conversation does not scroll to its last unanswered card.
+
+**One announcement for each change.** Where the keyboard moves to a new heading or result, a screen reader reads it because of that move. Such text is no longer a live region as well, because it was read twice ("Problem complete", the saved grade).
 
 **Review with nothing due has a way on.** It said "Nothing is due" with everything else folded away. It now ends with the same "Next today" row as every finished task.
 
 **"Review" means spaced review only.** During setup the button to the topic list said "Review topics", and a confirmed course said "3 new topics to review", next to a Review page that is something else. Both now say "check": "Check topics", "3 new topics to check". The step was already called "Check the topics".
 
-**"Replaced" is said once the old copy is gone.** Replacing a file uploads the new one and then deletes the old one. The page said "Replaced" without waiting for the delete, so a failed delete left both files under a message that said otherwise. Both ways to replace now wait. If an old copy stays, one message says the new file was added, which copy could not be removed and where to delete it. With several files the message covers all of them, so a later success does not hide an earlier failure.
+**The server replaces a file, once it has read the new one.** The page used to upload the new file and then delete the old one itself, before the new one was checked. A damaged replacement left the student with no usable copy, and a failed delete left both under a message that said "Replaced". The new file now records which files it replaces (`Material.replacesIds`). The job that makes it ready deletes those in the same transaction. If the file is refused, cannot be read or is removed, the earlier copies stay, and the new row says "Your earlier copy is kept."
+
+- Every way to replace goes through this: Replace in the "already here" question, "Replace this file instead" and "Replace with another file".
+- Replacing a copy that is itself still waiting to replace another hands on what that one was to replace, so no old copy is left behind.
+- The page does not remove a row on its own. It says what the course's list says: "Replacing a.pdf. The earlier copy goes once the new one is read.", then "Replaced", or a warning that names the file that could not be read. With several files there is one line that covers each of them, and no toast that repeats it.
+- A file chosen twice in one go is uploaded once, and the page says so.
 
 **Smaller ones.** An empty "Worth another try" is left out where it stands above other work (it stays in the margin of a wide screen). A single empty day on a rolling plan says "Nothing planned yet." and leaves the exam date to the row and the button that open it. The quiz's bottom bar stays one row on the last question. The topic hint on a new mock exam has the full width of a phone.
 
