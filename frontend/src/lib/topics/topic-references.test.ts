@@ -18,6 +18,9 @@ const JSON_WITH_TOPICS = [
   { model: 'SampleExam', column: 'questions' },
   { model: 'Material', column: 'examTopicMap' },
   { model: 'ProcessingJob', column: 'inputData' },
+  { model: 'ItemSession', column: 'items' },
+  { model: 'ItemSession', column: 'results' },
+  { model: 'VoiceDrillSession', column: 'questionSet' },
 ]
 
 test('every model with a topic column, topic array or scope key has a registry entry', () => {

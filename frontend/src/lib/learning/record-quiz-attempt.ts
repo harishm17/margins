@@ -6,6 +6,7 @@ import { topicStanding } from './topic-standing'
 import type { GradedQuestion } from '@/lib/ai-service/grading'
 import type { QuizAnswer } from './quiz-answers'
 import { knownCorrect } from './warmup-bracket'
+import { holdTopic } from '@/lib/topics/held-topic'
 import { helpAfterMiss, type HelpAfterMiss } from './instruction-server'
 import type { QuizReviewItem } from './quiz-review'
 
@@ -29,6 +30,10 @@ export function strongStartScore(graded: GradedQuestion[], answers: Record<strin
   }, 0)
   return earned / total
 }
+
+/** The concept ids the questions of a quiz name. */
+export const questionConcepts = (questions: Record<string, unknown>[]): string[] =>
+  questions.flatMap((question) => (Array.isArray(question.concept_ids) ? question.concept_ids : [])).filter((id): id is string => typeof id === 'string' && !!id)
 
 /** Whether this attempt is a strong start: level 0 (not a same-day repeat) and over the bar. */
 export const isStrongStart = (graded: GradedQuestion[], answers: Record<string, QuizAnswer>, sameDayRepeat: boolean): boolean =>
@@ -73,6 +78,8 @@ export type QuizOutcome = { nextReviewAt: Date | null; mastery: number | null; p
 
 export type RecordedQuizAttempt = {
   attempt: { id: string; score: number; takenAt: Date }
+  /** The topic the attempt is on. */
+  topicId: string
   /** The topic's best quiz score after this attempt. */
   bestScore: number
   /**
@@ -182,7 +189,7 @@ export async function applyQuizAttempt(db: Db, input: QuizAttemptInput): Promise
     db,
   })
 
-  return { attempt, bestScore, previousMastery }
+  return { attempt, topicId, bestScore, previousMastery }
 }
 
 /** The first quiz (no set id) and the sets the chain writes are standard; a retry set holds only what was missed. */
@@ -192,7 +199,17 @@ async function isStandardSet(db: Db, quizSetId: string | null): Promise<boolean>
   return set?.kind === 'standard'
 }
 
-/** A quiz graded at once: the attempt and all its effects in one transaction. */
-export function recordQuizAttempt(input: QuizAttemptInput): Promise<RecordedQuizAttempt> {
-  return prisma.$transaction((tx) => applyQuizAttempt(tx, input), { timeout: 20_000 })
+/**
+ * A quiz graded at once: the attempt and all its effects in one transaction. A topic merged while the quiz was being graded
+ * has its attempt on the topic it was merged into (its quiz set and its questions' concepts say which); null, with nothing
+ * stored, when the topic was deleted.
+ */
+export function recordQuizAttempt(input: QuizAttemptInput, questions: Record<string, unknown>[]): Promise<RecordedQuizAttempt | null> {
+  return prisma.$transaction(
+    async (tx) => {
+      const topicId = await holdTopic(tx, input.topic.id, { quizSetId: input.quizSetId, conceptIds: questionConcepts(questions) })
+      return topicId ? applyQuizAttempt(tx, { ...input, topic: { id: topicId, projectId: input.topic.projectId } }) : null
+    },
+    { timeout: 20_000 }
+  )
 }
