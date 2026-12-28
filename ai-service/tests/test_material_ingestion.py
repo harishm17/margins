@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from app.api.routes import jobs
 from app.config import settings
+from app.db import schema_version
 from app.models.jobs import JobPayload
 from app.services import file_deletions, job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
@@ -440,6 +441,14 @@ class TestChunkJob:
             with pytest.raises(HTTPException):
                 await jobs.chunk_material_job(setup.payload)
 
+        # The reaper starts before the web app's deploy has added replaces_ids; until then it must not touch the table (it
+        # wrote a failure to the ops log every minute).
+        await db.execute("UPDATE _prisma_migrations SET finished_at = NULL WHERE migration_name >= $1", schema_version.REQUIRED_MIGRATION)
+        schema_version.forget()
+        try:
+            assert await job_reaper.finish_replacements() == 0
+        finally:
+            await db.execute("UPDATE _prisma_migrations SET finished_at = now() WHERE migration_name >= $1", schema_version.REQUIRED_MIGRATION)
         assert await job_reaper.finish_replacements() == (2 if outcome == "read by an older instance" else 0)
         left = {row["id"] for row in await db.fetch("SELECT id FROM materials")}
         queued = {row["path"] for row in await db.fetch("DELETE FROM pending_file_deletions WHERE path LIKE $1 RETURNING path", f"local://u/{setup.project_id}/%")}
@@ -449,6 +458,8 @@ class TestChunkJob:
             assert queued == {f"local://u/{setup.project_id}/{name}.pdf" for name in ("old", "second")}
             assert sources == [kept]
             assert requoted == [topic]
+            # Emptied, so the sweep does not look at every file ever replaced, once a minute, for good.
+            assert await db.fetchval("SELECT replaces_ids FROM materials WHERE id = $1", setup.material_id) == []
         else:
             assert left == {setup.material_id, old, second, kept, elsewhere}
             assert (queued, sources, requoted) == (set(), [kept, old], [])

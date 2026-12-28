@@ -35,6 +35,7 @@ from typing import Any, Dict
 from app.errors import describe_exception, public_message
 from app.config import settings
 from app.db.connection import UTC_NOW, execute_in_transaction, execute_query
+from app.db.schema_version import migration_applied
 from app.services import ai_status, ops
 from app.services.dispatch import JOB_ENDPOINTS, enqueue_job
 from app.services.file_deletions import drain_pending_deletions
@@ -246,9 +247,12 @@ async def remove_stale_uploads() -> int:
     removed = await execute_query(
         f"""
         WITH gone AS (
-            DELETE FROM materials
-            WHERE validation_status = 'uploading'
-              AND uploaded_at < {UTC_NOW} - make_interval(secs => $1::float8)
+            DELETE FROM materials WHERE id IN (
+                SELECT id FROM materials
+                WHERE validation_status = 'uploading'
+                  AND uploaded_at < {UTC_NOW} - make_interval(secs => $1::float8)
+                ORDER BY id FOR UPDATE SKIP LOCKED
+            )
             RETURNING gcs_path
         )
         INSERT INTO pending_file_deletions (path, reason)
@@ -322,9 +326,14 @@ async def plan_settled_courses() -> int:
 
 async def finish_replacements() -> int:
     """Remove the earlier copies that a ready file replaces and that are still in the course (material_replace.py says how
-    that comes about). Returns how many files were removed."""
+    that comes about). Returns how many files were removed.
+
+    Nothing until the database has this code's migrations: the reaper starts with the service, which can be minutes before
+    the web app's deploy adds `replaces_ids`."""
     from app.api.routes.jobs import follow_up_replaced
 
+    if not await migration_applied():
+        return 0
     removed = 0
     for new in await unfinished_replacements():
         # One course failing must not hold back the others on every run.

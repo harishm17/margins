@@ -111,6 +111,8 @@ type LocalUpload = {
   position: number
   /** It was to take the place of an earlier copy, which stays when this one does not arrive. */
   replacing?: boolean
+  /** The file uploaded from here to take its place: once that one is ready, this one is gone. */
+  replacedBy?: string
   /** The server's list has shown the file since it arrived: once a later list lacks it, the file is gone. */
   listed?: boolean
   abort?: AbortController
@@ -770,9 +772,8 @@ export function MaterialsManager({
   // browser kept for it would otherwise show again as a file still being checked. Only the list says so, never the request that
   // asked for it, so a refused or late delete cannot hide a file that is still there.
   const byId = new Map(materials.map((row) => [row.id, row]))
-  const replacedIds = new Set(materials.flatMap((row) => (row.status === 'ready' ? row.replaces : [])))
   const isListed = (item: LocalUpload) => item.materialId !== undefined && byId.has(item.materialId)
-  const isGone = (item: LocalUpload) => !isListed(item) && (item.phase === 'sent' && item.listed ? true : item.materialId !== undefined && replacedIds.has(item.materialId))
+  const isGone = (item: LocalUpload) => !isListed(item) && ((item.phase === 'sent' && item.listed === true) || (item.replacedBy !== undefined && byId.get(item.replacedBy)?.status === 'ready'))
   if (uploads.some((item) => isGone(item) || (item.phase === 'sent' && !item.listed && isListed(item)))) {
     setUploads(uploads.filter((item) => !isGone(item)).map((item) => (item.phase === 'sent' && !item.listed && isListed(item) ? { ...item, listed: true } : item)))
   }
@@ -868,6 +869,8 @@ export function MaterialsManager({
       const old = [...ids].map((id) => ({ id, filename: byId.get(id)?.filename ?? file.name }))
       return { file, category, materialId: randomUUID(), old }
     })
+    const replacedBy = new Map(started.flatMap(({ materialId, old }) => old.map(({ id }) => [id, materialId] as const)))
+    setUploads((current) => current.map((item) => (item.materialId && replacedBy.has(item.materialId) ? { ...item, replacedBy: replacedBy.get(item.materialId) } : item)))
     uploadAll(started.map(({ old, ...item }) => ({ ...item, replaces: old.map((item) => item.id) })))
     setReplacements(
       started.map(({ file, materialId, old }) => ({ materialId, filename: file.name, old, builtTopics: old.some(({ id }) => (byId.get(id)?.topics.length ?? 0) > 0), impact: null }))

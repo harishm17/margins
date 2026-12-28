@@ -3,7 +3,8 @@
 The web app uploads the new file with the ids of the files it replaces (`materials.replaces_ids`) and deletes nothing
 itself. `remove_replaced_files` runs in the transaction that completes the new file's chunk job, so the new file becomes
 ready and the earlier copies go together. A new file that is refused, cannot be read or is removed never gets there, and
-the earlier copies stay.
+the earlier copies stay. `replaces_ids` holds the files still to be replaced: it is emptied by the same transaction, so
+the files the sweep below looks at are the few that are being read or could not be read, and not every file ever replaced.
 
 A file read by an instance of this service from before `replaces_ids` (they run side by side during a deploy) becomes ready
 without that step. `finish_replacements` in job_reaper.py finds such files (`unfinished_replacements`) and does it then.
@@ -32,7 +33,10 @@ async def remove_replaced_files(conn, material_id: str) -> List[Any]:
         material_id,
     )
     old = [row for row in rows if not row["is_new"]]
-    if not old or len(old) == len(rows):
+    if len(old) == len(rows):
+        return []
+    await conn.execute("UPDATE materials SET replaces_ids = ARRAY[]::text[] WHERE id = $1 AND replaces_ids <> '{}'", material_id)
+    if not old:
         return []
     ids = [row["id"] for row in old]
     # What the foreign keys do not do: the topics' plain arrays, and drafts of quick checks keyed by the file's claims.
@@ -79,18 +83,27 @@ async def remove_replaced_files(conn, material_id: str) -> List[Any]:
 
 async def unfinished_replacements() -> List[Any]:
     """Files that are ready (the last thing done to them was a chunk job that completed) while a file they replace is still
-    in the course: id, project_id, user_id."""
+    in the course: id, project_id, user_id.
+
+    `replaces_ids <> '{}'` is the condition of the partial index `materials_replaces_idx`, and one Postgres can estimate (with
+    cardinality() it expected a third of the table and read all of it). The jobs of a file have
+    no index of their own, so they are read last, and only for files with a copy left to remove: Postgres puts the job
+    condition first when the two are in one WHERE."""
     return await execute_query(
         """
+        WITH waiting AS MATERIALIZED (
+            SELECT n.id, n.project_id
+            FROM materials n
+            WHERE n.replaces_ids <> '{}'
+              AND n.validation_status = 'valid'
+              AND EXISTS (
+                    SELECT 1 FROM materials o
+                    WHERE o.project_id = n.project_id AND o.id = ANY(n.replaces_ids) AND o.id <> n.id
+                )
+        )
         SELECT n.id, n.project_id, p.user_id
-        FROM materials n JOIN projects p ON p.id = n.project_id
-        WHERE cardinality(n.replaces_ids) > 0
-          AND n.validation_status = 'valid'
-          AND EXISTS (
-                SELECT 1 FROM materials o
-                WHERE o.project_id = n.project_id AND o.id = ANY(n.replaces_ids) AND o.id <> n.id
-            )
-          AND (
+        FROM waiting n JOIN projects p ON p.id = n.project_id
+        WHERE (
                 SELECT j.job_type = 'chunk_material' AND j.status = 'completed'
                 FROM processing_jobs j
                 WHERE j.project_id = n.project_id

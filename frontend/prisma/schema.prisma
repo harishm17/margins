@@ -152,7 +152,8 @@ model Material {
   // ai-service app/services/exam_relevance.py; topic_ids can name topics deleted since. Null otherwise.
   examTopicMap     Json?     @map("exam_topic_map")
   // The files this one was uploaded to replace. They are deleted when this file has been read, in the transaction that completes
-  // its chunk job (ai-service material_replace.py); until then, and if reading fails, they stay. Ids whose file is gone find nothing.
+  // its chunk job (ai-service material_replace.py), which empties this list; until then, and if reading fails, they stay. Ids whose
+  // file is gone find nothing. The rows with a list have a partial index (the material_replaces migration; Prisma cannot express it).
   replacesIds      String[]  @default([]) @map("replaces_ids")
 
   // Relations
