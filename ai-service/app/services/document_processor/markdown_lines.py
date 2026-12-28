@@ -15,28 +15,40 @@ DASH_BULLET = "–"
 MARKDOWN_MARKER = r"(?:[-*+]|\d{1,3}[.)])"
 LIST_MARKER = rf"(?:{MARKDOWN_MARKER}|[{GLYPH_BULLETS}{DASH_BULLET}])"  # every form that is a list item or becomes one
 
-# frontend/src/lib/markdown/code-fences.ts has the same patterns: change both together. A fence can be the first thing in
+# frontend/src/lib/markdown/code-fences.ts has the same rule: change both together. A fence can be the first thing in
 # a list item ("1. ```python").
-_FENCE = re.compile(rf"^(?:[ \t]|{MARKDOWN_MARKER}[ \t])*(`{{3,}}(?=[^`]*$)|~{{3,}})", re.ASCII)
+_FENCE = re.compile(rf"^((?:[ \t]|{MARKDOWN_MARKER}[ \t])*)(`{{3,}}(?=[^`]*$)|~{{3,}})", re.ASCII)
 _CLOSING = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t\r\n]*$")
 
 
 class CodeFences:
     """Which lines of a page are code, read from the top. A block ends at a fence of the same character that is at least
-    as long as the one that opened it, so a longer fence can hold a shorter one."""
+    as long as the one that opened it, so a longer fence can hold a shorter one. A block that opens on the line of a list
+    item also ends with the item: before the first line of text that is not indented into it."""
 
     def __init__(self) -> None:
         self.open = ""  # the fence of the block that is open
+        self.column = 0  # where that fence stands when it is on the line of a list item, 0 elsewhere
+        self.inside = False  # the last line read was in a block that was already open (its closing fence too)
+
+    def end_item(self, line: str) -> None:
+        """End the block of a list item when `line` is not part of the item."""
+        if line.strip(" \t\r\n") and len(line) - len(line.lstrip(" \t")) < self.column:
+            self.open, self.column = "", 0
 
     def reads_code(self, line: str) -> bool:
         """Move past `line`. True when it is part of a code block, its fences included."""
-        if not self.open:
+        self.end_item(line)
+        self.inside = bool(self.open)
+        if not self.inside:
             found = _FENCE.match(line)
-            self.open = found.group(1) if found else ""
+            if found:
+                prefix, self.open = found.groups()
+                self.column = len(prefix) if prefix.strip(" \t") else 0
             return bool(found)
         closing = _CLOSING.match(line)
         if closing and closing.group(1).startswith(self.open):
-            self.open = ""
+            self.open, self.column = "", 0
         return True
 
 

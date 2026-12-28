@@ -49,7 +49,7 @@ _LABEL_LINE = re.compile(
     r"(?im)^[ \t]*(?:\*\*|__)?(" + "|".join(re.escape(label).replace("'", "['\u2019]") for label in _SECTION_LABELS)
     + r")(?:\*\*|__)?:?[ \t]*$"
 )
-_CHECK_FENCE_OPEN = re.compile(r"(?m)^```[ \t]*check[ \t]*$", re.IGNORECASE)
+_CHECK_FENCE_OPEN = re.compile(r"(?m)^`{3,}[ \t]*check[ \t]*$", re.IGNORECASE)
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$")
 _QUESTION_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*|__)?(?:Q(?:uestion)?[ \t]*\d*)[:.)](?:\*\*|__)?[ \t]*(.*)$", re.IGNORECASE)
 _ANSWER_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*|__)?(?:A(?:nswer)?)[:.)](?:\*\*|__)?[ \t]*(.*)$", re.IGNORECASE)
@@ -66,8 +66,8 @@ def _promote_labels(text: str) -> str:
 def _wrap_check_blocks(section_lines: List[str]) -> List[str]:
     """Q:/A: pairs written as plain lines under "Check yourself" become ```check blocks.
 
-    Lines before the first question, a section that already has ```check blocks, and one with other code in a question or
-    an answer (a pair is joined on one line, which would break the code) are left as they are.
+    Lines before the first question and a section that already has ```check blocks are left as they are. A pair keeps its
+    lines, so code in a question or an answer stays whole, inside a longer fence than its own.
     """
     pairs: List[Dict[str, List[str]]] = []
     head: List[str] = []
@@ -76,9 +76,7 @@ def _wrap_check_blocks(section_lines: List[str]) -> List[str]:
     fences = CodeFences()
     for line in section_lines:
         if fences.reads_code(line):
-            if current is not None:
-                return section_lines
-            head.append(line)
+            (head if target is None else target).append(line)
             continue
         question = _QUESTION_LINE.match(line)
         answer = _ANSWER_LINE.match(line)
@@ -89,18 +87,18 @@ def _wrap_check_blocks(section_lines: List[str]) -> List[str]:
         elif answer and current is not None:
             current["a"].append(answer.group(1))
             target = current["a"]
-        elif current is not None and line.strip():
-            target.append(line.strip())
-        elif current is None:
-            head.append(line)
+        else:
+            (head if target is None else target).append(line)
     if not pairs or any(not pair["a"] for pair in pairs):
         return section_lines
     out = list(head)
     while out and not out[-1].strip():
         out.pop()
     for pair in pairs:
-        out += ["", "```check", "Q: " + " ".join(part for part in pair["q"] if part).strip(),
-                "A: " + " ".join(part for part in pair["a"] if part).strip(), "```"]
+        question, answer = ("\n".join(pair[side]).strip() for side in ("q", "a"))
+        longest = max((len(run) for run in re.findall("`+", question + answer)), default=0)
+        fence = "`" * max(3, longest + 1)
+        out += ["", f"{fence}check", f"Q: {question}", f"A: {answer}", fence]
     return out + [""]
 
 
@@ -262,7 +260,7 @@ Return only the markdown."""
             part = re.sub(r"(?im)^\s*If you want, I can\b.*$", "", part)
             # Promote bare section labels to headings if the model left off the '#'.
             part = _promote_labels(part)
-            part = re.sub(r"\n{3,}", "\n\n", part)
+            part = re.sub(r"\A\n{2,}|\n{2,}\Z", "\n", re.sub(r"\n{3,}", "\n\n", part))
             cleaned_parts.append(part)
         return _repair_check_section("\n".join(cleaned_parts).strip()).strip()
 

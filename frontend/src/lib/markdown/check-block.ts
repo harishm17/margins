@@ -7,8 +7,10 @@
  *     ```
  *
  * The question starts at `Q:` and the answer at `A:`; either may run over several lines (and hold
- * markdown or math). Anything that does not read that way is left to render as an ordinary code block.
+ * markdown, math or a code block). Anything that does not read that way is left to render as an ordinary code block.
  */
+
+import { codeLines } from './code-fences'
 
 export type CheckItem = { question: string; answer: string }
 
@@ -22,7 +24,8 @@ export function parseCheckBlock(text: string): CheckItem | null {
   const first = lines.findIndex((line) => QUESTION.test(line))
   if (first === -1) return null
   if (lines.slice(0, first).some((line) => line.trim())) return null
-  const split = lines.findIndex((line, index) => index > first && ANSWER.test(line))
+  const isCode = codeLines()
+  const split = lines.findIndex((line, index) => !isCode(line) && index > first && ANSWER.test(line)) // code can hold "a.sort()"
   if (split === -1) return null
 
   const question = [lines[first].replace(QUESTION, ''), ...lines.slice(first + 1, split)].join('\n').trim()

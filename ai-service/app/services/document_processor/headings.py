@@ -63,6 +63,7 @@ def settle_headings(text: str) -> str:
     cut = False  # a heading ended the open code block before its own end came
     for line in text.split("\n"):
         if is_heading(line):
+            fences.end_item(line[len(_MARK):])
             if fences.open and not cut:
                 out.append(fences.open)
                 cut = True
@@ -80,7 +81,7 @@ def settle_headings(text: str) -> str:
             out.append(fence)  # more code after the heading
         out.append(line if code else _HASHES.sub(r"\1\\", line))
     if fences.open and not cut:  # a page does not leave a block open for the next one
-        out.append(fences.open)
+        out.append(" " * fences.column + fences.open)
     return "\n".join(out)
 
 

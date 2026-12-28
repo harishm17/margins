@@ -189,14 +189,14 @@ def _paragraphs(text: str) -> list[str]:
     for chunk in text.split("\n\n"):
         block: list[str] = []
         for line in chunk.strip("\n").split("\n"):
-            if block and not fences.open and (
+            fences.reads_code(line)
+            if block and not fences.inside and (
                 _HEADING.match(line)
                 or _HEADING.match(block[-1])
                 or (_BLOCK_START.match(line) and CAPTION_START.match(_plain(block[0])))
             ):
                 blocks.append("\n".join(block))
                 block = []
-            fences.reads_code(line)
             block.append(line)
         blocks.append("\n".join(block))
     return blocks

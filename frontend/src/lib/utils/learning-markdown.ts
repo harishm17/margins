@@ -62,10 +62,13 @@ const MATHS_STEP = new RegExp(
   'g'
 )
 
+const SPACES = /[ \t]*/y
+
 /**
  * Maths with its line breaks made real. `\n` before letters that spell a command (`\nu`) is that command, except at the start
  * of a row of something written one row per line: a `$$` block that closes on a line of its own, or an environment with a
- * line break in it that cannot be a command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter.
+ * line break in it that cannot be a command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. After a
+ * space (`\\ \nu`) only the environment is proof enough: a `$$` block may hold two rows on one line.
  */
 function breakMaths(maths: string, display = false): string {
   const block = { byLine: false }
@@ -73,6 +76,7 @@ function breakMaths(maths: string, display = false): string {
   const out: string[] = []
   const unsure: { at: number; inside: { byLine: boolean } }[] = []
   let rowStart = maths.search(/\S/)
+  let spaced = false
   let done = 0
   let lastBreak = -1
   for (const step of maths.matchAll(MATHS_STEP)) {
@@ -80,12 +84,16 @@ function breakMaths(maths: string, display = false): string {
     const after = step.index + step[0].length
     if (begin) open.push({ byLine: false })
     if (end && open.length > 1) open.pop()
-    if (begin || row) rowStart = after
+    if (begin || row) {
+      SPACES.lastIndex = after
+      rowStart = after + SPACES.exec(maths)![0].length
+      spaced = rowStart > after
+    }
     if (lineEnd) {
       for (const environment of open.slice(1)) environment.byLine = true
       lastBreak = after
     }
-    const atRowStart = step.groups!.unsure !== undefined && step.index === rowStart
+    const atRowStart = step.groups!.unsure !== undefined && step.index === rowStart && !(spaced && open.length === 1)
     if (!lineEnd && !atRowStart) continue
     out.push(maths.slice(done, step.index), '\n')
     if (atRowStart) unsure.push({ at: out.length - 1, inside: open[open.length - 1] })

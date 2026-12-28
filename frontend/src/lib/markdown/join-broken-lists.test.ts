@@ -61,6 +61,23 @@ describe('joinBrokenLists', () => {
       expected: '$$x^2$$\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
     },
   ]
+  // A block on the item's own line whose lines stand left of the item's text: the item held an empty block and the page
+  // showed the rest of the notes as code (review of 2026-12-28).
+  cases.push(
+    { name: 'a block on the line of its item, indented into it', text: '1. ```python\n   x = 1\n   ```\n2. Next.\n\n## Head' },
+    { name: 'an item that names a fence', text: '- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\nText.\n```\ncode\n```' },
+    { name: 'a block that its item never closes', text: '1. ```python\n   x = 1\n2. Next.\n```\ncode\n```' },
+    {
+      name: 'a block on the line of its item, at the margin',
+      text: '1. ```python\nfor x in xs:\n    print(x)\n\n```\n2. Next.\n- $$\nx^2\n$$\n- ~~~\n  y\n~~~\n## Head',
+      expected: '1. ```python\n   for x in xs:\n       print(x)\n\n   ```\n2. Next.\n- $$\n  x^2\n  $$\n- ~~~\n  y\n  ~~~\n## Head',
+    },
+    {
+      name: 'a broken list after a block on the line of its item',
+      text: '1. ```python\n   x = 1\n   ```\n2. Run:\n```sh\nls\n```\nmore text\n3. Done.',
+      expected: '1. ```python\n   x = 1\n   ```\n2. Run:\n   ```sh\n   ls\n   ```\n   more text\n3. Done.',
+    }
+  )
   for (const { name, text, expected } of cases) {
     it(`${expected ? 'joins' : 'leaves alone'}: ${name}`, () => {
       assert.equal(joinBrokenLists(text), expected ?? text)

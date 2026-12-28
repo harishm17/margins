@@ -145,9 +145,8 @@ def parse_markdown(text: str) -> Parsed:
         line = lines[i]
         stripped = line.strip()
         i += 1
-        opened = fences.open
         if fences.reads_code(line):
-            if stripped and opened and fences.open:  # not a fence itself
+            if stripped and fences.inside and fences.open:  # not a fence itself
                 parsed.code_lines.append(" ".join(stripped.split()))
                 parsed.words += plain_tokens(stripped)
                 flat.append(stripped)

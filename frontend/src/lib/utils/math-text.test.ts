@@ -72,7 +72,7 @@ test('currency next to real math renders both', () => {
 })
 
 test('code and display math are not touched', () => {
-  const text = 'Use `$5 and $6` here.\n\n```python\nprice = "$5 and $6"\n```\n\n$$\nx = \\$5\n$$'
+  const text = 'Use `$5 and $6` or ``a ` $5 or $6`` here.\n\n```python\nprice = "$5 and $6"\n```\n\n$$\nx = \\$5\n$$'
   assert.equal(protectMathText(text), text)
   // A block ends at a fence as long as its own; one can also open in a list item or sit in a quote.
   for (const code of ['````\n```\n$5 or $6\n```\n$5 or $6\n````', '~~~\n$5 or $6\n~~~', '- ```\n  $5 or $6\n  ```', '> ```\n> $5 or $6\n> ```']) {

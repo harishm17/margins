@@ -20,6 +20,7 @@ from app.services.document_processor.chunker import (
 from app.config import settings
 from app.main import app
 from app.services.concepts.validate import normalize_for_match, quote_in
+from app.services.document_processor.headings import heading, settle_headings
 from app.services.document_processor.parse_types import (
     ExtractedPage,
     ParseRefused,
@@ -285,10 +286,17 @@ class TestSections:
         text = "# Shell\n```\n# not a heading\nls\n```\nafter"
         # Bug: the "```" inside a longer fence ended the block for the chunker and the list step.
         longer = "# Shell\n````\n```\n# not a heading\n• kept\n```\n````\nafter"
-        in_list = "# Shell\n1. ```\n# not a heading\n   ```\nafter"
-        for shell in (text, longer, in_list):
+        in_list = "# Shell\n1. ```\n   # not a heading\n   ```\nafter"
+        not_closed = "# Shell\n```\n``` still code\n# not a heading\n```\nafter"
+        for shell in (text, longer, in_list, not_closed):
             chunks = chunk_pages([page(shell)])
             assert [(c.section_hierarchy, c.chunk_text) for c in chunks] == [("Shell", shell)]
+
+    def test_a_list_item_that_names_a_fence_does_not_turn_the_page_into_code(self):
+        marked = heading(1, "Fences") + "\n- ``` opens a block\n- ```\n" + heading(1, "Lists") + "\nA dash.\n1. ```\n   ls"
+        text = settle_headings(marked)
+        assert text == "# Fences\n- ``` opens a block\n- ```\n# Lists\nA dash.\n1. ```\n   ls\n   ```"
+        assert [c.section_hierarchy for c in chunk_pages([page(text), page("# Next\nafter")])] == ["Fences", "Lists", "Next"]
 
     def test_section_spanning_pages_keeps_both_pages(self):
         chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])

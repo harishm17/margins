@@ -12,6 +12,11 @@ describe('parseCheckBlock', () => {
     assert.deepEqual(parseCheckBlock('Question: Why?\nAnswer: Because.'), { question: 'Why?', answer: 'Because.' })
   })
 
+  it('does not take a line of code for the answer', () => {
+    const question = 'What does it print?\n```python\na: int = 1\nprint(a)\n```'
+    assert.deepEqual(parseCheckBlock(`Q: ${question}\nA: 1`), { question, answer: '1' })
+  })
+
   it('gives null when it is not a question and answer', () => {
     assert.equal(parseCheckBlock('print("hi")'), null)
     assert.equal(parseCheckBlock('Q: Only a question'), null)

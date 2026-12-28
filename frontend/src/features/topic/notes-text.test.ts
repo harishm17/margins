@@ -41,6 +41,14 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
       '$$f = \\begin{cases}\ne^x & x \\neq 0 \\\\\n\\nu & x = 0\n\\end{cases}$$',
     ],
     [String.raw`$$\nA = \begin{pmatrix}\nu & 1 \\\nu & 0\end{pmatrix}\n$$`, '$$\nA = \\begin{pmatrix}\\nu & 1 \\\\\\nu & 0\\end{pmatrix}\n$$'],
+    [
+      String.raw`$$\n\begin{array}{c|c}\nu & v \\ \ne & f \\\n\hline\ni & 1\n\end{array}\n$$`,
+      '$$\n\\begin{array}{c|c}\nu & v \\\\ \ne & f \\\\\n\\hline\ni & 1\n\\end{array}\n$$',
+    ],
+    // Not written by line: no line of its own for the closing $$, two rows on a line, or maths in a sentence.
+    [String.raw`$$\nu = 3 \\\n x = 1$$`, '$$\\nu = 3 \\\\\n x = 1$$'],
+    [String.raw`$$\n\mu = 2 \\ \nu = 3\n$$`, '$$\n\\mu = 2 \\\\ \\nu = 3\n$$'],
+    [String.raw`Here $\nu = 1\n$ and ${'``'}a${'`'}\n${'``'}.`, 'Here $\\nu = 1\n$ and ``a`\\n``.'],
     // An escaped backslash before "n" is no line break: code lost its "\\n" to one.
     [
       String.raw`Write \\n for a new line:\n${'```'}python\nprint("c\\n")\n${'```'}\nDone.`,
@@ -65,4 +73,6 @@ test('promotes the lesson labels and leaves check blocks alone', () => {
   assert.ok(out.includes('```check\nQ: Why?\nA: Because.\n```'))
   const code = '````text\n```\nSummary\n\n\n```\nIf you want, I can\n````'
   assert.equal(cleanNotes(`${code}\nSummary`), `${code}\n## Summary`)
+  // The block of a list item is moved into it, so what follows is not read as code.
+  assert.equal(cleanNotes('1. ```python\nprint(1)\n```\n\n\n\nSummary'), '1. ```python\n   print(1)\n   ```\n\n## Summary')
 })
