@@ -127,7 +127,7 @@ jobs:
       - uses: actions/checkout@v4
       # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
       # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
-      # they skip.
+      # they fail, because TEST_DB_ADMIN_URL is set.
       - name: Postgres
         id: postgres
         background: true
@@ -178,10 +178,14 @@ jobs:
       NEXTAUTH_URL: http://localhost:3000
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
-    # Everything before the specs overlaps. The web app's build takes longest, so its packages are restored first and on
-    # their own (beside the other downloads that took three times as long); the rest is fetched and set up beside it.
+    # Everything before the specs overlaps. The web app's build takes longest, so its packages are restored first, beside
+    # Postgres only (beside every download that took three times as long); the rest is fetched and set up beside it.
     steps:
       - uses: actions/checkout@v4
+      - name: Postgres
+        id: postgres
+        background: true
+        run: scripts/ci-postgres.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -207,10 +211,6 @@ jobs:
         run: |
           npx prisma generate
           E2E_BUILD_WITHOUT_TYPES=1 npm run build
-      - name: Postgres
-        id: postgres
-        background: true
-        run: scripts/ci-postgres.sh
       - name: Restore the embedding model, the tokenizer and the browser
         id: assets
         background: true

@@ -75,5 +75,5 @@ case "${1:-}" in
     cd "$ROOT/frontend"
     npx playwright test --output="$E2E_RUN_DIR/test-results" "${files[@]}"
     ;;
-  *) echo "usage: $0 migrate | test <n> <runners> | files <n> <stacks>" >&2; exit 2 ;;
+  *) echo "usage: $0 migrate | test <n> <runners> | files <n> <stacks> | seconds <run id>" >&2; exit 2 ;;
 esac
