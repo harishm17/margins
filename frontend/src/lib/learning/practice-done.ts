@@ -23,17 +23,18 @@ export function practiceDoneTopics(contents: PracticeContentRow[], rows: Practic
   return done
 }
 
-/** Whether one topic's practice is written, and whether this student has worked through it. */
-export async function loadPracticeState(userId: string, topicId: string): Promise<{ written: boolean; done: boolean }> {
+/** Which of these topics have their practice written, and which this student has worked through. */
+export async function loadPracticeState(userId: string, topicIds: string[]): Promise<{ written: Set<string>; done: Set<string> }> {
   const [rows, contents] = await Promise.all([
     prisma.practiceProgress.findMany({
-      where: { userId, topicId },
+      where: { userId, topicId: { in: topicIds }, stepsSolved: { gt: 0 } },
       select: { contentId: true, problemId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
     }),
     prisma.topicContent.findMany({
-      where: { topicId, contentType: 'interactive_examples' },
+      where: { topicId: { in: topicIds }, contentType: 'interactive_examples' },
       select: { id: true, topicId: true, contentData: true, updatedAt: true },
     }),
   ])
-  return { written: contents.some((content) => parsePracticeProblems(content.contentData, '') !== null), done: practiceDoneTopics(contents, rows).has(topicId) }
+  const written = contents.filter((content) => parsePracticeProblems(content.contentData, '') !== null)
+  return { written: new Set(written.map((content) => content.topicId)), done: practiceDoneTopics(contents, rows) }
 }

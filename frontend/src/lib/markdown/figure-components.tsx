@@ -6,15 +6,11 @@ import { ImageText } from './safe-components'
  * Figures of a stored file in markdown. The readers write a picture, chart or diagram into a chunk as one line,
  * `![caption](figure:p4-2)`, and the web app serves the image at `/api/materials/<id>/figures/<key>` for the file's owner.
  *
- * The renderer shows such an image only when the page names the file the text comes from (`figureBaseFor`). Model-written
+ * The renderer shows such an image only when the page names the file the text comes from (`figureBaseFor`, figure-base.ts). Model-written
  * text is rendered without one, so a `figure:` image there is plain text and the browser requests nothing (SEC-L6); an
  * image with any other address is plain text everywhere.
  */
 export const FIGURE_SRC = /^figure:([A-Za-z0-9._-]{1,40})$/
-
-export function figureBaseFor(materialId: string): string {
-  return `/api/materials/${encodeURIComponent(materialId)}/figures`
-}
 
 /** react-markdown's URL filter, widened to pass `figure:` addresses when there is a base. */
 export function figureUrlTransform(figureBase?: string) {

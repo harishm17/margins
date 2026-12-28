@@ -66,6 +66,14 @@ const nextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), payment=(), usb=(), browsing-topics=()' },
         ],
       },
+      // Files in public/ have no hash in their name, and Next serves them with max-age=0. The landing page's pictures and the
+      // icons change rarely: a browser keeps them a day, and shows its copy for a week more while it checks for a new one.
+      ...['/screens/:file*', '/favicon.ico', '/icon-192.png', '/icon-512.png'].map((source) => ({
+        source,
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
+      })),
+      // The visit counter runs on every page load: an hour, so a changed script still reaches everyone the same day.
+      { source: '/hm.js', headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }] },
     ]
   },
 }

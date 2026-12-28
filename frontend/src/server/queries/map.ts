@@ -2,7 +2,7 @@ import { prisma } from '@/lib/db/prisma'
 import { conceptMastery, type ConceptKind, type ConceptLabel } from '@/lib/learning/concept-mastery'
 import { stateFromMemoryRow } from '@/lib/learning/mastery'
 import { needsInstruction } from '@/lib/learning/instruction'
-import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
+import { conceptPointers, helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { isFrontier } from '@/lib/map/frontier'
 
 /** Everything here is filtered by the user id; a project or unit that is not theirs reads as an empty map. */
@@ -102,16 +102,12 @@ export async function getUnitMap(userId: string, projectId: string, unitId: stri
       : { mastery: 0, label: 'not_started' as ConceptLabel, retrievability: 0 }
   }
 
-  // The ideas that are waiting for instruction, with where to read about each. One lookup per topic, none when nothing is waiting.
+  // The ideas that are waiting for instruction, with where to read about each.
   const waiting = concepts.filter((concept) => {
     const row = memoryOf.get(concept.id)
     return row ? needsInstruction(stateFromMemoryRow(row)) : false
   })
-  const pointerOf = new Map<string, MapPointer>()
-  for (const topicId of new Set(waiting.map((concept) => concept.topicId))) {
-    const help = await helpAfterMiss(prisma, { userId, topicId, conceptIds: waiting.filter((concept) => concept.topicId === topicId).map((concept) => concept.id), surface: 'map' })
-    for (const pointer of help.pointers) pointerOf.set(pointer.conceptId, pointer)
-  }
+  const pointerOf = new Map<string, MapPointer>((await conceptPointers(userId, projectId, waiting)).map((pointer) => [pointer.conceptId, pointer]))
   const waitingIds = new Set(waiting.map((concept) => concept.id))
 
   const nodes: MapNode[] = concepts.map((concept) => {

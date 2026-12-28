@@ -7,6 +7,7 @@
  * served. A question that appears in two sets (a retry copy) is one item. The warm-up bank is never read.
  */
 
+import { cache } from 'react'
 import { prisma } from '@/lib/db/prisma'
 import { conceptMastery, type ConceptKind } from './concept-mastery'
 import { dueConcepts, surrenderedDue, type EvidenceFact, type MemorySummary } from './due-concepts'
@@ -146,6 +147,26 @@ function summarise(row: Awaited<ReturnType<typeof prisma.conceptMemory.findMany>
   }
 }
 
+/** The stored rows a review reads for one course. `cache`: the Review page counts what is due and sizes a short session from the same rows. */
+const loadReviewRows = cache(async (userId: string, projectId: string) => {
+  // Course order. Ideas that tie for a review keep the order they are read in, so it has to be the same on every read.
+  const concepts = await prisma.concept.findMany({
+    where: { projectId, status: 'active', topic: { userConfirmed: true } },
+    orderBy: [{ topic: { orderIndex: 'asc' } }, { orderIndex: 'asc' }, { name: 'asc' }],
+    select: { id: true, name: true, topicId: true, kind: true, topic: { select: { name: true } } },
+  })
+  const [rows, facts, edges] = await Promise.all([
+    prisma.conceptMemory.findMany({ where: { userId, projectId, conceptId: { in: concepts.map((concept) => concept.id) } } }),
+    loadSurrenderFacts(userId, projectId),
+    prisma.conceptEdge.findMany({
+      where: { projectId, type: 'confusable', status: { not: 'rejected' } },
+      orderBy: { confidence: 'desc' },
+      select: { sourceId: true, targetId: true, status: true, confidence: true },
+    }),
+  ])
+  return { concepts, rows, facts, edges }
+})
+
 /** Everything a selection needs for one course. */
 export async function loadReviewContext(input: {
   userId: string
@@ -156,26 +177,12 @@ export async function loadReviewContext(input: {
   withBank?: boolean
 }): Promise<ReviewContext> {
   const { userId, projectId, now, timeZone } = input
-  // Course order. Ideas that tie for a review keep the order they are read in, so it has to be the same on every read.
-  const concepts = await prisma.concept.findMany({
-    where: { projectId, status: 'active', topic: { userConfirmed: true } },
-    orderBy: [{ topic: { orderIndex: 'asc' } }, { orderIndex: 'asc' }, { name: 'asc' }],
-    select: { id: true, name: true, topicId: true, kind: true, topic: { select: { name: true } } },
-  })
+  const { concepts, rows, facts, edges } = await loadReviewRows(userId, projectId)
   const conceptMap = new Map<string, ConceptInfo>(concepts.map((c) => [c.id, { id: c.id, name: c.name, topicId: c.topicId, kind: c.kind }]))
   const topicNames = new Map(concepts.map((c) => [c.topicId, c.topic.name]))
   const topicIds = [...topicNames.keys()]
 
-  const [rows, facts, edges, bank] = await Promise.all([
-    prisma.conceptMemory.findMany({ where: { userId, projectId, conceptId: { in: [...conceptMap.keys()] } } }),
-    loadSurrenderFacts(userId, projectId),
-    prisma.conceptEdge.findMany({
-      where: { projectId, type: 'confusable', status: { not: 'rejected' } },
-      orderBy: { confidence: 'desc' },
-      select: { sourceId: true, targetId: true, status: true, confidence: true },
-    }),
-    input.withBank === false ? Promise.resolve({ bank: [], stored: new Map<string, StoredItem>() }) : loadBank(userId, topicIds, new Set(conceptMap.keys())),
-  ])
+  const bank = input.withBank === false ? { bank: [], stored: new Map<string, StoredItem>() } : await loadBank(userId, topicIds, new Set(conceptMap.keys()))
 
   // In course order, not the order the rows come back in, which changes as rows are rewritten.
   const rowOf = new Map(rows.map((row) => [row.conceptId, row]))

@@ -36,6 +36,21 @@ export type HelpAfterMiss = {
 const topicBase = (projectId: string, topicId: string) => `/courses/${projectId}/topics/${topicId}`
 
 /**
+ * Where to read about each of these concepts of one course, in the order given (`conceptPassages`). An idea with nothing
+ * left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
+ */
+export async function conceptPointers(userId: string, projectId: string, concepts: { id: string; name: string; topicId: string }[]): Promise<HelpAfterMiss['pointers']> {
+  const passages = await conceptPassages(userId, [...new Set(concepts.map((concept) => concept.topicId))], concepts.map((concept) => concept.id))
+  return concepts.flatMap((concept) => {
+    const passage = passages.get(concept.id)
+    if (!passage) return []
+    const reader = `${topicBase(projectId, concept.topicId)}?view=read`
+    const href = passage.chunkId ? `${reader}&focus=${encodeURIComponent(concept.id)}#chunk-${passage.chunkId}` : reader
+    return [{ conceptId: concept.id, conceptName: concept.name, ...passage, href }]
+  })
+}
+
+/**
  * What every surface shows after an "I don't know" or a failed first try (spec 18.3). Pointers come from stored claims, so
  * they work with the AI down. The pointer links need no model; opening one records the instruction (the opened page posts
  * `POST /api/topics/[topicId]/instruction` once it is on screen, features/topic/instruction-seen.tsx).
@@ -58,17 +73,7 @@ export async function helpAfterMiss(
   const known = ids.filter((id) => byId.has(id))
   if (known.length === 0) return empty
 
-  // An idea with nothing left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
-  const topicIds = [...new Set(concepts.map((c) => c.topicId))]
-  const passages = new Map((await Promise.all(topicIds.map((id) => conceptPassages(input.userId, id, known)))).flatMap((found) => [...found]))
-  const pointers = known.flatMap((conceptId) => {
-    const concept = byId.get(conceptId)!
-    const passage = passages.get(conceptId)
-    if (!passage) return []
-    const reader = `${topicBase(topic.projectId, concept.topicId)}?view=read`
-    const href = passage.chunkId ? `${reader}&focus=${encodeURIComponent(conceptId)}#chunk-${passage.chunkId}` : reader
-    return [{ conceptId, conceptName: concept.name, ...passage, href }]
-  })
+  const pointers = await conceptPointers(input.userId, topic.projectId, known.map((id) => byId.get(id)!))
 
   // The explainer: written for one of these concepts (ready), or a recall left a gap on one (it can be written).
   const attempts = await newestAttempts(input.userId, input.topicId)

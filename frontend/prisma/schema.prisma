@@ -572,6 +572,7 @@ model VoiceDrillSession {
   @@index([userId, projectId])
   @@index([userId, connectedAt])
   @@index([topicId])
+  @@index([projectId])
   @@map("voice_drill_sessions")
 }
 
@@ -649,6 +650,8 @@ model LearningSignal {
   @@index([userId, projectId, topicId])
   @@index([userId, topicId, source, createdAt])
   @@index([source, createdAt])
+  @@index([projectId])
+  @@index([topicId])
   @@map("learning_signals")
 }
 
@@ -698,6 +701,7 @@ model PracticeProgress {
 
   @@unique([userId, contentId, problemIndex])
   @@index([userId, topicId])
+  @@index([topicId])
   @@map("practice_progress")
 }
 
@@ -723,6 +727,8 @@ model ReviewSchedule {
 
   @@unique([userId, topicId])
   @@index([userId, projectId, dueAt])
+  @@index([projectId])
+  @@index([topicId])
   @@map("review_schedules")
 }
 
@@ -757,6 +763,7 @@ model OverallQuizAttempt {
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([overallQuizId])
   @@map("overall_quiz_attempts")
 }
 
@@ -879,6 +886,8 @@ model ProcessingJob {
   @@index([status, createdAt])
   @@index([userId, createdAt])
   @@index([status, leaseUntil])
+  @@index([status, completedAt])
+  // There is also an index on the topic id inside inputData (see the lookup_indexes migration; Prisma cannot express it).
   @@map("processing_jobs")
 }
 
@@ -1050,6 +1059,7 @@ model Concept {
 
   @@index([projectId, topicId, orderIndex])
   @@index([topicId])
+  @@index([mergedIntoId])
   @@map("concepts")
 }
 
@@ -1233,6 +1243,8 @@ model MarginNote {
   @@index([userId, topicId, createdAt])
   @@index([userId, projectId, createdAt])
   @@index([materialId])
+  @@index([projectId])
+  @@index([topicId])
   @@map("margin_notes")
 }
 

@@ -155,7 +155,7 @@ export async function loadTopicChunks(topic: OwnedTopic): Promise<Chunk[]> {
 }
 
 /** Where each chunk the reader shows sits, in reading order, without any text. */
-export type ChunkRef = { id: string; materialId: string; chunkIndex: number }
+export type ChunkRef = { id: string; materialId: string; chunkIndex: number; pageStart: number | null; pageEnd: number | null }
 
 /** The same chunks as `loadTopicChunks`, in the same order, as ids and positions only. */
 export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]> {
@@ -164,8 +164,8 @@ export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]>
     where: { topicId, role: 'primary', material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } },
     select: { materialId: true, chunkIndexStart: true, chunkIndexEnd: true },
   })
-  const select = { id: true, materialId: true, chunkIndex: true, material: { select: { uploadedAt: true, uploadPosition: true } } } as const
-  let rows: { id: string; materialId: string; chunkIndex: number; material: { uploadedAt: Date; uploadPosition: number } }[]
+  const select = { id: true, materialId: true, chunkIndex: true, pageStart: true, pageEnd: true, material: { select: { uploadedAt: true, uploadPosition: true } } } as const
+  let rows: (ChunkRef & { material: { uploadedAt: Date; uploadPosition: number } })[]
   if (sources.length > 0) {
     rows = await prisma.materialChunk.findMany({
       where: { OR: sources.map((s) => ({ materialId: s.materialId, chunkIndex: { gte: s.chunkIndexStart, lte: s.chunkIndexEnd } })) },
@@ -185,7 +185,7 @@ export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]>
     .sort((a, b) => compareFiles({ ...a.material, id: a.materialId }, { ...b.material, id: b.materialId }) || a.chunkIndex - b.chunkIndex)
     .filter((row) => !seen.has(row.id) && !!seen.add(row.id))
     .slice(0, MAX_PASSAGES)
-    .map(({ id, materialId, chunkIndex }) => ({ id, materialId, chunkIndex }))
+    .map(({ material: _, ...ref }) => ref)
 }
 
 /**

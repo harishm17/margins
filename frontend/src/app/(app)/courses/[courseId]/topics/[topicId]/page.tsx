@@ -4,20 +4,13 @@ import { ChatsCircle, Hourglass } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { bareTopicRedirect } from '@/features/topic/activity-copy'
 import { EntryPreparing } from '@/features/topic/entry-preparing'
-import { ExamplesView } from '@/features/topic/examples-view'
 import { ContentGate } from '@/features/topic/generation-ui'
 import { ExplainerGate } from '@/features/topic/explainer-gate'
-import { ExplainerView, NotesView } from '@/features/topic/notes-view'
+import { ExamplesView, ExplainerView, NotesView, PracticeView, QuizView, ReaderView, RecallView, RemovedFileNotes, VoiceView, WarmupView } from '@/features/topic/lazy-views'
 import { onwardLink } from '@/features/topic/onward'
-import { PracticeView } from '@/features/topic/practice-view'
-import { QuizView } from '@/features/topic/quiz-view'
 import { RecallAbandonOnOpen } from '@/features/topic/recall-abandon'
-import { RecallView } from '@/features/topic/recall-view'
-import { ReaderView, RemovedFileNotes } from '@/features/topic/reader-view'
 import { StepPlaceholder } from '@/features/topic/step-placeholder'
 import { parseView } from '@/features/topic/types'
-import { VoiceView } from '@/features/topic/voice-view'
-import { WarmupView } from '@/features/topic/warmup-view'
 import { voiceQuizStatus } from '@/lib/voice/question-supply'
 import { explainerAccess, loadGapExplainer } from '@/lib/learning/explainer-server'
 import { prisma } from '@/lib/db/prisma'
@@ -264,7 +257,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={data.exampleConceptIds} passageConceptIds={[...(await conceptPassages(user.id, topicId))].flatMap(([id, passage]) => (passage.chunkId ? [id] : []))} startAt={first(problem)} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={data.exampleConceptIds} passageConceptIds={[...(await conceptPassages(user.id, [topicId]))].flatMap(([id, passage]) => (passage.chunkId ? [id] : []))} startAt={first(problem)} /> : null}
         </ContentGate>
       )
     case 'quiz':
