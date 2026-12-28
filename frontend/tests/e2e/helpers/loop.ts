@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { withPrisma } from './db'
-import { FIXTURE_PDF } from './seed-demo'
+import { FIXTURE_PDF, topicsFound } from './seed-demo'
 import { signIn } from './auth'
 
 /** Helpers for the learning loop specs: a fresh account and course per spec, built through the app's own API. */
@@ -189,7 +189,7 @@ export async function makeDue(topicId: string, userEmail: string, options: { mas
 
 /**
  * Uploads the sample PDF so topics have text to write from, waits until topic finding has finished
- * (it would otherwise undo the confirmation of the hand-made topics) and removes the topics it made.
+ * (the hand-made topics cannot be confirmed before that) and removes the topics it made.
  * Call before `createCourse` topics are confirmed: create the course first, add the material, then the topics.
  */
 export async function addMaterial(page: Page, courseId: string) {
@@ -201,9 +201,7 @@ export async function addMaterial(page: Page, courseId: string) {
   await expect
     .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/materials`)).json()).materials.map((m: { validationStatus: string }) => m.validationStatus).join(), { timeout: 120_000 })
     .toBe('valid')
-  await expect
-    .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/topics`)).json()).topics.length, { timeout: 120_000 })
-    .toBeGreaterThan(0)
+  await expect.poll(() => topicsFound(page.request, courseId), { timeout: 120_000 }).toBe(true)
   const { topics } = await (await page.request.get(`/api/projects/${courseId}/topics`)).json()
   for (const topic of topics as { id: string }[]) await page.request.delete(`/api/topics/${topic.id}`)
 }
