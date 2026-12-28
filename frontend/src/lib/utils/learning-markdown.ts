@@ -91,7 +91,7 @@ function breakMaths(maths: string): string {
       spaced = rowStart > after
     }
     if (lineEnd) {
-      for (const environment of open.slice(1)) environment.byLine = true
+      open[open.length - 1].byLine = true
       lastBreak = after
     }
     const atRowStart = step.groups!.unsure !== undefined && step.index === rowStart && !(spaced && open.length === 1)

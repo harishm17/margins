@@ -66,8 +66,8 @@ describe('joinBrokenLists', () => {
   cases.push(
     {
       name: 'a broken list after a block on the line of its item',
-      text: '1. ```python\nx = 1\n```\n```sh\nls\n```\nmore text\n2. Done.',
-      expected: '1. ```python\n   x = 1\n   ```\n   ```sh\n   ls\n   ```\n   more text\n2. Done.',
+      text: '1. ```python\nx = 1\n```\n```sh\nls\n     -l\n```\nmore text\n2. Done.',
+      expected: '1. ```python\n   x = 1\n   ```\n   ```sh\n   ls\n        -l\n   ```\n   more text\n2. Done.',
     },
     {
       name: 'a broken list after an item that names a fence',

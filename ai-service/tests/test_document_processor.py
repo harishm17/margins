@@ -300,6 +300,8 @@ class TestSections:
         text = settle_headings(marked)
         assert text == "# Fences\n- ``` opens a block\n- ```\n# Lists\nA dash.\n1. ```\n   ls\n   ```"
         assert [c.section_hierarchy for c in chunk_pages([page(text), page("# Next\nafter")])] == ["Fences", "Lists", "Next"]
+        # A block does not go past a heading, also when the page ends in one.
+        assert settle_headings("- ```\n" + heading(1, "Lists") + "\n```\nls") == "- ```\n# Lists\n```\nls\n```"
 
     # frontend/src/lib/markdown/join-broken-lists.test.ts reads the same list.
     @pytest.mark.parametrize(
@@ -308,7 +310,7 @@ class TestSections:
     def test_a_block_on_the_line_of_a_list_item_is_moved_into_it(self, case):
         assert indent_item_blocks(case["written"]) == case["moved"]
 
-    @pytest.mark.parametrize("opening, body, closing", [("```sh", "ls -l", "```"), ("$$", "x^2", "$$")])
+    @pytest.mark.parametrize("opening, body, closing", [("```sh", "ls -l", "```"), ("$$", "· x^2", "$$")])
     def test_what_follows_a_block_on_the_line_of_a_list_item_is_stored_as_text(self, opening, body, closing):
         """Bug: the text after it was stored as code, with a fence at the end of the page that the web app then read as the
         start of a block (review of 2026-12-28)."""

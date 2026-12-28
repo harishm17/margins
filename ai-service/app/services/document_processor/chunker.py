@@ -139,7 +139,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
     sections: List[_Section] = []
     stack: List[Tuple[int, str]] = []
     current = _Section(path=())
-    blocks = CodeFences(FENCE_OR_MATHS)
+    fences = CodeFences()
 
     def start_section(page: Optional[int], level: int, heading_line: str) -> None:
         nonlocal current
@@ -159,7 +159,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
             current.add_line(page.number, "")  # a page break ends the paragraph
         for raw_line in tidy_lists(page.text).split("\n"):
             line = raw_line.rstrip()
-            heading = None if blocks.reads_code(line) else HEADING_LINE.match(line)
+            heading = None if fences.reads_code(line) else HEADING_LINE.match(line)
             heading_text = _clean_heading(heading.group(2)) if heading else ""
             # A "heading" this long is body text set in a large font (an author list, a quote).
             if heading and heading_text and len(heading_text) <= MAX_HEADING_CHARS:
