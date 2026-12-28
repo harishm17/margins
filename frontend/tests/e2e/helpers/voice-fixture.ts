@@ -204,6 +204,10 @@ export async function ensureVoiceFixture(baseURL: string): Promise<VoiceFixture>
       })
       conceptIds[name] = concept.id
     }
+    // The topic starts out converted. Otherwise the first page that opens the course converts it in the background and
+    // rebuilds its concepts' memory from their events; `makeLoadFactorStrong` writes a memory with no events behind it, and
+    // a conversion begun by the test before wiped it, so teach-back opened on Load factor (CI, 2026-12-27).
+    await prisma.topic.update({ where: { id: hashTopicId }, data: { evidenceBackfilledAt: new Date() } })
     if ((await prisma.conceptClaim.count({ where: { conceptId: { in: Object.values(conceptIds) } } })) === 0) {
       let order = 0
       for (const claim of HASH_CLAIMS) {
@@ -234,9 +238,6 @@ export async function makeLoadFactorStrong(): Promise<void> {
     const user = await prisma.user.findUniqueOrThrow({ where: { email: VOICE_TEST_EMAIL } })
     const concept = await prisma.concept.findFirstOrThrow({ where: { name: 'Load factor', project: { userId: user.id } } })
     const now = new Date()
-    // The seeded memory has no events behind it, so the topic is marked converted: opening its page for the first time would
-    // otherwise convert its history and rebuild the memory from nothing.
-    await prisma.topic.update({ where: { id: concept.topicId }, data: { evidenceBackfilledAt: now } })
     const data = {
       lastEvidenceAt: now,
       nUnassisted: 3,

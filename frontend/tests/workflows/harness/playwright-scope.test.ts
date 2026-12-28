@@ -14,15 +14,11 @@ describe('the Playwright run', () => {
 })
 
 describe('an environment variable a test sets for a moment', () => {
-  it('is unset again afterwards when it was unset before', async () => {
+  it('is put back as it was afterwards, unset or set', async () => {
     const { withEnv } = await import('./env')
     delete process.env.WF_ENV_PROBE
     withEnv('WF_ENV_PROBE', 'x', () => assert.equal(process.env.WF_ENV_PROBE, 'x'))
     assert.equal('WF_ENV_PROBE' in process.env, false)
-  })
-
-  it('is put back as it was when it was set', async () => {
-    const { withEnv } = await import('./env')
     process.env.WF_ENV_PROBE = 'before'
     withEnv('WF_ENV_PROBE', 'x', () => undefined)
     assert.equal(process.env.WF_ENV_PROBE, 'before')

@@ -9,7 +9,6 @@ import {
   formatElapsed,
   formatScore,
   homeGreeting,
-  homeIntro,
 } from './format'
 
 const now = new Date('2026-10-20T15:00:00')
@@ -58,8 +57,6 @@ test('Home never welcomes back an account that has not studied yet', () => {
   assert.equal(homeGreeting({ name: 'Harish', hour: 8, firstVisit: false }), 'Good morning, Harish')
   assert.equal(homeGreeting({ name: 'Harish', hour: null, firstVisit: false }), 'Welcome back, Harish')
   assert.equal(homeGreeting({ name: null, hour: null, firstVisit: false }), 'Welcome back')
-  assert.equal(homeIntro(true), 'Start with the step below.')
-  assert.equal(homeIntro(false), "Here's where you left off.")
 })
 
 test('formatScore: whole percent, never 0 above zero or 100 short of full marks', () => {

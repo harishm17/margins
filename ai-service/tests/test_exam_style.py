@@ -247,6 +247,10 @@ GENERATOR_TOPICS = [{"id": "t1", "name": "Topic 1", "description": "d1", "keywor
 CHUNKS = [{"id": "c", "chunk_text": "text", "filename": "f.pdf", "category": "x", "page_start": 1, "page_end": 1}]
 
 
+# What any project other than the exam's own would get.
+OTHER_COURSE = stored(task_verbs=["dramatize"])
+
+
 async def generate(config, merged):
     llm = MagicMock()
     llm.generate_structured = AsyncMock(return_value=QuestionSet(questions=[
@@ -254,25 +258,22 @@ async def generate(config, merged):
                           options=[ChoiceOption(id=x, text=f"{i}{x}", misconception="wrong idea") for x in "ABCD"], correct_answer="A", explanation="E")
         for i in range(5)
     ]))
-    lookup = AsyncMock(return_value=merged)
     with patch("app.services.exam_generator.execute_query", AsyncMock(return_value=GENERATOR_TOPICS)), \
-         patch("app.services.exam_generator.project_style_profile", lookup), \
+         patch("app.services.exam_generator.project_style_profile", AsyncMock(side_effect=lambda project_id: {"p1": merged}.get(project_id, OTHER_COURSE))), \
          stub_topic_context(CHUNKS), \
          patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
         exam = await ExamGenerator().generate_exam(
             "p1", ["t1"], {"total_questions": 5, "question_type_distribution": {"multiple_choice": 100}, **config}
         )
     prompt = llm.generate_structured.call_args.args[0][-1].content
-    return exam, prompt, lookup
+    return exam, prompt
 
 
 @pytest.mark.usefixtures("passthrough_support")
 class TestMatchPastExams:
-    async def test_the_merged_profile_reaches_the_prompt(self):
-        exam, prompt, lookup = await generate({"match_past_exams": True}, stored(task_verbs=["justify"]))
-        lookup.assert_awaited_once_with("p1")
+    async def test_the_courses_own_profile_reaches_the_prompt(self):
+        exam, prompt = await generate({"match_past_exams": True}, stored(task_verbs=["justify"]))
         assert "past exams for this course look like this" in prompt and "justify" in prompt
+        assert "dramatize" not in prompt
         assert "A fair die is rolled twice" in prompt
         assert exam["matched_past_exams"] is True
-
-

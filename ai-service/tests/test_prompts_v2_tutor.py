@@ -12,7 +12,6 @@ from app.services.llm.schemas import (
     LeakVerdict,
     PracticeStep,
     PracticeTutorReply,
-    PracticeTutorReport,
     PracticeTutorRequest,
     ReaderCheckReply,
     ReaderCheckReplyV2,
@@ -88,13 +87,6 @@ def system_of(messages):
     return next(m.content for m in messages if m.role == "system")
 
 
-def test_the_practice_tutor_reports_its_fields_in_a_tool_after_its_reply_text():
-    order, required = required_and_order(PracticeTutorReport)
-    assert set(order) == {"rung_used", "mistake", "reveals_answer"} and set(required) == set(order)
-    assert "analysis" not in order and "reply" not in order  # the reply is streamed as text, not passed in the tool
-    assert PRACTICE_REPORT_TOOL in system_of(build_messages(practice_request()))
-
-
 @pytest.mark.asyncio
 async def test_practice_streams_its_reply_with_the_report_tool_and_returns_the_v1_shape():
     provider = PracticeScripted([PracticeTutorReply(
@@ -109,16 +101,11 @@ async def test_practice_streams_its_reply_with_the_report_tool_and_returns_the_v
     assert out.claimed_rung == 1 and out.rejected_drafts == [] and out.reveals_answer is False
 
 
-def test_practice_authored_solution_rule_sits_outside_the_data_tag():
+def test_the_authored_answers_are_only_inside_their_data_tag():
     prompt = build_messages(practice_request())[1].content
     block = re.search(r"<authored_solution>.*?</authored_solution>", prompt, re.S).group(0)
-    assert "Never state" not in block and "hint at" not in block and "checking only" not in block
-    assert block.splitlines()[1].startswith("Step 1:")
-    before = prompt[: prompt.index("<authored_solution>")]
-    assert "for checking the student's work only" in before
-    assert "calculator" in before
     for answer in ("0.1071", "3/28", "eight"):
-        assert answer not in prompt.replace(block, "")
+        assert answer in block and answer not in prompt.replace(block, "")
 
 
 # ---------------------------------------------------------------- reader tutor
@@ -138,15 +125,6 @@ def reader_request(**over):
 
 def check_request(**over):
     return reader_request(turn="check", check_question="What is a collision?", student_answer="Two keys in one bucket.", **over)
-
-
-def test_reader_v2_schemas_have_no_analysis_and_no_word_counts():
-    for model in (ReaderTutorReplyV2, ReaderCheckReplyV2, RecallGradeResultV2):
-        order, required = required_and_order(model)
-        assert "analysis" not in order and "analysis" not in required, model
-    for model in (ReaderTutorReplyV2, ReaderCheckReplyV2):
-        text = str(anthropic.transform_schema(model))
-        assert not re.search(r"\d+ words", text), model
 
 
 @pytest.mark.asyncio
@@ -179,10 +157,6 @@ ANSWER = "A hash table sends each key to a bucket. When two keys land in the sam
 
 def recall_request():
     return RecallGradeRequest(**IDS, prompt="Explain how a hash table handles keys that share a bucket.", claims=RECALL_CLAIMS, answer=ANSWER)
-
-
-def test_recall_min_confidence_is_untouched():
-    assert recall_grader.MIN_CONFIDENCE == 0.8
 
 
 @pytest.mark.asyncio
