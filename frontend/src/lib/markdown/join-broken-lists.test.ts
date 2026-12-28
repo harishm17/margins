@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import { joinBrokenLists } from './join-broken-lists'
+import { indentItemBlocks, joinBrokenLists } from './join-broken-lists'
 
 const html = (source: string) =>
   renderToStaticMarkup(React.createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, remarkMath] }, joinBrokenLists(source)))
@@ -61,26 +63,36 @@ describe('joinBrokenLists', () => {
       expected: '$$x^2$$\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
     },
   ]
-  // A block on the item's own line whose lines stand left of the item's text: the item held an empty block and the page
-  // showed the rest of the notes as code (review of 2026-12-28).
   cases.push(
-    { name: 'a block on the line of its item, indented into it', text: '1. ```python\n   x = 1\n   ```\n2. Next.\n\n## Head' },
-    { name: 'an item that names a fence', text: '- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\n- ``` opens a block\nand ends one.\n```\ncode\n```\n\n- ~~~\n- a line of tildes\n\n~~~\ncode\n~~~' },
-    { name: 'a block that its item never closes', text: '1. ```python\n   x = 1\n2. Next.\n```\ncode\n```' },
-    {
-      name: 'a block on the line of its item, at the margin',
-      text: '1. ```python\nfor x in xs:\n    print(x)\n\n```\n2. Next.\n- $$\nx^2\n$$\n- ~~~\n  y\n~~~\n## Head',
-      expected: '1. ```python\n   for x in xs:\n       print(x)\n\n   ```\n2. Next.\n- $$\n  x^2\n  $$\n- ~~~\n  y\n  ~~~\n## Head',
-    },
     {
       name: 'a broken list after a block on the line of its item',
-      text: '1. ```python\n   x = 1\n   ```\n2. Run:\n```sh\nls\n```\nmore text\n3. Done.',
-      expected: '1. ```python\n   x = 1\n   ```\n2. Run:\n   ```sh\n   ls\n   ```\n   more text\n3. Done.',
-    }
+      text: '1. ```python\nx = 1\n```\n```sh\nls\n```\nmore text\n2. Done.',
+      expected: '1. ```python\n   x = 1\n   ```\n   ```sh\n   ls\n   ```\n   more text\n2. Done.',
+    },
+    {
+      name: 'a broken list after an item that names a fence',
+      text: '- ``` opens a block\n\n1. Run:\n```sh\nls\n```\nmore text\n2. Done.',
+      expected: '- ``` opens a block\n\n1. Run:\n   ```sh\n   ls\n   ```\n   more text\n2. Done.',
+    },
+    { name: 'the item\'s own block never closes', text: '1. ```python\n   x = 1\nstray text\n```sh\nls\n```\nmore text\n2. Next.' }
   )
   for (const { name, text, expected } of cases) {
     it(`${expected ? 'joins' : 'leaves alone'}: ${name}`, () => {
       assert.equal(joinBrokenLists(text), expected ?? text)
+    })
+  }
+})
+
+// A block on the item's own line whose lines stand left of the item's text: the item held an empty block and the page showed
+// the rest of the notes as code (review of 2026-12-28). The AI service moves it before it stores a page, and its suite reads
+// the same list (tests/test_document_processor.py), so the two copies of the rule cannot drift.
+const ITEM_BLOCKS = path.resolve(__dirname, '../../../../ai-service/tests/fixtures/item_blocks.json')
+
+describe('indentItemBlocks', () => {
+  for (const { why, written, moved } of JSON.parse(readFileSync(ITEM_BLOCKS, 'utf8')) as { why: string; written: string; moved: string }[]) {
+    it(`${moved === written ? 'leaves alone' : 'moves into the item'}: ${why}`, () => {
+      assert.equal(indentItemBlocks(written), moved)
+      assert.equal(indentItemBlocks(moved), moved)
     })
   }
 })

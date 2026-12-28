@@ -108,6 +108,8 @@ class TestPostProcessing:
         "## Check yourself\n```check\nQ: Why?\n\n\nA: Because.\n```\n",
         # A longer fence can show a shorter one: the lines after it were read as sections of the notes.
         "## Check yourself\n````md\n```\n## Title\nSummary\n```\n## Title\nQ: Why?\nA: Because.\n````\n",
+        # A section that has a check block already, also in a longer fence.
+        "## Check yourself\nQ: How?\nA: So.\n\n````check\nQ: Why?\nA: Because.\n````",
     ])
     def test_code_blocks_are_left_untouched(self, raw):
         assert clean(raw) == raw.strip()
@@ -131,6 +133,13 @@ class TestPostProcessing:
             f"## Check yourself\n{shown}\n\n```check\nQ: Why?\nA: Because.\n```\n\n````check\nQ: {question}\nA: Each item.\n````"
         )
         assert clean(out) == out
+
+    def test_blank_lines_beside_code_are_collapsed_like_the_others(self):
+        assert clean("a\n\n\n\n```\nx\n\n\ny\n```\n\n\n\nb") == "a\n\n```\nx\n\n\ny\n```\n\nb"
+
+    def test_a_list_item_that_starts_with_code_does_not_hide_what_follows(self):
+        out = clean("1. ```sh\nls\n```\nSee [Citation: a.pdf p1].\n\nCheck yourself\nQ: Why?\nA: Because.")
+        assert out == "1. ```sh\n   ls\n   ```\nSee.\n\n## Check yourself\n\n```check\nQ: Why?\nA: Because.\n```"
 
 @pytest.mark.usefixtures("passthrough_support")
 class TestQuizAndExamPrompts:

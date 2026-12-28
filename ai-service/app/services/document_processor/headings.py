@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import List
 
-from app.services.document_processor.markdown_lines import LIST_MARKER, CodeFences
+from app.services.document_processor.markdown_lines import LIST_MARKER, CodeFences, indent_item_blocks
 
 # Goes before the "#" of a heading a reader wrote. No reader's text holds it: XML cannot, and `pdf_headings` removes it.
 _MARK = "\x00"
@@ -61,7 +61,7 @@ def settle_headings(text: str) -> str:
     out: List[str] = []
     fences = CodeFences()
     cut = False  # a heading ended the open code block before its own end came
-    for line in text.split("\n"):
+    for line in indent_item_blocks(text, is_heading).split("\n"):
         if is_heading(line):
             fences.end_item(line[len(_MARK):])
             if fences.open and not cut:

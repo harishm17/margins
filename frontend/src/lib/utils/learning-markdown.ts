@@ -56,7 +56,7 @@ const MATHS_STEP = new RegExp(
     String.raw`(?<end>\\end\{)`,
     String.raw`(?<row>\\\\\*?(?:\[-?[\d.]+ ?[a-z]{2}\])?|\\hline(?![A-Za-z]))`,
     `(?<lineEnd>${BREAK})`,
-    String.raw`(?<unsure>\\n)`,
+    String.raw`(?<unsure>\\n)(?=[eiu](?![A-Za-z]))`,
     String.raw`\\[\s\S]`,
   ].join('|'),
   'g'
@@ -65,10 +65,11 @@ const MATHS_STEP = new RegExp(
 const SPACES = /[ \t]*/y
 
 /**
- * Maths with its line breaks made real. `\n` before letters that spell a command (`\nu`) is that command, except at the start
- * of a row of something written one row per line: a `$$` block that closes on a line of its own, or an environment with a
- * line break in it that cannot be a command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. After a
- * space (`\\ \nu`) only the environment is proof enough: a `$$` block may hold two rows on one line.
+ * Maths with its line breaks made real. `\n` before letters that spell a command (`\nabla`) is that command. Only `\nu`,
+ * `\ne` and `\ni` can also be a line break and a variable. They are read that way at the start of a row of something written
+ * one row per line: a `$$` block that closes on a line of its own, or an environment with a line break in it that cannot be a
+ * command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. After a space only a row of an environment
+ * counts (`\\ \nu`): a `$$` block may hold two rows on one line, and the first row can stand on the line of its `\begin{...}`.
  */
 function breakMaths(maths: string): string {
   const block = { byLine: false }
@@ -86,7 +87,7 @@ function breakMaths(maths: string): string {
     if (end && open.length > 1) open.pop()
     if (begin || row) {
       SPACES.lastIndex = after
-      rowStart = after + SPACES.exec(maths)![0].length
+      rowStart = after + (row ? SPACES.exec(maths)![0].length : 0)
       spaced = rowStart > after
     }
     if (lineEnd) {

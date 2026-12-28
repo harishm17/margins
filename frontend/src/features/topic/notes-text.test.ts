@@ -45,6 +45,15 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
       String.raw`$$\n\begin{array}{c|c}\nu & v \\ \ne & f \\\n\hline\ni & 1\n\end{array}\n$$`,
       '$$\n\\begin{array}{c|c}\nu & v \\\\ \ne & f \\\\\n\\hline\ni & 1\n\\end{array}\n$$',
     ],
+    // Only a single letter can start a row there: "abla" cannot, and the first row may stand on the line of its \begin.
+    [
+      String.raw`$$\n\begin{aligned} \nabla \cdot E &= 0 \\\n\nabla \cdot B &= 0 \\ \nabla g &= 1\n\end{aligned}\n$$`,
+      '$$\n\\begin{aligned} \\nabla \\cdot E &= 0 \\\\\n\\nabla \\cdot B &= 0 \\\\ \\nabla g &= 1\n\\end{aligned}\n$$',
+    ],
+    [
+      String.raw`$$\begin{cases}\neg p & x<0 \\\nabla f & x>0 \\*\ne & x=0\n\end{cases}$$ and $\begin{cases} \nu & x<0 \\\n1 & x>0\end{cases}$`,
+      '$$\\begin{cases}\\neg p & x<0 \\\\\\nabla f & x>0 \\\\*\ne & x=0\n\\end{cases}$$ and $\\begin{cases} \\nu & x<0 \\\\\n1 & x>0\\end{cases}$',
+    ],
     // Not written by line: no line of its own for the closing $$, two rows on a line, or maths in a sentence.
     [String.raw`$$\nu = 3 \\\n x = 1$$`, '$$\\nu = 3 \\\\\n x = 1$$'],
     [String.raw`$$\n\mu = 2 \\ \nu = 3\n$$`, '$$\n\\mu = 2 \\\\ \\nu = 3\n$$'],
@@ -56,6 +65,7 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
     ],
     [String.raw`${'````'}md\n${'```'}\n$x\neq y$\n${'```'}\n$x\neq y$\n${'````'}\n$x \neq y$`, '````md\n```\n$x\neq y$\n```\n$x\neq y$\n````\n$x \\neq y$'],
     [String.raw`$x \neq y$\n~~~\n$x\neq y$`, '$x \\neq y$\n~~~\n$x\neq y$'],
+    [String.raw`Type ${'\\`'} first.\nThen ${'`'}x${'`'}.`, 'Type \\` first.\nThen `x`.'],
     [String.raw`The table is full.\ni.e. no slot is free.`, 'The table is full.\ni.e. no slot is free.'],
     [String.raw`Cases:\ni) empty\nii) full`, 'Cases:\ni) empty\nii) full'],
     [String.raw`- more memory\nless time`, '- more memory\nless time'],

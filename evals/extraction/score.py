@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ai-service"))
 
-from app.services.document_processor.markdown_lines import CodeFences  # noqa: E402
+from app.services.document_processor.markdown_lines import MARKDOWN_MARKER, CodeFences  # noqa: E402
 
 GREEK = {
     name: chr(code)
@@ -53,6 +53,7 @@ _ALIGNMENT = re.compile(r"(?<!\\)&")
 _LATEX_TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 _WORD = re.compile(r"[^\W\d_]+|\d+")
 _DISPLAY = re.compile(r"\$\$(.+?)\$\$|\\\[(.+?)\\\]", re.DOTALL)
+_DISPLAY_START = re.compile(rf"(?:{MARKDOWN_MARKER}[ \t]+)*\$\$")  # also as the first thing in a list item
 _INLINE = re.compile(r"\$(.+?)\$|\\\((.+?)\\\)")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
 _ESCAPE = re.compile(r"\\([^\w\s])")
@@ -160,7 +161,7 @@ def parse_markdown(text: str) -> Parsed:
                 _prose(parsed, caption.group(1))
                 flat.append(caption.group(1).strip())
             continue
-        if stripped.startswith("$$") and stripped.count("$$") == 1:
+        if _DISPLAY_START.match(stripped) and stripped.count("$$") == 1:
             block = [stripped]
             while i < len(lines) and "$$" not in lines[i]:
                 block.append(lines[i].strip())

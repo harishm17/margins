@@ -4,7 +4,8 @@
  *
  * 1. The block opens on the item's own line ("1. ```python") and its lines or its closing fence stand left of the item's
  *    text. The item then holds an empty block, and the closing fence opens one that swallows the rest of the text. The block
- *    is moved into the item (`indentItemBlocks`).
+ *    is moved into the item (`indentItemBlocks`). The AI service does the same to the pages and notes it stores
+ *    (`indent_item_blocks` in ai-service/app/services/document_processor/markdown_lines.py): change both together.
  * 2. The block stands under a numbered item. The next item ("3. ...") cannot start a list straight after a paragraph line
  *    (only a list starting at 1 may), so it runs into that paragraph as plain text (finding 93). That is the only case
  *    joined: the next item goes on with the numbering, the gap between the two items holds a block at the margin, and the
@@ -16,60 +17,53 @@
  * from, a heading or another list at the margin first.
  */
 
-import { BLOCK_PREFIX, closesFence, indentOf, leavesItem, openBlock, openingFence, type OpenBlock } from './code-fences'
+import { blockOpening, blockReader, closesBlock, indentOf, isBlank, type Block } from './code-fences'
 
 const ORDERED_ITEM = /^(\d{1,9})([.)])( +)\S/
 const MARGIN_BLOCK = /^(#{1,6}\s|[-*+]\s|>|\d{1,9}[.)]\s)/
-const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/
-/** A `$$` line holding a second `$$` (`$$x^2$$`, `$$a$$ so`) closes itself: it opens nothing. */
-const DISPLAY = new RegExp(String.raw`^(${BLOCK_PREFIX})(\$\$)(?!.*\$\$)`)
 const BLOCK_MARK = /^ {0,3}(`{3,}|~{3,}|\$\$)/
 /** A line that is no paragraph text: a divider (---, ***, ___) or a setext underline (===, ---). */
 const DIVIDER_OR_UNDERLINE = /^ {0,3}(([-*_])( *\2){2,}|=+|-+) *$/
 
-/** The code or maths block that opens on this line. */
-const blockOpener = (line: string): OpenBlock | null => openingFence(line) ?? openBlock(DISPLAY.exec(line))
-const closesBlock = (line: string, block: OpenBlock) => (block.mark === '$$' ? line.trim() === '$$' : closesFence(line, block))
-
 /** Is this line, sitting just above a list item, paragraph text that the item would run into? */
 function isParagraphLine(line: string): boolean {
-  return line.trim() !== '' && !DIVIDER_OR_UNDERLINE.test(line) && !BLOCK_MARK.test(line) && !(indentOf(line) === 0 && MARGIN_BLOCK.test(line))
+  return !isBlank(line) && !DIVIDER_OR_UNDERLINE.test(line) && !BLOCK_MARK.test(line) && !(indentOf(line) === 0 && MARGIN_BLOCK.test(line))
 }
 
-/** Where the block that opens on the line of a list item was meant to end, or -1 when the item only names a fence ("- ``` opens a block"). */
-function itemBlockEnd(lines: string[], start: number, block: OpenBlock): number {
-  const language = lines[start].slice(block.column + block.mark.length).trim()
-  const next = lines[start + 1] ?? ''
-  if (/\s/.test(language) || next.trim() === '' || (!language && LIST_ITEM.test(next))) return -1
-  const indented = !leavesItem(next, block)
+/**
+ * The line that closes the block opened on the list item's line `start`, or -1 when none does: the item only names a fence
+ * ("- ``` opens a block"), or its block was never closed. The bare fences up to the next line that can only open a block
+ * tell which: blocks after the item use them in pairs, so an odd number means the first one closes the item's block.
+ */
+function itemBlockEnd(lines: string[], start: number, block: Block): number {
+  let end = -1
+  let bare = 0
   for (let i = start + 1; i < lines.length; i++) {
-    if (closesBlock(lines[i], block)) return i
-    // Never closed: another block starts first, or the item ends after lines that were in it.
-    if (blockOpener(lines[i])?.mark.startsWith(block.mark) || (indented && leavesItem(lines[i], block))) return -1
+    if (closesBlock(lines[i], block)) {
+      if (bare === 0) end = i
+      bare += 1
+    } else if (blockOpening(lines[i], true)?.mark.startsWith(block.mark)) break
   }
-  return -1
+  return bare % 2 === 1 ? end : -1
 }
 
 /** Moves a block that opens on the line of a list item, but goes on left of the item's text, into the item. */
 export function indentItemBlocks(text: string): string {
   const lines = text.split('\n')
-  let open: OpenBlock | null = null
+  const read = blockReader(true)
+  const moveRight = (index: number, by: number) => {
+    if (!isBlank(lines[index])) lines[index] = ' '.repeat(Math.max(0, by)) + lines[index]
+  }
   for (let i = 0; i < lines.length; i++) {
-    if (open && leavesItem(lines[i], open)) open = null
-    if (open) {
-      if (closesBlock(lines[i], open)) open = null
-      continue
-    }
-    open = blockOpener(lines[i])
-    const end = open?.column ? itemBlockEnd(lines, i, open) : -1
-    if (!open || end === -1) continue
-    const { column } = open
-    const written = lines.slice(i + 1, end).filter((line) => line.trim() !== '')
+    const here = read(lines[i])
+    if (!here?.opens || !here.block.column) continue
+    const { column } = here.block
+    const end = itemBlockEnd(lines, i, here.block)
+    if (end === -1) continue
+    const written = lines.slice(i + 1, end).filter((line) => !isBlank(line))
     const shift = written.reduce((most, line) => Math.max(most, column - indentOf(line)), 0)
-    for (let j = i + 1; j < end; j++) if (lines[j].trim() !== '') lines[j] = ' '.repeat(shift) + lines[j]
-    lines[end] = ' '.repeat(Math.max(0, column - indentOf(lines[end]))) + lines[end]
-    open = null
-    i = end
+    for (let j = i + 1; j < end; j++) moveRight(j, shift)
+    moveRight(end, column - indentOf(lines[end]))
   }
   return lines.join('\n')
 }
@@ -77,75 +71,55 @@ export function indentItemBlocks(text: string): string {
 export function joinBrokenLists(text: string): string {
   if (!text.includes('\n')) return text
   const lines = indentItemBlocks(text).split('\n')
-  // `block` is the one that opened on the item's own line.
-  let item: { number: number; delimiter: string; contentIndent: number; block: OpenBlock | null } | null = null
+  const blocks = lines.map(blockReader(true))
+  let item: { number: number; delimiter: string; contentIndent: number } | null = null
   let segmentStart = -1
   let blockInGap = false
-  let blockEndedAt = -1
-  let open: OpenBlock | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    if (open && leavesItem(line, open)) {
-      // The item ended inside its own block: what follows cannot be moved into it.
-      if (item?.block === open) item = null
-      open = null
-    }
-    if (open) {
-      // Inside a block: only its own closing fence ends it.
-      if (closesBlock(line, open)) {
-        open = null
-        blockEndedAt = i
-      }
-      continue
-    }
+    const here = blocks[i]
+    if (here && !here.opens) continue
 
-    open = blockOpener(line)
     const marker = indentOf(line) === 0 ? ORDERED_ITEM.exec(line) : null
     if (marker) {
       const number = Number(marker[1])
+      const afterBlock = blocks[i - 1]?.block.closed ?? false
       if (
         item && marker[2] === item.delimiter && number === item.number + 1 && segmentStart >= 0 &&
-        blockInGap && i - 1 >= segmentStart && (blockEndedAt === i - 1 || isParagraphLine(lines[i - 1]))
+        blockInGap && i - 1 >= segmentStart && (afterBlock || isParagraphLine(lines[i - 1]))
       ) {
-        indentSegment(lines, segmentStart, i, item.contentIndent, item.block)
+        moveIntoItem(segmentStart, i, item.contentIndent)
       }
-      item = { number, delimiter: marker[2], contentIndent: marker[1].length + 1 + marker[3].length, block: open }
+      // Nothing can be moved into an item whose own block never closes: it would become code.
+      const unclosed = here !== null && !here.block.closed
+      item = unclosed ? null : { number, delimiter: marker[2], contentIndent: marker[1].length + 1 + marker[3].length }
       segmentStart = i + 1
       blockInGap = false
       continue
     }
 
-    if (item && line.trim() !== '' && indentOf(line) === 0 && MARGIN_BLOCK.test(line)) {
+    if (item && !isBlank(line) && indentOf(line) === 0 && MARGIN_BLOCK.test(line)) {
       // A heading, a quote or another list at the margin: the numbered list really ended.
       item = null
       segmentStart = -1
       blockInGap = false
     }
-    if (open && item && indentOf(line) < item.contentIndent) blockInGap = true
+    if (here && item && indentOf(line) < item.contentIndent) blockInGap = true
   }
   return lines.join('\n')
-}
 
-/**
- * Moves lines [start, end) into the item above them. A line left of the item's text moves right by the item's indent; a
- * block that starts left of it moves whole, its inner lines by the same amount, so code and maths keep their own layout.
- * Lines already inside the item stay where they are, those of the block that opened on its own line too.
- */
-function indentSegment(lines: string[], start: number, end: number, contentIndent: number, itemBlock: OpenBlock | null) {
-  const pad = ' '.repeat(contentIndent)
-  let open = itemBlock
-  let moved = false
-  for (let i = start; i < end; i++) {
-    const line = lines[i]
-    if (open && leavesItem(line, open)) open = null
-    if (open) {
-      if (moved && line.trim() !== '') lines[i] = pad + line
-      if (closesBlock(line, open)) open = null
-      continue
+  /**
+   * Moves lines [start, end) into the item above them. A line left of the item's text moves right by the item's indent; a
+   * block that starts left of it moves whole, its inner lines by the same amount, so code and maths keep their own layout.
+   * Lines already inside the item stay where they are, those of the block that opened on its own line too.
+   */
+  function moveIntoItem(start: number, end: number, contentIndent: number) {
+    let moved = false
+    for (let i = start; i < end; i++) {
+      const blank = isBlank(lines[i])
+      if (!blocks[i] || blocks[i]!.opens) moved = !blank && indentOf(lines[i]) < contentIndent
+      if (moved && !blank) lines[i] = ' '.repeat(contentIndent) + lines[i]
     }
-    moved = line.trim() !== '' && indentOf(line) < contentIndent
-    if (moved) lines[i] = pad + line
-    open = blockOpener(line)
   }
 }

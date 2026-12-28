@@ -14,7 +14,7 @@ from app.services.content_generator.context import (
     focus_line,
     map_identity,
 )
-from app.services.document_processor.markdown_lines import CodeFences, code_runs
+from app.services.document_processor.markdown_lines import CodeFences, code_runs, indent_item_blocks
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.slot import digest, llm_slot, source_digest
@@ -247,7 +247,7 @@ Return only the markdown."""
 
     def _postprocess_notes_markdown(self, content: str) -> str:
         """Tidy model markdown for the notes viewer. Fenced code blocks are left untouched."""
-        text = (content or "").replace("\r\n", "\n").strip()
+        text = indent_item_blocks((content or "").replace("\r\n", "\n").strip())
         if not text:
             return text
 
