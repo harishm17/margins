@@ -308,8 +308,9 @@ class TestUsage:
         job = await get_job(db, job_id)
         assert job["llm_input_tokens"] == 1_000_700
         assert job["llm_output_tokens"] == 100_100
-        # haiku: $0.10 per million input, $0.50 per million output
-        assert float(job["llm_cost_usd"]) == pytest.approx(0.1 + 0.05 + 0.00005 + 0.00002 + 0.00005, abs=1e-4)
+        # haiku: the first prompt is over 100,000 tokens ($0.50 in, $2.50 out, $0.05 cache read per million), the
+        # second is not ($0.10 in, $0.50 out)
+        assert float(job["llm_cost_usd"]) == pytest.approx(0.5 + 0.25 + 0.000025 + 0.00002 + 0.00005)
         stored = json.loads(job["result_data"])
         assert stored["usage"]["calls"] == 2
         assert stored["usage"]["output_tokens"] == 100_100
@@ -339,12 +340,12 @@ class TestUsage:
         assert {(r["source"], r["source_id"], r["project_id"], r["models"]) for r in rows} == {
             ("job", job_id, project_id, "claude-haiku-5-5")
         }
-        assert sum(float(r["cost_usd"]) for r in rows) == pytest.approx(0.4)
+        assert sum(float(r["cost_usd"]) for r in rows) == pytest.approx(2.0)  # 4M input at haiku's long-prompt $0.50
 
         # Deleting the project deletes the job (cascade), not what it cost.
         await db.execute("DELETE FROM projects WHERE id = $1", project_id)
         assert await db.fetchval("SELECT count(*) FROM processing_jobs WHERE id = $1", job_id) == 0
-        assert await spent_today_usd(user_id) == pytest.approx(0.4)
+        assert await spent_today_usd(user_id) == pytest.approx(2.0)
 
     async def test_a_killed_job_still_leaves_one_ledger_row_for_the_call_it_was_in(self, db, user_id, monkeypatch):
         # The worker is cancelled (deploy, lease lost) while a model call that already reported usage is open.

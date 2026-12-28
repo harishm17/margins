@@ -35,14 +35,14 @@ jobs:
       NEXTAUTH_SECRET: ci-secret
       NEXTAUTH_URL: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
       # test step below fails if any test skipped.
       - name: Postgres
         id: postgres
         background: true
         run: ${{ github.workspace }}/scripts/ci-postgres.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       # node_modules as `npm ci` leaves it, restored only for exactly these package files on this system and Node major
@@ -53,7 +53,7 @@ jobs:
         env:
           FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
         run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: node-modules
         with:
           path: frontend/node_modules
@@ -75,13 +75,13 @@ jobs:
             process.exit(native.length && !missing.length ? 0 : 1);
           '
       - if: steps.node-modules.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: frontend/node_modules
           key: ${{ steps.packages.outputs.key }}
       # ESLint's results, kept by each file's content, the rules and ESLint's version (npm run lint), so only changed
       # files are checked again. A new lockfile or config starts from nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: frontend/.eslintcache
           key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
@@ -124,7 +124,7 @@ jobs:
       # No default for ENVIRONMENT: the suites say they run as development (the evals import the settings too).
       ENVIRONMENT: development
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
       # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
       # they fail, because TEST_DB_ADMIN_URL is set.
@@ -181,12 +181,12 @@ jobs:
     # Everything before the specs overlaps. The web app's build takes longest, so its packages are restored first, beside
     # Postgres only (beside every download that took three times as long); the rest is fetched and set up beside it.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Postgres
         id: postgres
         background: true
         run: scripts/ci-postgres.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       # The frontend job saves this cache and explains it; the key must be the same.
@@ -195,7 +195,7 @@ jobs:
         env:
           FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
         run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: node-modules
         with:
           path: frontend/node_modules
@@ -214,7 +214,7 @@ jobs:
       - name: Restore the embedding model, the tokenizer and the browser
         id: assets
         background: true
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             .cache/models
@@ -252,7 +252,7 @@ jobs:
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
       - name: Upload the Playwright reports and the service logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}
           path: |
@@ -268,7 +268,7 @@ jobs:
       DOCKER_BUILD_SUMMARY: false
       DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # npm ci in the image takes over a minute, so its stage (deps) is kept in the Actions cache; it runs again when
       # the Node image, package.json or the lockfile changes. Everything after it is always built.
       - name: Build the image
@@ -333,7 +333,7 @@ jobs:
   ai-service-image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f ai-service/Dockerfile -t margins-ai .
       - name: Image runs as a non-root user
         run: |
@@ -380,7 +380,7 @@ jobs:
   backup-image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: shellcheck backup/backup.sh
       - run: docker build -f backup/Dockerfile -t margins-backup .
       - name: pg_dump matches production's Postgres 18, rclone is there, the job runs as a non-root user
