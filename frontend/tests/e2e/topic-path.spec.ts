@@ -273,13 +273,17 @@ async function holdScripts(page: Page, groups: Record<string, string>) {
     })
   )
   await page.route('**/_next/static/**/*.js', async (route) => {
-    const response = await route.fetch()
-    const code = await response.text()
-    const gate = gates[Object.keys(groups).find((name) => code.includes(groups[name])) ?? 'rest']
-    gate.files += 1
-    await gate.opened
-    // The page may have closed meanwhile.
-    await route.fulfill({ response, body: code }).catch(() => {})
+    // The page may close at any of these steps, and the rest of its scripts with it.
+    try {
+      const response = await route.fetch()
+      const code = await response.text()
+      const gate = gates[Object.keys(groups).find((name) => code.includes(groups[name])) ?? 'rest']
+      gate.files += 1
+      await gate.opened
+      await route.fulfill({ response, body: code })
+    } catch (error) {
+      if (!page.isClosed() && !/disposed|closed/.test(String(error))) throw error
+    }
   })
   return {
     let: async (name: string) => {

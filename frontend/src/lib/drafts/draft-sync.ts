@@ -55,10 +55,11 @@ const among = (values: unknown[] | undefined, value: unknown) => !!values?.some(
  * - Saved cache: the server is the truth (a saved cache with the server's draft gone means it was
  *   cleared on another device).
  * - Unsaved cache: it has edits the server never saw. If the server has not moved since (same
- *   version, or no draft), the cache is pushed. So it is if the server moved to something this tab sent
- *   itself: a save that was out when the page was left is dated later than the edit that followed it.
- *   Otherwise, if it has moved, the newer `updatedAt` wins and a tie goes to the server. Identical content is not a conflict. Two clocks are compared, so a client
- *   clock that is minutes off can pick the wrong side; the cost is one stale draft.
+ *   version, or no draft), the cache is pushed. The same if it moved to a value this tab sent: a save
+ *   that was out when the page was left is dated later than the edit that followed it. If it moved to
+ *   anything else, the newer `updatedAt` wins and a tie goes to the server. Identical content is not a
+ *   conflict. Two clocks are compared, so a client clock that is minutes off can pick the wrong side;
+ *   the cost is one stale draft.
  */
 export function mergeDraft(cache: CacheEntry | null, server: ServerDraft | null): Merge {
   if (!cache) return server ? { take: 'server', draft: server, lostLocal: false } : { take: 'none' }
