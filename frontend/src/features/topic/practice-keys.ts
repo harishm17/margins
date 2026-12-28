@@ -175,13 +175,15 @@ export type ProblemProgress = {
   dontKnowSteps?: number[]
   /** The version of the server's row: it goes up with every save. */
   version?: number
+  /** The run through the problem the row is in: "Start over" begins another. */
+  run?: string
 }
 
 /**
  * What the browser knows of the server's row of a problem: the newest version it has seen, which its own state is made on
- * (0: no row yet), and whether it holds a change the server has not answered.
+ * (0: no row yet), the run its state is in ('': never started over), and whether it holds a change the server has not answered.
  */
-export type HeldRow = { version: number; unsaved: boolean }
+export type HeldRow = { version: number; run: string; unsaved: boolean }
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 
@@ -331,9 +333,10 @@ export function replaceProblem(
  * (another device may have worked on them, or started one over), and local progress is kept for
  * problems of the practice the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
  * `held` is what the browser knows of the rows (`HeldRow`). Its own state of a problem stands in two cases: the row given is older
- * than one it has seen (a page the router kept from before a save), or it is the one an unanswered change was made on (the
- * page was left before the save was stored). `toResend` lists those unanswered changes. A row that has moved since wins, and
- * the change is dropped. The `held` returned goes with `merged`.
+ * than one it has seen (a page the router kept from before a save), or it has an unanswered change and the row is still the one
+ * the change was made on, or a later one of the same run. That later row can be the browser's own save whose answer was lost, so
+ * the change is sent again with the version it was made on and the server decides (`savePracticeProgress`). `toResend` lists those
+ * changes. A row of another run wins: the problem was started over elsewhere. The `held` returned goes with `merged`.
  * `seen` is the problems as they were when the browser last loaded: what it holds under a position is kept only for the same title.
  */
 export function mergeServerProgress(
@@ -345,11 +348,15 @@ export function mergeServerProgress(
 ): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; held: Record<string, HeldRow> } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
-  const versionOf = (id: string) => server.find((row) => row.problemId === id)?.version ?? 0
+  const rowOf = (id: string) => {
+    const row = server.find((item) => item.problemId === id)
+    return { version: row?.version ?? 0, run: row?.run ?? '' }
+  }
   const standing = Object.fromEntries(
     problems.flatMap((problem) => {
       const mine = replaced.includes(problem) ? undefined : held[problem.id]
-      return mine && (mine.version > versionOf(problem.id) || (mine.unsaved && mine.version === versionOf(problem.id))) ? [[problem.id, mine]] : []
+      const row = rowOf(problem.id)
+      return mine && (mine.version > row.version || (mine.unsaved && (mine.version === row.version || mine.run === row.run))) ? [[problem.id, mine]] : []
     })
   )
   const rows = server.filter((row) => !standing[row.problemId])
@@ -360,7 +367,7 @@ export function mergeServerProgress(
     merged: progressFromProblems([...rows, ...keep]),
     toUpload: keep.filter((group) => !standing[group.problemId]).map(uploadOf),
     toResend: Object.keys(standing).filter((id) => standing[id].unsaved),
-    held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { version: versionOf(row.problemId), unsaved: false }])) },
+    held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { ...rowOf(row.problemId), unsaved: false }])) },
   }
 }
 

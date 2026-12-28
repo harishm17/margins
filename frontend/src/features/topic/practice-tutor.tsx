@@ -12,9 +12,9 @@ import { fillResetTime } from '@/lib/budget/copy'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from '@/lib/tutor/practice-api'
 import type { MissKind } from '@/lib/tutor/state'
-import { isPositionId, problemName } from './practice-keys'
+import { isPositionId, problemName, type ProblemProgress } from './practice-keys'
 import { HINT_COST_COPY } from './practice-state'
-import { practiceReplaced } from './practice-progress'
+import { practiceMoved, practiceReplaced, tutorMadeOn } from './practice-progress'
 import { readPracticeStream } from './practice-tutor-client'
 
 /**
@@ -64,13 +64,14 @@ const neutral = (title: string, text: string): AiMessage => ({ title, text, tone
  * What the student reads when the tutor did not answer, chosen by the code and the status. Only a server
  * failure or a limit means "the AI is busy" (and tells the shared AI status); a request the server did
  * not accept is a plain message. Nothing the service wrote is shown. A problem that was replaced has the one notice every
- * refused request about it shows, whatever the request was.
+ * refused request about it shows, whatever the request was; one started over elsewhere has the notice of a refused save.
  */
 function failureOf(status: number, code: string | null): { failure: Failure | null; reportCode: string | null } {
   if (code === 'STALE_PRACTICE') {
     practiceReplaced()
     return { failure: null, reportCode: null }
   }
+  if (code === 'PRACTICE_MOVED') return { failure: null, reportCode: null }
   if (code === 'NOT_ALLOWED' || code === 'ATTEMPT_FIRST') return { failure: { kind: 'not_allowed', message: neutral('Not yet', "Check an answer first, or say you don't know, then try again.") }, reportCode: null }
   if (code === 'RATE_LIMITED' || (status === 429 && !isKnownAiCode(code))) {
     return {
@@ -93,21 +94,25 @@ type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure:
  * other answer, and every failure before the first sentence, is the JSON body it always was.
  */
 async function post(topicId: string, body: PracticeTutorBody, onSentence?: (text: string) => void): Promise<Outcome> {
+  const refused = async (status: number, code: string | null, row?: ProblemProgress | null) => {
+    if (code === 'PRACTICE_MOVED') await practiceMoved(topicId, body.problemId, row)
+    return { ok: false as const, ...failureOf(status, code) }
+  }
   try {
     const response = await fetch(`/api/topics/${topicId}/practice-tutor`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(onSentence ? { accept: 'application/x-ndjson' } : {}) },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, ...tutorMadeOn(topicId, body.problemId) }),
     })
     if (response.ok && onSentence && response.body && response.headers.get('content-type')?.includes('application/x-ndjson')) {
       const end = await readPracticeStream(response.body, onSentence)
       if (end.kind === 'done') return { ok: true, body: end.body }
-      return { ok: false, ...failureOf(end.kind === 'error' ? end.status : 0, end.kind === 'error' ? end.code : 'AI_UNREACHABLE') }
+      return refused(end.kind === 'error' ? end.status : 0, end.kind === 'error' ? end.code : 'AI_UNREACHABLE')
     }
     if (response.ok) return { ok: true, body: (await response.json()) as PracticeTutorResponse }
-    const payload = (await response.json().catch(() => null)) as { error?: { details?: { code?: unknown } } } | null
+    const payload = (await response.json().catch(() => null)) as { error?: { details?: { code?: unknown; problem?: ProblemProgress | null } } } | null
     const code = typeof payload?.error?.details?.code === 'string' ? payload.error.details.code : null
-    return { ok: false, ...failureOf(response.status, code) }
+    return refused(response.status, code, payload?.error?.details?.problem)
   } catch {
     return { ok: false, ...failureOf(0, 'AI_UNREACHABLE') }
   }

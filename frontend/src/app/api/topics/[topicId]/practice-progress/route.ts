@@ -5,7 +5,7 @@
  *   rungs; the steps that finish with it, and those whose first-try record is already decided, are written as evidence
  *   (spec §5.6, §18.4). A state that cannot follow the stored one (a rung going down) is refused with 400; Connect or
  *   deeper help, or a shown answer, on a step with no attempt is refused with 409 ATTEMPT_FIRST; a state made on a row that
- *   has moved since (`version`) with 409 PRACTICE_MOVED and the row as it is now. Reading the progress
+ *   has moved since (`version`, `run`), and that does not follow it, with 409 PRACTICE_MOVED and the row as it is now. Reading the progress
  *   writes the evidence of misses left open on an earlier day.
  */
 
@@ -48,6 +48,8 @@ const saveSchema = z.object({
   trippedUp: z.string().max(500).optional(),
   // The version of the row this state was made on. Absent from a page opened before rows had versions.
   version: z.number().int().min(0).optional(),
+  // The run it is in: a "Start over" names a new one.
+  run: z.string().max(100).optional(),
   // Progress that was kept in the browser before the server stored it, uploaded once.
   migrated: z.boolean().optional(),
 })

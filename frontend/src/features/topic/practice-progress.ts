@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toaster'
+import { randomUUID } from '@/lib/random-uuid'
 import {
   groupProgress,
   uploadOf,
@@ -66,10 +67,12 @@ function writeHeld(topicId: string, held: Record<string, HeldRow>) {
   }
 }
 
-const heldRow = (topicId: string, problemId: string): HeldRow => readHeld(topicId)[problemId] ?? { version: 0, unsaved: false }
+const heldRow = (topicId: string, problemId: string): HeldRow => readHeld(topicId)[problemId] ?? { version: 0, run: '', unsaved: false }
 
+/** The version never goes down here: of two answers, the one that arrives last can be the older. */
 function hold(topicId: string, problemId: string, change: Partial<HeldRow>) {
-  writeHeld(topicId, { ...readHeld(topicId), [problemId]: { ...heldRow(topicId, problemId), ...change } })
+  const held = heldRow(topicId, problemId)
+  writeHeld(topicId, { ...readHeld(topicId), [problemId]: { ...held, ...change, version: Math.max(held.version, change.version ?? 0) } })
 }
 
 const REPLACED_NOTICE = 'practice-replaced'
@@ -118,6 +121,18 @@ function write(topicId: string, progress: PracticeProgress): boolean {
 // ---------------------------------------------------------------------------------------
 // Sending to the server
 
+/** The row and the run a request is made on. */
+const madeOn = (topicId: string, problemId: string) => {
+  const { version, run } = heldRow(topicId, problemId)
+  return { version, run }
+}
+
+/**
+ * The same for a tutor request, which goes out beside the saves. While one is on its way the page cannot say what the row is
+ * (a "Start over" may be waiting behind it), so it says nothing and the save alone decides.
+ */
+export const tutorMadeOn = (topicId: string, problemId: string) => (inFlight.has(`${topicId}:${problemId}`) ? {} : madeOn(topicId, problemId))
+
 type Payload = ProblemProgress & { problemTitle?: string; migrated?: boolean }
 
 /** Whether the server has answered for this state: stored it or refused it. */
@@ -126,7 +141,7 @@ async function send(topicId: string, payload: Payload): Promise<boolean> {
     const response = await fetch(`/api/topics/${topicId}/practice-progress`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...payload, version: heldRow(topicId, payload.problemId).version }),
+      body: JSON.stringify({ ...payload, ...madeOn(topicId, payload.problemId) }),
       keepalive: true,
     })
     const body = (await response.json().catch(() => null)) as { code?: unknown; version?: number; problem?: ProblemProgress | null } | null
@@ -137,8 +152,7 @@ async function send(topicId: string, payload: Payload): Promise<boolean> {
     // Refused: the state cannot follow what is stored (400), it holds help a step without an attempt has not earned (ATTEMPT_FIRST,
     // spec 18.4), or the row has moved since (PRACTICE_MOVED, which brings it along).
     if (response.status === 400 || response.status === 409) {
-      if (body?.problem !== undefined) takeServerRow(topicId, payload.problemId, body.problem)
-      else await restoreFromServer(topicId, payload.problemId)
+      await practiceMoved(topicId, payload.problemId, body?.problem)
       return true
     }
     if (!response.ok) return false
@@ -154,11 +168,21 @@ async function send(topicId: string, payload: Payload): Promise<boolean> {
   }
 }
 
-/** The browser takes the server's state of a problem whose save was refused. The view says so when that changes what it shows. */
+/** A request about this problem was refused for what is stored: the browser goes back to that. `row` is what the refusal brought along. */
+export async function practiceMoved(topicId: string, problemId: string, row: ProblemProgress | null | undefined) {
+  if (row !== undefined) takeServerRow(topicId, problemId, row)
+  else await restoreFromServer(topicId, problemId)
+}
+
+/** The browser takes the server's state of a problem. The view says so when that changes what it shows. */
 function takeServerRow(topicId: string, problemId: string, row: ProblemProgress | null) {
   const before = parseProgress(read(topicId))
   const after = replaceProblem(before, problemId, row)
-  hold(topicId, problemId, { version: row?.version ?? 0 })
+  // A change still waiting to be sent was made on what is taken back here.
+  const id = `${topicId}:${problemId}`
+  clearTimeout(timers.get(id)?.timer)
+  timers.delete(id)
+  writeHeld(topicId, { ...readHeld(topicId), [problemId]: { version: row?.version ?? 0, run: row?.run ?? '', unsaved: false } })
   if (changedProblems(before, after).length === 0) return
   write(topicId, after)
   window.dispatchEvent(new Event(REJECTED_EVENT))
@@ -281,8 +305,17 @@ export function usePracticeProgress(topicId: string, problems: readonly ProblemR
       const before = parseProgress(read(topicId))
       const next = change(before)
       // Not stored: there is no change to send, and what storage holds (nothing, when it is blocked) would be sent as a "Start over".
-      if (!write(topicId, next)) return
+      if (!write(topicId, next)) {
+        toast('Your progress is not being saved', {
+          id: 'practice-not-stored',
+          description: 'This browser cannot store data for this site: its storage is full or turned off.',
+        })
+        return
+      }
       const changed = changedProblems(before, next)
+      // Nothing left of a problem: it was started over, and a new run begins.
+      const left = groupProgress(next)
+      for (const id of changed) if (!left.some((group) => group.problemId === id)) hold(topicId, id, { run: randomUUID() })
       scheduleSync(topicId, problems.filter(({ id }) => changed.includes(id)))
     },
     [topicId, problems]
@@ -385,6 +418,12 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     const loaded = `${topicId}:${positions}`
     if (done.current === loaded || problems.length === 0) return
     done.current = loaded
+    try {
+      // What this browser kept of unsent changes before rows had versions. Nothing reads it.
+      window.localStorage.removeItem(`margins:practice-unsaved:${topicId}`)
+    } catch {
+      // Without storage there is none.
+    }
     const local = parseProgress(read(topicId))
     const { merged, toUpload, toResend, held } = mergeServerProgress(local, server, problems, readSeen(topicId), readHeld(topicId))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)

@@ -148,32 +148,37 @@ dbTest('rungs cannot go down and solved steps cannot un-solve, but Start over is
   assert.deepEqual(await dontKnows(), [[]])
 })
 
-dbTest('a save made on a row that has moved since is refused with the row as it is', async () => {
+dbTest('a save made on a row that has moved since is refused, unless it follows it in the same run', async () => {
   const w = await world()
   const steps = (...done: number[]) => ({ solvedSteps: done, attemptedSteps: done, firstTrySteps: done, maxRungs: {} })
-  const versions: unknown[] = []
-  for (const [version, done] of [[0, [0]], [1, [0, 1]]] as const) {
-    const saved = await save(w, { ...steps(...done), version })
-    versions.push(saved.status === 'saved' && saved.version)
+  const at = async (version: number, run: string, state: Record<string, unknown>) => {
+    const result = await save(w, { ...state, version, run })
+    return result.status === 'saved' ? result.version : result.status === 'moved' ? [result.row?.version, result.row?.solvedSteps] : result.status
   }
-  assert.deepEqual(versions, [1, 2])
-  // The answer to the second save was lost: the browser goes on from version 1, and what it sends holds all the row does.
-  assert.equal((await save(w, { ...steps(0, 1, 2), version: 1 })).status, 'saved')
-  // A state that lacks some of it is another device's.
-  const behind = await save(w, { ...steps(0), version: 2 })
-  assert.ok(behind.status === 'moved' && behind.row)
-  assert.deepEqual([behind.row.version, behind.row.solvedSteps], [3, [0, 1, 2]])
-  // Started over on another device: the finished state does not come back, nor does an old "Start over" undo what followed.
   const signals = () => prisma.learningSignal.count({ where: { userId: w.user.id, source: 'practice' } })
-  assert.equal((await save(w, { ...steps(), version: 3 })).status, 'saved')
-  assert.equal((await save(w, { ...steps(0, 1, 2), version: 3 })).status, 'moved')
+  // Two answers in a row are lost: the browser goes on from no row at all, and what it sends holds all the row does.
+  assert.deepEqual([await at(0, '', steps(0)), await at(0, '', steps(0, 1)), await at(0, '', { ...steps(0, 1, 2), trippedUp: 'the sign' })], [1, 2, 3])
+  // A state that lacks some of it is another device's: a step, or the answer to "What tripped you up?".
+  assert.deepEqual([await at(2, '', steps(0)), await at(2, '', steps(0, 1, 2))], [[3, [0, 1, 2]], [3, [0, 1, 2]]])
+  // Started over elsewhere, with a step done since: the finished state holds that step too, and still does not come back.
+  assert.deepEqual([await at(3, 'b', steps()), await at(4, 'b', steps(0))], [4, 5])
+  assert.deepEqual([await at(3, '', steps(0, 1, 2)), await at(2, '', steps(0, 1, 2))], [[5, [0]], [5, [0]]])
   assert.equal(await signals(), 1)
-  await save(w, { ...steps(0), version: 4 })
+  // An old "Start over" does not undo what followed, with or without the rung fields.
   await seen(w, 0, { checks: 1, checkedCorrect: true })
-  assert.equal((await save(w, { ...steps(), version: 4 })).status, 'moved')
+  assert.deepEqual([await at(4, 'c', steps()), await at(4, 'c', { attemptedSteps: undefined })], [[5, [0]], [5, [0]]])
   assert.equal(await prisma.tutorState.count({ where: { userId: w.user.id } }), 1)
-  // A page opened before rows had versions still saves.
-  assert.equal((await save(w, steps(0, 1))).status, 'saved')
+  // The answer to this browser's own "Start over" is lost, and it goes on: the run it began is the row's.
+  assert.deepEqual([await at(5, 'c', steps()), await at(5, 'c', steps(0)), await at(5, 'c', steps(0, 1))], [6, 7, 8])
+  // That "Start over" sent once more takes nothing of it away.
+  assert.deepEqual(await at(5, 'c', steps()), [8, [0, 1]])
+  // A page opened before rows had versions still saves, and its "Start over" is a run of its own.
+  assert.equal((await save(w, steps())).status, 'saved')
+  assert.deepEqual(await at(8, 'c', steps(0, 1)), [9, []])
+  // A problem in the place of another goes on from the version of its row, so what is newer always counts higher; its first save can be lost too.
+  await prisma.topicContent.updateMany({ where: { topicId: w.topic.id }, data: { contentData: [{ title: 'P2', problem_statement: 'x', steps: [step(1), step(2), step(3)] }] } })
+  const next = { ...steps(0), problemTitle: 'P2' }
+  assert.deepEqual([await at(0, '', next), await at(0, '', { ...steps(0, 1), problemTitle: 'P2' })], [10, 11])
 })
 
 dbTest('the evidence level is the server\'s record, not what the browser says', async () => {
