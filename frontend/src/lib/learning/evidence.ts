@@ -8,6 +8,7 @@ import { conceptMastery, type ConceptKind } from './concept-mastery'
 import { gradeEventGroup, replayConcept } from './memory'
 import { derivedFromState, hasConcepts, recomputeTopicFromConcepts, type Db } from './mastery'
 import { withTransactionRetry } from './transaction-retry'
+import { shareTopics } from '@/lib/topics/held-topic'
 
 export { hasConcepts }
 
@@ -85,7 +86,7 @@ async function lockConcepts(tx: Db, userId: string, conceptIds: Iterable<string>
   }
 }
 
-// Per-(user, topic) locks guard the topic recompute and its ReviewSchedule row, which writers of
+// Per-(user, topic) advisory locks guard the topic recompute and its ReviewSchedule row, which writers of
 // different concepts in one topic share. Always taken after the concept locks, in sorted order.
 async function lockTopics(tx: Db, userId: string, topicIds: Iterable<string>): Promise<void> {
   for (const topicId of [...new Set(topicIds)].sort()) {
@@ -93,11 +94,27 @@ async function lockTopics(tx: Db, userId: string, topicIds: Iterable<string>): P
   }
 }
 
-// Locks the concepts, plus any a replaced session key reaches that were not known before the
-// lock was held, until the set is stable; then the topics of all of them. Returns the locked set.
+/**
+ * Locks what a write touches: the topics' rows, then the concepts, plus any a replaced session key reaches that were not
+ * known before the lock was held, until the set is stable; then the topics of all of them.
+ *
+ * `live` holds the concepts that still exist, with the topic each belongs to now. The answer may have been graded by a call
+ * that took seconds, during which the student merged or deleted the topic or its concepts were written again. Whatever
+ * moves or deletes a concept locks its topic first, so while the rows are shared here `live` stays true. The rows come before the
+ * advisory locks, so a write that waits for a merge holds nothing another writer of the same student needs.
+ */
 async function lockForWrite(tx: Db, userId: string, conceptIds: Set<string>, replaceKeys: string[]) {
   const locked = new Set(conceptIds)
+  const held = new Set<string>()
+  const read = () => tx.concept.findMany({ where: { id: { in: [...locked] } }, select: { id: true, projectId: true, topicId: true } })
+  let concepts = await read()
   for (;;) {
+    for (let next = concepts.filter((c) => !held.has(c.topicId)); next.length > 0; next = concepts.filter((c) => !held.has(c.topicId))) {
+      await shareTopics(tx, next.map((c) => c.topicId))
+      for (const c of next) held.add(c.topicId)
+      // A merge this waited for has moved them: read again, and hold the topic they are in now.
+      concepts = await read()
+    }
     await lockConcepts(tx, userId, locked)
     if (replaceKeys.length === 0) break
     const now = await tx.evidenceEvent.findMany({
@@ -108,10 +125,10 @@ async function lockForWrite(tx: Db, userId: string, conceptIds: Set<string>, rep
     const grown = now.filter((r) => !locked.has(r.conceptId))
     if (grown.length === 0) break
     for (const r of grown) locked.add(r.conceptId)
+    concepts = await read()
   }
-  const concepts = await tx.concept.findMany({ where: { id: { in: [...locked] } }, select: { topicId: true } })
   await lockTopics(tx, userId, concepts.map((c) => c.topicId))
-  return locked
+  return { locked, live: new Map(concepts.map((c) => [c.id, c])) }
 }
 
 function toInsert(event: ConceptEvent): Prisma.EvidenceEventCreateManyInput {
@@ -212,6 +229,10 @@ async function replayAndStore(
 /**
  * Writes graded answers as evidence events and rebuilds the memory of every concept they touch,
  * including concepts credited or penalised through encompasses edges. One transaction.
+ *
+ * An event of a concept that is gone is left out, and every event goes to the topic its concept is in now, whatever topic
+ * the caller read before the answer was graded. So a merge, a delete or a new extraction in between never makes the write
+ * fail, and `inTransaction` runs even when no event is left.
  */
 export function recordEvidence(
   inputs: ItemAnswerInput[],
@@ -235,7 +256,7 @@ async function recordEvidenceOnce(
   const now = new Date()
 
   return prisma.$transaction(async (tx) => {
-    const allDirect = inputs.flatMap(expandToConceptEvents)
+    const given = inputs.flatMap(expandToConceptEvents)
 
     // The concepts the replaced events touched, so they are replayed after the swap.
     const replaced =
@@ -250,7 +271,7 @@ async function recordEvidenceOnce(
     // group, not of one save: a session saved in several writes must credit a target once, not once per save.
     // Which way a group will rate is only known once its stored events are read under the lock, so the
     // concepts either rating could reach are locked up front, in sorted order.
-    const projectIds = [...new Set(allDirect.map((e) => e.projectId))]
+    const projectIds = [...new Set(given.map((e) => e.projectId))]
     const edgesByProject = new Map<string, EdgeRow[]>()
     if (projectIds.length > 0) {
       const edges = await tx.conceptEdge.findMany({
@@ -262,21 +283,26 @@ async function recordEvidenceOnce(
     }
     const reachable = new Set<string>()
     // An instruction event is not an answer: it spreads no credit and no penalty, so it reaches no other concept.
-    for (const head of new Map(allDirect.filter((e) => e.source !== 'instruction').map((e) => [e.conceptId, e])).values()) {
+    for (const head of new Map(given.filter((e) => e.source !== 'instruction').map((e) => [e.conceptId, e])).values()) {
       for (const rating of [Rating.Good, Rating.Again]) {
         for (const target of implicitEventsFor(head.conceptId, rating, edgesByProject.get(head.projectId) ?? [])) reachable.add(target.targetId)
       }
     }
     const targetConcepts = await tx.concept.findMany({
       where: { id: { in: [...reachable] }, status: 'active' },
-      select: { id: true, projectId: true, topicId: true },
+      select: { id: true },
     })
-    const targetById = new Map(targetConcepts.map((c) => [c.id, c]))
+    const targets = new Set(targetConcepts.map((c) => c.id))
 
-    let direct = allDirect
-    const touched = new Set([...replaced.map((r) => r.conceptId), ...allDirect.map((e) => e.conceptId), ...targetById.keys()])
-    const locked = await lockForWrite(tx, userId, touched, replaceKeys)
+    const touched = new Set([...replaced.map((r) => r.conceptId), ...given.map((e) => e.conceptId), ...targets])
+    const { locked, live } = await lockForWrite(tx, userId, touched, replaceKeys)
     if (opts.onlyIf && !(await opts.onlyIf(tx))) return { topics: [] }
+
+    const allDirect = given.flatMap((e) => {
+      const concept = live.get(e.conceptId)
+      return concept ? [{ ...e, topicId: concept.topicId }] : []
+    })
+    let direct = allDirect
 
     if (opts.skipIfPresent && allDirect.length > 0) {
       const present = await tx.evidenceEvent.findMany({
@@ -324,7 +350,7 @@ async function recordEvidenceOnce(
         implicitEventsFor(head.conceptId, rating, edgesByProject.get(head.projectId) ?? []).map((target) => ({ head, target, at }))
       )
     const allImplicit: ConceptEvent[] = drafts.flatMap(({ head, target, at }) => {
-      const concept = targetById.get(target.targetId)
+      const concept = targets.has(target.targetId) ? live.get(target.targetId) : undefined
       if (!concept || concept.projectId !== head.projectId) return []
       return [
         {
@@ -387,12 +413,16 @@ export async function rebuildConcepts(
   timeZone: string,
   // Runs inside the same transaction, after the locks and before the replay (the backfill marks its topics here,
   // so the marker and the schedule that follows it change together or not at all).
-  beforeReplay?: (tx: Db) => Promise<void>
+  beforeReplay?: (tx: Db) => Promise<void>,
+  // Runs before the locks. A `beforeReplay` that writes topics locks them here: once this write shares their rows, writing
+  // them would wait for every other write that shares them, which may be waiting for this one.
+  lockFirst?: (tx: Db) => Promise<void>
 ): Promise<void> {
   if (conceptIds.length === 0) return
   await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
-      const locked = await lockForWrite(tx, userId, new Set(conceptIds), [])
+      await lockFirst?.(tx)
+      const { locked } = await lockForWrite(tx, userId, new Set(conceptIds), [])
       await beforeReplay?.(tx)
       await replayAndStore(tx, userId, [...locked], new Date(), timeZone)
     }, TX_OPTIONS)

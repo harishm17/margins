@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   groupProgress,
+  heldWithOldMarks,
   mergeServerProgress,
   parseProgress,
   parseStepDraft,
@@ -70,15 +71,26 @@ test('the server wins for problems it has a row for; local-only problems are kep
     revealed: [],
     hinted: [],
   }
-  const server: ProblemProgress[] = [{ problemId: '0', solvedSteps: [0], revealedSteps: [], hintedSteps: [] }]
+  const server: ProblemProgress[] = [{ problemId: '0', version: 1, solvedSteps: [0], revealedSteps: [], hintedSteps: [] }]
   const { merged, toUpload } = mergeServerProgress(local, server, problems, problems)
   assert.deepEqual(merged.solved.sort(), [key('0', 0), key('2', 0)].sort())
   assert.deepEqual(toUpload.map((group) => group.problemId), ['2'])
   // The page was left before the last step's save was stored: the server's row is the older one (2026-12-28).
-  const left = mergeServerProgress(local, server, problems, problems, ['0'])
+  const left = mergeServerProgress(local, server, problems, problems, { '0': { version: 1, run: '', unsaved: true } })
   assert.deepEqual([left.merged.solved.sort(), left.toUpload.map((group) => group.problemId), left.toResend], [local.solved, ['2'], ['0']])
+  // Or it is later by the browser's own save whose answer was lost: the change stands on the version it was made on, and the server decides.
+  const own = mergeServerProgress(local, [{ ...server[0], version: 3 }], problems, problems, { '0': { version: 1, run: '', unsaved: true } })
+  assert.deepEqual([own.merged.solved.sort(), own.toResend, own.held['0']], [local.solved, ['0'], { version: 1, run: '', unsaved: true }])
+  // A change marked before rows had versions counts as made on the row as it is (the deploy of 2026-12-28 would have dropped it).
+  const marked = mergeServerProgress(local, [{ ...server[0], version: 4, run: 'r' }], problems, problems, heldWithOldMarks({}, ['0'], [{ ...server[0], version: 4, run: 'r' }]))
+  assert.deepEqual([marked.merged.solved.sort(), marked.toResend, marked.held['0']], [local.solved, ['0'], { version: 4, run: 'r', unsaved: true }])
   // Unless the problem it was about has been replaced.
-  assert.deepEqual(mergeServerProgress(local, server, problems, [], ['0']).toResend, [])
+  assert.deepEqual(mergeServerProgress(local, server, problems, [], { '0': { version: 1, run: '', unsaved: true } }).toResend, [])
+  // A page the router kept from before a save that was answered: its row is older than one seen, or it has none yet.
+  for (const kept of [server, []]) {
+    const back = mergeServerProgress(local, kept, problems, problems, { '0': { version: 2, run: '', unsaved: false } })
+    assert.deepEqual([back.merged.solved.sort(), back.toUpload.map((group) => group.problemId), back.toResend, back.held['0']], [local.solved, ['2'], [], { version: 2, run: '', unsaved: false }])
+  }
 })
 
 test('a problem started over on another device stays started over', () => {
@@ -87,6 +99,9 @@ test('a problem started over on another device stays started over', () => {
   const { merged, toUpload } = mergeServerProgress(local, server, problems, problems)
   assert.deepEqual(merged, { solved: [], revealed: [], hinted: [], ...none })
   assert.deepEqual(toUpload, [])
+  // Also when this browser has a change the server never answered: it was made in the run before.
+  const stale = mergeServerProgress(local, [{ ...server[0], version: 3, run: 'theirs' }], problems, problems, { '0': { version: 2, run: '', unsaved: true } })
+  assert.deepEqual([stale.merged.solved, stale.toUpload, stale.toResend, stale.held], [[], [], [], { '0': { version: 3, run: 'theirs', unsaved: false } }])
 })
 
 test('progress kept before problems had ids is carried to them, and what is about a replaced problem goes', () => {

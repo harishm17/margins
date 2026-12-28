@@ -10,13 +10,13 @@ import type { OwnedTopic } from '@/server/owned'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { checkPracticeAnswer } from '@/features/topic/practice-check'
-import { namedProblem } from '@/features/topic/practice-keys'
+import { namedProblem, type ProblemProgress } from '@/features/topic/practice-keys'
 import type { PracticeProblem, PracticeStep } from '@/features/topic/types'
 import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
 import { recordEvidence } from '@/lib/learning/evidence'
 import { helpAfterMiss, type HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, WORKED_RUNG, buildSurrenderEvidence, practiceScopeKey } from '@/lib/learning/practice-evidence'
-import { currentPractice, practiceProblemStands, practiceSessionKey } from '@/lib/learning/practice-server'
+import { PracticeRunOver, currentPractice, practiceProblemStands, practiceSessionKey, refuseOtherRun } from '@/lib/learning/practice-server'
 import { firstWrongStep } from './first-wrong-step'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from './practice-api'
 import { loadPracticeContext, type PracticeContext } from './practice-context'
@@ -33,6 +33,8 @@ const defaultDeps: PracticeTutorDeps = { ask: requestPracticeTutor, context: loa
 export type PracticeTutorResult =
   /** There is no such problem now (the practice was rewritten): the page reloads it. */
   | { status: 'stale' }
+  /** The problem was started over since the page showed it: `row` is what is stored now. */
+  | { status: 'moved'; row: ProblemProgress | null }
   /** "Ask about my working" waits for a checked answer. */
   | { status: 'not_allowed' }
   /** Connect, Structure, the worked example and Show answer need one attempt on the step (spec 18.4): 409 ATTEMPT_FIRST. */
@@ -163,6 +165,7 @@ export async function runPracticeTutor(
     return await runOnProblem(userId, topic, body, options, deps)
   } catch (error) {
     if (error instanceof ProblemReplaced) return { status: 'stale' }
+    if (error instanceof PracticeRunOver) return { status: 'moved', row: error.row }
     throw error
   }
 }
@@ -174,10 +177,13 @@ async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTut
   if (!practice || !problem || !step) return { status: 'stale' }
 
   const scopeKey = practiceScopeKey(practice.contentId, problem.id, body.stepIndex)
-  // Every write below is about this problem, and a reply can take long enough for the practice to be replaced under it.
-  const guard = async (tx: Prisma.TransactionClient) => {
+  await refuseOtherRun(prisma, userId, practice, problem, body)
+  // Every write below is about this problem and this run of it, and a reply can take long enough for either to be over.
+  const stands = async (tx: Prisma.TransactionClient, options?: { lock: boolean }) => {
+    await refuseOtherRun(tx, userId, practice, problem, body, options)
     if (!(await practiceProblemStands(tx, practice.contentId, problem))) throw new ProblemReplaced()
   }
+  const guard = (tx: Prisma.TransactionClient) => stands(tx, { lock: true })
   const attempts = cleanAttempts(body.attempts)
   const working = (body.working ?? '').trim()
   const message = (body.message ?? working).trim()
@@ -210,7 +216,7 @@ async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTut
     const current = await getTutorState(userId, 'practice', scopeKey)
     if (!gateHelp(current, { type: 'reveal' }).ok) return { status: 'attempt_first' }
     // Show answer is the same surrender as a delivered worked example (spec 18.4), flagged as a reveal. No model call.
-    await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, guard, { reveal: true })
+    await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, stands, { reveal: true })
     const recorded = await recordTutorEvent(userId, 'practice', scopeKey, { type: 'clarify' }, { helpRung: WORKED_RUNG, guard })
     return { status: 'ok', body: { state: stateOut(recorded.state, recorded), surrendered: true } }
   }
@@ -293,7 +299,7 @@ async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTut
   // leaves the rung where it was and a retry writes it.
   const notDelivered = answer.from_authored_hint || cut
   const surrendered = body.event === 'show_worked' && !notDelivered
-  if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, guard)
+  if (surrendered && before.maxRung < WORKED_RUNG) await recordSurrender(userId, topic, practice.contentId, body, step, options.timeZone, stands)
   const hintIndex = AUTHORED_HINT_RUNG.findIndex((rung) => rung === answer.rung_used)
   const applied: TutorEvent =
     body.event === 'show_worked' && notDelivered ? (hintIndex >= 0 ? { type: 'hint_opened', index: hintIndex as 0 | 1 | 2 } : { type: 'clarify' }) : event

@@ -383,10 +383,13 @@ async function run(userId: string, projectId: string, timeZone: string, scope?: 
   ).map((topic) => topic.id)
   if (converted.length > 0) {
     const conceptIds = [...known.conceptTopic].filter(([, topicId]) => converted.includes(topicId)).map(([id]) => id)
-    await rebuildConcepts(userId, conceptIds, timeZone, async (tx) => {
-      await lockCourseTopics(tx, projectId)
-      await tx.topic.updateMany({ where: { id: { in: converted }, evidenceBackfilledAt: null }, data: { evidenceBackfilledAt: new Date() } })
-    })
+    await rebuildConcepts(
+      userId,
+      conceptIds,
+      timeZone,
+      async (tx) => void (await tx.topic.updateMany({ where: { id: { in: converted }, evidenceBackfilledAt: null }, data: { evidenceBackfilledAt: new Date() } })),
+      (tx) => lockCourseTopics(tx, projectId)
+    )
   }
   const unconverted = await prisma.topic.count({ where: { projectId, userConfirmed: true, evidenceBackfilledAt: null } })
   const confirmed = await prisma.topic.count({ where: { projectId, userConfirmed: true } })

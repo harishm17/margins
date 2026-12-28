@@ -233,6 +233,33 @@ dbTest('a rewritten practice is stale', async () => {
   assert.equal((await savePracticeProgress(w.user.id, topic, { ...old, solvedSteps: [], revealedSteps: [], hintedSteps: [] })).status, 'stale')
 })
 
+dbTest('a page whose problem was started over elsewhere records nothing in the new run', async () => {
+  const w = await world()
+  const { savePracticeProgress } = await import('@/lib/learning/practice-server')
+  const topic = (await ownedTopic(w.user.id, w.topic.id))!
+  const save = (version: number, run: string, done: number[]) =>
+    savePracticeProgress(w.user.id, topic, { problemId: '0', problemTitle: 'P1', solvedSteps: done, revealedSteps: [], hintedSteps: [], attemptedSteps: done, firstTrySteps: done, version, run })
+  await save(0, '', [0])
+  // The check goes out before its save, and an answer can be lost: a version behind in the same run is the page's own.
+  const own = await run(w, { event: 'check', answer: '25', version: 0, run: '' })
+  assert.equal(own.status, 'ok')
+  // Started over while the tutor was answering.
+  const startedOver = async () => {
+    await save(1, 'theirs', [])
+    return reply
+  }
+  const late = await run(w, { event: 'ask', working: 'I added them', version: 1, run: '' }, { ...fakes().deps, ask: startedOver })
+  assert.ok(late.status === 'moved' && late.row)
+  assert.deepEqual([late.row.version, late.row.run, late.row.solvedSteps], [2, 'theirs', []])
+  // And from then on, before the tutor is asked.
+  const f = fakes()
+  for (const event of [{ event: 'dont_know' }, { event: 'check', answer: '25' }, { event: 'clarify' }]) {
+    assert.equal((await run(w, { ...event, version: 1, run: '' }, f.deps)).status, 'moved')
+  }
+  assert.equal(f.calls.length, 0)
+  assert.equal(await prisma.tutorState.count({ where: { userId: w.user.id } }), 0)
+})
+
 dbTest('practice rewritten while the tutor was answering: nothing of the old problem is stored on the new one', async () => {
   const w = await world()
   await withConceptSteps(w)

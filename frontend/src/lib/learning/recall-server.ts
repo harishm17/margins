@@ -23,6 +23,7 @@
 
 import { asTitle } from '@/lib/format'
 import { ownedTopic, type OwnedTopic } from '@/server/owned'
+import { holdTopic } from '@/lib/topics/held-topic'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { requestRecallGrade, type RecallClaimVerdict, type RecallGradeAnswer, type RecallGradeRequest } from '@/lib/ai-service/recall'
@@ -401,12 +402,12 @@ export async function submitRecall(input: SubmitInput, grade: (request: RecallGr
     pointer: text(v.pointer),
     reasoning_gap: typeof v.reasoning_gap === 'boolean' ? v.reasoning_gap : null,
   }))
-  // The repeat check and the insert share one lock per student and topic (the check reads every card's attempts), so
-  // two answers sent together cannot both be a first try.
-  const { attempt, repeat, result } = await prisma.$transaction(async (tx) => {
+  const saved = await saveAttempt(input, target, answer, async (tx, topicId) => {
+    // The repeat check and the insert share one lock per student and topic (the check reads every card's attempts), so
+    // two answers sent together cannot both be a first try.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recall:${userId}:${topicId}`}, 0))`
     const repeat = await repeatOf(tx, userId, topicId, target, input.timeZone)
-    const result = {
+    return {
       status: 'graded',
       abandoned: input.abandoned,
       ...(repeat ? { repeat } : {}),
@@ -414,21 +415,10 @@ export async function submitRecall(input: SubmitInput, grade: (request: RecallGr
       ...(target.conceptId ? { conceptId: target.conceptId } : {}),
       claims: stored,
     }
-    const attempt = await tx.recallAttempt.create({
-      data: {
-        userId,
-        topicId,
-        kind: target.kind,
-        promptText: target.prompt,
-        objectiveIndex: target.objectiveIndex,
-        answerText: answer,
-        mode: input.inputMode,
-        result: asJson(result),
-      },
-      select: { id: true },
-    })
-    return { attempt, repeat, result }
   })
+  if (!saved) return { status: 'not_found' }
+  const { attemptId, result } = saved
+  const repeat = result.repeat ?? null
 
   const scores = conceptRecallScores(
     stored.map((claim) => ({ conceptId: claim.concept_id, verdict: claim.verdict, kind: claim.kind, misconception: claim.misconception }))
@@ -438,10 +428,10 @@ export async function submitRecall(input: SubmitInput, grade: (request: RecallGr
       recallEvidence({
         userId,
         projectId: topic.projectId,
-        topicId,
+        topicId: saved.topicId,
         kind: target.kind,
         itemKey: target.itemKey,
-        attemptId: attempt.id,
+        attemptId,
         abandoned: input.abandoned,
         repeat,
         scores,
@@ -450,18 +440,57 @@ export async function submitRecall(input: SubmitInput, grade: (request: RecallGr
     )
   } catch (error) {
     // No attempt without its evidence: a retry starts clean.
-    await prisma.recallAttempt.delete({ where: { id: attempt.id } }).catch(() => undefined)
+    await prisma.recallAttempt.delete({ where: { id: attemptId } }).catch(() => undefined)
     throw error
   }
 
   // The first level-0 graded recall is the "learned" signal (and opens the explainer, §5.4). An answer given with the
   // reading open, or a second try after seeing feedback, is not one; a teach-back comes later and does not move it.
-  if (target.kind === 'recall' && !input.abandoned && !repeat) {
-    await prisma.topicProgress.upsert({ where: { topicId_userId: { topicId, userId } }, create: { topicId, userId, recallAt: new Date() }, update: {} })
-    // Set once, whoever gets here first.
-    await prisma.topicProgress.updateMany({ where: { topicId, userId, recallAt: null }, data: { recallAt: new Date() } })
-  }
-  return { status: 'graded', feedback: await withHelp(userId, topicId, buildFeedback(attempt.id, result, claimLookup(target.concepts), answer), result), claims: stored, repeat }
+  if (target.kind === 'recall' && !input.abandoned && !repeat) await markRecalled(userId, saved.topicId, target)
+  return { status: 'graded', feedback: await withHelp(userId, saved.topicId, buildFeedback(attemptId, result, claimLookup(target.concepts), answer), result), claims: stored, repeat }
+}
+
+const conceptIdsOf = (target: RecallTarget) => target.concepts.map((concept) => concept.id)
+
+/**
+ * Stores an answer on its topic, or on the topic that was merged into while the answer was being graded. `resultOf` runs in the
+ * same transaction. Null, and nothing stored, when the topic was deleted: there is no recall step left to show it on.
+ */
+async function saveAttempt<Result extends object>(
+  input: SubmitInput,
+  target: RecallTarget,
+  answerText: string,
+  resultOf: (tx: Prisma.TransactionClient, topicId: string) => Promise<Result>
+): Promise<{ attemptId: string; topicId: string; result: Result } | null> {
+  return prisma.$transaction(async (tx) => {
+    const topicId = await holdTopic(tx, input.topicId, { conceptIds: conceptIdsOf(target) })
+    if (!topicId) return null
+    const result = await resultOf(tx, topicId)
+    const attempt = await tx.recallAttempt.create({
+      data: {
+        userId: input.userId,
+        topicId,
+        kind: target.kind,
+        promptText: target.prompt,
+        objectiveIndex: target.objectiveIndex,
+        answerText,
+        mode: input.inputMode,
+        result: asJson(result),
+      },
+      select: { id: true },
+    })
+    return { attemptId: attempt.id, topicId, result }
+  })
+}
+
+/** Sets `recallAt`, once, whoever gets here first. */
+async function markRecalled(userId: string, answeredOn: string, target: RecallTarget): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const topicId = await holdTopic(tx, answeredOn, { conceptIds: conceptIdsOf(target) })
+    if (!topicId) return
+    await tx.topicProgress.upsert({ where: { topicId_userId: { topicId, userId } }, create: { topicId, userId, recallAt: new Date() }, update: {} })
+    await tx.topicProgress.updateMany({ where: { topicId, userId, recallAt: null }, data: { recallAt: new Date() } })
+  })
 }
 
 /**
@@ -469,39 +498,26 @@ export async function submitRecall(input: SubmitInput, grade: (request: RecallGr
  * concept of the card, and the first one sets `recallAt`. Nothing stays stored if the evidence cannot be written.
  */
 async function submitDontRemember(input: SubmitInput, projectId: string, target: RecallTarget, typed: string): Promise<SubmitResult> {
-  const { userId, topicId } = input
+  const { userId } = input
   const stored: StoredClaim[] = target.concepts.flatMap((concept) =>
     concept.claims.map((claim) => ({ claim_id: claim.id, concept_id: concept.id, verdict: 'missing' as const, student_quote: null, misconception: null, kind: 'cue_miss' as MissKind, pointer: null, reasoning_gap: null }))
   )
   const result = { status: 'graded', idk: true, abandoned: input.abandoned, ...(target.conceptId ? { conceptId: target.conceptId } : {}), claims: stored }
-  const attempt = await prisma.recallAttempt.create({
-    data: {
-      userId,
-      topicId,
-      kind: target.kind,
-      promptText: target.prompt,
-      objectiveIndex: target.objectiveIndex,
-      answerText: typed || "I don't remember",
-      mode: input.inputMode,
-      result: asJson(result),
-    },
-    select: { id: true },
-  })
+  const saved = await saveAttempt(input, target, typed || "I don't remember", async () => result)
+  if (!saved) return { status: 'not_found' }
+  const { attemptId, topicId } = saved
   try {
     await recordEvidence(
-      recallIdkEvidence({ userId, projectId, topicId, kind: target.kind, itemKey: target.itemKey, attemptId: attempt.id, conceptIds: target.concepts.map((concept) => concept.id) }),
+      recallIdkEvidence({ userId, projectId, topicId, kind: target.kind, itemKey: target.itemKey, attemptId, conceptIds: conceptIdsOf(target) }),
       { timeZone: input.timeZone, userId }
     )
   } catch (error) {
-    await prisma.recallAttempt.delete({ where: { id: attempt.id } }).catch(() => undefined)
+    await prisma.recallAttempt.delete({ where: { id: attemptId } }).catch(() => undefined)
     throw error
   }
-  // Set once, whoever gets here first. An honest "I don't remember" opens the way on, whether or not the reading was open.
-  if (target.kind === 'recall') {
-    await prisma.topicProgress.upsert({ where: { topicId_userId: { topicId, userId } }, create: { topicId, userId, recallAt: new Date() }, update: {} })
-    await prisma.topicProgress.updateMany({ where: { topicId, userId, recallAt: null }, data: { recallAt: new Date() } })
-  }
-  const feedback = await withHelp(userId, topicId, buildFeedback(attempt.id, result, claimLookup(target.concepts), typed), result)
+  // An honest "I don't remember" opens the way on, whether or not the reading was open.
+  if (target.kind === 'recall') await markRecalled(userId, topicId, target)
+  const feedback = await withHelp(userId, topicId, buildFeedback(attemptId, result, claimLookup(target.concepts), typed), result)
   return { status: 'graded', feedback, claims: stored, repeat: null }
 }
 

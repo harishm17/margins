@@ -29,7 +29,8 @@ import { isWaitingForAi } from '@/lib/jobs/poll-job'
 import { buildReview, toStoredResults, type QuizReviewItem } from './quiz-review'
 import { mergeRuleResults, partialSummary, type PartialQuiz, type PartialSummary } from './quiz-partial'
 import { gradeAnswers as defaultGrade, GradingUnavailableError, ruleGradableIndexes } from '@/lib/ai-service/grading'
-import { applyQuizAttempt, isStrongStart, quizHelp, quizOutcome, type QuizHelp, type QuizOutcome } from './record-quiz-attempt'
+import { holdTopic } from '@/lib/topics/held-topic'
+import { applyQuizAttempt, isStrongStart, questionConcepts, quizHelp, quizOutcome, type QuizHelp, type QuizOutcome } from './record-quiz-attempt'
 import { answersForGrader, answersForStorage, confidences, dontKnowIndexes, normalizeAnswers, plainAnswers, type QuizAnswer, type RawQuizAnswer } from './quiz-answers'
 import { pendingQuizEvidence, recordAttemptEvidence, recordQuizEvidence, retryPendingQuizEvidence, takenEarlierToday } from './quiz-evidence'
 import { studentTimeZone } from './student-time-zone'
@@ -146,13 +147,16 @@ export async function queueQuizSubmission(input: {
 }): Promise<QuizGradingStart> {
   const { userId, topic, quizSetId, questions, answers } = input
   const hash = answersHash(answers)
+  let topicId = topic.id
   let id: string
   try {
-    id = (
-      await prisma.quizSubmission.create({
+    id = await prisma.$transaction(async (tx) => {
+      // The try at grading can take long enough for the topic to be merged: the answers go where its quizzes went.
+      topicId = (await holdTopic(tx, topic.id, { quizSetId, conceptIds: questionConcepts(questions) })) ?? topic.id
+      const created = await tx.quizSubmission.create({
         data: {
           userId,
-          topicId: topic.id,
+          topicId,
           quizSetId,
           answers,
           answersHash: hash,
@@ -161,11 +165,12 @@ export async function queueQuizSubmission(input: {
         },
         select: { id: true },
       })
-    ).id
+      return created.id
+    })
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error
     const existing = await prisma.quizSubmission.findFirst({
-      where: { userId, topicId: topic.id, quizSetId, answersHash: hash, status: 'pending' },
+      where: { userId, topicId, quizSetId, answersHash: hash, status: 'pending' },
       select: { id: true },
     })
     if (!existing) throw error
@@ -344,6 +349,14 @@ export async function applyQuizSubmission(userId: string, submissionId: string):
       questions: RawQuestion[]
       evidence: Parameters<typeof recordAttemptEvidence>[0] | null
     } | null> => {
+      // The submission's topic first, the order a merge takes them in. Without it a merge that had already moved the topic's attempts
+      // deleted the one stored here with the old topic. A merge this waited for has moved the submission: read again.
+      for (let held: string | null = null; ; ) {
+        const now = await tx.quizSubmission.findFirst({ where: { id: submissionId, userId }, select: { topicId: true } })
+        if (!now) return null
+        if (now.topicId === held) break
+        held = await holdTopic(tx, now.topicId, {})
+      }
       // The lock: a second look at the same submission waits here until the first has committed.
       const locked = await tx.$queryRaw<{ applied_at: Date | null }[]>`
         SELECT applied_at FROM quiz_submissions
