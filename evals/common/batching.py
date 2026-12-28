@@ -14,7 +14,7 @@ import asyncio
 import itertools
 import time
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 # Not sent in a batch request (see the module docstring).
 DROPPED_PARAMS = ("betas", "fallbacks")
@@ -126,6 +126,7 @@ class _BatchedStream:
 
     def __init__(self, reply):
         self._reply = reply
+        self._message: Any = None
 
     async def __aenter__(self) -> "_BatchedStream":
         return self
@@ -135,16 +136,17 @@ class _BatchedStream:
             self._reply.close()
 
     def __aiter__(self) -> "_BatchedStream":
-        # A batched reply arrives whole, so there are no events: the provider's loop over them ends at once and
-        # get_final_message() gives the reply (and its usage).
-        return self
+        return self._events()
 
-    async def __anext__(self) -> Any:
-        raise StopAsyncIteration
+    async def _events(self) -> AsyncIterator[Any]:
+        # A batched reply arrives whole: the first event carries all of it (its usage too), and message_stop tells the
+        # provider that nothing is missing.
+        self._message = await self._reply
+        yield SimpleNamespace(type="message_start", message=self._message)
+        yield SimpleNamespace(type="message_stop")
 
     async def get_final_message(self) -> Any:
-        reply, self._reply = self._reply, None
-        return await reply
+        return self._message
 
 
 def install_batching(provider, *, quiet: float = 5.0, poll: float = 15.0, log: Optional[Callable[[str], None]] = None) -> BatchedCalls:
