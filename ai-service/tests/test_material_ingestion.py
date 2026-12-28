@@ -382,12 +382,13 @@ class TestChunkJob:
         job = await setup.job()
         assert (job["status"], job["retryable"]) == ("pending", True)
 
-    @pytest.mark.parametrize("outcome", ["read", "no text", "failed"])
+    @pytest.mark.parametrize("outcome", ["read", "read by an older instance", "no text", "failed"])
     async def test_a_replaced_file_goes_when_the_new_one_is_read_and_stays_when_it_is_not(
         self, setup, db, local_uploads, monkeypatch, outcome
     ):
         """The page deleted the old copy as soon as the new one had arrived, so a replacement that could not be read left
-        the student with no working copy (review of PR 133)."""
+        the student with no working copy. During a deploy an instance from before replaces_ids can read the new file: the
+        reaper then removes the old copies (reviews of PR 133)."""
         old, second = [
             await seed_material(db, setup.project_id, f"local://u/{setup.project_id}/{name}.pdf", "doc.pdf", "valid") for name in ("old", "second")
         ]
@@ -418,7 +419,14 @@ class TestChunkJob:
 
         monkeypatch.setattr(jobs, "dispatch_job", dispatch)
 
-        if outcome == "read":
+        read = outcome.startswith("read")
+        if read:
+            if outcome != "read":
+
+                async def ignores_replaces(conn, material_id):
+                    return []
+
+                monkeypatch.setattr(jobs, "remove_replaced_files", ignores_replaces)
             await jobs.chunk_material_job(setup.payload)
         else:
             if outcome == "no text":
@@ -432,10 +440,11 @@ class TestChunkJob:
             with pytest.raises(HTTPException):
                 await jobs.chunk_material_job(setup.payload)
 
+        assert await job_reaper.finish_replacements() == (2 if outcome == "read by an older instance" else 0)
         left = {row["id"] for row in await db.fetch("SELECT id FROM materials")}
         queued = {row["path"] for row in await db.fetch("DELETE FROM pending_file_deletions WHERE path LIKE $1 RETURNING path", f"local://u/{setup.project_id}/%")}
         sources = await db.fetchval("SELECT source_material_ids FROM topics WHERE id = $1", topic)
-        if outcome == "read":
+        if read:
             assert left == {setup.material_id, kept, elsewhere}
             assert queued == {f"local://u/{setup.project_id}/{name}.pdf" for name in ("old", "second")}
             assert sources == [kept]

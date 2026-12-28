@@ -5,6 +5,9 @@ itself. `remove_replaced_files` runs in the transaction that completes the new f
 ready and the earlier copies go together. A new file that is refused, cannot be read or is removed never gets there, and
 the earlier copies stay.
 
+A file read by an instance of this service from before `replaces_ids` (they run side by side during a deploy) becomes ready
+without that step. `finish_replacements` in job_reaper.py finds such files (`unfinished_replacements`) and does it then.
+
 The delete is the one the web app's Delete does (`deleteMaterial` in frontend/src/lib/materials/references.ts, which lists
 every pointer to a file and its rule); a change to one belongs in the other.
 """
@@ -33,6 +36,12 @@ async def remove_replaced_files(conn, material_id: str) -> List[Any]:
         return []
     ids = [row["id"] for row in old]
     # What the foreign keys do not do: the topics' plain arrays, and drafts of quick checks keyed by the file's claims.
+    # The topics are locked in id order, after the files (see _write in exam_relevance.py).
+    await conn.execute(
+        "SELECT id FROM topics WHERE project_id = $1 AND source_material_ids && $2::text[] ORDER BY id FOR NO KEY UPDATE",
+        old[0]["project_id"],
+        ids,
+    )
     await conn.execute(
         """
         UPDATE topics
@@ -66,6 +75,33 @@ async def remove_replaced_files(conn, material_id: str) -> List[Any]:
     )
     await conn.execute("DELETE FROM materials WHERE id = ANY($1::text[])", ids)
     return old
+
+
+async def unfinished_replacements() -> List[Any]:
+    """Files that are ready (the last thing done to them was a chunk job that completed) while a file they replace is still
+    in the course: id, project_id, user_id."""
+    return await execute_query(
+        """
+        SELECT n.id, n.project_id, p.user_id
+        FROM materials n JOIN projects p ON p.id = n.project_id
+        WHERE cardinality(n.replaces_ids) > 0
+          AND n.validation_status = 'valid'
+          AND EXISTS (
+                SELECT 1 FROM materials o
+                WHERE o.project_id = n.project_id AND o.id = ANY(n.replaces_ids) AND o.id <> n.id
+            )
+          AND (
+                SELECT j.job_type = 'chunk_material' AND j.status = 'completed'
+                FROM processing_jobs j
+                WHERE j.project_id = n.project_id
+                  AND j.job_type IN ('validate_material', 'chunk_material')
+                  AND j.input_data->>'materialId' = n.id
+                ORDER BY j.created_at DESC
+                LIMIT 1
+            )
+        LIMIT 20
+        """
+    )
 
 
 async def topics_to_requote(project_id: str) -> List[str]:

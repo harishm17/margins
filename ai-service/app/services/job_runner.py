@@ -514,7 +514,8 @@ async def _complete(job: JobContext, outcome: JobOutcome, usages) -> None:
             await outcome.on_complete(conn)
         return done
 
-    row = await execute_in_transaction(complete)
+    # The work is done and paid for: a deadlock here runs only this step again, not the job.
+    row = await execute_in_transaction(complete, attempts=3)
     if row is None:
         logger.warning("Job %s finished but no longer holds the claim; result not recorded", job.id)
 

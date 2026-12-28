@@ -365,7 +365,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
 
     async def remove_replaced(conn):
         # The file is ready from this commit on, so this is when the copies it replaces go.
-        replaced.extend(await remove_replaced_files(conn, input_data.materialId))
+        # Set, not added to: a deadlock runs this step again.
+        replaced[:] = await remove_replaced_files(conn, input_data.materialId)
 
     # For development without processing enabled, skip actual PDF processing
     if settings.is_development and not settings.ENABLE_PROCESSING:
@@ -477,24 +478,26 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
     async def after():
         # A past exam gets its style profile and its topics marked once its text is stored.
         await _start_exam_jobs(input_data.materialId, project_id, job.user_id)
-        if replaced:
-            try:
-                await _follow_up_replaced(replaced, project_id, job.user_id)
-            except Exception as exc:
-                logger.error("Follow-up jobs after replacing files of project %s failed: %s", project_id, describe_exception(exc))
+        await follow_up_replaced(replaced, project_id, job.user_id)
         if settings.AUTO_EXTRACT_TOPICS_ON_CHUNK and project_id:
             await _start_topic_extraction(project_id, job.user_id)
 
     return JobOutcome(result={"chunks_created": chunks_created}, on_complete=remove_replaced, after=after)
 
 
-async def _follow_up_replaced(replaced: list, project_id: str, user_id: str) -> None:
+async def follow_up_replaced(replaced: list, project_id: str, user_id: str) -> None:
     """What the web app starts after a Delete, for the files a new one replaced: topics a past exam made relevant are
-    looked at again, and ideas left without a claim are looked for in their topic's other files."""
-    if any(row["role"] == "exam" for row in replaced):
-        await start_exam_relevance_job(project_id, user_id)
-    for topic_id in await topics_to_requote(project_id):
-        await _start_requote_job(topic_id, project_id, user_id)
+    looked at again, and ideas left without a claim are looked for in their topic's other files. The files are gone
+    whatever happens here, so a failure is logged."""
+    if not replaced:
+        return
+    try:
+        if any(row["role"] == "exam" for row in replaced):
+            await start_exam_relevance_job(project_id, user_id)
+        for topic_id in await topics_to_requote(project_id):
+            await _start_requote_job(topic_id, project_id, user_id)
+    except Exception as exc:
+        logger.error("Follow-up jobs after replacing files of project %s failed: %s", project_id, describe_exception(exc))
 
 
 async def _start_requote_job(topic_id: str, project_id: str, user_id: str) -> None:

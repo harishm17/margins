@@ -313,7 +313,11 @@ type Db = Pick<Prisma.TransactionClient, 'topic' | 'studyDraft' | 'conceptClaim'
  * material row. Call it before the delete: it reads the file’s claims, which the delete cascades away.
  */
 export async function removeMaterialReferences(tx: Db, material: { id: string; projectId: string }): Promise<void> {
-  // Topic.sourceMaterialIds: the id leaves the array (a plain array, no foreign key).
+  // Topic.sourceMaterialIds: the id leaves the array (a plain array, no foreign key). The topics are locked in id order, after
+  // the file, as the AI service locks them (material_replace.py, exam_relevance.py), so two such writes never deadlock.
+  await tx.$executeRaw`
+    SELECT id FROM topics WHERE project_id = ${material.projectId} AND ${material.id} = ANY(source_material_ids)
+    ORDER BY id FOR NO KEY UPDATE`
   await tx.$executeRaw`
     UPDATE topics SET source_material_ids = array_remove(source_material_ids, ${material.id})
     WHERE project_id = ${material.projectId} AND ${material.id} = ANY(source_material_ids)`

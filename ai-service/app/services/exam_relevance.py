@@ -263,6 +263,15 @@ async def _write(project_id: str, files: Sequence[Dict[str, Any]], maps: Dict[st
     ids = list(relevant)
 
     async def run(conn):
+        # Files before topics, each in id order, as every write to both takes them (material_replace.py, course_planner.py,
+        # the web app's deleteMaterial): two of them then wait for each other instead of deadlocking.
+        await conn.execute(
+            "SELECT id FROM materials WHERE project_id = $1 AND (id = ANY($2::text[]) OR exam_topic_map IS NOT NULL) "
+            "ORDER BY id FOR NO KEY UPDATE",
+            project_id,
+            [entry["id"] for entry in files],
+        )
+        await conn.execute("SELECT id FROM topics WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         changed = await conn.fetch(
             """
             UPDATE topics SET exam_relevant = (id = ANY($2::text[]))
@@ -285,7 +294,8 @@ async def _write(project_id: str, files: Sequence[Dict[str, Any]], maps: Dict[st
         )
         return len(changed)
 
-    return await execute_in_transaction(run)
+    # The maps are paid for: a deadlock runs only this write again.
+    return await execute_in_transaction(run, attempts=3)
 
 
 async def mark_exam_relevant_topics(
