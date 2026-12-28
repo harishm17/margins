@@ -198,13 +198,12 @@ test.describe('practice progress', () => {
       await answer(page).fill(value)
       await page.getByRole('button', { name: 'Check', exact: true }).click()
     }
-    /** Checks the last step with every save lost on its way, then opens the page again. */
+    /** Checks the last step with every save lost on its way, then opens the page again, whose own try is lost too. */
     const lose = async () => {
       await page.route(`**${api}`, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
-      const lost = page.waitForEvent('requestfailed', (request) => request.url().endsWith(api))
-      await check('9')
-      await lost
-      await page.goto(url)
+      const lost = () => page.waitForEvent('requestfailed', (request) => request.method() === 'POST' && request.url().endsWith(api))
+      await Promise.all([lost(), check('9')])
+      await Promise.all([lost(), page.goto(url)])
       await solved(2)
       expect((await stored()).solvedSteps).toEqual([0])
       await page.unroute(`**${api}`)
