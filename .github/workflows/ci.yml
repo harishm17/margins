@@ -30,28 +30,18 @@ jobs:
         # A job's run defaults replace the workflow's, so the shell is named here too.
         shell: bash
         working-directory: frontend
-    # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
-    # test step below fails if any test skipped.
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret
       NEXTAUTH_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
+      # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
+      # test step below fails if any test skipped.
+      - name: Postgres
+        id: postgres
+        background: true
+        run: ${{ github.workspace }}/scripts/ci-postgres.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -97,6 +87,8 @@ jobs:
           key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
           restore-keys: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-
       - run: npm run db:generate
+      - name: Postgres is ready
+        wait: postgres
       # Independent checks, at the same time. The build comes after the type check, which would otherwise read the route
       # types while the build writes them.
       - name: Schema, lint, dependency audit, types and build, tests, tutoring eval parity
@@ -125,23 +117,6 @@ jobs:
         # A job's run defaults replace the workflow's, so the shell is named here too.
         shell: bash
         working-directory: ai-service
-    # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
-    # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
-    # they skip.
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       TEST_DB_ADMIN_URL: postgresql://dev:devpass@localhost:5432/postgres
@@ -150,6 +125,13 @@ jobs:
       ENVIRONMENT: development
     steps:
       - uses: actions/checkout@v4
+      # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
+      # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
+      # they skip.
+      - name: Postgres
+        id: postgres
+        background: true
+        run: ${{ github.workspace }}/scripts/ci-postgres.sh
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           version: '0.12.23'
@@ -158,6 +140,8 @@ jobs:
       - run: uv sync --locked --python 3.14
       # Before the tests, which write the same bytecode files.
       - run: uv run python -m compileall -q app
+      - name: Postgres is ready
+        wait: postgres
       - name: Dependency audit, migrations, tests and eval tests
         run: |
           # The locked runtime requirements; accepted findings are in audit-ignore.txt.
@@ -180,7 +164,7 @@ jobs:
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
-    # Split across three runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
+    # Split across three runners, each with three stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
     # timed-out run on main makes Railway skip the deploy, and a slow runner once cut a 25-minute limit short.
     runs-on: ubuntu-latest
     strategy:
@@ -188,37 +172,23 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     timeout-minutes: 40
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret-ci-secret-ci-secret-32chars
       NEXTAUTH_URL: http://localhost:3000
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
+    # Everything before the specs overlaps: the web app's build takes longest, so it starts as soon as its packages are
+    # there, and the rest is fetched and set up beside it.
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
-        with:
-          version: '0.12.23'
-          enable-cache: true
-          cache-dependency-glob: ai-service/uv.lock
-      - name: Cache the embedding model, the tokenizer and the browser
+      - name: Postgres
+        id: postgres
+        background: true
+        run: scripts/ci-postgres.sh
+      - name: Restore the embedding model, the tokenizer and the browser
+        id: assets
+        background: true
         uses: actions/cache@v4
         with:
           path: |
@@ -226,6 +196,17 @@ jobs:
             .cache/tiktoken
             ~/.cache/ms-playwright
           key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
+      - name: Install uv
+        id: uv
+        background: true
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        with:
+          version: '0.12.23'
+          enable-cache: true
+          cache-dependency-glob: ai-service/uv.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       # The frontend job saves this cache and explains it; the key must be the same.
       - name: Name the cache of installed packages
         id: packages
@@ -241,26 +222,32 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npm ci
-      - name: Generate the database client
-        working-directory: frontend
-        run: npx prisma generate
-      # The browser's system libraries come with the runner's image, which has Chrome; without them no spec could start.
       # The frontend job type checks this commit, so this build does not.
-      - name: Build the web app, install the AI service and the browser, migrate the databases
+      - name: Build the web app
+        background: true
+        working-directory: frontend
         run: |
-          ai_service() {
-            cd ai-service
-            uv sync --locked --python 3.14
-            # Fetched once here, not by both stacks when they start.
-            uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
-            uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
-          }
-          export -f ai_service
-          scripts/side-by-side.sh \
-            "web app=cd frontend; E2E_BUILD_WITHOUT_TYPES=1 npm run build" \
-            "AI service, embedding model and tokenizer=ai_service" \
-            "browser=cd frontend; npx playwright install chromium" \
-            "databases=scripts/e2e-ci.sh migrate"
+          npx prisma generate
+          E2E_BUILD_WITHOUT_TYPES=1 npm run build
+      - name: Postgres, the browser, the models and uv are here
+        wait: [postgres, assets, uv]
+      - name: Migrate the databases
+        background: true
+        run: scripts/e2e-ci.sh migrate
+      # The browser's system libraries come with the runner's image, which has Chrome; without them no spec could start.
+      - name: Install the browser, unless it was restored
+        background: true
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Install the AI service, its embedding model and tokenizer
+        working-directory: ai-service
+        run: |
+          uv sync --locked --python 3.14
+          # Fetched once here, not by every stack when it starts.
+          uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
+          uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      - name: Everything the specs need is ready
+        wait-all:
       - name: Playwright
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} 3
       - name: Upload the Playwright reports and the service logs
