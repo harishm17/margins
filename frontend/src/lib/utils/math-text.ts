@@ -1,3 +1,5 @@
+import { outsideCode } from '@/lib/markdown/code-fences'
+
 /**
  * Keeps money and prose out of math mode, before remark-math reads the text.
  *
@@ -15,8 +17,9 @@
  * (fenced or inline) and other display math are left alone.
  */
 
-// Code fences, display math and inline code, kept as they are.
-const PROTECTED = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|\$\$[\s\S]*?\$\$|`[^`\n]*`)/g
+// Outside code blocks: display math and inline code, kept as they are. Inline code of three backticks or more may run over
+// lines (a code block in a quote).
+const PROTECTED = /\$\$[\s\S]*?\$\$|(?<!`)(?:(`{3,})(?!`)[\s\S]*?|(`{1,2})(?!`)[^\n]*?)(?<!`)\1\2(?!`)/g
 
 // KaTeX sets a bare `\$` fine, but the `$` would end a markdown math span, so spell it by code.
 const DOLLAR_IN_MATH = '\\char"24 '
@@ -112,25 +115,21 @@ function protectLine(line: string): string {
 /** `$$x$$` alone on its line: remark-math sets it inline, so it becomes a display block. */
 const SINGLE_LINE_DISPLAY = /^\$\$([^\n]*\S[^\n]*)\$\$$/
 
+function protectProse(text: string): string {
+  const protectLines = (from: number, to?: number) => text.slice(from, to).split('\n').map(protectLine).join('\n')
+  let out = ''
+  let end = 0
+  for (const { 0: found, index } of text.matchAll(PROTECTED)) {
+    const startsLine = /(^|\n)[ \t]*$/.test(text.slice(end, index))
+    out += protectLines(end, index)
+    end = index + found.length
+    const display = startsLine && /[ \t]*(\n|$)/y.test(text.slice(end)) ? SINGLE_LINE_DISPLAY.exec(found) : null
+    out += display ? `$$\n${display[1].trim()}\n$$` : found
+  }
+  return out + protectLines(end)
+}
+
 /** The text with currency and prose protected from math mode, as described above. */
 export function protectMathText(text: string): string {
-  if (!text.includes('$')) return text
-  const parts = text.split(PROTECTED)
-  return parts
-    .map((part, index) => {
-      if (index % 2 === 0) {
-        return part
-          .split('\n')
-          .map(protectLine)
-          .join('\n')
-      }
-      const display = SINGLE_LINE_DISPLAY.exec(part)
-      if (!display) return part
-      const before = parts[index - 1]
-      const after = parts[index + 1] ?? ''
-      const startsLine = /(^|\n)[ \t]*$/.test(before)
-      const endsLine = /^[ \t]*(\n|$)/.test(after)
-      return startsLine && endsLine ? `$$\n${display[1].trim()}\n$$` : part
-    })
-    .join('')
+  return text.includes('$') ? outsideCode(text, protectProse) : text
 }

@@ -37,6 +37,8 @@ def test_a_key_is_parsed_into_headings_formulas_tables_code_figures_and_words():
     assert page.figures == 1
     assert "pair" in page.words and "apples" in page.words and "for" in page.words
     assert "frac" not in page.words and "figure" not in page.words
+    longer = score.parse_markdown("````\n```\n# a comment\n```\n````\n# Title")  # a longer fence shows a shorter one
+    assert longer.code_lines == ["```", "# a comment", "```"] and longer.headings == [(1, "title")]
     stored = score.parse_markdown("![Figure 2: Two pears](figure:p1-1)")  # a stored figure's caption is page text
     assert stored.figures == 1 and "pears" in stored.words
 

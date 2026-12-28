@@ -101,8 +101,14 @@ class TestPostProcessing:
     def test_citation_tags_and_offers_of_help_are_still_removed(self):
         assert clean("Text [Citation: a.pdf p1] here.\nIf you want, I can write more.") == "Text here."
 
-    def test_check_blocks_are_left_untouched(self):
-        raw = "## Check yourself\n```check\nQ: Why?\n\n\nA: Because.\n```\n"
+    @pytest.mark.parametrize("raw", [
+        "## Check yourself\n```check\nQ: Why?\n\n\nA: Because.\n```\n",
+        # A longer fence can show a shorter one: the lines after it were read as sections of the notes.
+        "## Check yourself\n````md\n```\n## Title\nSummary\n```\n## Title\nQ: Why?\nA: Because.\n````\n",
+        # A section that has a check block already, also in a longer fence.
+        "## Check yourself\nQ: How?\nA: So.\n\n````check\nQ: Why?\nA: Because.\n````",
+    ])
+    def test_code_blocks_are_left_untouched(self, raw):
         assert clean(raw) == raw.strip()
 
     def test_loose_question_and_answer_lines_are_wrapped_in_check_blocks(self):
@@ -113,8 +119,24 @@ class TestPostProcessing:
         out = clean(raw)
         assert out.count("```check") == 2
         assert "```check\nQ: What is a prior?\nA: Belief before the data.\n```" in out
-        assert "Q: What is $P(A|B)$?\nA: The posterior. It is read as A given B.\n```" in out
+        assert "Q: What is $P(A|B)$?\nA: The posterior.\nIt is read as A given B.\n```" in out
         assert out.index("Try these.") < out.index("```check") and out.endswith("## Summary\n- x")
+
+    def test_code_in_a_loose_question_stays_whole_in_its_check_block(self):
+        shown = "````md\n```\n## Title\n````"
+        question = "What does it print?\n```python\nfor x in xs:\n\n    print(x)\n```"
+        out = clean(f"## Check yourself\n{shown}\nQ: Why?\nA: Because.\n\nQ: {question}\nA: Each item.")
+        assert out == (
+            f"## Check yourself\n{shown}\n\n```check\nQ: Why?\nA: Because.\n```\n\n````check\nQ: {question}\nA: Each item.\n````"
+        )
+        assert clean(out) == out
+
+    def test_blank_lines_beside_code_are_collapsed_like_the_others(self):
+        assert clean("a\n\n\n\n```\nx\n\n\ny\n```\n\n\n\nb") == "a\n\n```\nx\n\n\ny\n```\n\nb"
+
+    def test_a_list_item_that_starts_with_code_does_not_hide_what_follows(self):
+        out = clean("1. ```sh\nls\n```\nSee [Citation: a.pdf p1].\n\nCheck yourself\nQ: Why?\nA: Because.")
+        assert out == "1. ```sh\n   ls\n   ```\nSee.\n\n## Check yourself\n\n```check\nQ: Why?\nA: Because.\n```"
 
 @pytest.mark.usefixtures("passthrough_support")
 class TestQuizAndExamPrompts:

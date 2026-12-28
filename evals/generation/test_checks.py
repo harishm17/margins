@@ -39,6 +39,7 @@ def test_unbalanced_dollar():
     assert unbalanced_dollar("The value $x = 5 is wrong")
     assert unbalanced_dollar("Display $$x = 5 is open")
     assert not unbalanced_dollar("Inline `a $ b` and\n```\n$ ls\n```\nstay plain")
+    assert not unbalanced_dollar("````\n```\n$ ls\n```\n$ ls\n$ ls\n````\nstay plain")
 
 
 def test_bare_currency_from_the_audit():
