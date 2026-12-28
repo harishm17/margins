@@ -27,7 +27,8 @@
 # The web app allows 1000 voice turns a minute (VOICE_TURNS_PER_MINUTE; 30 in production): the voice specs all sign in as one account
 # and together send more than 30 turns in a minute, which the turn limiter answers with "You're going a little fast".
 # Both servers keep an idle connection open for 2 minutes. By default they close it after about 5 seconds, and a request that
-# reuses it at that moment fails with ECONNRESET, which Playwright's request client does not retry (topic.spec.ts, 2026-12-03).
+# reuses it at that moment can fail with ECONNRESET, as Playwright 1.64's request client did (topic.spec.ts, 2026-12-03).
+# Playwright 1.66 did not in the same measurement; Next 16.5 still closes them.
 # Then run the specs with PLAYWRIGHT_BASE_URL=http://localhost:$E2E_WEB_PORT and the same DATABASE_URL.
 # The model behind the AI service, E2E_LLM_PROVIDER:
 #   mock (the default)  canned answers, no API key, no cost: CI and the Playwright specs
