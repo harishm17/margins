@@ -263,6 +263,18 @@ async def _write(project_id: str, files: Sequence[Dict[str, Any]], maps: Dict[st
     ids = list(relevant)
 
     async def run(conn):
+        # Files before topics, each in id order. The whole order, for every write that locks more than one of these rows:
+        # job rows, files, topics, units, and last the course or account row. It is kept by _complete in job_runner.py (the
+        # job, then on_complete), write_plan in course_planner.py, material_replace.py, concepts/store.py and linker.py, and in the web app
+        # lib/topics/lock-topics.ts (deleting a file, a topic, a unit, a course or an account; merging, moving and
+        # confirming topics). Two of them then wait for each other instead of deadlocking.
+        await conn.execute(
+            "SELECT id FROM materials WHERE project_id = $1 AND (id = ANY($2::text[]) OR exam_topic_map IS NOT NULL) "
+            "ORDER BY id FOR NO KEY UPDATE",
+            project_id,
+            [entry["id"] for entry in files],
+        )
+        await conn.execute("SELECT id FROM topics WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         changed = await conn.fetch(
             """
             UPDATE topics SET exam_relevant = (id = ANY($2::text[]))
@@ -285,7 +297,8 @@ async def _write(project_id: str, files: Sequence[Dict[str, Any]], maps: Dict[st
         )
         return len(changed)
 
-    return await execute_in_transaction(run)
+    # The maps are paid for: a deadlock runs only this write again.
+    return await execute_in_transaction(run, attempts=3)
 
 
 async def mark_exam_relevant_topics(

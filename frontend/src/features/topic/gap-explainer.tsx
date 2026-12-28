@@ -192,7 +192,7 @@ export function GapExplainer({
             const total = parts.get(gap.conceptName) ?? 1
             const part = partOf.get(gap.claimId) ?? 1
             return (
-            <li key={gap.claimId} aria-labelledby={`gap-${gap.claimId}`} data-concept-id={gap.conceptId || undefined} className="scroll-mt-[140px]">
+            <li key={gap.claimId} aria-labelledby={`gap-${gap.claimId}`} data-concept-id={gap.conceptId || undefined} className="scroll-mt-6">
               <h2 id={`gap-${gap.claimId}`} className="text-subheading text-fg">
                 {total > 1 ? `${gap.conceptName}, part ${part} of ${total}` : gap.conceptName}
               </h2>

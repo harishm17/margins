@@ -561,6 +561,56 @@ The walk's "Explain this mistake" link opened Ask with the question and the stud
 - **Bookkeeping.** A reviewed turn does not move the thread's count of understand turns with no attempt and records no level-3 evidence (`nextUnderstand`, `replyTaught`): the quiz or exam already recorded the miss, and a later new question in the thread should start as if the explanation had not happened.
 - **Not measured.** No model call was made for this change. The router's `about_reviewed_question` decisions and the review reply's quality are untested against the live models; the mock provider only checks the wiring. Run the Ask eval with a graded-item set before relying on the router's call.
 
+## Flow faults from the student walk (2026-12-28)
+
+A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844, with the mock AI. Each fault is fixed where it starts and then swept for the places that work the same way.
+
+**The result of a check is always on screen.** On a phone the verdict of a practice check came up under the fixed bar with the main button: the screen did not change, so a student could not tell that the check had landed. The keyboard went to the button in the bar, which is always in view, so nothing scrolled. One helper now decides this for every surface (`bringIntoView` in `lib/hooks/use-focus.ts`): the page scrolls only as far as it takes to show the result, and a result taller than the screen is shown from its first line. The page itself says how much of the screen its bars cover (`scroll-padding` in `globals.css`, for the app bar, the topic's path or attempt bar, and the bottom bar of an attempt), so no screen carries an offset of its own. Practice, recall, warm-up, quiz and review results, the Ask card, the map panel and a failed exam all use it.
+
+**After Next, the student is at the next thing.** "Next step", "Finish", "Next problem" and "Start over" in practice took away the button that had the keyboard and left it at the top of the document. Focus now goes to the new step, the closing line or the problem's title, and brings the whole block into view.
+
+**A reading keeps its place.** A topic's reading is about 16 phone screens long, the plan splits it over two days and says "Pick up where you stopped", and it opened at the top every time. Where the student stopped is now kept with their other unfinished work (draft surface `reader`, one per topic), and the reader offers "You stopped at p. 6 of notes.pdf" with "Go on from there". It offers and does not jump: a page that opens in the middle hides the questions to read for, and a screen reader would start in the middle of a text.
+
+- The place is the last passage the student settled on for two seconds, not the furthest one. Someone who looks ahead and then goes back to read is offered the part they were reading.
+- Where a link lands ("Read to answer", an address that names a passage) is not a place. Reading on from there is.
+- The place belongs to one version of the reading. When the notes are written again the offer goes, even if a passage keeps its id.
+- It goes when "I've read it" has been saved, not when the button is pressed, so a save that fails loses nothing. Like every draft it lasts 14 days after the last write.
+
+**A late result moves only a student who is still there.** The reply in Ask, the check card after it and the grade of an answer take seconds to arrive. They scroll or take the keyboard only for the action the student just took, and not if the student has scrolled, typed or tapped since (`studentStays` in `lib/hooks/use-focus.ts`). An old conversation opens at its end, which stays in view while the replies are still being drawn, and not at an unanswered card further up.
+
+**A conversation follows its end until the student scrolls up.** Only a move up stops it, whether by wheel, touch, keys or the scroll bar. The distance to the end does not: a reply that grew by more than a few lines between a scroll and the news of that scroll looked the same as a student who had gone back to read, and the view stayed part way up. Small moves add up, so a slow drag of a pixel at a time stops it too. Scrolling down to near the end, asking something, and Try again each start the following again.
+
+**One announcement for each change.** Where the keyboard moves to a new heading or result, a screen reader reads it because of that move. Such text is no longer a live region as well, because it was read twice ("Problem complete", the saved grade).
+
+**Review with nothing due has a way on.** It said "Nothing is due" with everything else folded away. It now ends with the same "Next today" row as every finished task.
+
+**"Review" means spaced review only.** During setup the button to the topic list said "Review topics", and a confirmed course said "3 new topics to review", next to a Review page that is something else. Both now say "check": "Check topics", "3 new topics to check". The step was already called "Check the topics".
+
+**The server replaces a file, once it has read the new one.** The page used to upload the new file and then delete the old one itself, before the new one was checked. A damaged replacement left the student with no usable copy, and a failed delete left both under a message that said "Replaced". The new file now records which files it replaces (`Material.replacesIds`). The job that makes it ready deletes those in the same transaction. If the file is refused, cannot be read or is removed, the earlier copies stay, and the new row says "Your earlier copy is kept."
+
+- Every way to replace goes through this: Replace in the "already here" question, "Replace this file instead" and "Replace with another file".
+- Replacing a copy that is itself still waiting to replace another hands on what that one was to replace, so no old copy is left behind.
+- The page does not remove a row on its own. It says what the course's list says: "Replacing a.pdf. The earlier copy goes once the new one is read.", then "Replaced", or a warning that names the file that could not be read. With several files there is one line that covers each of them, and no toast that repeats it.
+- The page knows that an earlier copy is gone from the replacement it started itself. A second tab that kept an upload row of its own for that copy, and never saw it in the course's list, shows the row until it is loaded again: the Materials page does not read its list again when the tab gets the focus. Accepted.
+- A file chosen twice in one go is uploaded once, and the page says so.
+- `replacesIds` lists what is still to be replaced. It is emptied in the transaction that deletes the copies, so the AI service's look for unfinished replacements, once a minute, reads the few files that are waiting and not every file that ever replaced one. A partial index holds just those. That look waits, without an error, until the database has the column: the AI service can start before the web app's deploy has added it.
+- A plan that an older instance makes while a deploy is under way can be built from both copies. The new instance then removes the earlier copy and does not plan again, because a plan costs money. The course is left as it is when a student deletes a file after its plan was made. Accepted.
+
+**One order for locks on a course's rows.** A write that touches several kinds of row in a course locks them in this order, in both services: job rows, files, topics, units, and last the course or the account. Within a kind it goes by id, and a write takes only the kinds it needs.
+
+- Why it matters: a plan wrote its topics in plan order while a past exam's map took them in id order. If the two met, Postgres could end the plan, and the job would run again and pay for the same model calls twice.
+- Job rows come first because a job that finishes marks its own row as done and then removes the files it replaces, in one transaction. The deletes in the web app follow that order, so the job runner did not have to change.
+- The course row comes last because of a trigger in the database, `materials_touch_project_files_changed_at`: it writes that row whenever a file is added, deleted or given another status, so any change to a file ends by taking the course.
+- The plan, the exam map, the ideas of a topic with their quotes and links, a replaced file, and the web app's merge, move, confirm and delete of a topic or file keep to it. So do deleting a unit, a course or an account, and putting units in a new order. The web app's shared locks are in `lib/topics/lock-topics.ts`.
+- A write that follows paid calls is tried up to three times on its own, with the result it already has. Deleting a course or an account is tried again too, because the clean-up of stuck jobs updates many job rows in one statement and does not lock them by id. When Postgres ends that clean-up instead, it is logged and not reported to the operator: the next run, a minute later, does the work. Merging or deleting a topic and deleting a file are tried again as well, because they also touch notes, ideas and drafts, which this order does not cover.
+- A write that only reads the files it cites takes a share lock on them (`FOR SHARE`). The weaker `FOR KEY SHARE` is not enough: a course delete does not wait for it when it locks the files, and then does when it deletes them, with the topics already in its hands.
+- What a student deletes while a paid model call is under way costs only what pointed at it. Ideas are stored without the quotes from a deleted file, links to a deleted topic's ideas are left out, a plan makes a deleted unit again under its old name, and an exam is graded when one of its topics is gone. Before, storing the result failed and the job paid for the call again, or lost it.
+- Deleting a unit looks for topics again once it holds the locks. If a plan has just put one in it, the student is told and the unit stays.
+
+**Smaller ones.** An empty "Worth another try" is left out where it stands above other work (it stays in the margin of a wide screen). A single empty day on a rolling plan says "Nothing planned yet." and leaves the exam date to the row and the button that open it. The quiz's bottom bar stays one row on the last question. The topic hint on a new mock exam has the full width of a phone.
+
+**Kept as it was.** "Try again" in practice empties the box. Keeping the missed answer was considered, and it makes a second Enter send the same wrong answer as a second miss.
+
 ## Practice tries the idea that went badly again; the design checked against a published Socratic tutor (2026-12-28)
 
 The tutoring design was read against Jane Street's open `socratic-tutor` agent skill (github.com/janestreet/agent_skills, MIT), a prompt for one long chat: a diagnostic, a skill map at levels 0 to 5, one question at a time, strict levels, spaced review and a final assessment.

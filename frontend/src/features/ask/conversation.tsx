@@ -14,6 +14,7 @@ import { Composer } from './composer'
 import { AssistantBlock, FailureBlock, LiveAnswer, UserBubble } from './messages'
 import { WORKED_EXAMPLE_REQUEST } from '@/lib/ask/tutor-message'
 import type { AskChat } from './use-ask-chat'
+import { studentStays } from '@/lib/hooks/use-focus'
 import { useAiStatus } from '@/features/ai/ai-status'
 
 type ConversationProps = {
@@ -63,18 +64,57 @@ export function Conversation({
   const [moreSuggestions, setMoreSuggestions] = React.useState(false)
   const { blocked } = useAiStatus()
   const scrollRef = React.useRef<HTMLDivElement>(null)
+  const contentRef = React.useRef<HTMLDivElement>(null)
   const stickRef = React.useRef(true)
+  const drawingRef = React.useRef(false)
+  // How far down the messages were, and how far down they could go, when last looked at: here, or in the last scroll event.
+  const topRef = React.useRef(0)
+  const endRef = React.useRef(0)
+  // How far the student has moved up since the following last started. It adds up over many small moves.
+  const movedUpRef = React.useRef(0)
   const isSheet = variant === 'sheet'
 
   const empty = messages.length === 0 && !live && !loadingThread && !loadError
   const noMaterials = !hasMaterials && empty
   const liveLength = live?.answer.text.length ?? 0
 
-  // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
+  const follow = React.useCallback(() => {
+    stickRef.current = true
+    movedUpRef.current = 0
+  }, [])
+
+  // Another conversation starts at its own end, wherever the last one was left.
   React.useEffect(() => {
+    if (loadingThread) follow()
+  }, [follow, loadingThread])
+
+  // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
+  const toEnd = React.useCallback(() => {
     const el = scrollRef.current
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [messages.length, liveLength, live?.answer.status])
+    if (!el || !stickRef.current) return
+    el.scrollTop = el.scrollHeight
+    topRef.current = el.scrollTop
+    endRef.current = el.scrollHeight - el.clientHeight
+  }, [])
+  React.useEffect(() => {
+    toEnd()
+    drawingRef.current = true
+  }, [toEnd, messages.length, liveLength, live?.answer.status])
+
+  // What was added can still grow as it is drawn (the markdown loads on its own), so the end is kept in view until the student
+  // presses something in the messages: what opens under their press is theirs, and is not followed.
+  React.useEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+    const observer = new ResizeObserver(() => {
+      if (drawingRef.current) toEnd()
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [toEnd])
+  const onPress = () => {
+    drawingRef.current = false
+  }
 
   // Escape stops an answer wherever the focus is.
   React.useEffect(() => {
@@ -86,13 +126,33 @@ export function Conversation({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sending, stop])
 
+  // Only the student moves the messages up, whatever they do it with (wheel, touch, keys, the scroll bar), so a move up is what
+  // stops the following. The distance to the end does not: the event for a scroll made here comes a moment later, and by then
+  // the reply may have grown. Being put back at the end by messages that got shorter, or a box that got taller, is not a move
+  // up either. A drag can be slower than a pixel for each event, and the reply puts the end back in view between them, so what
+  // counts is the sum of the moves.
   const onScroll = () => {
     const el = scrollRef.current
-    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
+    if (!el) return
+    const end = el.scrollHeight - el.clientHeight
+    const top = Math.min(el.scrollTop, end)
+    const moved = top - topRef.current
+    const putBack = end - top <= 1 && end < endRef.current
+    topRef.current = top
+    endRef.current = end
+    if (moved < 0 && !putBack) {
+      movedUpRef.current -= moved
+      if (movedUpRef.current > 1) stickRef.current = false
+    } else if (putBack || (moved > 0 && end - top < NEAR_BOTTOM)) {
+      follow()
+    }
   }
 
+  // Set by a question asked here, so a conversation that was only opened moves nothing.
+  const staysRef = React.useRef<(() => boolean) | null>(null)
   const ask = (question: string, requestId?: string) => {
-    stickRef.current = true
+    follow()
+    staysRef.current = studentStays()
     void send(question, requestId)
   }
   // The follow-up buttons belong to the last reply, and only while nothing is being written.
@@ -100,8 +160,8 @@ export function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
+      <div ref={scrollRef} data-ask-messages="" onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div ref={contentRef} className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
           {loadingThread ? (
             <div role="status" aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">
               <Skeleton className="ml-auto h-10 w-2/3 rounded-card" />
@@ -173,6 +233,7 @@ export function Conversation({
                     moves={{
                       last: message.id === lastMessageId && !live,
                       workedAllowed,
+                      followsReply: () => staysRef.current?.() ?? false,
                       disabled: sending || !!blocked,
                       onAsk: (question) => ask(question),
                       onWorked: () => ask(WORKED_EXAMPLE_REQUEST),
@@ -183,7 +244,11 @@ export function Conversation({
                     key={message.id}
                     message={message}
                     disabled={sending || !!blocked}
-                    onRetry={() => retry(message.id)}
+                    onRetry={() => {
+                      follow()
+                      staysRef.current = studentStays()
+                      retry(message.id)
+                    }}
                     onEdit={() => editFailed(message.id)}
                   />
                 )

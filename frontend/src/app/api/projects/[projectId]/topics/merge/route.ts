@@ -33,6 +33,8 @@ import { mergeKeywordLists } from '@/lib/topics/ordering'
 import { moveTopicReferences } from '@/lib/topics/topic-references'
 import { recomputeTopicFromConcepts } from '@/lib/learning/mastery'
 import { ownedTopics } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
+import { withTransactionRetry } from '@/lib/learning/transaction-retry'
 import { normalizeTopicOrder } from '@/lib/topics/normalize-order'
 import { reachesPrerequisite } from '@/lib/topics/units'
 import {
@@ -77,7 +79,8 @@ export async function POST(
       return apiNotFound('Topic not found')
     }
 
-    const merged = await prisma.$transaction(async (tx) => {
+    const mergeOnce = () => prisma.$transaction(async (tx) => {
+      await lockCourseTopics(tx, projectId)
       const movedConceptIds = (await tx.concept.findMany({ where: { topicId: source.id }, select: { id: true } })).map((concept) => concept.id)
 
       // Chunk mappings.
@@ -239,6 +242,7 @@ export async function POST(
 
       return tx.topic.findUniqueOrThrow({ where: { id: target.id } })
     })
+    const merged = await withTransactionRetry(mergeOnce)
 
     return NextResponse.json({ topic: merged, mergedTopicId: source.id })
   } catch (error) {

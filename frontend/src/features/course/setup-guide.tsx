@@ -105,7 +105,7 @@ export function SetupGuide({ courseId, name, setup }: { courseId: string; name: 
           title={newTopicsLabel(setup.topics)}
           action={
             <Button asChild size="sm" variant="primary">
-              <Link href={`/courses/${courseId}/topics?edit=1`}>Review new topics</Link>
+              <Link href={`/courses/${courseId}/topics?edit=1`}>Check new topics</Link>
             </Button>
           }
         >

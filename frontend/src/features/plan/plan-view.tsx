@@ -199,7 +199,7 @@ function DayLine({ day, items, rest }: { day: PlanDay; items: DescribedPlanItem[
 
 /** What an empty day says. With an exam date it is a real rest day; without one the plan only reaches as far as the topics do. */
 const restText = (plan: Pick<Plan, 'mode'>) =>
-  plan.mode === 'exam' ? 'Nothing planned. A good day to rest.' : 'Nothing planned yet. Set an exam date to fill these days.'
+  plan.mode === 'exam' ? 'Nothing planned. A good day to rest.' : 'Nothing planned yet.'
 
 type WeekProps = {
   describe: (day: PlanDay) => DescribedPlanItem[]
@@ -284,7 +284,7 @@ function WeekSection({ week, current, describe, open, rest, mode, settingsHref }
       </h2>
       {week.days.every((day) => day.items.length === 0 && !day.isToday) ? (
         <p className="border-y border-border py-3 text-small text-fg-2">
-          {rest === restText({ mode: 'exam' }) ? 'Nothing planned this week. A good time to rest or catch up.' : rest}
+          {rest === restText({ mode: 'exam' }) ? 'Nothing planned this week. A good time to rest or catch up.' : 'Nothing planned yet. Set an exam date to fill these days.'}
         </p>
       ) : (
         <WeekDays week={week} describe={describe} open={open} rest={rest} mode={mode} settingsHref={settingsHref} />

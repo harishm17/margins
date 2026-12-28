@@ -1056,6 +1056,19 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
 
     async def write(conn) -> Dict[str, int]:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"plan:{project_id}")
+        # A file the student made a syllabus or past exam (or deleted) while the model was working must not become a topic
+        # source again. The share lock makes a role change that arrives now wait, and it then removes these sources.
+        planned_files = list({section.material_id for section in job.sections})
+        still_content = await conn.fetch(
+            "SELECT id FROM materials WHERE id = ANY($1::text[]) AND role <> ALL($2::text[]) ORDER BY id FOR SHARE",
+            planned_files,
+            list(NON_CONTENT_ROLES),
+        )
+        if len(still_content) != len(planned_files):
+            raise StalePlanError(project_id)
+        # Then every topic of the course, before any is read: files before topics, each in id order (_write in
+        # exam_relevance.py says who else follows this).
+        await conn.execute("SELECT id FROM topics WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         existing = await conn.fetch(
             f"SELECT id, name, {KEPT_TOPIC} AS user_confirmed, unit_id FROM topics t "
             "WHERE project_id = $1 ORDER BY order_index, created_at, id",
@@ -1067,16 +1080,6 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         # now be covered: nothing is written, and the caller plans again.
         planned_from = {topic.id for topic in job.existing_topics}
         if set(confirmed_ids) != planned_from:
-            raise StalePlanError(project_id)
-        # The same for the files: one the student made a syllabus or past exam (or deleted) meanwhile must not become a
-        # topic source again. The share lock makes a role change that arrives now wait, and it then removes these sources.
-        planned_files = list({section.material_id for section in job.sections})
-        still_content = await conn.fetch(
-            "SELECT id FROM materials WHERE id = ANY($1::text[]) AND role <> ALL($2::text[]) ORDER BY id FOR SHARE",
-            planned_files,
-            list(NON_CONTENT_ROLES),
-        )
-        if len(still_content) != len(planned_files):
             raise StalePlanError(project_id)
         unconfirmed = [row for row in existing if not row["user_confirmed"]]
         reusable = {} if job.mode == "incremental" else {
@@ -1098,6 +1101,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         if stale:
             await conn.execute("DELETE FROM topics WHERE id = ANY($1::text[])", stale)
 
+        # The units after the topics, in id order too (lockCourseUnits in the web app's lib/topics/lock-topics.ts).
+        await conn.execute("SELECT id FROM units WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         # Units: a full plan starts from a clean slate (nothing confirmed holds on to one); an
         # incremental one drops only the units its deleted topics emptied.
         if job.mode == "full":
@@ -1112,7 +1117,10 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 project_id,
                 [row["unit_id"] for row in unconfirmed if row["unit_id"]],
             )
-        unit_ids_by_key = {unit.key: unit.id for unit in job.existing_units}
+        # A unit the student deleted while the model was working is made again, with the name the plan knew it by.
+        left = {row["id"] for row in await conn.fetch("SELECT id FROM units WHERE project_id = $1", project_id)}
+        unit_ids_by_key = {unit.key: unit.id for unit in job.existing_units if unit.id in left}
+        gone_units = {unit.key: unit for unit in job.existing_units if unit.id not in left}
         max_unit = await conn.fetchval("SELECT COALESCE(MAX(order_index), -1) FROM units WHERE project_id = $1", project_id)
         max_topic = await conn.fetchval(
             "SELECT COALESCE(MAX(order_index), -1) FROM topics WHERE project_id = $1 AND id <> ALL($2::text[])",
@@ -1132,11 +1140,15 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 unit_id = unit_ids_by_key[unit.existing_unit_key]
                 joined_existing = True
             else:
+                gone = gone_units.get(unit.existing_unit_key or "")
                 unit_id = await conn.fetchval(
                     "INSERT INTO units (id, project_id, title, summary, order_index, week_label) "
                     "VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id",
-                    project_id, unit.title, unit.summary or None, next_unit, unit.week_label,
+                    project_id, gone.title if gone else unit.title, unit.summary or None, next_unit,
+                    gone.week_label if gone else unit.week_label,
                 )
+                if gone:
+                    unit_ids_by_key[gone.key] = unit_id
                 next_unit += 1
                 joined_existing = False
             for topic in unit.topics:
@@ -1214,7 +1226,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
             "kept_confirmed": len(confirmed_ids),
         }
 
-    return await execute_in_transaction(write)
+    # The plan is paid for: a deadlock runs only this write again.
+    return await execute_in_transaction(write, attempts=3)
 
 
 async def _write_sources(conn, topic_id: str, sections: Sequence[Section], *, replace_mappings: bool) -> int:

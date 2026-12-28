@@ -85,6 +85,28 @@ class TestClaim:
         assert calls == [1]
         assert (await get_job(db, job_id))["attempt_count"] == 1
 
+    async def test_a_deadlock_while_finishing_does_not_run_the_job_again(self, db, user_id):
+        """The step that completes a chunk job also deletes the files it replaces, so it can lose a deadlock; running the
+        whole job again would pay for its image reads twice (review of PR 133)."""
+        job_id = await seed_job(db, user_id)
+        runs, finishes = [], []
+
+        async def body(payload, job):
+            runs.append(job.attempt)
+
+            async def on_complete(conn):
+                finishes.append(1)
+                if len(finishes) == 1:
+                    raise asyncpg.DeadlockDetectedError("deadlock detected")
+
+            return JobOutcome(on_complete=on_complete)
+
+        assert (await make_handler(body)(payload(job_id)))["status"] == "success"
+
+        assert (runs, len(finishes)) == ([1], 2)
+        job = await get_job(db, job_id)
+        assert (job["status"], job["attempt_count"]) == ("completed", 1)
+
     async def test_two_simultaneous_claims_have_one_winner(self, db, user_id):
         job_id = await seed_job(db, user_id)
 

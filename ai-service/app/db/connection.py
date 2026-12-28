@@ -6,6 +6,7 @@ server's local time.
 """
 import asyncio
 import json
+import random
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -137,12 +138,18 @@ async def execute_update(query: str, *args):
         return await conn.execute(query, *args)
 
 
-async def execute_in_transaction(operations):
+# Postgres ended one of two transactions that were in each other's way. Nothing of it is stored; it can run again.
+LOST_RACE = (asyncpg.DeadlockDetectedError, asyncpg.SerializationError)
+
+
+async def execute_in_transaction(operations, attempts: int = 1):
     """
     Execute multiple database operations in a transaction.
 
     Args:
         operations: Async function that takes a connection and performs operations
+        attempts: How often to run it when Postgres ends it for a deadlock (40P01) or a serialization race (40001).
+            Nothing of an ended run is stored, so `operations` must be safe to run again from the start.
 
     Returns:
         Result of the operations function
@@ -156,6 +163,12 @@ async def execute_in_transaction(operations):
         result = await execute_in_transaction(insert_chunks)
     """
     pool = await get_db_pool()
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            return await operations(conn)
+    for attempt in range(1, attempts + 1):
+        try:
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    return await operations(conn)
+        except LOST_RACE:
+            if attempt == attempts:
+                raise
+            await asyncio.sleep(random.uniform(0.05, 0.2) * attempt)

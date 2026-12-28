@@ -3,14 +3,16 @@
 Each test seeds one kind of state in a real database, runs the watchdog, and checks exactly one alert of that kind
 goes out, and that a second run inside the cooldown sends nothing more.
 """
+import asyncio
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import asyncpg
 import pytest
 
 from app.config import settings
-from app.services import ops, watchdog
+from app.services import job_reaper, ops, watchdog
 from tests.db_helpers import (
     seed_job,
     seed_material,
@@ -247,6 +249,31 @@ async def test_web_app_failures_count_too(db, posts, caplog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error, reported", [(asyncpg.DeadlockDetectedError("deadlock detected"), set()), (RuntimeError("broken"), {"event:reaper_failed"})])
+async def test_a_clean_up_that_gave_way_to_a_delete_is_not_reported(db, posts, monkeypatch, error, reported):
+    """Postgres ends the clean-up of stuck jobs when it meets a course being deleted, and the next run does the work, but the
+    operator was told that it failed (review of PR 133, round 5)."""
+    second_run = asyncio.Event()
+    runs = []
+
+    async def clean_up():
+        runs.append(1)
+        if len(runs) == 1:
+            raise error
+        second_run.set()
+
+    monkeypatch.setattr(settings, "JOB_REAPER_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(settings, "WATCHDOG_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(job_reaper, "reap_expired_jobs", clean_up)
+    loop = asyncio.create_task(job_reaper.reaper_loop())
+    await asyncio.wait_for(second_run.wait(), 10)
+    loop.cancel()
+    await asyncio.gather(loop, return_exceptions=True)
+    assert await kinds_after_two_runs(posts) == reported
+
+
+@pytest.mark.asyncio
+
 async def test_unrecorded_failures_reach_the_alert(db, posts):
     ops._unrecorded["ledger_write_failed"] += 2
     kinds = {f.kind for f in await watchdog.run_watchdog(NOW)}

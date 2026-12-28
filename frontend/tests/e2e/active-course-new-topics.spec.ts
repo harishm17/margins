@@ -3,7 +3,7 @@ import { withPrisma } from './helpers/db'
 import { addContent, createCourse, dayIn, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // Finding topics again on an active course does not send it back to setup: the new topics wait as
-// "N new topics to review", every screen keeps working from the confirmed topics, and Confirm adds them.
+// "N new topics to check", every screen keeps working from the confirmed topics, and Confirm adds them.
 
 test.use({ timezoneId: ZONE })
 test.setTimeout(180_000)
@@ -37,15 +37,15 @@ test('new topics on an active course wait for review and join the plan when conf
   // Today: still the active course (today's tasks, the topics), with the new topics offered for review.
   await page.goto(base)
   await expect(page.getByRole('region', { name: 'Today', exact: true })).toBeVisible()
-  const notice = page.getByRole('status').filter({ hasText: '2 new topics to review' })
+  const notice = page.getByRole('status').filter({ hasText: '2 new topics to check' })
   await expect(notice).toBeVisible()
-  await expect(notice.getByRole('link', { name: 'Review new topics' })).toHaveAttribute('href', `${base}/topics?edit=1`)
+  await expect(notice.getByRole('link', { name: 'Check new topics' })).toHaveAttribute('href', `${base}/topics?edit=1`)
   await expect(page.getByRole('link', { name: /Bayes rule/, includeHidden: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 2, name: 'Check the topics' })).toHaveCount(0)
 
   // Home: the same course card, Up next is the plan's step, not setup.
   await page.goto('/home')
-  await expect(page.getByRole('link', { name: /Probability/ }).filter({ hasText: '2 new topics to review' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Probability/ }).filter({ hasText: '2 new topics to check' })).toBeVisible()
 
   // Plan: built from the confirmed topics only.
   await page.goto(`${base}/plan`)
@@ -68,7 +68,7 @@ test('new topics on an active course wait for review and join the plan when conf
   // Topics page: the confirmed list, with the same notice.
   await page.goto(`${base}/topics`)
   await expect(page).toHaveURL(`${base}/topics`)
-  await expect(page.getByRole('status').filter({ hasText: '2 new topics to review' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: '2 new topics to check' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Bayes rule/ })).toHaveCount(0)
 
   // The editor shows every topic and asks to confirm, not Done.
@@ -80,7 +80,7 @@ test('new topics on an active course wait for review and join the plan when conf
 
   // Confirmed: the notice is gone and the new topics are everywhere, including the plan.
   await page.goto(base)
-  await expect(page.getByRole('status').filter({ hasText: 'new topics to review' })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'new topics to check' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: /Bayes rule/ }).first()).toBeVisible()
   await page.goto(`${base}/plan`)
   await expect(page.getByText(/Bayes rule/).first()).toBeAttached()

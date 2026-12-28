@@ -125,7 +125,7 @@ export function ExtractionBanner({
         }
       >
         {setup.topics.sourceRemoved > 0 && setup.topics.sourceRemoved >= setup.topics.unconfirmed
-          ? 'Review them to keep the ones you want, or remove them in the topic editor. They join your plan once you confirm them.'
+          ? 'Check them and keep the ones you want, or remove them in the topic editor. They join your plan once you confirm them.'
           : setup.topics.listConfirmed
             ? 'They join your plan once you confirm them.'
             : 'Check the list before Margins builds your study content.'}

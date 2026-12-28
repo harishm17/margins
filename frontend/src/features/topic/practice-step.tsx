@@ -15,6 +15,7 @@ import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { Textarea } from '@/components/ui/textarea'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
+import { bringIntoView } from '@/lib/hooks/use-focus'
 import { outcomeLabel, withoutVerdict } from '@/lib/learning/outcome-words'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, availableHints } from '@/lib/learning/practice-evidence'
@@ -67,6 +68,7 @@ export function ActiveStep({
   onNext,
   isLast,
   label,
+  labelRef,
   tutorConfig,
   onHelp,
   onMissHelp,
@@ -91,6 +93,8 @@ export function ActiveStep({
   isLast: boolean
   /** "Step 2 of 4", over the question. */
   label?: string
+  /** Where the keyboard goes when this step follows the one before it. */
+  labelRef?: React.Ref<HTMLParagraphElement>
   tutorConfig: StepTutorConfig
   /** The tutor gave help up to this rung (a reply above orient, or the worked example): the step is recorded at its level. */
   onHelp: (rung: number) => void
@@ -112,6 +116,7 @@ export function ActiveStep({
   const inputRef = React.useRef<HTMLInputElement>(null)
   const nextRef = React.useRef<HTMLButtonElement>(null)
   const retryRef = React.useRef<HTMLButtonElement>(null)
+  const verdictRef = React.useRef<HTMLDivElement>(null)
 
   // The answer and the working are a draft that follows the student across reloads and devices (spec 18.7).
   const projectId = useOptionalTopic()?.courseId ?? null
@@ -167,8 +172,10 @@ export function ActiveStep({
   const failedFirstTry = stepFailedFirstTry({ checks: tutor.checks, rung, dontKnow: tutor.dontKnow, twoOption: choices?.options.length === 2 })
 
   React.useEffect(() => {
-    if (feedback === 'correct' || feedback === 'revealed') nextRef.current?.focus()
-    else if (feedback === 'incorrect' || feedback === 'idk') retryRef.current?.focus()
+    if (!feedback) return
+    ;(feedback === 'correct' || feedback === 'revealed' ? nextRef : retryRef).current?.focus()
+    // The button with focus is always on screen (a phone has it in a fixed bar), so the page does not follow it to the verdict.
+    bringIntoView(verdictRef.current)
   }, [feedback])
 
   function submit(event: React.FormEvent) {
@@ -218,9 +225,13 @@ export function ActiveStep({
 
   return (
     // The margin stands beside both blocks of the left column; the second row takes the height it needs, so the first keeps its own.
-    <form onSubmit={submit} noValidate className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
+    <form onSubmit={submit} noValidate data-focus-block="" className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
       <div className={cn(sheet.step.print, 'flex flex-col gap-4')}>
-        {label ? <p className="-mb-2 text-small text-fg-3 tabular">{label}</p> : null}
+        {label ? (
+          <p ref={labelRef} className="-mb-2 text-small text-fg-3 tabular outline-none">
+            {label}
+          </p>
+        ) : null}
         {choices ? (
           <QuestionRenderer
             question={{
@@ -260,7 +271,7 @@ export function ActiveStep({
         )}
 
         {/* The verdict stands with the answer it is about; the margin holds what to read next. */}
-        <div role="status" className="max-w-[62ch] empty:-mt-4">
+        <div ref={verdictRef} role="status" className="max-w-[62ch] empty:-mt-4">
           {feedback === 'correct' ? (
             <Note mark="right" title={outcomeLabel({ correct: true })}>
               {feedbackRight ? <LazyMarkdown variant="compact" className={VERDICT_TEXT}>{feedbackRight}</LazyMarkdown> : null}

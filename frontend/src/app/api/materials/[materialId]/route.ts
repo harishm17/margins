@@ -8,6 +8,7 @@ import { prisma } from '@/lib/db/prisma';
 import { z } from 'zod';
 import { deleteQueuedFilesNow } from '@/lib/storage/pending-deletions';
 import { deleteMaterial } from '@/lib/materials/references';
+import { withTransactionRetry } from '@/lib/learning/transaction-retry';
 import { startRequoteJobs } from '@/lib/materials/requote-jobs';
 import { canBeTopicSource, isMaterialRole } from '@/lib/materials/role';
 import { startExamProfileJob, startExamRelevanceJob } from '@/lib/exams/style-jobs';
@@ -77,8 +78,13 @@ export async function PATCH(
     if ((role === 'exam') !== wasExam) {
       const userId = session.user.id;
       const ready = material.validationStatus === 'valid' && material._count.materialChunks > 0;
-      if (role === 'exam' && ready) await startExamProfileJob(userId, material.projectId, materialId);
-      if (ready || wasExam) await startExamRelevanceJob(userId, material.projectId);
+      // The role is saved whatever happens here, as with the jobs after a delete.
+      try {
+        if (role === 'exam' && ready) await startExamProfileJob(userId, material.projectId, materialId);
+        if (ready || wasExam) await startExamRelevanceJob(userId, material.projectId);
+      } catch (error) {
+        logServerError('Could not start the past exam jobs after a role change', error, { projectId: material.projectId });
+      }
     }
 
     return NextResponse.json({ material: { id: materialId, role, removedSources } });
@@ -126,13 +132,16 @@ export async function DELETE(
     // in one transaction (either both happen or neither; the AI service's reaper removes queued files and retries failures),
     // the student's notes on it stay, the claims taken from it go.
     // ?onlyIfUploading=1 (a dismissed failed upload): the row goes only if it is still uploading, decided under the row's lock.
-    const queued = await prisma.$transaction((tx) =>
-      req.nextUrl.searchParams.get('onlyIfUploading') === '1' ? deleteMaterial(tx, material, { onlyIfUploading: true }) : deleteMaterial(tx, material)
+    const queued = await withTransactionRetry(() =>
+      prisma.$transaction((tx) =>
+        req.nextUrl.searchParams.get('onlyIfUploading') === '1' ? deleteMaterial(tx, material, { onlyIfUploading: true }) : deleteMaterial(tx, material)
+      )
     );
     if (queued === null) return NextResponse.json({ success: true, kept: true });
     await deleteQueuedFilesNow(queued);
 
-    // Ideas left with no claim are looked for again in the topic's other files. The delete stands whatever happens here.
+    // The delete stands whatever happens to the jobs that follow it: a follow-up that fails is logged, not answered as a failed delete.
+    // Ideas left with no claim are looked for again in the topic's other files.
     try {
       await startRequoteJobs(session.user.id, material.projectId);
     } catch (error) {
@@ -140,7 +149,13 @@ export async function DELETE(
     }
 
     // Topics the deleted exam made relevant are no longer.
-    if (material.role === 'exam') await startExamRelevanceJob(session.user.id, material.projectId);
+    if (material.role === 'exam') {
+      try {
+        await startExamRelevanceJob(session.user.id, material.projectId);
+      } catch (error) {
+        logServerError('Could not start the exam relevance job after a file delete', error, { projectId: material.projectId });
+      }
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

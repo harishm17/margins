@@ -45,7 +45,7 @@ test('materials and no topics: step 2, named after the latest search for topics'
 test('found topics not confirmed yet are step 2, review', () => {
   const setup = deriveSetup({ ...fresh, status: 'topics_pending', topicCount: 5, extractedTopicCount: 5 })
   assert.equal(setup.step, 2)
-  assert.equal(setup.label, 'Review topics')
+  assert.equal(setup.label, 'Check topics')
   assert.equal(readyToStudy(setup), false)
   assert.equal(needsTopicReview(setup), true)
   assert.equal(topicOriginSentence(setup.topics), 'We found 5 topics in your files.')
@@ -78,8 +78,8 @@ test('new topics found on an active course: it stays active, the new ones wait f
   assert.equal(setup.topics.unconfirmed, 3)
   assert.equal(setup.topics.newSinceConfirm, 3)
   assert.equal(needsTopicReview(setup), true)
-  assert.equal(newTopicsLabel(setup.topics), '3 new topics to review')
-  assert.equal(newTopicsLabel(deriveSetup({ ...input, topicCount: 6, extractedTopicCount: 6 }).topics), '1 new topic to review')
+  assert.equal(newTopicsLabel(setup.topics), '3 new topics to check')
+  assert.equal(newTopicsLabel(deriveSetup({ ...input, topicCount: 6, extractedTopicCount: 6 }).topics), '1 new topic to check')
   assert.equal(topicOriginSentence(setup.topics), 'We found 3 new topics in your files.')
   // Same while the course is at step 3 (confirmed, nothing written yet) and when it is completed.
   assert.equal(deriveSetup({ ...input, contentBlockCount: 0 }).step, 3)
@@ -92,7 +92,7 @@ test('new topics found on an active course: it stays active, the new ones wait f
 test('an active course whose confirmed topics are all gone, only new ones left: back to step 2', () => {
   const input = { ...base, topicCount: 3, confirmedTopicCount: 0, extractedTopicCount: 3, confirmedExtractedTopicCount: 0, contentBlockCount: 0 }
   const setup = deriveSetup(input)
-  assert.deepEqual(shape(input), { mode: 'setup', step: 2, label: 'Review topics' })
+  assert.deepEqual(shape(input), { mode: 'setup', step: 2, label: 'Check topics' })
   assert.equal(setup.topics.listConfirmed, false)
   assert.equal(readyToStudy(setup), false)
   assert.equal(needsTopicReview(setup), true)

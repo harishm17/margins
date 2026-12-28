@@ -17,12 +17,14 @@
  * Course delete and account delete remove everything the student owns, so their rule is always `remove`; what differs is
  * the mechanism (`how`), because a pointer with no foreign key is not cleared by the database.
  *
- * Replace today is "upload the new file, then delete the old one" (F2 replaces it in PR 3, keeping the material id and
- * the ids of chunks whose text is unchanged). Until then the delete rules are what a Replace does, so the student's notes
- * survive it by the same rule.
+ * Replace today is "upload the new file, then delete the old one once the new one has been read" (F2 replaces it in PR 3,
+ * keeping the material id and the ids of chunks whose text is unchanged). Until then the delete rules are what a Replace does,
+ * so the student's notes survive it by the same rule. That delete runs in the AI service, where the new file becomes ready
+ * (ai-service app/services/material_replace.py): a change to `removeMaterialReferences` or `deleteMaterial` belongs there too.
  */
 
 import type { Prisma } from '@prisma/client'
+import { lockCourses, lockCourseTopics } from '@/lib/topics/lock-topics'
 
 export type Rule = 'keep-and-mark' | 're-anchor-by-text' | 'remove'
 
@@ -85,6 +87,18 @@ export const REFERENCES: readonly Reference[] = [
     onAccountDelete: 'remove',
     how: 'fk-cascade',
     note: 'The image reader’s answers, kept only while the chunk job runs so a wait does not pay twice; dropped when the chunks are stored. Keyed by a hash of the page image, so a new file never reuses one.',
+  },
+  {
+    id: 'replaced-files',
+    columns: ['Material.replacesIds'],
+    shape: 'array of material ids of the same course',
+    holds: 'material',
+    onDelete: 'keep-and-mark',
+    onReplace: 'keep-and-mark',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'left-in-place',
+    note: 'The earlier copies a new file was uploaded to replace. The readers look the ids up among the course’s files, so one whose file is gone finds nothing. Emptied when the new file has been read.',
   },
   {
     id: 'topic-sources',
@@ -283,7 +297,7 @@ export const NOT_REFERENCES: Readonly<Record<string, string>> = {
   'ConceptMemory.derived': 'derived numbers',
   'RecallAttempt.result': 'verdicts per claim with the claim’s text and quote copied in; claim ids go with the file',
   'MarginNote.reply': 'the tutor’s reply, verdict and parent note id; no file ids',
-  'StudyDraft.payload': 'what the student typed',
+  'StudyDraft.payload': 'what the student typed; for surface reader, the chunk a reading stopped at, ignored once the topic no longer has it',
   'TutorState.conceptIds': 'concept ids',
   'TutorState.understandConcepts': 'concept ids',
   'ItemSession.topicIds': 'topic ids',
@@ -299,7 +313,9 @@ type Db = Pick<Prisma.TransactionClient, 'topic' | 'studyDraft' | 'conceptClaim'
  * material row. Call it before the delete: it reads the file’s claims, which the delete cascades away.
  */
 export async function removeMaterialReferences(tx: Db, material: { id: string; projectId: string }): Promise<void> {
-  // Topic.sourceMaterialIds: the id leaves the array (a plain array, no foreign key).
+  // Topic.sourceMaterialIds: the id leaves the array (a plain array, no foreign key). The topics are locked in id order, after
+  // the file, as every write to both does (lock-topics.ts).
+  await lockCourseTopics(tx, material.projectId)
   await tx.$executeRaw`
     UPDATE topics SET source_material_ids = array_remove(source_material_ids, ${material.id})
     WHERE project_id = ${material.projectId} AND ${material.id} = ANY(source_material_ids)`
@@ -310,7 +326,7 @@ export async function removeMaterialReferences(tx: Db, material: { id: string; p
   }
 }
 
-type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion'>
+type ProjectTx = Pick<Prisma.TransactionClient, 'material' | 'materialFigure' | 'project' | 'pendingFileDeletion' | '$executeRaw'>
 
 /**
  * Deletes one file: the explicit steps, the row (the database applies the foreign-key rules: chunks, mappings, sources and
@@ -357,6 +373,7 @@ export async function deleteMaterial(
  */
 export async function deleteCourse(tx: ProjectTx, course: { id: string; userId: string }): Promise<string[]> {
   const paths = await materialStoragePaths(tx, { projectId: course.id })
+  await lockCourses(tx, [course.id])
   await tx.project.delete({ where: { id: course.id } })
   const [{ queueFileDeletions }, { storedFolderPath }] = await Promise.all([import('@/lib/storage/pending-deletions'), import('@/lib/storage/files')])
   return queueFileDeletions(tx, [...paths, storedFolderPath(`${course.userId}/${course.id}/`)], 'project_deleted')

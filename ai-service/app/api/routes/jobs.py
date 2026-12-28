@@ -36,6 +36,7 @@ from app.services.document_processor.storage import local_copy
 from app.services.page_reader.cache import load_reads, save_read
 from app.services.page_reader.reader import read_pages
 from app.services.material_figures import discard_figures, figures_in_chunks, replace_figures, store_figures
+from app.services.material_replace import remove_replaced_files, topics_to_requote
 from app.services.embeddings.generator import embedding_text, generate_embeddings
 from app.services.course_planner import NoPlannableMaterialError, StalePlanError, plan_course, plan_inputs_key, write_plan
 from app.services.concepts.extractor import extract_concepts
@@ -360,12 +361,20 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
     if not material:
         raise PermanentJobError("Material not found (deleted)", "MATERIAL_NOT_FOUND")
 
+    replaced: list = []
+
+    async def remove_replaced(conn):
+        # The file is ready from this commit on, so this is when the copies it replaces go.
+        # Set, not added to: a deadlock runs this step again.
+        replaced[:] = await remove_replaced_files(conn, input_data.materialId)
+
     # For development without processing enabled, skip actual PDF processing
     if settings.is_development and not settings.ENABLE_PROCESSING:
         logger.info("[DEV] Simulating chunking for material %s", material["id"])
         return JobOutcome(
             result={"chunks_created": 0, "note": "Development mode"},
             response={"dev_mode": True},
+            on_complete=remove_replaced,
         )
 
     read_images = False
@@ -437,6 +446,8 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
     )
 
     async def replace_chunks_transaction(conn):
+        # The file's row before its chunks, as a role change and a delete take them.
+        await conn.execute("SELECT id FROM materials WHERE id = $1 FOR NO KEY UPDATE", input_data.materialId)
         await conn.execute(
             "DELETE FROM material_chunks WHERE material_id = $1",
             input_data.materialId,
@@ -456,7 +467,7 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
         return len(records)
 
     try:
-        chunks_created = await execute_in_transaction(replace_chunks_transaction)
+        chunks_created = await execute_in_transaction(replace_chunks_transaction, attempts=3)
     except BaseException:
         await discard_figures(stored_figures)
         raise
@@ -469,10 +480,41 @@ async def chunk_material_job(payload: JobPayload, job: JobContext) -> JobOutcome
     async def after():
         # A past exam gets its style profile and its topics marked once its text is stored.
         await _start_exam_jobs(input_data.materialId, project_id, job.user_id)
+        await follow_up_replaced(replaced, project_id, job.user_id)
         if settings.AUTO_EXTRACT_TOPICS_ON_CHUNK and project_id:
             await _start_topic_extraction(project_id, job.user_id)
 
-    return JobOutcome(result={"chunks_created": chunks_created}, after=after)
+    return JobOutcome(result={"chunks_created": chunks_created}, on_complete=remove_replaced, after=after)
+
+
+async def follow_up_replaced(replaced: list, project_id: str, user_id: str) -> None:
+    """What the web app starts after a Delete, for the files a new one replaced: topics a past exam made relevant are
+    looked at again, and ideas left without a claim are looked for in their topic's other files. The files are gone
+    whatever happens here, so a failure is logged."""
+    if not replaced:
+        return
+    try:
+        if any(row["role"] == "exam" for row in replaced):
+            await start_exam_relevance_job(project_id, user_id)
+        for topic_id in await topics_to_requote(project_id):
+            await _start_requote_job(topic_id, project_id, user_id)
+    except Exception as exc:
+        logger.error("Follow-up jobs after replacing files of project %s failed: %s", project_id, describe_exception(exc))
+
+
+async def _start_requote_job(topic_id: str, project_id: str, user_id: str) -> None:
+    """One re-quote job per topic at a time."""
+    data = {"topicId": topic_id, "projectId": project_id}
+    job_id, created = await create_job(
+        user_id=user_id,
+        project_id=project_id,
+        job_type="requote_concepts",
+        stage="generating",
+        input_data=data,
+        target_key=f"requote:{topic_id}",
+    )
+    if created:
+        await dispatch_job(PlannedJob(job_id, data, job_type="requote_concepts"))
 
 
 async def _start_exam_jobs(material_id: str, project_id: Optional[str], user_id: str) -> None:
@@ -1071,19 +1113,8 @@ async def requote_concepts_job(payload: JobPayload, job: JobContext) -> JobOutco
 
     async def requote_newly_orphaned() -> None:
         now = {row["id"] for row in await concepts_without_claims(topic["id"])}
-        if not now - before:
-            return
-        data = {"topicId": topic["id"], "projectId": topic["project_id"]}
-        job_id, created = await create_job(
-            user_id=job.user_id,
-            project_id=topic["project_id"],
-            job_type="requote_concepts",
-            stage="generating",
-            input_data=data,
-            target_key=f"requote:{topic['id']}",
-        )
-        if created:
-            await dispatch_job(PlannedJob(job_id, data, job_type="requote_concepts"))
+        if now - before:
+            await _start_requote_job(topic["id"], topic["project_id"], job.user_id)
 
     return JobOutcome(result=summary.as_result(), after=requote_newly_orphaned)
 
@@ -1333,11 +1364,12 @@ async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
             submission["user_id"],
             submission_id,
         )
+        # An exam keeps the ids of topics that were deleted or merged since: such a signal has no topic.
         await conn.executemany(
             f"""
             INSERT INTO learning_signals
             (id, user_id, project_id, topic_id, source, score, metadata, created_at)
-            VALUES (gen_random_uuid()::text, $1, $2, $3, 'exam', $4, $5, {UTC_NOW})
+            VALUES (gen_random_uuid()::text, $1, $2, (SELECT id FROM topics WHERE id = $3 FOR KEY SHARE), 'exam', $4, $5, {UTC_NOW})
             """,
             signals,
         )
