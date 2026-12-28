@@ -698,6 +698,10 @@ model PracticeProgress {
   evidenceSteps Int[]     @map("evidence_steps")
   // Set when every step is solved or shown; the practice signal is recorded at that moment.
   completedAt   DateTime? @map("completed_at")
+  // Goes up by one with every save of the student's progress (not when only `evidenceSteps` changes). A problem with no row is at 0.
+  version       Int       @default(1)
+  // The run through the problem: a new id with every "Start over", made by the browser that starts it. Empty before the first.
+  run           String    @default("")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)

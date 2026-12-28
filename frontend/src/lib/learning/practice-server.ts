@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { logServerError } from '@/lib/ops/log'
 import { prisma } from '@/lib/db/prisma'
 import { ownedTopic, type OwnedTopic } from '@/server/owned'
@@ -50,6 +51,10 @@ export type PracticeSaveInput = {
   maxRungs?: Record<string, number>
   missRungs?: Record<string, number>
   trippedUp?: string
+  /** The version of the row this state was made on (0: no row yet). Absent from a page opened before rows had versions. */
+  version?: number
+  /** The run the state is in: '' until the problem is started over, then the id the browser that did it made up. */
+  run?: string
   /** The student's zone, for the local day in the evidence session key. */
   timeZone?: string
   /** Local progress uploaded for the first time: joined with what the server has, and no signal is recorded. */
@@ -61,7 +66,9 @@ export type PracticeSaveResult =
   | { status: 'invalid'; reason: string }
   /** Connect or deeper help, or a shown answer, with no attempt on the step (spec 18.4): nothing was stored; the route answers 409 ATTEMPT_FIRST. */
   | { status: 'attempt_first' }
-  | { status: 'saved'; completed: boolean; completedNow: boolean; score: number | null }
+  /** The row has moved since the version this state was made on, and the state does not follow it: nothing was stored. `row` is what is stored now. */
+  | { status: 'moved'; row: ProblemProgress | null }
+  | { status: 'saved'; version: number; completed: boolean; completedNow: boolean; score: number | null }
   /** There is no such problem now (the practice was rewritten or has no content): nothing was stored. */
   | { status: 'stale' }
 
@@ -104,6 +111,13 @@ export async function practiceProblemStands(tx: Db, contentId: string, { id, tit
  * (the tutor state: the checks it graded, the help it gave), never from the browser's word, and is written in
  * the same transaction as the row; a step whose evidence could not be written stays unmarked and the next save
  * writes it.
+ *
+ * A save names the version of the row it was made on, and is refused with the current row when that has moved: another
+ * device worked on the problem, or started it over. But the answer to a save can be lost on its way back, and the browser then
+ * goes on from a row behind its own work. So a state made on any older version is accepted when it is in the row's run and holds
+ * everything the row does: nothing is undone. The run tells a "Start over" of this browser, whose answer was lost, from one made
+ * elsewhere. A "Start over" itself takes work away, so it has to be made on the row as it is. A save without a version comes
+ * from a page opened before versions: only the older rules (nothing done can be taken back) hold for it.
  */
 export async function savePracticeProgress(
   userId: string,
@@ -118,6 +132,43 @@ export async function savePracticeProgress(
 
 type PracticeProblemContent = NonNullable<Awaited<ReturnType<typeof currentPractice>>>['problems'][number]
 
+/** One save of a problem at a time, and no tutor event between its parts. Taken before the content row's lock. */
+const lockProblem = (tx: Db, userId: string, contentId: string, problemIndex: number) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${problemIndex}`}, 0))`
+
+/** Whether what was made on `at` belongs to another run than the row's, or to a row that is no longer there. */
+const inOtherRun = (row: { version: number; run: string } | null, at: { version?: number; run?: string }) => {
+  const version = row?.version ?? 0
+  return at.version !== undefined && (at.version > version || (at.version < version && at.run !== (row?.run ?? '')))
+}
+
+/** The problem was started over since the page asking showed it. `row` is what is stored now. */
+export class PracticeRunOver extends Error {
+  constructor(readonly row: ProblemProgress | null) {
+    super('The problem was started over')
+  }
+}
+
+/**
+ * Throws PracticeRunOver when a tutor request comes from a page whose run of the problem is over: what it records would count
+ * in the new run. Within a run the version may be behind, because a check is recorded before its save. With `lock`, no save of the
+ * problem runs until the transaction ends. A writer that already holds the concepts' locks must not ask for it: a save takes them second.
+ */
+export async function refuseOtherRun(
+  db: Db,
+  userId: string,
+  { contentId, problems }: NonNullable<Awaited<ReturnType<typeof currentPractice>>>,
+  problem: PracticeProblemContent,
+  at: { version?: number; run?: string },
+  { lock = false } = {}
+): Promise<void> {
+  const problemIndex = problems.indexOf(problem)
+  if (lock) await lockProblem(db, userId, contentId, problemIndex)
+  const stored = await db.practiceProgress.findUnique({ where: { userId_contentId_problemIndex: { userId, contentId, problemIndex } } })
+  const row = stored && problemOfRow(stored, problems) === problem ? stored : null
+  if (inOtherRun(row, at)) throw new PracticeRunOver(row && practiceRowProgress(row, problem, (await loadDontKnowSteps(userId, contentId, db)).get(problem.id)))
+}
+
 async function saveLocked(
   tx: Db,
   userId: string,
@@ -128,7 +179,7 @@ async function saveLocked(
   input: PracticeSaveInput
 ): Promise<PracticeSaveResult> {
   const problem = problems[problemIndex]
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${problemIndex}`}, 0))`
+  await lockProblem(tx, userId, contentId, problemIndex)
   if (!(await practiceProblemStands(tx, contentId, problem, topic.projectId))) return { status: 'stale' }
   const stepsTotal = problem.steps.length
   const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
@@ -136,6 +187,11 @@ async function saveLocked(
   // The row of a replaced problem is not what this save continues.
   const sameRow = existing && problemOfRow(existing, problems) === problem ? existing : null
   const before = withHintFloor(stateOfRow(sameRow, stepsTotal), sameRow?.hintedSteps ?? [])
+  const behind = input.version !== undefined && input.version !== (sameRow?.version ?? 0)
+  const moved = async (): Promise<PracticeSaveResult> => ({
+    status: 'moved',
+    row: sameRow && practiceRowProgress(sameRow, problem, (await loadDontKnowSteps(userId, contentId, tx)).get(problem.id)),
+  })
 
   let steps = cleanSteps(input, stepsTotal)
   if (input.migrated && sameRow) {
@@ -148,6 +204,8 @@ async function saveLocked(
   let reset = noStepsDone
   let next: PracticeState
   if (legacy) {
+    // Without the rung fields there is no telling whether the state holds all the row does.
+    if (behind) return moved()
     next = reset ? emptyState() : { ...before, solvedSteps: steps.solvedSteps, revealedSteps: steps.revealedSteps }
   } else {
     next = {
@@ -162,12 +220,15 @@ async function saveLocked(
     // "Start over" sends nothing at all. A step checked wrong and not yet solved sends its attempt: that is progress, and the
     // server's record of the checks it was built from (the tutor state) must survive it.
     reset = noStepsDone && next.attemptedSteps.length === 0 && next.firstTrySteps.length === 0 && Object.keys(next.maxRungs).length === 0 && Object.keys(next.missRungs).length === 0
+    if (behind && (reset || inOtherRun(sameRow, input))) return moved()
     if (input.migrated && sameRow) next = unionState(before, next)
     // The hint gate (spec 18.4): Connect and deeper, and Show answer, need one attempt on the step.
     if (helpWithoutAttempt(before, next)) return { status: 'attempt_first' }
     // A first upload of local progress is held to the same rules as any other save.
     const check = validatePracticeProgress(sameRow ? before : null, next)
-    if (!check.ok) return { status: 'invalid', reason: check.reason }
+    if (!check.ok) return behind ? moved() : { status: 'invalid', reason: check.reason }
+    // A newer answer to "What tripped you up?" may replace the stored one; a state without any lacks it.
+    if (behind && sameRow?.trippedUp && !input.trippedUp?.trim()) return moved()
   }
   if (legacy) next = withHintFloor(next, steps.hintedSteps)
 
@@ -195,6 +256,10 @@ async function saveLocked(
     missRungs: next.missRungs,
     trippedUp,
     completedAt,
+    // The row of a replaced problem is taken over and goes on counting.
+    version: (existing?.version ?? 0) + 1,
+    // Starting over always ends the run, also from an older page, which does not name the new one.
+    run: reset && (!input.run || input.run === sameRow?.run) ? randomUUID() : input.run || (sameRow?.run ?? ''),
   }
   const writeRow = (db: Db, evidenceSteps: number[]) =>
     db.practiceProgress.upsert({
@@ -247,7 +312,7 @@ async function saveLocked(
       db: tx,
     })
   }
-  return { status: 'saved', completed: finished, completedNow, score }
+  return { status: 'saved', version: data.version, completed: finished, completedNow, score }
 }
 
 /** Whether this state holds help the gate holds back (Connect or deeper, a shown answer) on a step with no attempt. */
@@ -464,7 +529,7 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
     try {
       settled += await prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${practice.contentId}:${problemIndex}`}, 0))`
+          await lockProblem(tx, userId, practice.contentId, problemIndex)
           if (!(await practiceProblemStands(tx, practice.contentId, problem, topic.projectId))) return 0
           const progress = await tx.practiceProgress.findUnique({ where: { userId_contentId_problemIndex: { userId, contentId: practice.contentId, problemIndex } } })
           // A step the student finished is the save's to write; a problem the browser has not saved yet has nowhere to say what is written.
@@ -527,8 +592,8 @@ export function practiceRowsProgress(
 }
 
 /** The steps of a practice where the student pressed "I don't know", by problem, from the tutor state ("Start over" deletes it). */
-export async function loadDontKnowSteps(userId: string, contentId: string): Promise<Map<string, number[]>> {
-  const rows = await prisma.tutorState.findMany({
+export async function loadDontKnowSteps(userId: string, contentId: string, db: Db = prisma): Promise<Map<string, number[]>> {
+  const rows = await db.tutorState.findMany({
     where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:` }, dontKnowAt: { not: null } },
     select: { scopeKey: true },
   })
@@ -551,12 +616,16 @@ export function practiceRowProgress(
     maxRungs: unknown
     missRungs: unknown
     trippedUp: string | null
+    version: number
+    run: string
   },
   problem: { id: string; steps: readonly unknown[] },
   dontKnowSteps: number[] = []
 ): ProblemProgress {
   return {
     problemId: problem.id,
+    version: row.version,
+    run: row.run,
     solvedSteps: row.solvedSteps,
     revealedSteps: row.revealedSteps,
     hintedSteps: row.hintedSteps,
