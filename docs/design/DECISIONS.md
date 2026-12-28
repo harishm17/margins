@@ -599,6 +599,24 @@ When a model declines after it has started to answer, the API hands the same str
 
 So the student keeps what they read and the rest follows it, with citations counted from the start. The `reset` event is gone. A tool the first model called is not run, and its thinking is not sent back on the next turn, as the same page asks. The `fallback` block is sent back where it appeared, because the API checks the thinking around it by its place. It is accepted only with the fallback beta, so a voice or tutor turn whose conversation holds one sends the beta even on a model that has no fallback. A stored voice message with nothing left but that block is dropped, as an empty one is.
 
+## Load speed: what loads when, and what is read once (2026-12-28)
+
+**A page loads the code for what it shows.** Each step of a topic (warm-up, read, recall, practice, quiz) is its own file, and the page downloads the one that is open (`features/topic/lazy-views.tsx`). The others are fetched when the browser is idle, so moving to the next step does not wait. The command palette's list and the sign-out code load the same way (`components/shell/command-palette.tsx`, `lib/auth/browser.ts`). Cost if wrong: a student who switches step or presses Ctrl+K in the first moments, on a slow connection, waits for one small file.
+
+**The server's text stays on screen until its code is here.** A page arrives with its text already written; the Markdown code for it comes later. React drops that text and shows the grey placeholder when something above it updates in between, which put every passage of the reading page away for about a second. So the top bar's slots live in a store instead of a changing context value (`components/shell/slots.tsx`), the Markdown wrappers are memoised (`components/ui/lazy-markdown.tsx`), and the claims a study step makes as it opens are transitions. New state above the study pages that changes as a page opens should follow the same rule.
+
+**Typing before the page is ready counts.** A field is on screen before its code. The shared text box, the shared input and the Ask box report what was typed in that time once they are live (`lib/hooks/use-early-typing.ts`); a new text field should use one of them.
+
+**Validation schemas stay out of browser files.** zod is for the server's edges. A schema that a route uses lives in its own file (`plan-settings-schema.ts`, `answers-schema.ts`, `draft-payloads.ts`), so a component that needs only a constant or a type from beside it does not bring zod to the browser. The same goes for `figure-base.ts`, which used to sit in a file that brings the Markdown parser.
+
+**A list page reads its topics together.** Topics, Map and Review ask for all topics' learning state in one set of queries (`loadTopicLearningStates`, `conceptPointers`, `loadQuizQuestionSetsOf`), so the number of queries does not grow with the course. A new reader of learning state takes a list of topics; the version for one topic calls it with a list of one.
+
+**A job is found by topic through one expression.** The topic is a field inside the job's input. The index `processing_jobs_input_topic_id_idx` is on `input_data #> '{topicId}'`, which is what Prisma writes, and the AI service's SQL uses the same expression. A foreign key gets an index even when no page reads by it, because deleting the row it points at does.
+
+**How long browsers keep our own files.** Screenshots and icons for a day, and the analytics script for an hour; both may then be shown once more while the browser checks for a new one. A changed screenshot under the same name can therefore look old for a day, and on one visit after that. Give it a new name if that matters.
+
+**The AI service loads both embedding models at start.** The search model used to load inside the first question after a deploy. It now loads in the background with the exam check's model. The health check does not wait for them, so a deploy takes no longer.
+
 ## Headings the PDF reader lost (2026-12-28)
 
 Two faults made a section of a PDF disappear from the chunk headings, so its text was filed under the section before it. Both were found when the retrieval eval's topics stopped matching.

@@ -4,6 +4,7 @@ import { Page } from '@/components/shell/page'
 import { practiceKeys } from '@/features/topic/practice-keys'
 import { bareTopicRedirect, viewInPath } from '@/features/topic/activity-copy'
 import { AttemptBar } from '@/features/topic/attempt-bar'
+import { PreloadTopicViews } from '@/features/topic/lazy-views'
 import { OnboardingCard } from '@/features/topic/onboarding-card'
 import { PracticeProgressSync } from '@/features/topic/practice-progress'
 import { StudyTabs } from '@/features/topic/study-tabs'
@@ -83,6 +84,7 @@ export default async function TopicLayout({
           concepts: data.concepts,
         }}
       />
+      <PreloadTopicViews />
       <PracticeProgressSync topicId={topicId} server={data.practiceProgress} />
       <Page width="step">
         <AttemptBar courseId={courseId} name={topic.name} />

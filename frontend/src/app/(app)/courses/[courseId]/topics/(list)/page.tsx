@@ -32,9 +32,16 @@ export default async function TopicsPage({
   // never swap the editor for the list mid-edit. Confirm (not adding topics) finishes the list.
   if (edit !== '1' && !course.setup.topics.listConfirmed) redirect(`/courses/${courseId}/topics?edit=1`)
 
-  const data = await getTopicsData(user.id, courseId)
+  // New topics found after the list was confirmed are reviewed in the editor, not studied from this list.
+  const studied = course.topics.filter((topic) => topic.confirmed)
+  const [data, removedNotes, paths, timeZone] = await Promise.all([
+    getTopicsData(user.id, courseId),
+    getRemovedTopicNotes(user.id, courseId),
+    // The path of each row and what is next on it come from the cascade the topic page uses, so the list and the topic agree.
+    edit === '1' ? ({} as Awaited<ReturnType<typeof topicPaths>>) : topicPaths(user.id, courseId, studied, course.topics, course.setup.topics.listConfirmed),
+    getTimeZone(),
+  ])
   if (!data) notFound()
-  const removedNotes = await getRemovedTopicNotes(user.id, courseId)
 
   if (edit === '1') {
     return (
@@ -65,12 +72,8 @@ export default async function TopicsPage({
 
   // eslint-disable-next-line react-hooks/purity -- a server component: one timestamp per request
   const now = Date.now()
-  // New topics found after the list was confirmed are reviewed in the editor, not studied from this list.
   const listed = data.topics.filter((topic) => topic.confirmed)
   const counts = countMasteryLevels(listed.map((topic) => masteryLevel(topic.mastery)))
-  const timeZone = await getTimeZone()
-  // The path of each row and what is next on it come from the cascade the topic page uses, so the list and the topic agree.
-  const paths = await topicPaths(user.id, courseId, listed, course.topics, course.setup.topics.listConfirmed)
   const due = listed.filter((topic) => reviewTiming(topic.dueAt, now, timeZone)?.due).length
 
   return (

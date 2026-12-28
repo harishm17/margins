@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { examDateColumn, examDateSchema } from './plan-settings'
+import { examDateColumn } from './plan-settings'
+import { examDateSchema } from './plan-settings-schema'
 import { scoresByTopic } from './exam-mastery'
 
 test('an exam date is a real calendar date or null', () => {

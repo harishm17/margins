@@ -133,6 +133,10 @@ class TopicProgress:
         ]
 
 
+# Jobs are looked up by the topic in their input as `input_data #> '{topicId}' = to_jsonb(...)`, the expression the index
+# processing_jobs_input_topic_id_idx is on. Any other spelling (`->>`) reads every job there is.
+
+
 async def topic_progress(topic_id: str, run_id: Optional[str] = None) -> TopicProgress:
     """The topic's stored types, the types with a job in flight, and (given the run) the types that failed in it.
 
@@ -148,7 +152,7 @@ async def topic_progress(topic_id: str, run_id: Optional[str] = None) -> TopicPr
            OR EXISTS (
                 SELECT 1 FROM processing_jobs
                 WHERE job_type = 'generate_content' AND status = 'completed'
-                  AND input_data->>'topicId' = $1 AND input_data->>'contentType' = 'concepts')
+                  AND input_data #> '{topicId}' = to_jsonb($1::text) AND input_data->>'contentType' = 'concepts')
         UNION
         SELECT 'warmup'
         WHERE EXISTS (SELECT 1 FROM topic_quizzes WHERE topic_id = $1 AND kind = 'warmup')
@@ -161,7 +165,7 @@ async def topic_progress(topic_id: str, run_id: Optional[str] = None) -> TopicPr
         FROM processing_jobs
         WHERE job_type = 'generate_content'
           AND status IN ('pending', 'processing')
-          AND input_data->>'topicId' = $1
+          AND input_data #> '{topicId}' = to_jsonb($1::text)
         """,
         topic_id,
     )
@@ -175,7 +179,7 @@ async def topic_progress(topic_id: str, run_id: Optional[str] = None) -> TopicPr
             SELECT input_data->>'contentType' AS content_type, error_code
             FROM processing_jobs
             WHERE job_type = 'generate_content' AND status = 'failed'
-              AND input_data->>'topicId' = $1
+              AND input_data #> '{topicId}' = to_jsonb($1::text)
               AND (id = $2 OR input_data->'preferences'->>'run_id' = $2)
             ORDER BY created_at
             """,
@@ -317,7 +321,7 @@ async def plan_link_job(*, user_id: str, project_id: Optional[str], topic_id: st
                   AND NOT EXISTS (
                         SELECT 1 FROM processing_jobs j
                         WHERE j.job_type = 'generate_content' AND j.status IN ('completed', 'failed')
-                          AND j.input_data->>'topicId' = o.id AND j.input_data->>'contentType' = 'concepts')
+                          AND j.input_data #> '{topicId}' = to_jsonb(o.id) AND j.input_data->>'contentType' = 'concepts')
                ) AS unsettled
         FROM topics t WHERE t.id = $1
         """,
@@ -347,7 +351,7 @@ async def plan_relink_job(*, job_id: str, unit_id: str, user_id: str, project_id
         """
         SELECT t.id
         FROM processing_jobs j
-        JOIN topics t ON t.id = j.input_data->>'topicId'
+        JOIN topics t ON to_jsonb(t.id) = j.input_data #> '{topicId}'
         WHERE j.job_type = 'generate_content' AND j.status IN ('completed', 'failed')
           AND j.input_data->>'contentType' = 'concepts'
           AND t.unit_id = $1

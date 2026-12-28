@@ -19,6 +19,7 @@
  * then sees `appliedAt`). There is no separate claim that could be left behind.
  */
 
+import { cache } from 'react'
 import { logServerError } from '@/lib/ops/log'
 import { createHash } from 'node:crypto'
 import { Prisma } from '@prisma/client'
@@ -441,9 +442,10 @@ export async function applyQuizSubmission(userId: string, submissionId: string):
  * topic, or all of the student's. Any page that shows progress, mastery or review dates calls this
  * first, so a quiz that finished grading while the student was away shows up wherever they look
  * first. A submission whose earlier apply failed or died is simply still unapplied, so it is taken
- * here again. With nothing to apply it is one small query.
+ * here again. With nothing to apply it is two small queries, and `cache` makes the several loaders of one page share
+ * that one check (in a route handler every call runs).
  */
-export async function applyPendingQuizResults(
+export const applyPendingQuizResults = cache(async function applyPendingQuizResults(
   userId: string,
   scope: { projectId: string } | { topicId: string } | 'all' = 'all'
 ): Promise<number> {
@@ -470,4 +472,4 @@ export async function applyPendingQuizResults(
     }
   }
   return applied
-}
+})

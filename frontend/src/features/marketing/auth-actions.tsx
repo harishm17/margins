@@ -2,7 +2,6 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { getSession } from 'next-auth/react'
 import { Button } from '@/components/ui/button'
 import { NotFoundPanel } from '@/components/shell/not-found-panel'
 import { BRAND_NAME } from '@/config/brand'
@@ -15,7 +14,10 @@ import { cn } from '@/lib/utils'
 /** One session request shared by every island on the page. */
 let sessionRequest: Promise<boolean> | null = null
 function readSignedIn(): Promise<boolean> {
-  sessionRequest ??= getSession().then((session) => !!session?.user)
+  // The session route itself, not next-auth's client: the public pages load no other part of it.
+  sessionRequest ??= fetch('/api/auth/session')
+    .then((response) => (response.ok ? response.json() : null))
+    .then((session: { user?: unknown } | null) => !!session?.user)
   return sessionRequest
 }
 

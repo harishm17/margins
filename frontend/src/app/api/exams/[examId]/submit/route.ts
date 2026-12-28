@@ -26,7 +26,8 @@ import {
   finalizeAttempt,
   findInProgressAttempt,
 } from '@/lib/exams/attempts'
-import { EXAM_ANSWERS_MAX_BYTES, examAnswersSchema, sanitizeAnswers, type AnswerMap } from '@/lib/exams/attempt-timing'
+import { examAnswersSchema } from '@/lib/exams/answers-schema'
+import { EXAM_ANSWERS_MAX_BYTES, sanitizeAnswers, type AnswerMap } from '@/lib/exams/attempt-timing'
 
 export const dynamic = 'force-dynamic'
 

@@ -1,10 +1,9 @@
 /**
  * Timing and answer rules for a timed exam attempt. Pure functions: the server clock is the
- * only clock that counts, and everything here takes `now` as an argument.
+ * only clock that counts, and everything here takes `now` as an argument. The exam screens load
+ * this file, so the request schema is in answers-schema.ts: zod stays out of the browser.
  */
 
-import { z } from 'zod'
-import { record } from '@/lib/api/fields'
 import { isConfidenceId, type ConfidenceId } from '@/lib/learning/calibration'
 import { isRecord } from '@/lib/utils/is-record'
 
@@ -18,8 +17,6 @@ export const MAX_ANSWER_LENGTH = 20_000
 export const MAX_EXAM_QUESTIONS = 100
 /** Room for every answer at its length cap, plus the frame. */
 export const EXAM_ANSWERS_MAX_BYTES = MAX_EXAM_QUESTIONS * MAX_ANSWER_LENGTH * 3 + 4096
-/** The `{ answers }` body of an autosave or a submit. Values are cleaned by `sanitizeAnswers`; the body size is capped by the reader. */
-export const examAnswersSchema = z.object({ answers: record(z.unknown(), MAX_EXAM_QUESTIONS * 2, 4) })
 
 export type PlainAnswer = string | number | boolean | null
 /**
