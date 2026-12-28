@@ -26,6 +26,8 @@
 # The web app also gets E2E_HOLD_DIR=$RUN/hold, which lets a spec hold the app's own job before it is sent (src/lib/tasks/dispatch.ts).
 # The web app allows 1000 voice turns a minute (VOICE_TURNS_PER_MINUTE; 30 in production): the voice specs all sign in as one account
 # and together send more than 30 turns in a minute, which the turn limiter answers with "You're going a little fast".
+# The web app keeps an idle connection open for two minutes (Node closes it after 5 seconds): Playwright's own requests
+# reuse connections, and one sent just as the server closed its connection failed with ECONNRESET.
 # Then run the specs with PLAYWRIGHT_BASE_URL=http://localhost:$E2E_WEB_PORT and the same DATABASE_URL.
 # The model behind the AI service, E2E_LLM_PROVIDER:
 #   mock (the default)  canned answers, no API key, no cost: CI and the Playwright specs
@@ -156,7 +158,7 @@ start() {
         QUOTA_VOICE_SESSIONS_PER_DAY=1000 \
         QUOTA_GENERATION_JOBS_PER_DAY=10000 \
         NEXT_TELEMETRY_DISABLED=1 \
-        npx next start --port "$WEB_PORT" \
+        npx next start --port "$WEB_PORT" --keepAliveTimeout 120000 \
         >"$RUN/web.log" 2>&1
     ) &
     echo $! >"$RUN/web.pid"

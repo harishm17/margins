@@ -1,5 +1,6 @@
+import { expect, type APIResponse } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
-import { endStagedOutage } from './outage'
+import { endStagedOutage, stageOutage } from './outage'
 
 /** The database the stack under test uses. DATABASE_URL must be set: no default, so a spec can never
  * write into somebody else's database by accident. */
@@ -50,12 +51,50 @@ export async function endOutage(targetKey: string, timeoutMs = 90_000): Promise<
   }
 }
 
-/** Marks the shared AI status unavailable, as an outage would. Pair it with `markAiAvailable` in afterEach so no other spec sees it. */
-export const markAiUnavailable = () =>
-  withPrisma((prisma) => {
+/**
+ * An outage as the whole app meets it: the shared AI status says unavailable and every model call fails. Pair it with
+ * `markAiAvailable` in afterEach so no other spec sees it. The calls must fail too: any call that succeeds clears the
+ * status (record_success in ai_status.py), so a background job of the course on the page could end the "outage" in the
+ * middle of a test ("explain this" in topic-path.spec.ts passed only on a second try, 11 times in 150 CI runs).
+ */
+export async function markAiUnavailable() {
+  const reason = 'LLM_CREDIT_EXHAUSTED'
+  stageOutage(reason)
+  await withPrisma((prisma) => {
     const now = new Date()
-    const row = { state: 'unavailable', reason: 'LLM_CREDIT_EXHAUSTED', since: now, checkedAt: now, detail: 'e2e' }
+    const row = { state: 'unavailable', reason, since: now, checkedAt: now, detail: 'e2e' }
     return prisma.aiStatus.upsert({ where: { id: 'global' }, create: { id: 'global', ...row }, update: row })
   })
+}
 
-export const markAiAvailable = () => withPrisma((prisma) => prisma.aiStatus.deleteMany({}))
+/** The outage ends: model calls work again first, so none of them can mark the cleared status unavailable once more. */
+export async function markAiAvailable() {
+  endStagedOutage()
+  await withPrisma((prisma) => prisma.aiStatus.deleteMany({}))
+}
+
+/**
+ * Checks a route's limit of `limit` calls a minute: the last allowed call passes and the next is refused with a wait.
+ * The counter is set in the database instead of sending `limit` calls, because the limiter counts whole clock minutes
+ * (lib/api/rate-limit.ts): calls that ran over into the next minute started from none and were never refused. This
+ * minute and the next hold the same count, so the check is the same on both sides of the change.
+ */
+export async function expectMinuteLimit(topicId: string, limiter: string, limit: number, post: () => Promise<APIResponse>) {
+  // The first call gives a new account its spend key, which names its counter.
+  expect((await post()).status()).toBe(200)
+  const setCount = (count: number) =>
+    withPrisma(async (prisma) => {
+      const topic = await prisma.topic.findUniqueOrThrow({ where: { id: topicId }, select: { project: { select: { user: { select: { spendKey: true } } } } } })
+      const key = `${limiter}:${topic.project.user.spendKey}`
+      const minute = Math.floor(Date.now() / 60_000) * 60_000
+      for (const windowStart of [new Date(minute), new Date(minute + 60_000)]) {
+        await prisma.rateLimitHit.upsert({ where: { key_windowStart: { key, windowStart } }, create: { key, windowStart, count }, update: { count } })
+      }
+    })
+  await setCount(limit - 1)
+  expect((await post()).status()).toBe(200)
+  await setCount(limit)
+  const refused = await post()
+  expect(refused.status()).toBe(429)
+  expect(Number(refused.headers()['retry-after'])).toBeGreaterThan(0)
+}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { openMoreHelp, workingBox } from './helpers/practice'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { withPrisma } from './helpers/db'
+import { expectMinuteLimit, withPrisma } from './helpers/db'
 import { addContent, createCourse, practiceProblem, signUpAndIn } from './helpers/loop'
 
 // "Ask about my working" in practice (spec §5.6, §6.2): the tutor panel under a step, the one-time offer
@@ -199,15 +199,11 @@ test.describe('the practice tutor', () => {
   test('the server allows 20 tutor calls a minute and then asks to wait', async ({ page }) => {
     test.setTimeout(120_000)
     const { topicId } = await open(page, 'tutor-rate', undefined, { own: true })
-    const statuses: number[] = []
-    for (let i = 0; i < 22; i++) {
-      const response = await page.request.post(`/api/topics/${topicId}/practice-tutor`, {
+    await expectMinuteLimit(topicId, 'practice-tutor', 20, () =>
+      page.request.post(`/api/topics/${topicId}/practice-tutor`, {
         data: { problemIndex: 0, problemTitle: 'Squares', stepIndex: 0, event: 'clarify' },
       })
-      statuses.push(response.status())
-    }
-    expect(statuses.slice(0, 20).every((status) => status === 200)).toBeTruthy()
-    expect(statuses.slice(20)).toEqual([429, 429])
+    )
   })
 
   test('while AI is unavailable the tutor controls are hidden and the hints still work', async ({ page }) => {

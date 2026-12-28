@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // Recall (spec §5.3): close the book, write what you remember, get it graded claim by claim against the student's own
@@ -441,10 +441,7 @@ test('recall is limited to 10 a minute', async ({ page }) => {
   await seedConcepts(email, topicId('Hash tables'))
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
   const post = () => page.request.post(`/api/topics/${topicId('Hash tables')}/recall`, { data: { kind: 'recall', objectiveIndex: 0, answer: 'idk' } })
-  for (let i = 0; i < 10; i += 1) expect((await post()).status()).toBe(200)
-  const limited = await post()
-  expect(limited.status()).toBe(429)
-  expect(limited.headers()['retry-after']).toBeTruthy()
+  await expectMinuteLimit(topicId('Hash tables'), 'recall', 10, post)
 })
 
 test('teach-back of one concept grades that concept', async ({ page }) => {

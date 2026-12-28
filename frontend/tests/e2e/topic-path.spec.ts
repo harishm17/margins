@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addContent, createCourse, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 import { chooseConfidence } from './helpers/confidence'
 import { signIn } from './helpers/auth'
@@ -558,14 +558,9 @@ test.describe('the reader', () => {
 
   test('explain this is limited to ten a minute', async ({ page }) => {
     const { topicId, chunkIds } = await readerWorld(page, 'rd-limit')
-    const statuses: number[] = []
-    for (let i = 0; i < 11; i++) {
-      // Four passages, so that no passage reaches its four replies a day (v3.1) before the minute's ten are used.
-      const response = await page.request.post(`/api/topics/${topicId}/reader-explain`, { data: { chunkId: chunkIds[i % 4], cantParse: true } })
-      statuses.push(response.status())
-    }
-    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true)
-    expect(statuses[10]).toBe(429)
+    await expectMinuteLimit(topicId, 'reader-explain', 10, () =>
+      page.request.post(`/api/topics/${topicId}/reader-explain`, { data: { chunkId: chunkIds[0], cantParse: true } })
+    )
   })
 
   test('margin notes persist across reload', async ({ page }) => {
