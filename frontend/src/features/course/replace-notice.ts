@@ -5,8 +5,11 @@ export type ReplaceOutcome = {
   filename: string
   /** The names of the files it replaces. */
   old: string[]
-  /** `reading`: the earlier copies are still there. `replaced`: read, and they are gone. `kept`: it could not be read, so they stay. */
-  state: 'reading' | 'replaced' | 'kept'
+  /**
+   * `reading`: the earlier copies are still there. `replaced`: read, and they are gone. `kept`: it could not be read, so they
+   * stay. `read`: read, and they are still there: the AI service removes them on its next round (job_reaper.py, finish_replacements).
+   */
+  state: 'reading' | 'read' | 'replaced' | 'kept'
   /** Topics were built from the earlier copies. */
   builtTopics: boolean
   impact: DeleteImpact | null
@@ -20,6 +23,7 @@ export function replaceNotice(items: ReplaceOutcome[]): { text: string; tone: 'n
   if (items.length === 0) return null
   const kept = items.filter((item) => item.state === 'kept')
   const replaced = items.filter((item) => item.state === 'replaced')
+  const read = items.filter((item) => item.state === 'read')
   const reading = items.filter((item) => item.state === 'reading')
   const reviewTopics = replaced.some((item) => item.builtTopics)
   const text: string[] = []
@@ -32,6 +36,7 @@ export function replaceNotice(items: ReplaceOutcome[]): { text: string; tone: 'n
     const known = replaced.flatMap((item) => (item.impact ? [item.impact] : []))
     text.push(...impactSentences({ notes: known.reduce((sum, item) => sum + item.notes, 0), ideas: known.reduce((sum, item) => sum + item.ideas, 0) }))
   }
+  if (read.length > 0) text.push(`${names(read)} ${read.length === 1 ? 'has' : 'have'} been read. The earlier ${copies(read)} will be removed in a few minutes.`)
   if (reading.length > 0) {
     text.push(`Replacing ${names(reading)}. The earlier ${copies(reading)} ${copies(reading) === 'copy' ? 'goes' : 'go'} once the new ${reading.length === 1 ? 'one is' : 'ones are'} read.`)
   }

@@ -128,6 +128,9 @@ type Replacement = { materialId: string; filename: string; old: { id: string; fi
 /** One file to upload; `materialId` and `replaces` when it takes the place of files the course has. */
 type Outgoing = { file: File; category?: Category; materialId?: string; replaces?: string[] }
 
+/** How often the list is read again while a file that is ready waits for the copies it replaces to go. */
+const REMOVAL_CHECK_MS = 15_000
+
 const EARLIER_COPY_KEPT = ' Your earlier copy is kept.'
 
 function FileIcon({ filename }: { filename: string }) {
@@ -973,10 +976,18 @@ export function MaterialsManager({
       const upload = uploads.find((other) => other.materialId === item.materialId)
       if (!row && (!upload || upload.phase === 'error')) return []
       const failed = row !== undefined && row.status !== 'ready' && !materialInProgress(row.status)
-      const gone = row?.status === 'ready' && !item.old.some(({ id }) => byId.has(id))
-      return [{ ...item, old: item.old.map((file) => file.filename), state: failed ? ('kept' as const) : gone ? ('replaced' as const) : ('reading' as const) }]
+      const gone = !item.old.some(({ id }) => byId.has(id))
+      const state = failed ? ('kept' as const) : row?.status !== 'ready' ? ('reading' as const) : gone ? ('replaced' as const) : ('read' as const)
+      return [{ ...item, old: item.old.map((file) => file.filename), state }]
     })
   )
+  // A new file that is ready next to the copies it replaces: nothing is being read, so nothing else asks for the list again.
+  const waitsForRemoval = replacements.some((item) => byId.get(item.materialId)?.status === 'ready' && item.old.some(({ id }) => byId.has(id)))
+  React.useEffect(() => {
+    if (!waitsForRemoval) return
+    const timer = setInterval(() => router.refresh(), REMOVAL_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [waitsForRemoval, router])
   const notice: Notice | null = said ?? replaceStatus
   const inline = variant === 'inline'
   const failedRows = shownRows.filter((row) => row.status !== 'ready' && !materialInProgress(row.status))
