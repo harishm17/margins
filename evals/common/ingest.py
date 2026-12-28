@@ -90,12 +90,26 @@ def prepare_app_environment(db_url: str) -> None:
 
 
 def chunker_fingerprint() -> str:
-    """Changes when the code that decides chunk boundaries changes."""
-    parts = []
-    for name in ("chunker.py", "extractors.py"):
-        path = AI_SERVICE_DIR / "app" / "services" / "document_processor" / name
-        parts.append(file_sha256(path))
-    return sha256_text("|".join(parts))
+    """Changes when the code that decides chunk boundaries changes.
+
+    That code is spread over the whole document_processor package (lists, figures, formulas, running headers), so
+    every file in it counts. A change to a file that does not affect chunks only costs a free re-ingest.
+    """
+    package = AI_SERVICE_DIR / "app" / "services" / "document_processor"
+    return sha256_text("|".join(f"{path.name}:{file_sha256(path)}" for path in sorted(package.glob("*.py"))))
+
+
+async def chunk_file(path: Path, filename: str) -> list:
+    """The file's chunks as the app's chunk job makes them, without the job's one paid step: pages the app would
+    read from an image with a model keep the text the parser found, and their number is printed."""
+    from app.services.document_processor.chunker import chunk_pages
+    from app.services.document_processor.sandbox import parse_document
+
+    extracted = await parse_document(str(path), filename, markdown=True)
+    image_pages = sum(1 for page in extracted.pages if page.image_reason)
+    if image_pages:
+        print(f"  {filename}: {image_pages} pages the app would read from an image keep their parsed text")
+    return await asyncio.to_thread(chunk_pages, extracted.pages)
 
 
 def structure_fingerprint(chunks: List[dict]) -> str:
@@ -130,7 +144,6 @@ async def ingest_documents(
     Materials of the project that are not in `documents` are removed.
     """
     from app.db.connection import execute_in_transaction, execute_query, execute_update
-    from app.services.document_processor.chunker import chunk_document
     from app.services.embeddings.generator import embedding_text, generate_embeddings
 
     await execute_update(
@@ -194,7 +207,7 @@ async def ingest_documents(
             continue
 
         started = time.perf_counter()
-        chunks = await asyncio.to_thread(chunk_document, str(path), document.filename)
+        chunks = await chunk_file(path, document.filename)
         embeddings = await generate_embeddings(
             [embedding_text(chunk.section_hierarchy, chunk.chunk_text) for chunk in chunks]
         )

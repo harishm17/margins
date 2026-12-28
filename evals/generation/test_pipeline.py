@@ -12,12 +12,24 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parents[1] / "ai-service"))
 os.environ.setdefault("DATABASE_URL", "postgresql://user:pass@localhost:5432/unused")
 
 import analysis  # noqa: E402
 import judge  # noqa: E402
+from common.ingest import chunk_file  # noqa: E402
 from spend import GENERATION, SpendLimitReached, SpendTracker  # noqa: E402
+
+# ---------------------------------------------------------------- ingest
+
+
+def test_ingest_chunks_a_file_with_the_apps_own_code():
+    """The ingest step imported a chunker function the app had removed, and only a real run showed it."""
+    page = HERE.parent / "extraction" / "pages" / "os-tables-1.pdf"
+    chunks = asyncio.run(chunk_file(page, page.name))
+    assert chunks and all(chunk.chunk_text.strip() and chunk.page_start == 1 for chunk in chunks)
+
 
 # ---------------------------------------------------------------- judge
 
