@@ -31,8 +31,13 @@ def test_the_text_arm_reads_a_typed_page_as_the_app_does_and_a_scan_as_nothing()
 
 
 def test_a_batched_call_costs_half_the_app_price():
-    usage = NS(input_tokens=1_000_000, output_tokens=100_000, cache_read_input_tokens=None, cache_creation_input_tokens=0)
-    assert run_a1.batch_cost_usd("claude-sonnet-5-5", usage) == pytest.approx((2.00 + 1.00) / 2)
+    def reply(output_tokens, stop_reason, category=None):
+        usage = NS(input_tokens=1_000_000, output_tokens=output_tokens, cache_read_input_tokens=None, cache_creation_input_tokens=0)
+        return NS(model="claude-sonnet-5-5", content=[], usage=usage, stop_reason=stop_reason, stop_details=NS(category=category))
+
+    assert run_a1.batch_cost_usd("claude-sonnet-5-5", reply(100_000, "end_turn")) == pytest.approx((2.00 + 1.00) / 2)
+    # A page refused before any output was counted at full price though Anthropic does not bill it (review of PR #135).
+    assert run_a1.batch_cost_usd("claude-sonnet-5-5", reply(0, "refusal", "cyber")) == 0
 
 
 def test_a_run_whose_estimate_passes_the_cap_is_refused():

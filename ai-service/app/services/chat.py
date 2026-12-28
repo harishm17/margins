@@ -53,7 +53,7 @@ from app.services.llm.base import (
 from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
 from app.services.llm.schemas import CheckQuestion, RouteDecision
-from app.services.llm.usage import estimate_cost_usd, track_llm_usage
+from app.services.llm.usage import ledger_figures, track_llm_usage
 from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
@@ -638,20 +638,18 @@ def usage_total(usages: Sequence[LLMUsage]) -> Dict[str, Any]:
 
 
 def usage_payload(usage: Optional[LLMUsage]) -> Dict[str, Any]:
-    """Token counts and cost, as stored on the assistant message (the ledger row is written by the billing scope)."""
+    """One call's token counts and cost, as stored on the assistant message: the figures of its ledger row, which the
+    billing scope writes. Cache reads and writes are input too; they are also given apart (A4)."""
     if usage is None:
         return {"model": None, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0}
-    if usage.declined:
-        return usage_total(usage.attempts())
-    cost = estimate_cost_usd(usage)
+    figures = ledger_figures([usage])
     return {
         "model": usage.model,
-        # Cache reads and writes are input too; they are also given apart (A4).
-        "input_tokens": usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
-        "output_tokens": usage.output_tokens,
-        "cache_read_tokens": usage.cache_read_input_tokens,
-        "cache_write_tokens": usage.cache_creation_input_tokens,
-        "cost_usd": round(cost, 6),
+        "input_tokens": figures["input_tokens"],
+        "output_tokens": figures["output_tokens"],
+        "cache_read_tokens": figures["cache_read_tokens"],
+        "cache_write_tokens": figures["cache_write_tokens"],
+        "cost_usd": figures["cost_usd"],
     }
 
 

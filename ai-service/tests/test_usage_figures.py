@@ -4,7 +4,7 @@ import pytest
 
 from app.services.chat import _add_usage, usage_payload
 from app.services.llm.base import LLMUsage
-from app.services.llm.usage import estimate_cost_usd, ledger_figures, summarize_usage
+from app.services.llm.usage import estimate_cost_usd, has_price, ledger_figures, summarize_usage
 
 OPUS = "claude-opus-5-5"
 HAIKU = "claude-haiku-5-5"
@@ -51,6 +51,8 @@ def test_ledger_figures_count_cache_tokens_as_input_and_give_them_apart():
     ],
 )
 def test_a_call_costs_what_the_pricing_page_says(model, usage, usd):
+    # A model with no row is billed at the highest price, which is what two of the fallback models cost.
+    assert has_price(model)
     assert estimate_cost_usd(call(model=model, **usage)) == pytest.approx(usd)
 
 
@@ -70,6 +72,15 @@ def test_a_job_summary_keeps_its_totals_and_splits_them_by_purpose():
     assert by_purpose["support_check"]["models"] == [HAIKU]
     assert sum(p["estimated_cost_usd"] for p in by_purpose.values()) == pytest.approx(summary["estimated_cost_usd"], abs=2e-6)
     assert "by_purpose" not in quiz
+
+
+def test_a_call_one_model_declined_is_one_call_and_two_attempts_at_one_cost():
+    """Review of PR #135: a job counted such a request as two calls, and an Ask reply rounded each attempt on its own, so
+    what it stored could differ from its ledger row ($0.0000004 twice is $0.000001, not 0)."""
+    usage = call("chat", model=HAIKU, fresh=4).model_copy(update={"declined": [call("chat", model=HAIKU, fresh=4)]})
+    summary = summarize_usage([usage])
+    assert (summary["calls"], summary["attempts"], summary["input_tokens"]) == (1, 2, 8)
+    assert usage_payload(usage)["cost_usd"] == ledger_figures([usage])["cost_usd"] == 0.000001
 
 
 def test_an_ask_reply_carries_its_cache_reads_and_writes_and_they_add_up():

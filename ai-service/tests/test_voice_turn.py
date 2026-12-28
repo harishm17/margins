@@ -65,10 +65,12 @@ class FakeStream:
         return False
 
     async def __aiter__(self):
+        yield SimpleNamespace(type="message_start", message=self._final)
         for event in self._events:
             yield event
         if self._error is not None:
             raise self._error
+        yield SimpleNamespace(type="message_stop")
 
     async def get_final_message(self):
         return self._final

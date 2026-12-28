@@ -64,7 +64,7 @@ def make_ask_meter(adapters, stop: Dict[str, str]):
 
         async def stream_cited_answer(self, *, system, history, question, excerpts, max_tokens=4000, purpose="chat", cache_system=False):
             from app.services.llm.base import LLMMessage
-            from app.services.llm.usage import track_llm_usage
+            from app.services.llm.usage import all_attempts, track_llm_usage
             from common.revision import request_summary
 
             messages = [
@@ -87,7 +87,8 @@ def make_ask_meter(adapters, stop: Dict[str, str]):
                 except Exception as exc:  # recorded, then raised
                     error = exc
             cost = sum(adapters.app_cost(u) for u in usages)
-            output_tokens = sum(u.output_tokens for u in usages)
+            attempts = all_attempts(usages)
+            output_tokens = sum(a.output_tokens for a in attempts)
             self.tracker.settle(token, self._model_id(purpose), purpose, cost, output_tokens if error is None else None)
             record = {
                 "purpose": purpose,
@@ -95,10 +96,10 @@ def make_ask_meter(adapters, stop: Dict[str, str]):
                 "latency_s": round(time.perf_counter() - started, 2),
                 "estimate_usd": round(estimate, 5),
                 "cost_usd": round(cost, 6),
-                "input_tokens": sum(u.input_tokens for u in usages),
+                "input_tokens": sum(a.input_tokens for a in attempts),
                 # Prompt audit R8: Ask v2 caches its fixed system prompt; reads show the breakpoint works.
-                "cache_read_tokens": sum(u.cache_read_input_tokens for u in usages),
-                "cache_write_tokens": sum(u.cache_creation_input_tokens for u in usages),
+                "cache_read_tokens": sum(a.cache_read_input_tokens for a in attempts),
+                "cache_write_tokens": sum(a.cache_creation_input_tokens for a in attempts),
                 "output_tokens": output_tokens,
                 "max_tokens": max_tokens,
                 "request": request_summary(messages, None),
