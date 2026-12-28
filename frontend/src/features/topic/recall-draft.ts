@@ -65,7 +65,7 @@ export function clearDraft(storage: DraftStorage, topicId: string, cardKey: stri
   try {
     storage.removeItem(draftKey(topicId, cardKey))
   } catch {
-    // ignore
+    // Storage is blocked: nothing was kept, so there is nothing to clear.
   }
 }
 
@@ -86,7 +86,7 @@ export function markRecallAbandoned(storage: DraftStorage, topicId: string): num
       marked += 1
     }
   } catch {
-    // ignore
+    // Storage is blocked: no draft was kept to mark.
   }
   return marked
 }
