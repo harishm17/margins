@@ -73,11 +73,15 @@ test('session cache: round trip, garbage, and storage that throws', () => {
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) }
   const cache = createSessionCache('recall', 't1:c0', storage)
   assert.equal(cache.read(), null)
-  cache.write({ value: { text: 'a' }, version: 2, editedAt: 5, dirty: true })
-  assert.deepEqual(cache.read(), { value: { text: 'a' }, version: 2, editedAt: 5, dirty: true })
+  const entry = { value: { text: 'a' }, version: 2, last: 4, editedAt: 5, dirty: true, sent: [{ number: 4, hash: 'h' }] }
+  cache.write(entry)
+  assert.deepEqual(cache.read(), entry)
   assert.ok(data.has(draftCacheKey('recall', 't1:c0')))
   cache.write(null)
   assert.equal(cache.read(), null)
+  // A tab that is open across the release that began the count still saves.
+  data.set(draftCacheKey('recall', 't1:c0'), '{"value":{"text":"a"},"version":2,"editedAt":5,"dirty":true}')
+  assert.equal(cache.read()?.last, 4)
   data.set(draftCacheKey('recall', 't1:c0'), '{not json')
   assert.equal(cache.read(), null)
   const broken = createSessionCache('recall', 'k:j', {
@@ -86,6 +90,6 @@ test('session cache: round trip, garbage, and storage that throws', () => {
     removeItem: () => { throw new Error('denied') },
   })
   assert.equal(broken.read(), null)
-  assert.doesNotThrow(() => broken.write({ value: 1, version: 0, editedAt: 1, dirty: true }))
+  assert.doesNotThrow(() => broken.write({ value: 1, version: 0, last: 0, editedAt: 1, dirty: true }))
   assert.equal(createSessionCache('recall', 'k:j', null).read(), null)
 })

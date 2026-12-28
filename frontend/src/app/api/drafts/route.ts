@@ -6,8 +6,8 @@
  * GET    /api/drafts?surface=&key=
  *   200 { draft: { payload, version, updatedAt, expiresAt } | null, version }   `version` also when the draft was cleared; 0 when there never was one
  * PUT    /api/drafts?surface=&key=   body { payload, version, projectId, topicId?, through? }
- *   `version` is the one the client last saw, 0 when it believes there never was a draft. `through` is the newest version
- *   its earlier saves can have made, and the saved draft is numbered after it. Without it (a tab from before 2026-12-28) a 0
+ *   `version` is the one the client last saw, 0 when it believes there never was a draft. `through` is the number of
+ *   its newest save or clear before this one, and the saved draft is numbered after it (at most 10,000 past the stored version). Without it (a tab from before 2026-12-28) a 0
  *   also starts a new draft over a cleared one.
  *   200 { draft }                                          saved; keep draft.version for the next write
  *   409 { error: { code: 'CONFLICT', details: { code: 'STALE_VERSION', draft, version } } }

@@ -55,7 +55,7 @@ const settle = async () => {
 
 // ---- The merge rule ----
 
-const entry = (over: Partial<CacheEntry> = {}): CacheEntry => ({ value: { text: 'cache' }, version: 2, editedAt: 5000, dirty: true, ...over })
+const entry = (over: Partial<CacheEntry> = {}): CacheEntry => ({ value: { text: 'cache' }, version: 2, last: 2, editedAt: 5000, dirty: true, ...over })
 const server = (over: Partial<{ payload: unknown; version: number; updatedAtMs: number }> = {}) => ({ payload: { text: 'server' }, version: 3, updatedAtMs: 4000, ...over })
 
 test('newer of cache and server wins', () => {
@@ -78,8 +78,8 @@ test('merge: server only, cache only, clean cache, cleared elsewhere, tombstone'
   // A saved cache and no server draft: it was cleared on another device.
   assert.equal(mergeDraft(entry({ dirty: false }), null).take, 'none')
   assert.equal(mergeDraft(entry({ tombstone: true, dirty: false }), server()).take, 'delete')
-  // The same finished answer, with its keys in the database's order, is still the one to delete.
-  const finished = entry({ tombstone: true, keepNewer: true, dirty: false, value: { answers: { b: 1, a: [2, 1] }, index: 3 } })
+  // The same finished answer, with its keys in the database's order, is still the one to delete: its save landed as 3 unheard.
+  const finished = entry({ last: 4, tombstone: true, keepNewer: true, dirty: false, value: { answers: { b: 1, a: [2, 1] }, index: 3 } })
   assert.equal(mergeDraft(finished, server({ payload: { index: 3, answers: { a: [2, 1], b: 1 } } })).take, 'delete')
   assert.equal(mergeDraft(finished, server({ payload: { index: 3, answers: { a: [1, 2], b: 1 } } })).take, 'server')
 })
@@ -342,63 +342,131 @@ test('an answer graded after the page was left ends only the draft that page hel
   }
 })
 
-test('text typed again right after a clear is a new draft, also when the page is reloaded at once', async () => {
+test('text typed again right after a clear is a new draft, also when it is the same text or the page is reloaded at once', async () => {
   // It was lost three ways. The save that was out when the box was cleared arrived after the new text was typed, so it looked newer.
   // The delete arrived after the new text was saved. And without a reload, a clear that waited for a save took the new text too.
-  for (const late of ['PUT', 'DELETE'] as const) {
+  // The same text was taken for the save before the clear, so it was numbered within the clear's reach.
+  for (const again of [NEWER, SENT]) {
+    for (const late of ['PUT', 'DELETE'] as const) {
+      const w = world()
+      const page = w.tab()
+      await page.engine.start()
+      if (late === 'DELETE') await page.write(SENT.text)
+      let arrive = () => {}
+      w.held[late] = new Promise((resolve) => (arrive = resolve))
+      if (late === 'PUT') await page.write(SENT.text)
+      void page.engine.clear()
+      // The delete is on its way before the student types.
+      if (late === 'DELETE') await flushed()
+      page.engine.set(again)
+      page.leave()
+      await flushed()
+      await w.advance(50)
+      const back = w.tab()
+      if (late === 'PUT') arrive()
+      await flushed()
+      await back.engine.start()
+      arrive()
+      await flushed()
+      assert.deepEqual([w.draft()?.payload ?? null, back.shows], [again, again], `late ${late}, ${again.text}`)
+    }
+
     const w = world()
     const page = w.tab()
     await page.engine.start()
-    if (late === 'DELETE') await page.write(SENT.text)
     let arrive = () => {}
-    w.held[late] = new Promise((resolve) => (arrive = resolve))
-    if (late === 'PUT') await page.write(SENT.text)
-    void page.engine.clear()
-    // The delete is on its way before the student types.
-    if (late === 'DELETE') await flushed()
-    page.engine.set(NEWER)
-    page.leave()
+    w.held.PUT = new Promise((resolve) => (arrive = resolve))
+    await page.write(SENT.text)
+    const cleared = page.engine.clear()
+    page.engine.set(again)
+    arrive()
+    await cleared
+    await w.advance(800)
     await flushed()
-    await w.advance(50)
-    const back = w.tab()
-    if (late === 'PUT') arrive()
+    assert.deepEqual([w.draft()?.payload ?? null, page.shows], [again, again], again.text)
+
+    // Both late: the save and the delete of a page that has gone arrive after the next page saved.
+    const both = world()
+    const gone = both.tab()
+    await gone.engine.start()
+    let arriveBoth = () => {}
+    both.held.PUT = both.held.DELETE = new Promise((resolve) => (arriveBoth = resolve))
+    await gone.write(SENT.text)
+    void gone.engine.clear()
+    gone.leave()
+    const next = both.tab()
+    void next.engine.start()
+    next.engine.set(again)
     await flushed()
-    await back.engine.start()
+    arriveBoth()
+    await flushed()
+    assert.deepEqual(both.draft()?.payload ?? null, again, `both late, ${again.text}`)
+  }
+})
+
+test('the same text found on the server is not taken for saved while a clear can still take it', async () => {
+  // The old draft is on the server, its delete is on the way, and the student has typed the same words again. "Saved" showed, and
+  // then the delete arrived. The page meets the old draft in the first load, or in the conflict its own save runs into. The clear
+  // can also be that of the page before, whose answer was graded after it was left.
+  for (const met of ['load', 'load, cleared by the page before', 'conflict'] as const) {
+    const w = world()
+    let page = w.tab()
+    await page.engine.start()
+    w.replyLost = met === 'conflict'
+    await page.write(SENT.text)
+    w.replyLost = false
+    let loaded = () => {}
+    const before = page
+    if (met !== 'conflict') {
+      page.engine.set(NEWER)
+      page.engine.set(SENT)
+      page.leave()
+      await flushed()
+      w.slowGet = new Promise((resolve) => (loaded = resolve))
+      page = w.tab()
+      void page.engine.start()
+    }
+    let arrive = () => {}
+    w.held.DELETE = new Promise((resolve) => (arrive = resolve))
+    void (met === 'load' || met === 'conflict' ? page : before).engine.clear()
+    if (met === 'load') page.engine.flushKeepalive()
+    await flushed()
+    page.engine.set(SENT)
+    loaded()
+    await flushed()
+    await w.advance(800)
+    await flushed()
     arrive()
     await flushed()
-    assert.deepEqual([w.draft()?.payload ?? null, back.shows], [NEWER, NEWER], `late ${late}`)
+    assert.deepEqual([w.draft()?.payload ?? null, page.shows], [SENT, SENT], met)
   }
+})
 
-  const w = world()
-  const page = w.tab()
-  await page.engine.start()
-  let arrive = () => {}
-  w.held.PUT = new Promise((resolve) => (arrive = resolve))
-  await page.write(SENT.text)
-  const cleared = page.engine.clear()
-  page.engine.set(NEWER)
-  arrive()
-  await cleared
-  await w.advance(800)
-  await flushed()
-  assert.deepEqual([w.draft()?.payload ?? null, page.shows], [NEWER, NEWER])
-
-  // Both late: the save and the delete of a page that has gone arrive after the next page saved.
-  const both = world()
-  const gone = both.tab()
-  await gone.engine.start()
-  let arriveBoth = () => {}
-  both.held.PUT = both.held.DELETE = new Promise((resolve) => (arriveBoth = resolve))
-  await gone.write(SENT.text)
-  void gone.engine.clear()
-  gone.leave()
-  const next = both.tab()
-  void next.engine.start()
-  next.engine.set(NEWER)
-  await flushed()
-  arriveBoth()
-  await flushed()
-  assert.deepEqual(both.draft()?.payload ?? null, NEWER, 'both late')
+test('text typed over several saves that are still out is the one that stays', async () => {
+  // Saves were told apart by their text, so the answer to the first confirmed the last one that said the same. And only three were
+  // remembered: an older one on the server was taken for another device's, and won by its date.
+  for (const arrive of ['all', 'the first two'] as const) {
+    const w = world()
+    const page = w.tab()
+    await page.engine.start()
+    let answered = () => {}
+    w.slowReply.PUT = new Promise((resolve) => (answered = resolve))
+    await page.write(SENT.text)
+    // The tab is hidden after each change, which sends it.
+    for (const text of ['b', 'c', 'd', 'e', SENT.text]) {
+      if (arrive !== 'all' && text !== 'b') w.held.PUT = new Promise(() => {})
+      page.engine.set({ text })
+      page.engine.flushKeepalive()
+      await flushed()
+    }
+    page.engine.set(NEWER)
+    answered()
+    await flushed()
+    delete w.held.PUT
+    await w.advance(1600)
+    await flushed()
+    assert.deepEqual([w.draft()?.payload ?? null, page.shows], [NEWER, NEWER], arrive)
+  }
 })
 
 test('a slow reply to a clear does not cost the text typed since', async () => {
@@ -438,8 +506,8 @@ test('a slow reply to a clear does not cost the text typed since', async () => {
   }
 })
 
-test('closing the tab while a save is out sends what the student did last: newer text, or that the box was cleared', async () => {
-  for (const last of [NEWER, null]) {
+test('closing the tab while a save is out sends what the student did last: newer text, or that the box was cleared or its answer graded', async () => {
+  for (const last of [NEWER, 'cleared', 'graded'] as const) {
     for (const inOrder of [true, false]) {
       const w = world()
       const page = w.tab()
@@ -448,15 +516,44 @@ test('closing the tab while a save is out sends what the student did last: newer
       if (inOrder) w.slowReply.PUT = new Promise(() => {})
       else w.held.PUT = new Promise((resolve) => (arrive = resolve))
       await page.write(SENT.text)
-      if (last) page.engine.set(last)
-      else void page.engine.clear()
+      if (last === NEWER) page.engine.set(last)
+      else void page.engine.clear({ keepNewer: last === 'graded' })
       page.leave()
       await flushed()
       arrive()
       await flushed()
       // Text that overtakes the save before it is refused, and is still in this tab's cache.
-      if (last && !inOrder) continue
-      assert.deepEqual(w.draft()?.payload ?? null, last, `${last ? 'newer text' : 'cleared'}, in order: ${inOrder}`)
+      if (last === NEWER && !inOrder) continue
+      assert.deepEqual(w.draft()?.payload ?? null, last === NEWER ? NEWER : null, `${JSON.stringify(last)}, in order: ${inOrder}`)
+    }
+  }
+})
+
+test('text sent as the page was left and ended on the next visit does not come back when it arrives', async () => {
+  // Graded before the draft loaded, it was saved again by that load, and a page left meanwhile did not finish the clear.
+  for (const keepNewer of [false, true]) {
+    for (const leaves of [false, true]) {
+      const w = world()
+      const first = w.tab()
+      await first.engine.start()
+      let arrive = () => {}
+      w.held.PUT = new Promise((resolve) => (arrive = resolve))
+      first.engine.set(SENT)
+      first.leave()
+      let load = () => {}
+      w.slowGet = new Promise((resolve) => (load = resolve))
+      const second = w.tab()
+      void second.engine.start()
+      void second.engine.clear({ keepNewer })
+      if (leaves) second.leave()
+      w.slowGet = null
+      load()
+      await flushed()
+      arrive()
+      await flushed()
+      const back = w.tab()
+      await back.engine.start()
+      assert.deepEqual([w.draft(), second.shows, back.shows], [null, null, null], `keepNewer ${keepNewer}, leaves ${leaves}`)
     }
   }
 })
@@ -487,14 +584,17 @@ test('a delete that failed is finished on the next visit, and still leaves newer
 })
 
 test('an answer is ended although the page holds an old version of its draft', async () => {
-  // The save landed and its reply was lost.
-  const lost = world()
-  const page = lost.tab()
-  await page.engine.start()
-  lost.replyLost = true
-  await page.write(SENT.text)
-  await page.engine.clear({ keepNewer: true })
-  assert.equal(lost.draft(), null, 'reply lost')
+  // The save landed and its reply was lost. The answer can have a few more words, which were not saved.
+  for (const answer of [SENT, NEWER]) {
+    const lost = world()
+    const page = lost.tab()
+    await page.engine.start()
+    lost.replyLost = true
+    await page.write(SENT.text)
+    page.engine.set(answer)
+    await page.engine.clear({ keepNewer: true })
+    assert.equal(lost.draft(), null, `reply lost, ${answer.text}`)
+  }
 
   // The page was left before the save's reply, opened again and left before its draft loaded.
   const twice = world()
@@ -525,7 +625,7 @@ test('an answer is ended although the page holds an old version of its draft', a
 
 test('a tombstone left in the cache is deleted on the next load, whatever the server holds', async () => {
   const h = harness({
-    cached: { value: null, version: 1, editedAt: 1, dirty: false, tombstone: true },
+    cached: { value: null, version: 1, last: 2, editedAt: 1, dirty: false, tombstone: true },
     get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 1 }, version: 1 },
   })
   await h.engine.start()

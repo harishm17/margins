@@ -521,7 +521,7 @@ test('what is typed before the page is ready is saved as a draft, without anothe
     await field.pressSequentially(text.slice(arrives.length))
     release()
     await expect
-      .poll(() => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { surface, project: { id: course.courseId } }, orderBy: { updatedAt: 'desc' } }))?.payload), { message: `${url}: the draft` })
+      .poll(() => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { surface, project: { id: course.courseId }, ...LIVE_DRAFT }, orderBy: { updatedAt: 'desc' } }))?.payload), { message: `${url}: the draft` })
       .toMatchObject({ text })
     await expect(field).toHaveValue(text)
     await page.unroute('**/_next/static/**/*.js')

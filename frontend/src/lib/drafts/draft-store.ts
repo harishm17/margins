@@ -47,8 +47,8 @@ export type SaveDraftInput = {
   /** The version the client last saw, a cleared draft's included; 0 when it believes there never was one. */
   version: number
   /**
-   * The newest version the client's earlier saves can have made, those still on their way included: this one is numbered after
-   * it, so a clear that was meant for them misses it. A tab from before 2026-12-28 does not send it, and does not know the
+   * The number of the client's newest save or clear before this one, those still on their way included: this one is numbered
+   * after it, so a clear that was meant for them misses it. A tab from before 2026-12-28 does not send it, and does not know the
    * version of a cleared draft either: its 0 also starts a draft over a cleared one.
    */
   through?: number
@@ -158,6 +158,12 @@ async function ownsPlace(userId: string, projectId: string, topicId: string | nu
   return !topicId || !!(await prisma.topic.findFirst({ where: { id: topicId, projectId }, select: { id: true } }))
 }
 
+/** How far a client's own count can be ahead of its row: one for each save or clear the server has not seen. Any number past it is not a real one. */
+const MAX_AHEAD = 10_000
+
+/** The version that a save or a clear makes of a row at `at`: after the client's earlier ones too. */
+const nextVersion = (at: number, through = 0) => Math.max(at, Math.min(through, at + MAX_AHEAD)) + 1
+
 /** Clears the user's draft: the one `input` means, or without limits whatever is there. Clearing what is not there is not an error. */
 export async function clearDraft(userId: string, surface: DraftSurface, key: string, input: ClearDraftInput = {}, options: Options = {}): Promise<ClearDraftResult> {
   const now = options.now ?? new Date()
@@ -172,7 +178,7 @@ export async function clearDraft(userId: string, surface: DraftSurface, key: str
     if (live && !meant) return { cleared: false, kept: true, version: at }
     // Nothing to clear, and no save on its way that could still be taken for a new draft.
     if (!live && through <= at) return { cleared: false, kept: false, version: at }
-    const next = Math.max(at, through) + 1
+    const next = nextVersion(at, through)
     if (row) {
       const { count } = await prisma.studyDraft.updateMany({ where: { id: row.id, version: at }, data: { payload: Prisma.JsonNull, version: next, updatedAt: now, expiresAt } })
       if (count === 1) {
@@ -229,7 +235,7 @@ export async function saveDraft(userId: string, input: SaveDraftInput, options: 
   const overCleared = !!existing && existing.payload === null && input.version === 0 && input.through === undefined
   if (input.version !== at && !overCleared) return conflictWith(existing)
 
-  const version = Math.max(at, input.through ?? 0) + 1
+  const version = nextVersion(at, input.through)
   const write = { version, payload, updatedAt: now, expiresAt, projectId: input.projectId, topicId }
   // Compare-and-set: only the writer who saw the stored version wins.
   const update = async (tx: Pick<Prisma.TransactionClient, 'studyDraft'>, id: string, more: { createdAt?: Date } = {}) => {

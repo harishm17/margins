@@ -4,6 +4,7 @@
  */
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { Prisma } from '@prisma/client'
 
 let prisma: typeof import('@/lib/db/prisma').prisma
 let store: typeof import('./draft-store')
@@ -104,6 +105,11 @@ dbTest('a cleared draft keeps counting its version, so a late save or delete doe
   assert.equal((await store.clearDraft(other.user.id, 'recall', first, { through: 1, ...place })).version, 0)
   assert.equal((await store.clearDraft(w.user.id, 'recall', first, { through: 1, ...place })).version, 2)
   assert.equal((await store.saveDraft(w.user.id, { ...recallInput(w, 'overtaken', 0, first), through: 0 })).status, 'conflict')
+
+  // A made-up number cannot use the count up: the route takes nine digits, and a row past them could never be saved again.
+  const { version } = await clear({ through: 999_999_999 })
+  const made = await save('still here', version, 999_999_999)
+  assert.ok(made.status === 'saved' && made.draft.version < 100_000)
 })
 
 dbTest('a tab from before cleared drafts were counted can still clear and start again', async () => {
@@ -318,6 +324,20 @@ dbTest('a user over the draft cap cannot start another, but can keep editing', a
   await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:c0`)
   assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'one more', 0, `${w.topic.id}:extra`))).status, 'saved')
   assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'over a cleared one', 0, `${w.topic.id}:c0`))).status, 'too_many')
+})
+
+dbTest('cleared drafts are kept up to a cap of their own: the oldest go first, and never a live one', async () => {
+  const w = await world()
+  const row = (i: number, live: boolean) => ({
+    userId: w.user.id, projectId: w.project.id, topicId: w.topic.id, surface: 'recall', scopeKey: `${w.topic.id}:c${i}`,
+    payload: live ? { text: 'x', voice: false } : Prisma.JsonNull, updatedAt: new Date(Date.now() - DAY + i), expiresAt: new Date(Date.now() + DAY),
+  })
+  const cap = store.MAX_DRAFTS_PER_USER
+  await prisma.studyDraft.createMany({ data: [row(0, true), ...Array.from({ length: cap }, (_, i) => row(i + 1, false))] })
+  await store.saveDraft(w.user.id, recallInput(w, 'one more', 0))
+  await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`)
+  const left = new Set((await prisma.studyDraft.findMany({ where: { userId: w.user.id }, select: { scopeKey: true } })).map((one) => one.scopeKey.split(':')[1]))
+  assert.deepEqual([left.size, left.has('c0'), left.has('c1'), left.has('c2'), left.has('obj0')], [cap + 1, true, false, true, true])
 })
 
 dbTest('deleting the project or the account deletes its drafts', async () => {
