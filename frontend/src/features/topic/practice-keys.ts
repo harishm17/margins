@@ -328,6 +328,21 @@ export function replaceProblem(
   }
 }
 
+/** The version and run of the server's row of a problem. */
+const rowAt = (server: readonly ProblemProgress[], id: string) => {
+  const row = server.find((item) => item.problemId === id)
+  return { version: row?.version ?? 0, run: row?.run ?? '' }
+}
+
+/**
+ * What the browser knows of the rows, with the marks it kept before rows had versions (the ids of problems with a change the
+ * server had not answered). A mark names no version, so the change counts as made on the row as it is, and is sent again.
+ */
+export function heldWithOldMarks(held: Readonly<Record<string, HeldRow>>, marks: unknown, server: readonly ProblemProgress[]): Record<string, HeldRow> {
+  const ids = Array.isArray(marks) ? marks.filter((id): id is string => typeof id === 'string') : []
+  return { ...held, ...Object.fromEntries(ids.map((id) => [id, { ...(held[id] ?? rowAt(server, id)), unsaved: true }])) }
+}
+
 /**
  * What a browser holds after loading: the server's rows are authoritative for the problems they cover
  * (another device may have worked on them, or started one over), and local progress is kept for
@@ -348,14 +363,10 @@ export function mergeServerProgress(
 ): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; held: Record<string, HeldRow> } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
-  const rowOf = (id: string) => {
-    const row = server.find((item) => item.problemId === id)
-    return { version: row?.version ?? 0, run: row?.run ?? '' }
-  }
   const standing = Object.fromEntries(
     problems.flatMap((problem) => {
       const mine = replaced.includes(problem) ? undefined : held[problem.id]
-      const row = rowOf(problem.id)
+      const row = rowAt(server, problem.id)
       return mine && (mine.version > row.version || (mine.unsaved && (mine.version === row.version || mine.run === row.run))) ? [[problem.id, mine]] : []
     })
   )
@@ -367,7 +378,7 @@ export function mergeServerProgress(
     merged: progressFromProblems([...rows, ...keep]),
     toUpload: keep.filter((group) => !standing[group.problemId]).map(uploadOf),
     toResend: Object.keys(standing).filter((id) => standing[id].unsaved),
-    held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { ...rowOf(row.problemId), unsaved: false }])) },
+    held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { ...rowAt(server, row.problemId), unsaved: false }])) },
   }
 }
 

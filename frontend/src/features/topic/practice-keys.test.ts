@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   groupProgress,
+  heldWithOldMarks,
   mergeServerProgress,
   parseProgress,
   parseStepDraft,
@@ -80,6 +81,9 @@ test('the server wins for problems it has a row for; local-only problems are kep
   // Or it is later by the browser's own save whose answer was lost: the change stands on the version it was made on, and the server decides.
   const own = mergeServerProgress(local, [{ ...server[0], version: 3 }], problems, problems, { '0': { version: 1, run: '', unsaved: true } })
   assert.deepEqual([own.merged.solved.sort(), own.toResend, own.held['0']], [local.solved, ['0'], { version: 1, run: '', unsaved: true }])
+  // A change marked before rows had versions counts as made on the row as it is (the deploy of 2026-12-28 would have dropped it).
+  const marked = mergeServerProgress(local, [{ ...server[0], version: 4, run: 'r' }], problems, problems, heldWithOldMarks({}, ['0'], [{ ...server[0], version: 4, run: 'r' }]))
+  assert.deepEqual([marked.merged.solved.sort(), marked.toResend, marked.held['0']], [local.solved, ['0'], { version: 4, run: 'r', unsaved: true }])
   // Unless the problem it was about has been replaced.
   assert.deepEqual(mergeServerProgress(local, server, problems, [], { '0': { version: 1, run: '', unsaved: true } }).toResend, [])
   // A page the router kept from before a save that was answered: its row is older than one seen, or it has none yet.

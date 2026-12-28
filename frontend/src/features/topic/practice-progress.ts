@@ -9,6 +9,7 @@ import {
   uploadOf,
   replaceProblem,
   mergeServerProgress,
+  heldWithOldMarks,
   parseProgress,
   type HeldRow,
   type PracticeProgress,
@@ -64,6 +65,17 @@ function writeHeld(topicId: string, held: Record<string, HeldRow>) {
     window.localStorage.setItem(heldKey(topicId), JSON.stringify(held))
   } catch {
     // Without storage there is no local progress to keep either.
+  }
+}
+
+/** The problems with an unanswered change, as kept before rows had versions. Read once more on load, then removed. */
+const oldMarksKey = (topicId: string) => `margins:practice-unsaved:${topicId}`
+
+function readOldMarks(topicId: string): unknown {
+  try {
+    return JSON.parse(window.localStorage.getItem(oldMarksKey(topicId)) ?? '[]')
+  } catch {
+    return []
   }
 }
 
@@ -418,14 +430,8 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     const loaded = `${topicId}:${positions}`
     if (done.current === loaded || problems.length === 0) return
     done.current = loaded
-    try {
-      // What this browser kept of unsent changes before rows had versions. Nothing reads it.
-      window.localStorage.removeItem(`margins:practice-unsaved:${topicId}`)
-    } catch {
-      // Without storage there is none.
-    }
     const local = parseProgress(read(topicId))
-    const { merged, toUpload, toResend, held } = mergeServerProgress(local, server, problems, readSeen(topicId), readHeld(topicId))
+    const { merged, toUpload, toResend, held } = mergeServerProgress(local, server, problems, readSeen(topicId), heldWithOldMarks(readHeld(topicId), readOldMarks(topicId), server))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
     writeHeld(topicId, held)
 
@@ -446,6 +452,7 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     try {
       window.localStorage.setItem(syncedKey(topicId), '1')
       window.localStorage.setItem(seenKey(topicId), positions)
+      window.localStorage.removeItem(oldMarksKey(topicId))
     } catch {
       // See above.
     }

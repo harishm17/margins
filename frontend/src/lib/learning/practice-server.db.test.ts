@@ -156,6 +156,8 @@ dbTest('a save made on a row that has moved since is refused, unless it follows 
     return result.status === 'saved' ? result.version : result.status === 'moved' ? [result.row?.version, result.row?.solvedSteps] : result.status
   }
   const signals = () => prisma.learningSignal.count({ where: { userId: w.user.id, source: 'practice' } })
+  // A version ahead of the row: the row this state was made on is gone (a restored backup).
+  assert.deepEqual(await at(3, '', steps(0)), [undefined, undefined])
   // Two answers in a row are lost: the browser goes on from no row at all, and what it sends holds all the row does.
   assert.deepEqual([await at(0, '', steps(0)), await at(0, '', steps(0, 1)), await at(0, '', { ...steps(0, 1, 2), trippedUp: 'the sign' })], [1, 2, 3])
   // A state that lacks some of it is another device's: a step, or the answer to "What tripped you up?".
