@@ -11,7 +11,7 @@ _UNBILLED_BEFORE_OUTPUT = frozenset({None, "cyber", "cryptanalysis", "general_ha
 
 
 def message_usage(message: Any, model: str, purpose: str) -> LLMUsage:
-    """The billed usage of a whole message, with the attempts that declined before it (`LLMUsage.declined`)."""
+    """The billed usage of a whole message, with the attempts that declined before it (`LLMUsage.earlier`)."""
     reply = ReplyUsage(model, purpose)
     reply.read_message(message)
     return reply.usage()
@@ -89,7 +89,7 @@ class ReplyUsage:
         categories = self._handovers + ["unknown"] * len(declined)
         return self._attempt(_counts_of(last), last.model or self._model, self._refused, self._category).model_copy(
             update={
-                "declined": [
+                "earlier": [
                     self._attempt(_counts_of(attempt), attempt.model or self._requested, True, category)
                     for attempt, category in zip(declined, categories)
                 ]

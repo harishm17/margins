@@ -77,7 +77,7 @@ def test_a_job_summary_keeps_its_totals_and_splits_them_by_purpose():
 def test_a_call_one_model_declined_is_one_call_and_two_attempts_at_one_cost():
     """Review of PR #135: a job counted such a request as two calls, and an Ask reply rounded each attempt on its own, so
     what it stored could differ from its ledger row ($0.0000004 twice is $0.000001, not 0)."""
-    usage = call("chat", model=HAIKU, fresh=4).model_copy(update={"declined": [call("chat", model=HAIKU, fresh=4)]})
+    usage = call("chat", model=HAIKU, fresh=4).model_copy(update={"earlier": [call("chat", model=HAIKU, fresh=4)]})
     summary = summarize_usage([usage])
     assert (summary["calls"], summary["attempts"], summary["input_tokens"]) == (1, 2, 8)
     assert usage_payload(usage)["cost_usd"] == ledger_figures([usage])["cost_usd"] == 0.000001

@@ -52,12 +52,13 @@ class LLMUsage(BaseModel):
     output_tokens: int = 0
     cache_read_input_tokens: int = 0
     cache_creation_input_tokens: int = 0
-    # The attempts of other models that declined this call before the model above ran. Each is billed at its own prices.
-    declined: List["LLMUsage"] = []
+    # The attempts of this call before the one above: models that declined it, and requests that broke off and were sent
+    # again. Each is billed at its own model's prices.
+    earlier: List["LLMUsage"] = []
 
     def attempts(self) -> List["LLMUsage"]:
         """Every attempt of the call on its own, the one that produced the reply last."""
-        return [*self.declined, self.model_copy(update={"declined": []})]
+        return [*self.earlier, self.model_copy(update={"earlier": []})]
 
 
 class LLMResponse(BaseModel):
@@ -180,12 +181,6 @@ class AnswerCitation(BaseModel):
     offset: int
 
 
-class AnswerReset(BaseModel):
-    """Everything sent so far is void: a fallback model is writing the answer instead."""
-
-    type: Literal["reset"] = "reset"
-
-
 class AnswerDone(BaseModel):
     """The last event: the whole answer, its citations and what the call cost."""
 
@@ -196,7 +191,7 @@ class AnswerDone(BaseModel):
     usage: LLMUsage
 
 
-AnswerEvent = Union[AnswerText, AnswerCitation, AnswerReset, AnswerDone]
+AnswerEvent = Union[AnswerText, AnswerCitation, AnswerDone]
 
 
 class TurnText(BaseModel):
@@ -267,8 +262,7 @@ class LLMProvider(ABC):
         """Answer `question` from `excerpts`, streaming the answer and the citations.
 
         Yields AnswerText pieces and AnswerCitation events as they arrive and ends with one
-        AnswerDone. An AnswerReset means a fallback model took over: discard what came
-        before. Raises LLMRefusalError when the model declines and LLMOutputError when the
+        AnswerDone. Raises LLMRefusalError when the model declines and LLMOutputError when the
         answer is empty or cut off (both with `usage` set). Free text only: search result
         citations cannot be combined with structured outputs. `cache_system` puts a cache
         breakpoint on the system prompt (Ask v2's is the same for every turn, prompt audit R8).

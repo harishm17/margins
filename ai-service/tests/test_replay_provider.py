@@ -664,7 +664,7 @@ class TestStoppedStreams:
         """Review of PR #135: the cost of a recording run left out the models that declined before one answered."""
         model = _StoppingModel()
         declined = LLMUsage(model="claude-opus-5-5", input_tokens=1_000_000)
-        model._usage = lambda purpose: LLMUsage(model="claude-opus-4-8", input_tokens=1_000_000, declined=[declined])
+        model._usage = lambda purpose: LLMUsage(model="claude-opus-4-8", input_tokens=1_000_000, earlier=[declined])
         stream = self._turn(_recorder(tmp_path, model))
         await stream.__anext__()
         await stream.aclose()

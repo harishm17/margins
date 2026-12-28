@@ -25,7 +25,6 @@ from app.services.llm.anthropic_provider import AnthropicProvider, split_excerpt
 from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
-    AnswerReset,
     AnswerText,
     Excerpt,
     LLMOutputError,
@@ -271,25 +270,24 @@ class TestEvents:
 
 
     @pytest.mark.asyncio
-    async def test_a_fallback_model_voids_what_came_before(self):
+    async def test_a_fallback_model_goes_on_from_what_came_before(self):
         fallback = BetaRawContentBlockStartEvent.model_construct(
             type="content_block_start", index=1, content_block=SimpleNamespace(type="fallback")
         )
         events = [
             text_start(0),
-            text_delta("Partial from the declined model", 0),
             cite("chunk:aaa", 0),
+            text_delta("A heap is a tree, ", 0),
             fallback,
             text_start(2),
-            text_delta("Real answer", 2),
             cite("chunk:bbb", 1, block=2),
+            text_delta("kept in an array.", 2),
         ]
         provider, _ = provider_with(events)
-        out = await collect(provider)
-        assert any(isinstance(e, AnswerReset) for e in out)
-        done = out[-1]
-        assert done.text == "Real answer"
-        assert [(c.ref, c.offset) for c in done.citations] == [("chunk:bbb", len("Real answer"))]
+        done = (await collect(provider))[-1]
+        assert done.text == "A heap is a tree, kept in an array."
+        assert [(c.ref, c.offset) for c in done.citations] == [("chunk:aaa", len("A heap is a tree, ")), ("chunk:bbb", len(done.text))]
+
 
 class TestErrors:
     @pytest.mark.asyncio

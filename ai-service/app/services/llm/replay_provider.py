@@ -107,7 +107,6 @@ from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
     AnswerEvent,
-    AnswerReset,
     AnswerText,
     Excerpt,
     LLMError,
@@ -130,7 +129,7 @@ from app.services.llm.volatile import PLACEHOLDER, filled, normalise, renumbered
 
 logger = logging.getLogger(__name__)
 
-_ANSWER_EVENTS: Dict[str, Type[BaseModel]] = {"text": AnswerText, "citation": AnswerCitation, "reset": AnswerReset, "done": AnswerDone}
+_ANSWER_EVENTS: Dict[str, Type[BaseModel]] = {"text": AnswerText, "citation": AnswerCitation, "done": AnswerDone}
 _TURN_EVENTS: Dict[str, Type[BaseModel]] = {"text": TurnText, "tool_use": TurnToolUse, "done": TurnDone}
 
 

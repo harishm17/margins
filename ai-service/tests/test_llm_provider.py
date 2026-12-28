@@ -143,18 +143,6 @@ class TestResponses:
         assert excinfo.value.retryable is False
 
     @pytest.mark.asyncio
-    async def test_only_text_after_a_fallback_block_counts(self):
-        content = [
-            SimpleNamespace(type="thinking", thinking=""),
-            SimpleNamespace(type="text", text='{"ok": false, "re'),
-            SimpleNamespace(type="fallback"),
-            SimpleNamespace(type="text", text='{"ok": true, "reason": "rescued"}'),
-        ]
-        provider, _ = _provider(_response(content=content))
-        result = await provider.generate_structured(MESSAGES, Verdict, purpose="topic_quiz")
-        assert result.reason == "rescued"
-
-    @pytest.mark.asyncio
     async def test_usage_is_recorded_with_cost(self):
         provider, _ = _provider(_response("hello"))
         with track_llm_usage() as usages:

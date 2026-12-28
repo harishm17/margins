@@ -119,6 +119,26 @@ class TestClaudeTurn:
         ]
         assert done.usage.input_tokens == 900 and done.usage.model == "claude-haiku-5-5"
 
+    async def test_a_tool_called_by_a_model_that_then_declined_is_not_run(self):
+        content = [
+            SimpleNamespace(type="thinking", thinking="", signature="declined"),
+            SimpleNamespace(type="text", text="Let me "),
+            SimpleNamespace(type="tool_use", id="toolu_1", name="get_next_question", input={}),
+            SimpleNamespace(type="fallback"),
+            SimpleNamespace(type="thinking", thinking="", signature="answered"),
+            SimpleNamespace(type="text", text="get one."),
+            SimpleNamespace(type="tool_use", id="toolu_2", name="get_next_question", input={}),
+        ]
+        provider, _ = claude([delta("Let me "), delta("get one.")], final_message(content, "tool_use"))
+        events = await collect(provider)
+        assert [e.id for e in events if isinstance(e, TurnToolUse)] == ["toolu_2"]
+        assert events[-1].content == [
+            {"type": "text", "text": "Let me "},
+            {"type": "thinking", "thinking": "", "signature": "answered"},
+            {"type": "text", "text": "get one."},
+            {"type": "tool_use", "id": "toolu_2", "name": "get_next_question", "input": {}},
+        ]
+
     async def test_refusal_raises_with_usage(self):
         final = final_message([], "refusal", stop_details=SimpleNamespace(category="cyber"))
         provider, _ = claude([], final)
