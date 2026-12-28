@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, execute_update, json_value
 from app.services.concepts.validate import ValidatedGraph
@@ -28,10 +28,30 @@ def concept_embedding_text(name: str, summary: str) -> str:
     return f"{name} — {summary}"
 
 
+async def _lock_topic(conn, topic_id: str, claims: List[ExtractedClaim], other_concepts: Sequence[str] = ()) -> bool:
+    """Lock the files `claims` cite, then the topic (with the topics of `other_concepts`), before anything is written: the
+    order every write of a course keeps (_write in exam_relevance.py). False when the topic is gone.
+
+    A file or topic that is being deleted is waited for here, so what is read after this is what can still be pointed to,
+    and an insert below does not fail on a row that went after the model was paid. FOR SHARE and not KEY SHARE: a course
+    delete holds its files FOR NO KEY UPDATE, which KEY SHARE does not wait for."""
+    await conn.execute(
+        "SELECT id FROM materials WHERE id IN (SELECT material_id FROM material_chunks WHERE id = ANY($1::text[])) "
+        "ORDER BY id FOR SHARE",
+        sorted({claim.chunk_id for claim in claims}),
+    )
+    locked = await conn.fetch(
+        "SELECT id FROM topics WHERE id = $1 OR id IN (SELECT topic_id FROM concepts WHERE id = ANY($2::text[])) "
+        "ORDER BY id FOR NO KEY UPDATE",
+        topic_id, list(other_concepts),
+    )
+    return topic_id in {row["id"] for row in locked}
+
+
 async def _insert_claims(conn, claims: List[ExtractedClaim], ids: Dict[str, str]) -> int:
     """Write `claims` for the concepts in `ids` (claim.concept_key -> concept id), numbered per concept in the order
-    given, each with the file and pages of its chunk. A claim whose chunk was rewritten meanwhile is skipped. Returns
-    how many were written."""
+    given, each with the file and pages of its chunk. A claim whose chunk was rewritten, or whose file was deleted,
+    meanwhile is skipped (the caller holds the files: `_lock_topic`). Returns how many were written."""
     places = {
         row["id"]: row
         for row in await conn.fetch(
@@ -45,7 +65,7 @@ async def _insert_claims(conn, claims: List[ExtractedClaim], ids: Dict[str, str]
         place = places.get(claim.chunk_id)
         concept_id = ids.get(claim.concept_key)
         if place is None or concept_id is None:
-            continue  # the chunk was rewritten while the model was working
+            continue  # the chunk was rewritten, or its file deleted, while the model was working
         order = counts.get(concept_id, 0)
         counts[concept_id] = order + 1
         await conn.execute(
@@ -66,9 +86,11 @@ async def store_requoted_claims(topic_id: str, claims: List[ExtractedClaim]) -> 
 
     The concepts keep their ids, so the student's history, edges and tagged items stay attached. A concept that has
     claims by the time the rows are locked (another job gave it some) is left alone. Returns concept id -> claims
-    written, for the concepts that got any."""
+    written, for the concepts that got any: none when the topic is gone."""
 
     async def write(conn) -> Dict[str, int]:
+        if not await _lock_topic(conn, topic_id, claims):
+            return {}
         rows = await conn.fetch(
             """
             SELECT id FROM concepts
@@ -89,7 +111,8 @@ async def store_requoted_claims(topic_id: str, claims: List[ExtractedClaim]) -> 
             )
         }
 
-    return await execute_in_transaction(write)
+    # The claims are paid for: a deadlock runs only this write again.
+    return await execute_in_transaction(write, attempts=3)
 
 
 async def store_graph(topic_id: str, graph: ValidatedGraph) -> int:
@@ -111,6 +134,9 @@ async def store_graph(topic_id: str, graph: ValidatedGraph) -> int:
     )
 
     async def write(conn) -> int:
+        cited = {concept_id for edge in graph.edges for concept_id in (edge.source, edge.target)}
+        if not await _lock_topic(conn, topic_id, graph.claims, cited):
+            raise LookupError(f"Topic {topic_id} not found")
         # An answer being written takes a share lock on its concept's row (the foreign key). Locking the rows first, in
         # one order, makes this wait for such a write to commit; the delete below is a new statement and so sees the
         # event it wrote, instead of deleting a concept (and, by cascade, its evidence) on a snapshot from before it.
@@ -208,8 +234,7 @@ async def store_graph(topic_id: str, graph: ValidatedGraph) -> int:
         await _mark_new_topic_converted(conn, topic_id)
         return kept
 
-    # The concepts are paid for, and a topic deleted or merged meanwhile takes these rows in another order (the topic, then
-    # its concepts by cascade): a deadlock runs only this write again.
+    # The concepts are paid for: a deadlock runs only this write again.
     return await execute_in_transaction(write, attempts=3)
 
 

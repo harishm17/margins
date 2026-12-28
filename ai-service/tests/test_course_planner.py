@@ -605,6 +605,35 @@ class TestActiveCourse:
 
         assert [t["id"] for t in await topics_of(db, course.project_id)] == [mine]
 
+    async def test_a_unit_deleted_while_the_model_works_is_made_again_and_the_plan_is_kept(self, course, monkeypatch):
+        """The plan puts new topics in a unit of the course. If the student deleted it meanwhile, storing the plan failed and what
+        was paid for it was lost (review of PR 133, round 5)."""
+        db = course.db
+        await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))
+        await run_extract(course)
+        await db.execute("UPDATE topics SET user_confirmed = TRUE WHERE project_id = $1", course.project_id)
+        await db.execute("UPDATE units SET title = 'Counting', week_label = 'Week 1' WHERE project_id = $1", course.project_id)
+        await add_file(db, course.project_id, "week2.pdf", lecture("Bayes", 4))
+
+        async def into_the_unit(messages, **_):
+            ids = [line.split(" | ")[0] for line in messages[-1].content.splitlines() if line.startswith("S") and " | " in line]
+            plan = plan_of([topic("t1", ids[:2])], [topic("t2", ids[2:])], titles=["Joined", "Joined"])
+            for unit in plan.units:
+                unit.existing_unit_key = "U1"
+            return plan
+
+        monkeypatch.setattr(planner, "_plan_call", into_the_unit)
+        job = await planner.plan_course(course.project_id)
+        await db.execute("DELETE FROM units WHERE project_id = $1", course.project_id)
+        await planner.write_plan(job)
+
+        rows = await db.fetch(
+            "SELECT t.user_confirmed, u.title, u.week_label FROM topics t LEFT JOIN units u ON u.id = t.unit_id WHERE t.project_id = $1", course.project_id
+        )
+        assert [tuple(r)[1:] for r in rows if not r["user_confirmed"]] == [("Counting", "Week 1")] * 2
+        assert {tuple(r)[1:] for r in rows if r["user_confirmed"]} == {(None, None)}
+        assert await db.fetchval("SELECT count(*) FROM units WHERE project_id = $1", course.project_id) == 1
+
     async def test_a_plan_takes_the_topics_in_id_order_and_a_deadlock_does_not_pay_for_it_again(self, course, monkeypatch):
         """A plan stored its topics in plan order while a past exam's map took them in id order. When the two overlapped and
         Postgres ended the plan, the job ran again and paid for the plan's model calls twice (review of PR 133)."""

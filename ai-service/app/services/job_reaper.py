@@ -34,7 +34,7 @@ from typing import Any, Dict
 
 from app.errors import describe_exception, public_message
 from app.config import settings
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_query
+from app.db.connection import LOST_RACE, UTC_NOW, execute_in_transaction, execute_query
 from app.db.schema_version import migration_applied
 from app.services import ai_status, ops
 from app.services.dispatch import JOB_ENDPOINTS, enqueue_job
@@ -346,6 +346,16 @@ async def finish_replacements() -> int:
     return removed
 
 
+async def _run_failed(what: str, kind: str, exc: Exception) -> None:
+    """Log a part of the run that failed, and tell the operator. Not when Postgres ended it to let another write through (a
+    course being deleted takes the same job rows): nothing is lost, and the next run does the work."""
+    if isinstance(exc, LOST_RACE):
+        logger.warning("%s gave way to another write and runs again next time: %s", what, describe_exception(exc))
+        return
+    logger.error("%s failed", what, exc_info=exc)
+    await ops.note(kind, describe_exception(exc))
+
+
 async def reaper_loop() -> None:
     """Run the reaper every JOB_REAPER_INTERVAL_SECONDS, and the watchdog every WATCHDOG_INTERVAL_SECONDS, until
     cancelled. The watchdog's first run is one interval after start."""
@@ -358,28 +368,24 @@ async def reaper_loop() -> None:
         try:
             await reap_expired_jobs()
         except Exception as exc:
-            logger.exception("Job reaper run failed")
-            await ops.note("reaper_failed", describe_exception(exc))
+            await _run_failed("Job reaper run", "reaper_failed", exc)
         try:
             stale = await remove_stale_uploads()
             planned = await plan_settled_courses()
             if stale or planned:
                 logger.warning("Reaper: removed %d unfinished uploads, started %d first plans", stale, planned)
         except Exception as exc:
-            logger.exception("Upload and plan sweep failed")
-            await ops.note("reaper_failed", describe_exception(exc))
+            await _run_failed("Upload and plan sweep", "reaper_failed", exc)
         try:
             replaced = await finish_replacements()
             if replaced:
                 logger.warning("Reaper: removed %d files that a ready one replaces", replaced)
         except Exception as exc:
-            logger.exception("Replaced files sweep failed")
-            await ops.note("reaper_failed", describe_exception(exc))
+            await _run_failed("Replaced files sweep", "reaper_failed", exc)
         try:
             await drain_pending_deletions()
         except Exception as exc:
-            logger.exception("File deletion queue run failed")
-            await ops.note("file_deletion_queue_failed", describe_exception(exc))
+            await _run_failed("File deletion queue run", "file_deletion_queue_failed", exc)
         if settings.WATCHDOG_INTERVAL_SECONDS > 0 and time.monotonic() >= watchdog_due:
             watchdog_due = time.monotonic() + settings.WATCHDOG_INTERVAL_SECONDS
             await run_watchdog()
