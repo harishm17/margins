@@ -140,11 +140,8 @@ def estimate_usd(model: str, *, width: int, height: int, prompt_chars: int, text
     text layer (3.5 characters a token), and an answer of EST_OUTPUT_TOKENS."""
     from types import SimpleNamespace
 
-    million = 1_000_000
-    per_input = batch_cost_usd(model, SimpleNamespace(input_tokens=million, output_tokens=0)) / million
-    per_output = batch_cost_usd(model, SimpleNamespace(input_tokens=0, output_tokens=million)) / million
-    tokens_in = width * height / 750 + (prompt_chars + text_chars) / CHARS_PER_TOKEN
-    return tokens_in * per_input + EST_OUTPUT_TOKENS * per_output
+    tokens_in = round(width * height / 750 + (prompt_chars + text_chars) / CHARS_PER_TOKEN)
+    return batch_cost_usd(model, SimpleNamespace(input_tokens=tokens_in, output_tokens=EST_OUTPUT_TOKENS))
 
 
 def check_cap(*, estimate: float, spent: float, max_usd: float) -> None:
