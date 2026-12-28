@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type APIResponse, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
-import { waitForTopics } from './helpers/course-jobs'
+import { Deadline, waitForTopics } from './helpers/course-jobs'
 import { FIXTURE_PDF } from './helpers/seed-demo'
 
 // Past exams end to end on the mock AI service: a file uploaded as a past exam gets a style profile,
@@ -53,7 +53,7 @@ test('a past exam gets a style profile and the new-exam form offers to match it'
   await expect.poll(() => completedJobs('exam_relevance'), { timeout: 60_000, intervals: [1000] }).toBeGreaterThan(0)
 
   // Topics are planned once the last file is processed; the relevance column exists and is readable.
-  await waitForTopics(page.request, courseId, { timeoutMs: 180_000 })
+  await waitForTopics(page.request, courseId, { deadline: new Deadline(180_000) })
   // The planner marks the topics the exam questions test (the mock leaves the last topic out).
   const flagged = () =>
     withPrisma((prisma) =>

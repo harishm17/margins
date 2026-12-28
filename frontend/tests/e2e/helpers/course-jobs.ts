@@ -16,30 +16,60 @@ export async function json(response: APIResponse, what: string): Promise<Json> {
   return text ? JSON.parse(text) : {}
 }
 
+/**
+ * One time limit for everything it is given to: the calls and the waits that share it end together. When it is over, the
+ * requests in flight are aborted (`within`), the database cancels the query it is running (`withPrisma`), and no new
+ * call starts.
+ */
+export class Deadline {
+  readonly signal: AbortSignal
+  private readonly endsAt: number
+
+  constructor(readonly ms: number) {
+    this.endsAt = Date.now() + ms
+    this.signal = AbortSignal.timeout(ms)
+  }
+
+  get over() {
+    return Date.now() >= this.endsAt
+  }
+
+  /** The milliseconds that remain. Throws when there are none. */
+  left(): number {
+    if (this.over) throw new Error(`no time left of the ${this.ms / 1000} s`)
+    return this.endsAt - Date.now()
+  }
+}
+
+const REQUESTS = new Set<PropertyKey>(['get', 'head', 'post', 'put', 'patch', 'delete', 'fetch'])
+
+/** The same request client, whose every request ends by the deadline. A shorter `timeout` of its own still counts. */
+export function within(deadline: Deadline, api: APIRequestContext): APIRequestContext {
+  return new Proxy(api, {
+    get(target, name) {
+      const value = Reflect.get(target, name)
+      if (typeof value !== 'function') return value
+      if (!REQUESTS.has(name)) return value.bind(target)
+      return (url: string, options: { timeout?: number } = {}) =>
+        value.call(target, url, { ...options, signal: deadline.signal, timeout: Math.min(options.timeout ?? Infinity, deadline.left()) })
+    },
+  })
+}
+
 type Step<T> = { value: T } | { waiting: string }
 
-/**
- * Asks `check` until it has a value. `left` is the time that remains, for the calls it makes; a call that hangs all the
- * same is given up on when the time is over. The error says what was still missing at the last look.
- */
-async function waitUntil<T>(what: string, timeoutMs: number, check: (left: number) => Promise<Step<T>>, intervalMs = 200): Promise<T> {
-  const deadline = Date.now() + timeoutMs
+/** Asks `check` until it has a value or the deadline is over. The error says what was still missing at the last look. */
+async function waitUntil<T>(what: string, deadline: Deadline, check: () => Promise<Step<T>>, intervalMs = 200): Promise<T> {
   let waiting = 'nothing answered'
-  const late = () => new Error(`${what}: not done after ${Math.round(timeoutMs / 1000)} s (${waiting})`)
   for (;;) {
-    let timer: NodeJS.Timeout | undefined
-    const timeUp = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(late()), Math.max(0, deadline - Date.now()))
-    })
     try {
-      const step = await Promise.race([check(Math.max(1, deadline - Date.now())), timeUp])
+      deadline.left()
+      const step = await check()
       if ('value' in step) return step.value
       waiting = step.waiting
     } catch (error) {
-      // A call that ran out of the time it was given says less than what the wait was for.
-      throw Date.now() >= deadline ? late() : error
-    } finally {
-      clearTimeout(timer)
+      // A call that ran out of time says less than what the wait was for.
+      throw deadline.over ? new Error(`${what}: not done when the ${deadline.ms / 1000} s were over (${waiting})`) : error
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs))
   }
@@ -49,7 +79,7 @@ type Job = { id: string; jobType: string; status: string; stage: string | null; 
 
 const describe = (job: Job) => `${job.jobType} job ${job.id} (${job.targetKey ?? 'no target'})`
 
-const readJobs = (courseId: string, types: string[], left: number): Promise<Job[]> =>
+const readJobs = (courseId: string, types: string[], deadline: Deadline): Promise<Job[]> =>
   withPrisma(
     (prisma) =>
       prisma.processingJob.findMany({
@@ -57,20 +87,22 @@ const readJobs = (courseId: string, types: string[], left: number): Promise<Job[
         select: { id: true, jobType: true, status: true, stage: true, errorCode: true, errorMessage: true, targetKey: true },
         orderBy: { createdAt: 'asc' },
       }),
-    left
+    deadline.left()
   )
 
 /** The course's jobs that failed before this run, which a course that is used again may have. Its waits leave them out. */
-export const failedJobs = async (courseId: string): Promise<ReadonlySet<string>> =>
-  new Set(
-    (await withPrisma((prisma) => prisma.processingJob.findMany({ where: { projectId: courseId, status: 'failed' }, select: { id: true } }))).map((job) => job.id)
-  )
+export const failedJobs = async (courseId: string, deadline: Deadline): Promise<ReadonlySet<string>> => {
+  const failed = await withPrisma((prisma) => prisma.processingJob.findMany({ where: { projectId: courseId, status: 'failed' }, select: { id: true } }), deadline.left())
+  return new Set(failed.map((job) => job.id))
+}
 
-type Options = { timeoutMs?: number; earlierFailures?: ReadonlySet<string> }
+/** `deadline` is the caller's, when it has more to do in the same time; a wait on its own has two minutes. */
+type Options = { deadline?: Deadline; earlierFailures?: ReadonlySet<string> }
+const ALONE_MS = 120_000
 
 /** The jobs of these types that are still running. Throws when one has failed, with every failed job in the message. */
-async function runningJobs(courseId: string, types: string[], left: number, earlierFailures: ReadonlySet<string> = new Set()): Promise<Job[]> {
-  const jobs = await readJobs(courseId, types, left)
+async function runningJobs(courseId: string, types: string[], deadline: Deadline, earlierFailures: ReadonlySet<string> = new Set()): Promise<Job[]> {
+  const jobs = await readJobs(courseId, types, deadline)
   const failed = jobs.filter((job) => job.status === 'failed' && !earlierFailures.has(job.id))
   if (failed.length > 0) throw new Error(failed.map((job) => `${describe(job)} failed: ${job.errorCode} ${job.errorMessage}`).join('\n'))
   return jobs.filter((job) => job.status === 'pending' || job.status === 'processing')
@@ -79,10 +111,11 @@ async function runningJobs(courseId: string, types: string[], left: number, earl
 const listed = (jobs: Job[]) => jobs.map((job) => `${describe(job)} is ${job.status}${job.stage ? `, ${job.stage}` : ''}`).join('; ') || 'no job is running'
 
 /** Waits until the course has `count` files and every one was read and accepted. */
-export async function waitForFiles(api: APIRequestContext, courseId: string, count: number, { timeoutMs = 120_000, earlierFailures }: Options = {}) {
-  await waitUntil(`the files of course ${courseId}`, timeoutMs, async (timeout) => {
-    const running = await runningJobs(courseId, ['validate_material'], timeout, earlierFailures)
-    const files = (await json(await api.get(`/api/projects/${courseId}/materials`, { timeout }), 'materials')).materials as Json[]
+export async function waitForFiles(api: APIRequestContext, courseId: string, count: number, { deadline = new Deadline(ALONE_MS), earlierFailures }: Options = {}) {
+  const calls = within(deadline, api)
+  await waitUntil(`the files of course ${courseId}`, deadline, async () => {
+    const running = await runningJobs(courseId, ['validate_material'], deadline, earlierFailures)
+    const files = (await json(await calls.get(`/api/projects/${courseId}/materials`), 'materials')).materials as Json[]
     const refused = files.filter((file) => file.validationStatus === 'invalid')
     if (refused.length > 0) throw new Error(refused.map((file) => `${file.filename} was refused: ${file.validationNotes}`).join('\n'))
     const valid = files.filter((file) => file.validationStatus === 'valid').length
@@ -95,17 +128,18 @@ export async function waitForFiles(api: APIRequestContext, courseId: string, cou
  * marks the ones on past exams, and Confirm is refused (409) until it has ended. Topic finding starts by itself once the
  * last file is chunked. With `start` it is asked for when it did not.
  */
-export async function waitForTopics(api: APIRequestContext, courseId: string, { timeoutMs = 120_000, earlierFailures, start = false }: Options & { start?: boolean } = {}) {
+export async function waitForTopics(api: APIRequestContext, courseId: string, { deadline = new Deadline(ALONE_MS), earlierFailures, start = false }: Options & { start?: boolean } = {}) {
+  const calls = within(deadline, api)
   // Looked at every 3 seconds only: between two jobs none is running, and asking then could start a second extraction.
   let askAt = Date.now() + 3000
-  await waitUntil(`the topics of course ${courseId}`, timeoutMs, async (timeout) => {
+  await waitUntil(`the topics of course ${courseId}`, deadline, async () => {
     // The topics first: read after the jobs, they could be there while the job that began in between still marks them.
-    const found = ((await json(await api.get(`/api/projects/${courseId}/topics`, { timeout }), 'topics')).topics as Json[]).length
-    const running = await runningJobs(courseId, ['validate_material', 'chunk_material', 'extract_topics'], timeout, earlierFailures)
+    const found = ((await json(await calls.get(`/api/projects/${courseId}/topics`), 'topics')).topics as Json[]).length
+    const running = await runningJobs(courseId, ['validate_material', 'chunk_material', 'extract_topics'], deadline, earlierFailures)
     if (found > 0 && !running.some((job) => job.jobType === 'extract_topics')) return { value: true }
     if (start && found === 0 && running.length === 0 && Date.now() >= askAt) {
       askAt = Date.now() + 3000
-      const response = await api.post(`/api/projects/${courseId}/extract-topics`, { timeout })
+      const response = await calls.post(`/api/projects/${courseId}/extract-topics`)
       // The one refusal that waiting helps: the files are valid and not chunked yet. Every other one is an error.
       const notYet = response.status() === 409 && /still being processed/.test(await response.text())
       if (!notYet) await json(response, 'extract topics')
@@ -119,9 +153,9 @@ const STUDY_TYPES = ['section_notes', 'solved_examples', 'interactive_examples',
 const CHAIN_GAP_MS = 20_000
 
 /** Waits until every confirmed topic of the course has all its study content: concepts, warm-up, notes, both example sets and quiz. */
-export async function waitForContent(courseId: string, { timeoutMs = 600_000, earlierFailures }: Options = {}) {
+export async function waitForContent(courseId: string, { deadline = new Deadline(ALONE_MS), earlierFailures }: Options = {}) {
   let idleSince: number | null = null
-  await waitUntil(`the study content of course ${courseId}`, timeoutMs, async (left) => {
+  await waitUntil(`the study content of course ${courseId}`, deadline, async () => {
     const topics = await withPrisma(
       (prisma) =>
         prisma.topic.findMany({
@@ -133,7 +167,7 @@ export async function waitForContent(courseId: string, { timeoutMs = 600_000, ea
             topicQuizzes: { where: { kind: 'warmup' }, select: { id: true }, take: 1 },
           },
         }),
-      left
+      deadline.left()
     )
     const missing = topics.flatMap((topic) => {
       const present = new Set(topic.content.map((item) => item.contentType))
@@ -141,7 +175,7 @@ export async function waitForContent(courseId: string, { timeoutMs = 600_000, ea
       if (topic.topicQuizzes.length > 0) present.add('warmup')
       return ['concepts', 'warmup', ...STUDY_TYPES].filter((type) => !present.has(type)).map((type) => `${type} of ${topic.name}`)
     })
-    const running = await runningJobs(courseId, ['generate_content'], left, earlierFailures)
+    const running = await runningJobs(courseId, ['generate_content'], deadline, earlierFailures)
     if (topics.length > 0 && missing.length === 0 && running.length === 0) return { value: true }
     const waiting = `missing: ${missing.join(', ') || 'nothing'}; ${listed(running)}`
     idleSince = running.length > 0 ? null : (idleSince ?? Date.now())
@@ -151,9 +185,10 @@ export async function waitForContent(courseId: string, { timeoutMs = 600_000, ea
 }
 
 /** Waits for one job to complete, and returns it. */
-export async function waitForJob(api: APIRequestContext, jobId: string, what: string, timeoutMs = 300_000): Promise<Json> {
-  return waitUntil<Json>(`${what}, job ${jobId}`, timeoutMs, async (timeout) => {
-    const job = await json(await api.get(`/api/jobs/${jobId}`, { timeout }), what)
+export async function waitForJob(api: APIRequestContext, jobId: string, what: string, deadline: Deadline): Promise<Json> {
+  const calls = within(deadline, api)
+  return waitUntil<Json>(`${what}, job ${jobId}`, deadline, async () => {
+    const job = await json(await calls.get(`/api/jobs/${jobId}`), what)
     if (job.status === 'failed') throw new Error(`${what} failed: job ${jobId} ${job.errorCode}`)
     return job.status === 'completed' ? { value: job } : { waiting: `it is ${job.status}${job.stage ? `, ${job.stage}` : ''}` }
   })

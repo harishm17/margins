@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type APIResponse, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
-import { waitForFiles, waitForTopics } from './helpers/course-jobs'
+import { Deadline, waitForFiles, waitForTopics } from './helpers/course-jobs'
 import { FIXTURE_DOCX, FIXTURE_PDF } from './helpers/seed-demo'
 
 // Course structure end to end, through the app's own API on the mock AI service: the planner
@@ -52,9 +52,9 @@ test('upload content and a syllabus: roles are set and the plan has units and so
   expect(exam.role).toBe('exam')
   materials = { syllabus: syllabus.id, pdf: pdf.id, docx: docx.id, exam: exam.id }
 
-  await waitForFiles(page.request, courseId, 4, { timeoutMs: 180_000 })
+  await waitForFiles(page.request, courseId, 4, { deadline: new Deadline(180_000) })
   // Topic finding starts by itself after the last file; it is asked for if two files finished together.
-  await waitForTopics(page.request, courseId, { timeoutMs: 180_000, start: true })
+  await waitForTopics(page.request, courseId, { deadline: new Deadline(180_000), start: true })
 
   // Roles: syllabus and exam by category, the validator (a mock) says content for the others.
   const roles = await withPrisma((prisma) =>
