@@ -174,7 +174,7 @@ dbTest('assess_explanation returns gaps and records level 0 once per concept', a
   const second = await run(w, ONE_OF_TWO.grade, 'assess_explanation', { concept_id: w.collision.id, explanation: 'Some chaining, I guess, or probing.' })
   assert.equal(second.isError, false)
   assert.equal((await teachEvents(w)).length, 1)
-  assert.match(ONE_OF_TWO.asked[1].answer, /^Two keys landing in one bucket collide\. Some chaining/)
+  assert.equal(ONE_OF_TWO.asked[1].answer, 'Two keys landing in one bucket collide.\nSome chaining, I guess, or probing.')
   assert.equal(await prisma.recallAttempt.count({ where: { userId: w.user.id } }), 1)
 })
 

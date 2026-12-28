@@ -149,5 +149,6 @@ class TestExamplesGeneration:
         db, factory = _patched(llm)
         with db, factory, pytest.raises(LLMOutputError):
             await ExamplesGenerator().generate_examples("t1", "P", "d", ExampleType.SOLVED)
+        assert llm.generate_structured.await_count == 2  # asked once more before giving up
 
 
