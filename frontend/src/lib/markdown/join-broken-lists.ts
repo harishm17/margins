@@ -6,11 +6,12 @@
  *    text. The item then holds an empty block, and the closing fence opens one that swallows the rest of the text. The block
  *    is moved into the item (`indentItemBlocks`). The AI service does the same to the pages and notes it stores
  *    (`indent_item_blocks` in ai-service/app/services/document_processor/markdown_lines.py): change both together.
- * 2. The block stands under a numbered item. The next item ("3. ...") cannot start a list straight after a paragraph line
- *    (only a list starting at 1 may), so it runs into that paragraph as plain text (finding 93). That is the only case
- *    joined: the next item goes on with the numbering, the gap between the two items holds a block at the margin, and the
- *    line just before the next item is a paragraph line or the end of that block. Everything between the two items is then
- *    moved into the earlier item, its own indentation kept.
+ * 2. A line at the margin follows the block of a numbered item, or the block itself stands at the margin. The next item
+ *    ("3. ...") cannot start a list straight after a paragraph line (only a list starting at 1 may), so it runs into that
+ *    paragraph as plain text (finding 93), and a block that opens on its line does too. That is the only case joined: the
+ *    next item goes on with the numbering, the earlier item has a block, on its own line or under it, and the line just
+ *    before the next item is a paragraph line or the end of a block. Everything between the two items is then moved into the
+ *    earlier item, its own indentation kept.
  *
  * Anything else already renders as written and is left alone: a blank line before the item (a list may start after
  * one), a divider or setext underline before it, a break the numbering does not go on
@@ -74,7 +75,7 @@ export function joinBrokenLists(text: string): string {
   const blocks = lines.map(blockReader(true))
   let item: { number: number; delimiter: string; contentIndent: number } | null = null
   let segmentStart = -1
-  let blockInGap = false
+  let hasBlock = false
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -87,7 +88,7 @@ export function joinBrokenLists(text: string): string {
       const afterBlock = blocks[i - 1]?.block.closed ?? false
       if (
         item && marker[2] === item.delimiter && number === item.number + 1 && segmentStart >= 0 &&
-        blockInGap && i - 1 >= segmentStart && (afterBlock || isParagraphLine(lines[i - 1]))
+        hasBlock && i - 1 >= segmentStart && (afterBlock || isParagraphLine(lines[i - 1]))
       ) {
         moveIntoItem(segmentStart, i, item.contentIndent)
       }
@@ -95,7 +96,7 @@ export function joinBrokenLists(text: string): string {
       const unclosed = here !== null && !here.block.closed
       item = unclosed ? null : { number, delimiter: marker[2], contentIndent: marker[1].length + 1 + marker[3].length }
       segmentStart = i + 1
-      blockInGap = false
+      hasBlock = here !== null
       continue
     }
 
@@ -103,9 +104,9 @@ export function joinBrokenLists(text: string): string {
       // A heading, a quote or another list at the margin: the numbered list really ended.
       item = null
       segmentStart = -1
-      blockInGap = false
+      hasBlock = false
     }
-    if (here && item && indentOf(line) < item.contentIndent) blockInGap = true
+    if (here) hasBlock = true
   }
   return lines.join('\n')
 

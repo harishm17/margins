@@ -74,6 +74,17 @@ describe('joinBrokenLists', () => {
       text: '- ``` opens a block\n\n1. Run:\n```sh\nls\n```\nmore text\n2. Done.',
       expected: '- ``` opens a block\n\n1. Run:\n   ```sh\n   ls\n   ```\n   more text\n2. Done.',
     },
+    {
+      // The fence of step 2 was plain text, and the page showed the rest as code.
+      name: 'steps that each start with a block, with a sentence at the margin between them',
+      text: '1. ```python\nx = 1\n```\nThen print it:\n2. ```python\nprint(x)\n```\n\n## Next',
+      expected: '1. ```python\n   x = 1\n   ```\n   Then print it:\n2. ```python\n   print(x)\n   ```\n\n## Next',
+    },
+    {
+      name: 'a sentence at the margin after a block that is indented into the item',
+      text: '1. Run:\n   ```sh\n   ls\n   ```\nThis lists the files.\n2. ```sh\n   cd\n   ```\n\n## Next',
+      expected: '1. Run:\n   ```sh\n   ls\n   ```\n   This lists the files.\n2. ```sh\n   cd\n   ```\n\n## Next',
+    },
     { name: 'the item\'s own block never closes', text: '1. ```python\n   x = 1\nstray text\n```sh\nls\n```\nmore text\n2. Next.' }
   )
   for (const { name, text, expected } of cases) {

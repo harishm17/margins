@@ -49,14 +49,17 @@ const PIECE = new RegExp(
   'g'
 )
 
-/** What decides the line breaks of maths: where an environment starts and ends, where a row does, and each `\n`. */
+/**
+ * What decides the line breaks of maths: where an environment starts and ends, where a row does, and each `\n`. One that also
+ * spells a command is `unsure` before a single letter, and before any word when it is the first thing in the maths.
+ */
 const MATHS_STEP = new RegExp(
   [
     String.raw`(?<begin>\\begin\{[^{}]*\}(?:\[[^[\]]*\]|\{[^{}]*\})*)`,
     String.raw`(?<end>\\end\{)`,
     String.raw`(?<row>\\\\\*?(?:\[-?[\d.]+ ?[a-z]{2}\])?|\\hline(?![A-Za-z]))`,
     `(?<lineEnd>${BREAK})`,
-    String.raw`(?<unsure>\\n)(?=[eiu](?![A-Za-z]))`,
+    String.raw`(?<unsure>\\n)(?:(?=[eiu](?![A-Za-z]))|(?<=^\s*\\n))`,
     String.raw`\\[\s\S]`,
   ].join('|'),
   'g'
@@ -68,7 +71,8 @@ const SPACES = /[ \t]*/y
  * Maths with its line breaks made real. `\n` before letters that spell a command (`\nabla`) is that command. Only `\nu`,
  * `\ne` and `\ni` can also be a line break and a variable. They are read that way at the start of a row of something written
  * one row per line: a `$$` block that closes on a line of its own, or an environment with a line break in it that cannot be a
- * command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. After a space only a row of an environment
+ * command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. Such a `$$` block also opened on a line of its
+ * own, so its first `\n` is a line break whatever word follows (`$$\nmid = 1\n$$`). After a space only a row of an environment
  * counts (`\\ \nu`): a `$$` block may hold two rows on one line, and the first row can stand on the line of its `\begin{...}`.
  */
 function breakMaths(maths: string): string {

@@ -40,6 +40,13 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
       String.raw`$$f = \begin{cases}\ne^x & x \neq 0 \\\n\nu & x = 0\n\end{cases}$$`,
       '$$f = \\begin{cases}\ne^x & x \\neq 0 \\\\\n\\nu & x = 0\n\\end{cases}$$',
     ],
+    // The first \n of a block that closes on its own line, whatever word follows: the formula was drawn empty.
+    [String.raw`$$\nmid = 1\n$$ and $$\nabla f = 0$$`, '$$\nmid = 1\n$$ and $$\\nabla f = 0$$'],
+    // Only the inner environment is written one row per line.
+    [
+      String.raw`$$\begin{aligned}a &= 1 \\\nu &= \begin{pmatrix}1 \\\n2\end{pmatrix}\end{aligned}$$`,
+      '$$\\begin{aligned}a &= 1 \\\\\\nu &= \\begin{pmatrix}1 \\\\\n2\\end{pmatrix}\\end{aligned}$$',
+    ],
     [String.raw`$$\nA = \begin{pmatrix}\nu & 1 \\\nu & 0\end{pmatrix}\n$$`, '$$\nA = \\begin{pmatrix}\\nu & 1 \\\\\\nu & 0\\end{pmatrix}\n$$'],
     [
       String.raw`$$\n\begin{array}{c|c}\nu & v \\ \ne & f \\\n\hline\ni & 1\n\end{array}\n$$`,
