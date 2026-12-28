@@ -151,6 +151,10 @@ model Material {
   // summary (a paraphrase of at most 12 words), topic_ids}]}. Written with topics.exam_relevant by
   // ai-service app/services/exam_relevance.py; topic_ids can name topics deleted since. Null otherwise.
   examTopicMap     Json?     @map("exam_topic_map")
+  // The files this one was uploaded to replace. They are deleted when this file has been read, in the transaction that completes
+  // its chunk job (ai-service material_replace.py), which empties this list; until then, and if reading fails, they stay. Ids whose
+  // file is gone find nothing. The rows with a list have a partial index (the material_replaces migration; Prisma cannot express it).
+  replacesIds      String[]  @default([]) @map("replaces_ids")
 
   // Relations
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -665,8 +669,11 @@ model PracticeProgress {
   topicId       String    @map("topic_id")
   // The topic's interactive_examples content row the problem belongs to.
   contentId     String    @map("content_id")
+  // The problem's own id. Null on rows from before problems had ids: those name it by position and title (`problemOfRow`).
+  problemId     String?   @map("problem_id")
+  // Where the problem stood and its title when the progress was stored. One row per position: a problem keeps its position
+  // while it lives, and the first work on what replaced it takes the row over.
   problemIndex  Int       @map("problem_index")
-  // The problem's title when the progress was stored: a rewrite with new titles starts clean.
   problemTitle  String    @map("problem_title")
   stepsSolved   Int       @default(0) @map("steps_solved")
   stepsTotal    Int       @map("steps_total")
@@ -1324,7 +1331,7 @@ model StudyDraft {
   userId    String   @map("user_id")
   projectId String   @map("project_id")
   topicId   String?  @map("topic_id")
-  surface   String // quiz|recall|reader_check|explainer_check|review|practice|ask|worked_example
+  surface   String // quiz|recall|reader_check|explainer_check|review|practice|ask|worked_example|reader
   scopeKey  String   @map("scope_key")
   payload   Json
   version   Int      @default(1)

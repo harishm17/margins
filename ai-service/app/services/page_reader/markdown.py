@@ -14,6 +14,7 @@ import re
 from typing import List, Tuple
 
 from app.services.document_processor.figures import clean_caption, figure_line
+from app.services.document_processor.headings import heading, settle_headings
 from app.services.document_processor.parse_types import ExtractedFigure
 from app.services.page_reader.schema import PageBlock, PageCell, PageRead
 
@@ -96,7 +97,7 @@ def blocks_to_markdown(read: PageRead, stored: List[ExtractedFigure]) -> Tuple[s
         if block.kind == "heading":
             text = _runs(block)
             if text:
-                parts.append("#" * min(max(block.level, 1), 6) + " " + text)
+                parts.append(heading(block.level, text))
         elif block.kind == "paragraph":
             parts.append(_runs(block))
         elif block.kind == "list_item":
@@ -130,4 +131,4 @@ def blocks_to_markdown(read: PageRead, stored: List[ExtractedFigure]) -> Tuple[s
     for figure in stored[len(kept):]:
         kept.append(figure)
         parts.append(figure_line(figure.key, figure.caption))
-    return "\n\n".join(part for part in parts if part).strip(), kept
+    return settle_headings("\n\n".join(part for part in parts if part).strip()), kept

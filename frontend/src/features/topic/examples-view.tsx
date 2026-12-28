@@ -28,6 +28,7 @@ import { CompletionRow } from './completion-row'
 import { ConceptChip } from './concept-chip'
 import { AttemptFirst, type FadedState } from './faded-step'
 import { GenerateOptions } from './generation-ui'
+import { InstructionSeen } from './instruction-seen'
 import { useCheckGrader } from './use-check-grader'
 import { useMarkComplete } from './use-mark-complete'
 import type { ExamplesContent, SolvedExample, SolvedStep } from './types'
@@ -85,10 +86,7 @@ function StepText({ step, index, example, fade }: { step: SolvedStep; index: num
   )
 }
 
-function StepTimeline({ example, visible, fade }: { example: SolvedExample; visible: number; fade: FadedControls }) {
-  // Steps stop at the first hidden one the student has not yet predicted: what comes after it waits for them.
-  const stop = example.steps.findIndex((_, index) => fade.hidden.includes(index) && !fade.done[`step-${index}`])
-  const shownCount = stop === -1 ? visible : Math.min(visible, stop + 1)
+function StepTimeline({ example, shownCount, fade }: { example: SolvedExample; shownCount: number; fade: FadedControls }) {
   return (
     <ol className="flex flex-col">
       {example.steps.slice(0, shownCount).map((step, index) => {
@@ -198,7 +196,7 @@ function ExampleCard({
   onShowNext: () => void
   /** This example's level: from the start level and the grades of the examples before it, fixed once the student has begun this one. */
   level: FadeLevel
-  /** The concept the next activity opened the examples for: a full example viewed with it is instruction. */
+  /** The concept the examples were opened for: once this example's steps on it can be read, the idea was shown. */
   focusConceptId?: string | null
   /** The grades given on this example so far, for the levels of the examples after it. */
   onGrades: (index: number, grades: CheckGrade[]) => void
@@ -231,18 +229,6 @@ function ExampleCard({
   React.useEffect(() => {
     if (begun) onEngage(index, level)
   }, [begun, index, level, onEngage])
-  // A full example the student is looking at, on a concept the next activity sent them to, is the idea shown to them (spec 18.5):
-  // an instruction event, once a day. Without it the examples would be offered again for the same gap.
-  const posted = React.useRef(false)
-  React.useEffect(() => {
-    if (!open || level !== 'full' || !focusConceptId || posted.current) return
-    posted.current = true
-    void fetch(`/api/topics/${topicId}/instruction`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: 'worked_example', conceptIds: [focusConceptId], ref: `${focusConceptId}:examples:${index}` }),
-    }).catch(() => undefined)
-  }, [open, level, focusConceptId, topicId, index])
   const fade: FadedControls = {
     hidden: hiddenSteps(level, index, example.steps.length),
     hideWhy: hidesWhy(level),
@@ -257,15 +243,24 @@ function ExampleCard({
     },
   }
   const visible = stepMode ? Math.min(example.steps.length, Math.max(1, shown)) : example.steps.length
-  const pending = fade.hidden.some((step) => step < visible && !done[`step-${step}`])
+  // Steps stop at the first hidden one the student has not yet predicted: what comes after it waits for them.
+  const stop = example.steps.findIndex((_, step) => fade.hidden.includes(step) && !done[`step-${step}`])
+  const pending = stop !== -1 && stop < visible
+  // The idea was shown (spec 18.5) once every step on it can be read, its explanation with it: not on opening, when "Try each step" or the fading holds
+  // some back, and never by an example that does not work with it. Without the event the examples would be offered again for the same gap.
+  const readable = pending ? stop : visible
+  const whyHidden = (step: number) => fade.hideWhy && !!example.steps[step].explanation && !done[`why-${step}`]
+  const focusSteps = example.steps.flatMap((step, at) => (focusConceptId && step.conceptIds.includes(focusConceptId) ? [at] : []))
+  const focusShown = open && focusSteps.length > 0 && focusSteps.every((step) => step < readable && !whyHidden(step))
   // A "why" the student was asked to guess and has not (written or "I don't know") is a prediction still owed: the answer waits for it,
   // as it does for a hidden step, so the closing line is never read before the guess is made.
-  const whyOwed = fade.hideWhy && example.steps.some((step, step_index) => !!step.explanation && !done[`why-${step_index}`])
-  const stepsOwed = fade.hidden.some((step) => !done[`step-${step}`])
+  const whyOwed = example.steps.some((_, step) => whyHidden(step))
+  const stepsOwed = stop !== -1
   const allShown = visible >= example.steps.length && !stepsOwed && !whyOwed
 
   return (
     <Card className="p-0">
+      {focusShown && focusConceptId ? <InstructionSeen topicId={topicId} kind="worked_example" conceptId={focusConceptId} /> : null}
       <h2>
         <button
           type="button"
@@ -308,7 +303,7 @@ function ExampleCard({
               ) : fade.hideWhy ? (
                 <p className="mb-3 text-small text-fg-2">The steps are shown. Write a guess for why before each explanation opens.</p>
               ) : null}
-              <StepTimeline example={example} visible={visible} fade={fade} />
+              <StepTimeline example={example} shownCount={pending ? stop + 1 : visible} fade={fade} />
               {stepMode && visible < example.steps.length && !pending ? (
                 <Button className="mt-4" size="sm" variant="secondary" onClick={onShowNext}>
                   Show next step
@@ -356,9 +351,10 @@ type ExamplesViewProps = {
   examples: ExamplesContent
   completed: boolean
   nextHref: string
+  nextLabel: string
   /** The first example's level (spec §5.5, §18.6): from the topic band, or `?fade=` when the next activity asks for full support. */
   level: FadeLevel
-  /** `?focus=<conceptId>`: the concept the next activity opened the examples for. Used for instruction events in phase 2. */
+  /** `?focus=<conceptId>`: the concept the examples were opened for. */
   focusConceptId?: string | null
 }
 
@@ -437,9 +433,19 @@ export function ExamplesView({ courseId, ...props }: ExamplesViewProps) {
   )
 }
 
-function ExamplesBody({ topicId, examples, completed, nextHref, level, focusConceptId, saved, onWork, onLevel }: ExamplesBodyProps) {
+function ExamplesBody({ topicId, examples, completed, nextHref, nextLabel, level, focusConceptId, saved, onWork, onLevel }: ExamplesBodyProps) {
   const items = examples.items
-  const [openIds, setOpenIds] = React.useState<number[]>([0])
+  // A link about one concept (`?focus=`) opens the first example that works with it. With none, the first opens and records nothing.
+  const focusIndex = Math.max(0, focusConceptId ? items.findIndex((example) => example.steps.some((step) => step.conceptIds.includes(focusConceptId))) : 0)
+  const [openIds, setOpenIds] = React.useState<number[]>([focusIndex])
+  const focusRef = React.useRef<HTMLDivElement>(null)
+  const arrivedAt = React.useRef(focusIndex)
+  React.useEffect(() => {
+    // Only on arrival: the student's own scrolling afterwards is theirs.
+    if (arrivedAt.current === 0) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    focusRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  }, [])
   const [stepMode, setStepMode] = useStepMode()
   const [shown, setShown] = React.useState<Record<number, number>>({})
   // Each example's level follows the self-grades given so far (spec 18.6): one Missed or "I don't know" on the example before
@@ -507,24 +513,25 @@ function ExamplesBody({ topicId, examples, completed, nextHref, level, focusConc
 
       <div className="flex flex-col gap-3">
         {items.map((example, index) => (
-          <ExampleCard
-            key={`${index}-${example.title}`}
-            topicId={topicId}
-            example={example}
-            index={index}
-            open={openIds.includes(index)}
-            onToggle={() => toggle(index)}
-            stepMode={stepMode}
-            shown={shown[index] ?? 1}
-            onShowNext={() => setShown((current) => ({ ...current, [index]: (current[index] ?? 1) + 1 }))}
-            level={levelOf(index)}
-            focusConceptId={focusConceptId}
-            onGrades={setGrades}
-            onEngage={engage}
-            saved={savedItem(saved, index, example.title)}
-            onWork={onWork}
-            onGrade={async (input) => (await gradeCheck({ ...input, conceptId: null }))?.recorded === true}
-          />
+          <div key={`${index}-${example.title}`} ref={index === focusIndex ? focusRef : undefined} className="scroll-mt-24">
+            <ExampleCard
+              topicId={topicId}
+              example={example}
+              index={index}
+              open={openIds.includes(index)}
+              onToggle={() => toggle(index)}
+              stepMode={stepMode}
+              shown={shown[index] ?? 1}
+              onShowNext={() => setShown((current) => ({ ...current, [index]: (current[index] ?? 1) + 1 }))}
+              level={levelOf(index)}
+              focusConceptId={focusConceptId}
+              onGrades={setGrades}
+              onEngage={engage}
+              saved={savedItem(saved, index, example.title)}
+              onWork={onWork}
+              onGrade={async (input) => (await gradeCheck({ ...input, conceptId: null }))?.recorded === true}
+            />
+          </div>
         ))}
       </div>
 
@@ -534,7 +541,7 @@ function ExamplesBody({ topicId, examples, completed, nextHref, level, focusConc
         markLabel="Mark as done"
         doneText="You've worked through these examples."
         nextHref={nextHref}
-        nextLabel="Next: Practice"
+        nextLabel={nextLabel}
         onMark={mark}
       />
     </div>

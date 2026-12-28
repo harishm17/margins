@@ -87,11 +87,13 @@ class TestConceptIds:
             ],
         )
         llm = MagicMock()
-        llm.generate_structured = AsyncMock(return_value=InteractiveExampleSet(examples=[problem]))
+        llm.generate_structured = AsyncMock(return_value=InteractiveExampleSet(examples=[problem, problem.model_copy(deep=True)]))
         with stub_topic_context(CHUNKS, concepts=CONCEPTS), \
              patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
-            result = await ExamplesGenerator().generate_examples("t1", "Stats", "d", ExampleType.INTERACTIVE, count=1)
-        stored = result["examples"][0]
+            result = await ExamplesGenerator().generate_examples("t1", "Stats", "d", ExampleType.INTERACTIVE, count=2)
+        stored, twin = result["examples"]
+        # A student's work is kept under the problem's id, so two problems never share one, whatever their title.
+        assert stored["id"] and twin["id"] and stored["id"] != twin["id"]
         assert stored["concept_ids"] == ["k-var"]
         assert [s["concept_ids"] for s in stored["steps"]] == [["k-mean"], ["k-var"], ["k-var"]]
 

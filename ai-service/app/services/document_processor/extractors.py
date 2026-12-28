@@ -59,6 +59,7 @@ from app.services.document_processor.page_images import (
 )
 from app.services.document_processor.pdf_figures import PdfFigureReader
 from app.services.document_processor.pdf_running_text import RunningText
+from app.services.document_processor.headings import PdfHeaders, heading, is_heading, pdf_headings, settle_headings
 from app.services.document_processor.vision_routing import (
     PICTURE_PAGE,
     PICTURE_PAGE_MAX_CHARS,
@@ -219,7 +220,9 @@ def _read_pdf_page(
     if found is not None:
         raw, page_figures = found
     else:
-        raw = pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True, margins=margins)
+        raw = pdf_headings(
+            pymupdf4llm.to_markdown(doc, pages=[index], hdr_info=headers, ignore_images=True, margins=margins)
+        )
         page_figures = []
     # "mc <sup>2</sup>" -> "mc<sup>2</sup>"
     text = _normalize_text(re.sub(r"[ \t]+(<su[bp]>)", r"\1", raw))
@@ -228,7 +231,8 @@ def _read_pdf_page(
         # The text layer in place of the markdown, with the figures after it.
         clip = running.clip(index) if running is not None else None
         lines = [figure_line(figure.key, figure.caption) for figure in page_figures]
-        return "\n\n".join([_normalize_text(_layer_markdown(doc[index], clip, headers))] + lines), True, page_figures
+        layer_text = _normalize_text(pdf_headings(_layer_markdown(doc[index], clip, headers)))
+        return "\n\n".join([layer_text] + lines), True, page_figures
     return text, False, page_figures
 
 
@@ -272,7 +276,7 @@ def _extract_pdf(
         budget = _TextBudget(limits.max_chars)
         pages: List[ExtractedPage] = []
         # Heading levels come from font sizes over the whole document, computed once.
-        headers = pymupdf4llm.IdentifyHeaders(doc, body_limit=10) if markdown else None
+        headers = PdfHeaders(pymupdf4llm.IdentifyHeaders(doc, body_limit=10)) if markdown else None
         figures = PdfFigureReader(doc, sink, sink.directory) if markdown and sink.enabled else None
         routing = PdfPageFacts(doc)
         running = RunningText(doc)
@@ -541,10 +545,10 @@ class _DocxReader:
     def _prefix(self, paragraph: Paragraph, text: str) -> str:
         style_name = (paragraph.style.name if paragraph.style is not None else "") or ""
         if style_name.lower() == "title":
-            return f"# {text}"
+            return heading(1, text)
         match = _HEADING_STYLE.match(style_name)
         if match:
-            return f"{'#' * min(int(match.group(1)), 6)} {text}"
+            return heading(int(match.group(1)), text)
         properties = paragraph._p.pPr
         numbering = properties.numPr if properties is not None else None
         if numbering is not None or style_name.lower().startswith("list"):
@@ -662,7 +666,7 @@ class _DocxReader:
 def _is_caption(text: str, caption_style: bool) -> bool:
     """A short paragraph that reads as a figure caption: it starts "Figure N", or it has Word's Caption style
     and does not caption a table."""
-    if "\n" in text or len(text) > MAX_CAPTION_CHARS or text.startswith(("#", "- ", "$$")):
+    if "\n" in text or len(text) > MAX_CAPTION_CHARS or is_heading(text) or text.startswith(("- ", "$$")):
         return False
     plain = re.sub(r"[*_]", "", text)
     if CAPTION_START.match(plain):
@@ -716,7 +720,7 @@ def _extract_docx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
             budget.add(block.text)
     reader.attach_captions()
 
-    page = ExtractedPage(number=None, text=_normalize_text(reader.markdown()))
+    page = ExtractedPage(number=None, text=_normalize_text(settle_headings(reader.markdown())))
     page.figures = [block.figure for block in reader.blocks if block.kind == "figure"]
     page_count = max(1, len(without_figures(page.text)) // DOCX_CHARS_PER_PAGE)
     pages = _picture_pages(reader, page, images, limits)
@@ -906,7 +910,7 @@ def _caption_index(blocks: List[_SlideBlock], picture_index: int) -> Optional[in
     picture = blocks[picture_index]
     best, best_gap = None, None
     for index, candidate in enumerate(blocks):
-        if candidate.figure is not None or not candidate.plain or candidate.text.startswith(("#", "$$")):
+        if candidate.figure is not None or not candidate.plain or candidate.text.startswith("$$"):
             continue
         if len(candidate.text) > MAX_CAPTION_CHARS:
             continue
@@ -978,7 +982,7 @@ def _pptx_slide_markdown(
                     index -= 1
         index += 1
 
-    parts = [f"# {title or f'Slide {number}'}"]
+    parts = [heading(1, title or f"Slide {number}")]
     figures: List[ExtractedFigure] = []
     for block in blocks:
         if block.figure is not None:
@@ -1020,7 +1024,7 @@ def _extract_pptx(file_path: str, limits: ParseLimits, sink: FigureSink, images:
     blobs: dict[int, bytes] = {}
     for number, slide in enumerate(slides, start=1):
         markdown, figures = _pptx_slide_markdown(slide, number, sink if sink.enabled else None, repeated, slide_area)
-        text = _normalize_text(markdown)
+        text = _normalize_text(settle_headings(markdown))
         budget.add(text)
         page = ExtractedPage(number=number, text=text, figures=figures)
         share, blob = _largest_slide_picture(slide, repeated, slide_area)
@@ -1080,7 +1084,7 @@ def _extract_doc(file_path: str, limits: ParseLimits) -> ExtractedDocument:
             raise ParseRefused("unsafe")
         if out_path.stat().st_size > limits.max_chars * 4:
             raise ParseRefused("too_much_text")
-        text = _normalize_text(out_path.read_bytes().decode("utf-8", errors="replace"))
+        text = settle_headings(_normalize_text(out_path.read_bytes().decode("utf-8", errors="replace")))
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
     if len(text) > limits.max_chars:

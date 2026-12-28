@@ -47,6 +47,23 @@ test('the passages of a concept are its claims\' chunks in reading order, once e
   if (!available) return t.skip('no database')
   const w = await world('cp-order')
   assert.deepEqual(await passages.conceptPassageIds(w.user.id, w.topic.id, w.concept.id), [w.chunks[0].id, w.chunks[2].id])
+  // An idea with claims but none on a passage the reader shows is not one to send the student back to.
+  const unread = await prisma.concept.create({ data: { projectId: w.topic.projectId, topicId: w.topic.id, name: 'Unread', summary: 'u', kind: 'concept', orderIndex: 1, objectiveIndexes: [] } })
+  const { materialId } = await prisma.materialChunk.findUniqueOrThrow({ where: { id: w.chunks[0].id }, select: { materialId: true } })
+  await prisma.conceptClaim.create({ data: { conceptId: unread.id, text: 'c', quote: 'q', materialId, chunkId: 'gone', orderIndex: 0, pageStart: 3 } })
+  assert.deepEqual([...(await passages.conceptPassages(w.user.id, [w.topic.id])).entries()], [[w.concept.id, { page: 3, unit: 'page', chunkId: w.chunks[2].id }]])
+  // Several topics at once: each concept is looked up in what its own topic's reader shows of the file.
+  const next = await prisma.topic.create({ data: { projectId: w.topic.projectId, name: 'Probing', orderIndex: 1, userConfirmed: true } })
+  await prisma.topicSource.create({ data: { topicId: next.id, materialId, chunkIndexStart: 1, chunkIndexEnd: 1, role: 'primary' } })
+  const [probing, earlier] = await Promise.all(
+    [1, 0].map(async (index) => {
+      const concept = await prisma.concept.create({ data: { projectId: next.projectId, topicId: next.id, name: `On ${index}`, summary: 's', kind: 'concept', orderIndex: index, objectiveIndexes: [] } })
+      await prisma.conceptClaim.create({ data: { conceptId: concept.id, text: 'c', quote: 'q', materialId, chunkId: w.chunks[index].id, orderIndex: 0, pageStart: 3 + index } })
+      return concept
+    })
+  )
+  const both = await passages.conceptPassages(w.user.id, [w.topic.id, next.id])
+  assert.deepEqual([w.concept.id, probing.id, earlier.id].map((id) => both.get(id)?.chunkId), [w.chunks[2].id, w.chunks[1].id, undefined])
 })
 
 test('another student, another topic or an unknown concept has no passages', { skip: !process.env.DATABASE_URL }, async (t) => {

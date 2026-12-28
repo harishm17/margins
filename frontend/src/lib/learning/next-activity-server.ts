@@ -1,4 +1,3 @@
-import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 import { prisma } from '@/lib/db/prisma'
 import { blockedCode } from '@/lib/ai/status'
 import { getAiStatus } from '@/server/ai-status'
@@ -13,9 +12,13 @@ import { localDay } from './study-plan-time'
 import { studentTimeZone } from './student-time-zone'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState, conceptBand } from './level'
 import { activityWithHref, type NextActivity, type TopicConceptState, type TopicLearningState } from './next-activity'
-import { loadPracticeDone } from './practice-done'
+import { exampleConcepts } from '@/features/topic/content'
+import { CONTENT_TYPE_BY_KIND } from '@/features/topic/types'
+import { loadPracticeState } from './practice-done'
 import { warmupPriorByConcept } from './warmup-bracket'
 import { latestWarmupResultsOf } from './warmup-session'
+import { drillsOnHand } from './review-bank'
+import { conceptPassages } from '@/lib/reader/concept-passages'
 import { isRecord } from '@/lib/utils/is-record'
 
 /**
@@ -79,6 +82,13 @@ export function isHardSet(questions: Record<string, unknown>[]): boolean {
   return questions.length > 0 && questions.every((q) => q.difficulty === 'hard')
 }
 
+/** The job key of a topic's worked examples. */
+const examplesTarget = (topicId: string) => `content:${topicId}:${CONTENT_TYPE_BY_KIND.examples}`
+
+/** When this job failed, or null when it did not (or there is none). */
+const failedAt = (job: { status: string; createdAt: Date; completedAt: Date | null } | undefined): Date | null =>
+  job?.status === 'failed' ? (job.completedAt ?? job.createdAt) : null
+
 type PrerequisiteEdge = { sourceId: string; targetId: string }
 
 // A prerequisite under either line sends a struggling student to a drill on it (spec 8.1, rule 7).
@@ -86,7 +96,7 @@ const WEAK_PREREQUISITE_RETRIEVABILITY = 0.8
 const WEAK_PREREQUISITE_MASTERY = 0.4
 
 /**
- * The weakest prerequisite of each concept (lowest mastery now, then lowest retrievability, then the first in
+ * The weakest prerequisite of each concept that a drill can be on: active, in a confirmed topic (lowest mastery now, then lowest retrievability, then the first in
  * course order), among all its prerequisites whether or not they belong to this topic, and whether it is weak
  * enough for a drill. A prerequisite with no memory counts as 0.
  */
@@ -96,7 +106,7 @@ async function weakestPrerequisites(userId: string, edges: PrerequisiteEdge[], n
   if (ids.length === 0) return out
   const [concepts, memories] = await Promise.all([
     prisma.concept.findMany({
-      where: { id: { in: ids }, status: 'active' },
+      where: { id: { in: ids }, status: 'active', topic: { userConfirmed: true } },
       orderBy: [{ topic: { orderIndex: 'asc' } }, { orderIndex: 'asc' }, { name: 'asc' }],
       select: { id: true, kind: true },
     }),
@@ -122,25 +132,29 @@ async function weakestPrerequisites(userId: string, edges: PrerequisiteEdge[], n
 
 /**
  * The concepts that had an easier step after their last fail (spec 8.1, rule 7): a worked example delivered on them
- * (an instruction event of that kind), or a drill session scoped to them, created after `lastFailAt`. The rule cannot
- * repeat without a new fail.
+ * (an instruction event of that kind), or a drill on them, or on a prerequisite for them, started after `lastFailAt` and
+ * worked through; and those whose pages were opened after it. A drill whose questions could not be made counts too: there
+ * is none to go back to. So the rule cannot repeat without a new fail; a drill left half done is offered again.
  */
-async function easierStepSince(userId: string, projectIds: string[], fails: Map<string, Date>): Promise<Set<string>> {
-  const out = new Set<string>()
+async function easierStepSince(userId: string, projectIds: string[], fails: Map<string, Date>): Promise<{ easier: Set<string>; reread: Set<string> }> {
+  const out = { easier: new Set<string>(), reread: new Set<string>() }
   if (fails.size === 0) return out
   const earliest = new Date(Math.min(...[...fails.values()].map((d) => d.getTime())))
-  const [examples, drills] = await Promise.all([
+  const [shown, drills] = await Promise.all([
     prisma.evidenceEvent.findMany({
-      where: { userId, conceptId: { in: [...fails.keys()] }, source: 'instruction', itemKey: { startsWith: 'instruction:worked_example:' }, createdAt: { gte: earliest } },
-      select: { conceptId: true, createdAt: true },
+      where: { userId, conceptId: { in: [...fails.keys()] }, source: 'instruction', OR: [{ itemKey: { startsWith: 'instruction:worked_example:' } }, { itemKey: { startsWith: 'instruction:pointer:' } }], createdAt: { gte: earliest } },
+      select: { conceptId: true, itemKey: true, createdAt: true },
     }),
-    prisma.itemSession.findMany({ where: { userId, projectId: { in: projectIds }, kind: 'drill', createdAt: { gte: earliest } }, select: { results: true, createdAt: true } }),
+    prisma.itemSession.findMany({ where: { userId, projectId: { in: projectIds }, kind: 'drill', createdAt: { gte: earliest } }, select: { results: true, createdAt: true, completedAt: true } }),
   ])
-  for (const event of examples) if (event.createdAt > (fails.get(event.conceptId) as Date)) out.add(event.conceptId)
+  for (const event of shown) if (event.createdAt > (fails.get(event.conceptId) as Date)) (event.itemKey.startsWith('instruction:pointer:') ? out.reread : out.easier).add(event.conceptId)
   for (const session of drills) {
-    const scope = isRecord(session.results) && isRecord(session.results.scope) ? session.results.scope : null
-    const conceptId = scope && typeof scope.conceptId === 'string' ? scope.conceptId : null
-    if (conceptId && fails.has(conceptId) && session.createdAt > (fails.get(conceptId) as Date)) out.add(conceptId)
+    const { scope, abandoned, failure } = isRecord(session.results) ? session.results : {}
+    if (!isRecord(scope) || !((session.completedAt && abandoned !== true) || typeof failure === 'string')) continue
+    for (const conceptId of [scope.conceptId, scope.forConceptId]) {
+      const failedAt = typeof conceptId === 'string' ? fails.get(conceptId) : undefined
+      if (failedAt && session.createdAt > failedAt) out.easier.add(conceptId as string)
+    }
   }
   return out
 }
@@ -156,7 +170,7 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
   })
   if (rows.length === 0) return out
   const ids = rows.map((c) => c.id)
-  const [memories, edges, quizEvents, warmup, claims] = await Promise.all([
+  const [memories, edges, quizEvents, warmup] = await Promise.all([
     prisma.conceptMemory.findMany({ where: { userId, conceptId: { in: ids } } }),
     prisma.conceptEdge.findMany({
       where: { type: 'prerequisite', status: { not: 'rejected' }, targetId: { in: ids } },
@@ -164,10 +178,11 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
     }),
     prisma.evidenceEvent.groupBy({ by: ['conceptId'], where: { userId, conceptId: { in: ids }, source: 'quiz', assistance: 0 } }),
     latestWarmupResultsOf(userId, topicIds),
-    prisma.conceptClaim.findMany({ where: { conceptId: { in: ids } }, orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }], select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } } }),
   ])
-  const firstClaim = new Map<string, { page: number | null; unit: PlaceUnit; chunkId: string | null }>()
-  for (const claim of claims) if (!firstClaim.has(claim.conceptId)) firstClaim.set(claim.conceptId, { page: claim.pageStart, unit: placeUnit(claim.material.filename), chunkId: claim.chunkId })
+  const states = new Map(memories.map((m) => [m.conceptId, stateFromMemoryRow(m)]))
+  // Only a concept that failed is ever sent to its pages.
+  const failed = rows.filter((c) => states.get(c.id)?.lastFailAt)
+  const firstClaim = await conceptPassages(userId, [...new Set(failed.map((c) => c.topicId))], failed.map((c) => c.id))
   // A topic's own warm-up is what says what the student knew of its concepts.
   const priors = new Map([...warmup].map(([topicId, results]) => [topicId, warmupPriorByConcept(results)]))
   const memoryOf = new Map(memories.map((m) => [m.conceptId, m]))
@@ -175,7 +190,6 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
   // Only concepts that have failed twice need their weakest prerequisite.
   const failing = new Set(rows.filter((c) => (memoryOf.get(c.id)?.consecutiveFails ?? 0) >= 2).map((c) => c.id))
   const weakest = await weakestPrerequisites(userId, edges.filter((e) => failing.has(e.targetId)), now)
-  const states = new Map(memories.map((m) => [m.conceptId, stateFromMemoryRow(m)]))
   // Concepts that failed twice and whose last fail may have had an easier step since.
   const lastFails = new Map(
     [...failing].flatMap((id) => {
@@ -183,7 +197,14 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
       return at ? ([[id, at]] as const) : []
     })
   )
-  const easier = await easierStepSince(userId, [...new Set(rows.map((c) => c.projectId))], lastFails)
+  const projectIds = [...new Set(rows.map((c) => c.projectId))]
+  const { easier, reread } = await easierStepSince(userId, projectIds, lastFails)
+  // The drills rule 7 may offer.
+  const drillOf = new Map([...lastFails.keys()].flatMap((id) => (weakest.get(id)?.weak && !easier.has(id) ? [[id, weakest.get(id)!.id] as const] : [])))
+  const drills = await Promise.all(
+    projectIds.map((projectId) => drillsOnHand({ userId, projectId, conceptIds: rows.flatMap((c) => (c.projectId === projectId ? (drillOf.get(c.id) ?? []) : [])), now, timeZone }))
+  )
+  const onHand = new Set(drills.flatMap((ids) => [...ids]))
   const today = localDay(now, timeZone)
   for (const concept of rows) {
     const memory = memoryOf.get(concept.id)
@@ -210,6 +231,7 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
       band,
       needsInstruction: replayed ? needsInstruction(replayed) : false,
       easierStepSinceFail: easier.has(concept.id),
+      rereadSinceFail: reread.has(concept.id),
       // The latest rated group was on today's local day and graded Good or Easy (a group of failed first tries grades Again).
       latestGroupGoodToday:
         !!replayed &&
@@ -218,9 +240,11 @@ async function loadConcepts(userId: string, topicIds: string[], now: Date, timeZ
         replayed.level0Scores.length > 0 &&
         localDay(replayed.level0Scores[replayed.level0Scores.length - 1].at, timeZone) === today,
       lastFailAt: replayed?.lastFailAt ?? null,
-      firstClaim: firstClaim.get(concept.id) ?? null,
+      // Only a passage the reader shows: opening it is what records that the idea was read again.
+      firstClaim: firstClaim.get(concept.id)?.chunkId ? firstClaim.get(concept.id)! : null,
       weakestPrerequisiteId: weakest.get(concept.id)?.id ?? null,
       prerequisiteWeak: weakest.get(concept.id)?.weak ?? false,
+      prerequisiteDrillOnHand: onHand.has(drillOf.get(concept.id) ?? ''),
     }
     const list = out.get(concept.topicId)
     if (list) list.push(state)
@@ -309,7 +333,7 @@ export async function loadTopicLearningStates(input: { userId: string; topicIds:
 
   const mine = { topicId: { in: topicIds }, userId }
   const written = { topicId: { in: topicIds }, topic: { project: { userId } } }
-  const [topics, progressRows, warmupBanks, recalls, teachBackAttempts, hardQuiz, events, quizAttempts, nextReviews, practiceDone, contents, concepts] =
+  const [topics, progressRows, warmupBanks, recalls, teachBackAttempts, hardQuiz, events, quizAttempts, nextReviews, practice, examples, examplesJobs, contents, concepts] =
     await Promise.all([
       prisma.topic.findMany({ where: { id: { in: topicIds }, project: { userId } }, select: { id: true, evidenceBackfilledAt: true } }),
       prisma.topicProgress.findMany({ where: mine }),
@@ -322,8 +346,10 @@ export async function loadTopicLearningStates(input: { userId: string; topicIds:
       prisma.evidenceEvent.groupBy({ by: ['topicId', 'source'], where: mine, _max: { createdAt: true } }),
       prisma.quizAttempt.groupBy({ by: ['topicId'], where: mine }),
       prisma.conceptMemory.groupBy({ by: ['topicId'], where: { ...mine, dueAt: { not: null }, concept: { status: 'active' } }, _min: { dueAt: true } }),
-      loadPracticeDone(userId, topicIds),
-      prisma.topicContent.findMany({ where: written, select: { topicId: true, contentType: true } }),
+      loadPracticeState(userId, topicIds),
+      prisma.topicContent.findMany({ where: { ...written, contentType: CONTENT_TYPE_BY_KIND.examples }, select: { topicId: true, contentData: true } }),
+      prisma.processingJob.findMany({ where: { userId, targetKey: { in: topicIds.map(examplesTarget) } }, distinct: ['targetKey'], orderBy: { createdAt: 'desc' }, select: { targetKey: true, status: true, createdAt: true, completedAt: true } }),
+      prisma.topicContent.groupBy({ by: ['topicId'], where: written }),
       prisma.concept.groupBy({ by: ['topicId'], where: { topicId: { in: topicIds }, status: 'active', project: { userId } } }),
     ])
 
@@ -335,7 +361,8 @@ export async function loadTopicLearningStates(input: { userId: string; topicIds:
   const withAttempts = topicsOf(quizAttempts)
   const withConcepts = topicsOf(concepts)
   const withContent = topicsOf(contents)
-  const withPractice = topicsOf(contents.filter((row) => row.contentType === 'interactive_examples'))
+  const examplesOf = new Map(examples.map((row) => [row.topicId, row]))
+  const examplesJobOf = new Map(examplesJobs.map((job) => [job.targetKey, job]))
   const progressOf = new Map(progressRows.map((row) => [row.topicId, row]))
   const teachBackOf = new Map(teachBackAttempts.map((row) => [row.topicId, row._max.createdAt]))
   const nextReviewOf = new Map(nextReviews.map((row) => [row.topicId, row._min.dueAt]))
@@ -365,8 +392,10 @@ export async function loadTopicLearningStates(input: { userId: string; topicIds:
         concepts: conceptStates.get(topicId) ?? [],
         // Opening a topic makes its concepts, warm-up and notes; one with none of them has not been opened yet.
         prepared: withConcepts.has(topicId) || withWarmup.has(topicId) || withContent.has(topicId),
-        practiceDone: practiceDone.has(topicId),
-        practiceWritten: withPractice.has(topicId),
+        practiceDone: practice.done.has(topicId),
+        practiceWritten: practice.written.has(topicId),
+        exampleConceptIds: exampleConcepts(examplesOf.get(topicId) ?? null),
+        examplesFailedAt: failedAt(examplesJobOf.get(examplesTarget(topicId))),
         warmupReady: withWarmup.has(topicId),
         warmupAt: progress?.warmupAt ?? null,
         readAt,

@@ -26,10 +26,10 @@ export function SelfGradeRow({ disabled, onGrade }: { disabled: boolean; onGrade
   )
 }
 
-/** The line that says the grade was saved. Focus lands on it when it appears, so it can be read out. */
+/** The line that says the grade was saved. Focus lands on it when it appears, which reads it out (so it is not a live region too). */
 export function GradeSaved({ ref, children }: { ref?: React.Ref<HTMLParagraphElement>; children: React.ReactNode }) {
   return (
-    <p ref={ref} tabIndex={-1} className="mt-2 flex items-start gap-1.5 text-small text-fg-2 outline-none" role="status">
+    <p ref={ref} tabIndex={-1} className="mt-2 flex items-start gap-1.5 text-small text-fg-2 outline-none">
       <Check aria-hidden="true" weight="bold" className="mt-0.5 size-4 shrink-0 text-accent" />
       {children}
     </p>

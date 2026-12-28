@@ -35,6 +35,11 @@ test('instructionInput is a level-3 weight-0 rule event keyed by kind and ref', 
   assert.equal(input.sessionKey, 'instruction:pointer:c1:2026-11-10')
   const nextDay = instructionInput('pointer', { userId: 'u', projectId: 'p', topicId: 't', conceptIds: ['c1'], ref: 'c1', at: at('2026-11-11T20:30:00Z'), timeZone: 'America/Chicago' })
   assert.equal(nextDay.sessionKey, 'instruction:pointer:c1:2026-11-11')
+  // A fail earlier that day makes the next showing a new event, the same one until another fail; one on another day changes nothing.
+  const afterFail = (lastFailAt: string) => instructionInput('pointer', { userId: 'u', projectId: 'p', topicId: 't', conceptIds: ['c1'], ref: 'c1', at: at('2026-11-10T20:30:00Z'), timeZone: 'America/Chicago', lastFailAt: at(lastFailAt) }).sessionKey
+  assert.notEqual(afterFail('2026-11-10T19:00:00Z'), input.sessionKey)
+  assert.notEqual(afterFail('2026-11-10T19:00:00Z'), afterFail('2026-11-10T20:00:00Z'))
+  assert.equal(afterFail('2026-11-09T19:00:00Z'), input.sessionKey)
   // The local day, not the UTC day: 02:00 UTC on the 11th is still the 10th in Chicago.
   const lateNight = instructionInput('reveal', { userId: 'u', projectId: 'p', topicId: 't', conceptIds: ['c1'], ref: 'x', at: at('2026-11-11T02:00:00Z'), timeZone: 'America/Chicago' })
   assert.equal(lateNight.sessionKey, 'instruction:reveal:x:2026-11-10')

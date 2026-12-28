@@ -70,6 +70,8 @@ export type NextMoves = {
   last: boolean
   /** The thread has had a genuine attempt, so the worked example may be asked for. */
   workedAllowed: boolean
+  /** The student asked something and has not scrolled, typed or tapped since. */
+  followsReply: () => boolean
   disabled: boolean
   onAsk: (question: string) => void
   onWorked: () => void
@@ -92,7 +94,7 @@ export function AssistantBlock({ message, moves }: { message: AssistantMessage; 
           ))}
         </div>
       ) : null}
-      {turn?.check && !message.notSaved ? <CheckCard messageId={message.id} check={turn.check} bringIntoView={!!moves?.last} /> : null}
+      {turn?.check && !message.notSaved ? <CheckCard messageId={message.id} check={turn.check} followsReply={moves?.followsReply} /> : null}
       {moves?.last && moves.workedAllowed && turn && WORKING_INTENTS.has(turn.intent) ? (
         <div className="mt-4">
           <Button size="sm" variant="secondary" disabled={moves.disabled} onClick={moves.onWorked}>

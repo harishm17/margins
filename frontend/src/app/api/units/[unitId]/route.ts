@@ -27,6 +27,7 @@ import {
 } from '@/lib/api/errors'
 import { moveInOrder } from '@/lib/topics/ordering'
 import { ownedUnit } from '@/server/owned'
+import { lockCourseUnits } from '@/lib/topics/lock-topics'
 import { compactUnitOrder, normalizeTopicOrder } from '@/lib/topics/normalize-order'
 
 const updateUnitSchema = z.object({
@@ -50,6 +51,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { orderIndex, summary, weekLabel, title } = parsed.data
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (orderIndex !== undefined) await lockCourseUnits(tx, unit.projectId)
       const row = await tx.unit.update({
         where: { id: unitId },
         data: {
@@ -93,14 +95,15 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     const unit = await ownedUnit(session.user.id, unitId)
     if (!unit) return apiNotFound('Unit not found')
 
-    const topicCount = await prisma.topic.count({ where: { unitId } })
-    if (topicCount > 0) {
-      return apiError(ApiErrorCode.CONFLICT, 'Move or delete the topics in this unit first', undefined, 409)
-    }
-    await prisma.$transaction(async (tx) => {
-      await tx.unit.delete({ where: { id: unitId } })
+    const deleted = await prisma.$transaction(async (tx) => {
+      await lockCourseUnits(tx, unit.projectId)
+      // Judged under the lock: a plan may have put topics in the unit, or deleted it, while this waited.
+      if ((await tx.topic.count({ where: { unitId } })) > 0) return false
+      await tx.unit.deleteMany({ where: { id: unitId } })
       await compactUnitOrder(tx, unit)
+      return true
     })
+    if (!deleted) return apiError(ApiErrorCode.CONFLICT, 'Move or delete the topics in this unit first', undefined, 409)
     return NextResponse.json({ success: true })
   } catch (error) {
     logServerError('Delete unit error', error)

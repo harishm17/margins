@@ -19,6 +19,7 @@ from app.services.document_processor.chunker import (
 )
 from app.config import settings
 from app.main import app
+from app.services.concepts.validate import normalize_for_match, quote_in
 from app.services.document_processor.parse_types import (
     ExtractedPage,
     ParseRefused,
@@ -36,9 +37,11 @@ from tests.figure_fixtures import (
     omml,
 )
 from tests.document_fixtures import (
+    HASH_LINE,
     PdfBuilder,
     build_docx,
     build_pptx,
+    build_with_hash_lines,
     inflate_xml_part,
     many_page_pdf,
     sentences,
@@ -280,9 +283,11 @@ class TestSections:
 
     def test_hash_lines_in_code_fences_are_not_headings(self):
         text = "# Shell\n```\n# not a heading\nls\n```\nafter"
-        chunks = chunk_pages([page(text)])
-        assert [c.section_hierarchy for c in chunks] == ["Shell"]
-        assert "# not a heading" in chunks[0].chunk_text
+        # Bug: the "```" inside a longer fence ended the block for the chunker and the list step.
+        longer = "# Shell\n````\n```\n# not a heading\n• kept\n```\n````\nafter"
+        for shell in (text, longer):
+            chunks = chunk_pages([page(shell)])
+            assert [(c.section_hierarchy, c.chunk_text) for c in chunks] == [("Shell", shell)]
 
     def test_section_spanning_pages_keeps_both_pages(self):
         chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])
@@ -323,6 +328,23 @@ class TestPptx:
         assert "Text inside a grouped shape" in second
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx", "pdf"])
+async def test_only_real_headings_start_a_section_found_2026_12_28(tmp_path, kind):
+    """Text that starts "# " became a heading in every format, and in a PDF a heading right after code was left inside the
+    code block and started no section (seven headings of a Python textbook chapter)."""
+    path = build_with_hash_lines(tmp_path / f"notes.{kind}")
+
+    chunks = await chunk_document(path, f"notes.{kind}")
+
+    assert [c.section_hierarchy for c in chunks] == ["Hashing", "Chaining"]
+    assert f"\n\\{HASH_LINE}" in chunks[0].chunk_text
+    assert quote_in(f"Hashing {HASH_LINE}", normalize_for_match(chunks[0].chunk_text))
+    if kind != "pdf":  # bug: the bullet became "- " after this step, and the item was shown as a heading
+        assert f"\n- \\{HASH_LINE}" in chunks[0].chunk_text
+    if kind == "pdf":
+        assert "```\n# add one\nsize = size + 1\n```" in chunks[0].chunk_text
+
+
 def _catdoc_on_path(monkeypatch, tmp_path, script: str = ""):
     """A PATH holding only a fake catdoc running `script` (no catdoc at all when empty)."""
     bin_dir = tmp_path / "bin"
@@ -346,13 +368,13 @@ async def test_doc_without_catdoc_fails_with_clear_message(monkeypatch, tmp_path
 
 async def test_doc_is_read_as_plain_text_through_catdoc(monkeypatch, tmp_path):
     path = _catdoc_on_path(
-        monkeypatch, tmp_path, "printf 'Hash tables\\n\\nChaining keeps a list per bucket.\\n'"
+        monkeypatch, tmp_path, "printf 'Hash tables\\n\\nChaining keeps a list per bucket.\\n# of buckets\\n'"
     )
 
     extracted = await extract_document(str(path), "old.doc")
 
     assert extracted.extension == ".doc"
-    assert "Chaining keeps a list per bucket." in extracted.text
+    assert "Chaining keeps a list per bucket.\n\\# of buckets" in extracted.text
     assert extracted.pages[0].number is None
 
 
@@ -583,7 +605,7 @@ async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_
         doc.new_page().insert_textbox(pymupdf.Rect(50, 50, 500, 300), text, fontsize=12)
     doc[1].insert_text((50, 330), "2.1 Measuring spread", fontsize=18)
     doc[1].insert_text((50, 360), ["# Read the values", "values = read()"], fontsize=12, fontname="cour")
-    steps = [f"Step {number}: write down value {number}" for number in range(1, 7)]
+    steps = [f"# {number}: write down value {number}" for number in range(1, 7)]
     doc[1].insert_text((50, 420), steps, fontsize=18)
     doc[1].insert_textbox(pymupdf.Rect(50, 600, 500, 700), "The spread of the values is", fontsize=12)
     doc[1].insert_text((50, 580), "TRY IT", fontsize=18)  # above the last line, drawn after it
@@ -606,7 +628,7 @@ async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_
     assert [line for line in validated.pages[1].text.splitlines() if line == "2.1 Measuring spread"]
     assert {chunk.section_hierarchy for chunk in chunk_pages(chunked.pages)} == {None, "2.1 Measuring spread"}
     lines = chunked.pages[1].text.splitlines()
-    assert lines[-1] == "TRY IT" and [line for line in lines if line.startswith("Step")] == steps
+    assert lines[-1] == "TRY IT" and [line for line in lines if "write down" in line] == [f"\\{step}" for step in steps]
 
 
 # Equations, charts and pictures stay in the text (A2a)
@@ -634,7 +656,7 @@ async def test_slides_keep_equations_charts_as_tables_and_pictures(tmp_path):
     assert slide.text.startswith("# Energy and growth")
     assert "$$\nE=mc^{2}\n$$" in slide.text
     assert "| Category | Revenue | Cost |" in slide.text and "| Q2 | 20.5 | 8 |" in slide.text
-    assert "![Hydrogen energy levels](figure:p1-1)" in slide.text
+    assert "![# of levels in hydrogen](figure:p1-1)" in slide.text
     assert [f.key for f in slide.figures] == ["p1-1"]
 
 

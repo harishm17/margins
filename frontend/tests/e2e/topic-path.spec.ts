@@ -516,6 +516,49 @@ test.describe('the reader', () => {
     await expect(page).toHaveURL(/#passage-/)
   })
 
+  test('a reading left part way offers the place it stopped, until it is marked read', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 390, height: 500 })
+    const { chunkIds, topicId, topicUrl } = await readerWorld(page, 'rd-place')
+    const kept = async () => (await (await page.request.get(`/api/drafts?surface=reader&key=${topicId}`)).json()).draft?.payload.chunkId ?? null
+    await openReader(page, `${topicUrl}?view=read`)
+    await expect(page.getByText(/^You stopped/)).toHaveCount(0)
+    // Being taken to a passage by a link is not reading up to it.
+    await page.evaluate((id) => (location.hash = `#passage-${id}`), chunkIds[chunkIds.length - 1])
+    await expect(page.locator(`#passage-${chunkIds[chunkIds.length - 1]}`)).toBeInViewport()
+    await page.waitForTimeout(3500)
+    expect(await kept()).toBeNull()
+    // The place follows the student back to the passage they read, and on.
+    const read = (index: number) => page.locator(`#passage-${chunkIds[index]}`).evaluate((element) => element.scrollIntoView({ block: 'start' }))
+    const third = page.locator(`#passage-${chunkIds[2]}`)
+    await read(2)
+    await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[2])
+    await read(1)
+    await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[1])
+    await read(2)
+    await expect.poll(kept, { timeout: 15_000 }).toBe(chunkIds[2])
+
+    await openReader(page, `${topicUrl}?view=read`)
+    const offer = page.getByRole('status').filter({ hasText: 'You stopped at p. 6 of hashing.pdf.' })
+    await expect(offer).toBeVisible()
+    await expectNoAxeViolations(page, 'reader with a place to go on from, 390')
+    await offer.getByRole('button', { name: 'Go on from there' }).click()
+    await expect(third).toBeFocused()
+    await expect(third).toBeInViewport()
+    await expect(offer).toHaveCount(0)
+
+    // It goes only once "I've read it" has been saved.
+    await page.route('**/progress', (route) => route.fulfill({ status: 500, json: { error: 'no' } }))
+    await page.getByRole('button', { name: "I've read it" }).click()
+    await expect(page.getByText("Couldn't save your progress. Try again.")).toBeVisible()
+    expect(await kept()).toBe(chunkIds[2])
+    await page.unroute('**/progress')
+    await page.getByRole('button', { name: "I've read it" }).click()
+    await expect.poll(kept, { timeout: 15_000 }).toBeNull()
+    await openReader(page, `${topicUrl}?view=read`)
+    await expect(page.getByText(/^You stopped/)).toHaveCount(0)
+  })
+
   test('one before-you-go-on check per section with a claim, skippable, self-graded level 2', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     const { email, topicUrl } = await readerWorld(page, 'rd-checks')

@@ -208,7 +208,9 @@ async def store_graph(topic_id: str, graph: ValidatedGraph) -> int:
         await _mark_new_topic_converted(conn, topic_id)
         return kept
 
-    return await execute_in_transaction(write)
+    # The concepts are paid for, and a topic deleted or merged meanwhile takes these rows in another order (the topic, then
+    # its concepts by cascade): a deadlock runs only this write again.
+    return await execute_in_transaction(write, attempts=3)
 
 
 async def _mark_new_topic_converted(conn, topic_id: str) -> None:

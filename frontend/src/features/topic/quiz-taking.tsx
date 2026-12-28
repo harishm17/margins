@@ -171,9 +171,10 @@ export function QuizTaking({ questions, answers, index, error, onAnswer, onDetai
               {dontKnow ? <Check weight="bold" aria-hidden="true" className="mr-1.5 size-4 text-accent" /> : null}
               I don&apos;t know
             </Button>
-            {/* On a phone every number is in one sheet, and Exit is in the attempt bar above. */}
+            {/* On a phone every number is in one sheet, and Exit is in the attempt bar above. "Submit quiz" is longer than "Next": beside it
+                the word is left out on most phones, so the bar stays one row and the page does not jump on the last question. */}
             <Button size="lg" variant="ghost" icon={<ListNumbers />} className="ml-auto max-[379px]:px-3 sm:hidden" onClick={() => setPickerOpen(true)}>
-              <span className="max-[379px]:sr-only">Questions</span>
+              <span className={isLast ? 'max-[429px]:sr-only' : 'max-[379px]:sr-only'}>Questions</span>
             </Button>
             <Button
               size="lg"

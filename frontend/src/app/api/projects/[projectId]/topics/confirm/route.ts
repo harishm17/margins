@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { prisma } from '@/lib/db/prisma'
 import { requireAuth } from '@/lib/auth/get-session'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import {
   ApiErrorCode,
   apiError,
@@ -71,6 +72,7 @@ export async function POST(
       // The same lock the topic planner takes when it writes, so Confirm never lands in the middle
       // of a plan being stored (the planner checks the confirmed set under it).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`plan:${projectId}`}))`
+      await lockCourseTopics(tx, projectId)
       const planning = await tx.processingJob.count({
         where: { projectId, jobType: 'extract_topics', status: { in: ['pending', 'processing'] } },
       })

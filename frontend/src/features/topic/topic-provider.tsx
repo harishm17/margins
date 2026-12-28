@@ -505,7 +505,7 @@ export function TopicProvider({
   // (`group-data-[attempt]/topic:`), without each piece needing the state; `contents` keeps the wrapper out of the layout.
   return (
     <TopicContext.Provider value={value}>
-      <div data-attempt={attempt ? '' : undefined} className="group/topic contents">
+      <div data-topic="" data-attempt={attempt ? '' : undefined} className="group/topic contents">
         {children}
       </div>
     </TopicContext.Provider>

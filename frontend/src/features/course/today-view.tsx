@@ -240,7 +240,7 @@ export function TodayView({ course, today }: { course: CourseShell; today: Today
                 className="mb-9"
                 action={
                   <Button asChild size="sm" variant="secondary">
-                    <Link href={`${base}/topics?edit=1`}>Review new topics</Link>
+                    <Link href={`${base}/topics?edit=1`}>Check new topics</Link>
                   </Button>
                 }
               >

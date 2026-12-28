@@ -18,7 +18,7 @@ const base: ItemAnswerInput = {
 
 test('itemKey quiz, practice, recall, review, voice, ask, exam', () => {
   assert.equal(itemKey({ kind: 'quiz', setId: 's1', index: 3 }), 'quiz:s1:3')
-  assert.equal(itemKey({ kind: 'practice', contentId: 'c1', problem: 0, step: 2 }), 'practice:c1:0:2')
+  assert.equal(itemKey({ kind: 'practice', contentId: 'c1', problemId: '0', step: 2 }), 'practice:c1:0:2')
   assert.equal(itemKey({ kind: 'recall', topicId: 't', objective: 'all' }), 'recall:t:all')
   assert.equal(itemKey({ kind: 'recall', topicId: 't', objective: 1 }), 'recall:t:1')
   assert.equal(itemKey({ kind: 'teach_back', topicId: 't', conceptId: 'c' }), 'teach_back:t:c')

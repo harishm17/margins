@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from './helpers/page-loads'
 import { openMoreHelp, workingBox } from './helpers/practice'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
@@ -101,6 +102,32 @@ test.describe('practice: help after an attempt', () => {
     await expect(page.getByText('Missing a step is part of practice.')).toHaveCount(0)
   })
 
+  // The verdict sat under the phone's fixed bar, with nothing on the screen to say the check had landed; Next step left the keyboard on the page.
+  test('on a phone the result of a check is on screen, and Next step goes to the new step', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 664 })
+    await open(page, 'q-phone', [{ ...problem('Squares', 'medium'), problem_statement: 'A square has a side of two. '.repeat(24) }])
+    /** The text stands clear of the bar with this button. */
+    const clearOf = async (text: string, name: string) =>
+      expect
+        .poll(async () => {
+          const [result, bar] = [await visible(page, text).first().boundingBox(), await button(page, name).boundingBox()]
+          return !!result && !!bar && result.y > 0 && result.y + result.height <= bar.y
+        })
+        .toBe(true)
+    await check(page, '5')
+    await clearOf('Not quite', 'Try again')
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await clearOf('Correct', 'Next step')
+    await button(page, 'Next step').click()
+    await expect(visible(page, 'Step 2 of 2')).toBeFocused()
+    await clearOf('Step 2 of 2', 'Check')
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await expect(page.getByRole('heading', { name: 'Problem complete' })).toBeFocused()
+  })
+
   test('a try is a check: after a miss the answer stands until Try again, and only checks are recorded', async ({ page }) => {
     test.setTimeout(180_000)
     // One problem per sequence, so each step's record stands alone.
@@ -170,7 +197,7 @@ test.describe('practice: help after an attempt', () => {
     const contentId = await contentIdOf(topicId)
     await expect
       .poll(async () => (await (await page.request.get(`/api/drafts?surface=practice&key=${contentId}:0:0`)).json()).draft?.payload ?? null, { timeout: 20_000 })
-      .toEqual({ answer: '4.0 maybe', working: 'Two times two, so I think four.' })
+      .toMatchObject({ answer: '4.0 maybe', working: 'Two times two, so I think four.' })
     await expect(visible(page, 'Saved')).toBeVisible()
 
     // Another browser context with the same sign-in has no sessionStorage cache: the text comes from the server.
@@ -191,9 +218,28 @@ test.describe('practice: help after an attempt', () => {
     await expect.poll(async () => (await (await page.request.get(`/api/drafts?surface=practice&key=${contentId}:0:0`)).json()).draft, { timeout: 20_000 }).toBeNull()
   })
 
-  test('next problem is easier after a worked example, and says why', async ({ page }) => {
-    test.setTimeout(150_000)
-    await open(page, 'q-next', [problem('Medium squares', 'medium'), problem('Hard squares', 'hard'), problem('Easy squares', 'easy')], true)
+  test('after a struggle the next problem tries the same idea again, and an example read first leads on to that problem', async ({ page }) => {
+    test.setTimeout(200_000)
+    // The hard problem is next in order. The easy cubes are tagged with squares as a whole, but their steps practise cubes.
+    const squares = randomUUID()
+    const cubes = { ...problem('Easy cubes', 'easy', 'cubes'), concept_ids: [squares] }
+    const { email, course, topicId, url } = await open(page, 'q-next', [
+      problem('Medium squares', 'medium', squares),
+      problem('Hard squares', 'hard', squares),
+      cubes,
+      problem('Easy squares', 'easy', squares),
+      problem('More squares', 'easy', squares),
+    ])
+    await withPrisma((prisma) => prisma.concept.create({ data: { id: squares, projectId: course.courseId, topicId, name: 'Squares', summary: 'Multiplying a number by itself.', kind: 'concept', orderIndex: 0 } }))
+    const example = (title: string, conceptId: string) => ({
+      title,
+      problem_statement: `Work out ${title}.`,
+      solution_steps: [1, 2].map((n) => ({ step_number: n, description: `${title}, move ${n}`, work: 'Multiply.', explanation: 'Two equal factors.', concept_ids: [conceptId] })),
+      final_answer: 'Done.',
+    })
+    await addContent(topicId, { solved_examples: [example('a cube', 'cubes'), example('a square', squares)] })
+    await page.goto(url)
+    await expect(button(page, 'Check')).toBeVisible()
     await page.setViewportSize(DESKTOP)
     // Step one needs the worked example (the mock tutor delivers it), then the student finishes the step.
     await check(page, '5')
@@ -208,12 +254,105 @@ test.describe('practice: help after an attempt', () => {
     await check(page, '9')
     await button(page, 'Finish').click()
     await expect(visible(page, 'Problem complete')).toBeVisible()
-    await expect(visible(page, 'You solved 2 of 2 steps. The next problem is an easier one.')).toBeVisible()
+    await expect(visible(page, 'You solved 2 of 2 steps. The next problem tries the same idea again, at an easier level.')).toBeVisible()
     await screenshotIfAsked(page, 'q-practice-complete-easier-1440x900')
     await expectNoAxeViolations(page, 'practice complete, 1440')
-    // The hard problem is next in order, but the easier one comes first.
-    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
-    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 3' })).toContainText('Easy squares')
+    await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 4 of 5' })).toContainText('Easy squares')
+
+    // That goes badly too, and only a problem of the same level is left on the idea: an example is what is recommended first.
+    await button(page, "I don't know").click()
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await button(page, 'Next step').click()
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await expect(visible(page, 'You solved 2 of 2 steps. The next problem tries the same idea again. One worked through first will help.')).toBeVisible()
+    await page.getByRole('link', { name: 'See one worked through first' }).click()
+
+    // The example on squares is the one open, and the idea counts as shown only once both its steps are.
+    await expect(page.getByRole('button', { name: /a square/ })).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('button', { name: /a cube/ })).toHaveAttribute('aria-expanded', 'false')
+    const shown = () => withPrisma((prisma) => prisma.evidenceEvent.count({ where: { user: { email }, itemKey: { startsWith: 'instruction:worked_example:' } } }))
+    const next = button(page, 'Show next step')
+    await expect(next).toBeVisible()
+    expect(await shown()).toBe(0)
+    await next.click()
+    // Both steps are on screen, but not yet why they work: the idea counts as shown once those can be read too.
+    const guesses = page.getByRole('button', { name: "I don't know" }).locator('visible=true')
+    await expect(guesses).toHaveCount(2)
+    expect(await shown()).toBe(0)
+    await guesses.first().click()
+    await expect(guesses).toHaveCount(1)
+    await guesses.first().click()
+    await expect.poll(shown).toBe(1)
+
+    // The way on is the problem practice had chosen, not the first unfinished one (the hard problem).
+    await page.getByRole('button', { name: 'Mark as done' }).click()
+    await page.getByRole('link', { name: 'Next: Practice' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 5 of 5' })).toContainText('More squares')
+
+    // The idea goes badly a third time and only a harder problem and another idea's easy one at this level are left: that one
+    // is offered. Once it is done badly too, nothing left is fit to recommend, and the student chooses from the list.
+    const struggleThrough = async () => {
+      await button(page, "I don't know").click()
+      await button(page, 'Try again').click()
+      await check(page, '4')
+      await button(page, 'Next step').click()
+      await check(page, '9')
+      await button(page, 'Finish').click()
+      await expect(visible(page, 'Problem complete')).toBeVisible()
+    }
+    await struggleThrough()
+    await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 5' })).toContainText('Easy cubes')
+    await struggleThrough()
+    await expect(page.getByText('The problems left are harder').locator('visible=true')).toBeVisible()
+    await page.getByRole('link', { name: 'See one worked through first' }).click()
+    await page.getByRole('link', { name: 'Next: Practice' }).click()
+    await expect(page.getByRole('heading', { name: 'Choose a problem' })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: 'Hard squares' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 5' })).toContainText('Hard squares')
+  })
+
+  test('a detour whose content could not be written still leads back, and to the list when its problem is gone', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { email, course, topicId, url } = await open(page, 'q-way-back', [problem('Squares', 'easy'), problem('More squares', 'medium')])
+    // Writing the examples failed, so the examples view has nothing of its own to go on from.
+    await withPrisma(async (prisma) => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
+      await prisma.processingJob.create({
+        data: {
+          userId: user.id, projectId: course.courseId, jobType: 'generate_content', status: 'failed', targetKey: `content:${topicId}:solved_examples`,
+          inputData: { topicId, contentType: 'solved_examples', preferences: {} }, completedAt: new Date(),
+        },
+      })
+    })
+    const wayBack = async (problemId: string) => {
+      await page.goto(url.replace('view=practice', `view=examples&then=practice&problem=${problemId}`))
+      await page.getByTestId('way-back').click()
+      await expect(page).toHaveURL(/view=practice/)
+    }
+    const list = page.getByRole('heading', { name: 'Choose a problem' })
+    await wayBack('choose')
+    await expect(list).toBeVisible()
+    await wayBack('1')
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 2' })).toContainText('More squares')
+    // Practice is rewritten meanwhile, with a problem of the same title in the same place: it is not the one that was left.
+    await addContent(topicId, { interactive_examples: [{ ...problem('Squares', 'easy'), id: 'new-a' }, { ...problem('More squares', 'medium'), id: 'new-b' }] })
+    await wayBack('1')
+    await expect(list).toBeVisible()
+
+    // Only a harder problem is left after this one goes badly: the button to the list goes, and the keyboard is on the list.
+    await page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: /^Problem 1/ }).click()
+    await button(page, "I don't know").click()
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await button(page, 'Next step').click()
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await button(page, 'Choose a problem').click()
+    await expect(list).toBeFocused()
   })
 
 })

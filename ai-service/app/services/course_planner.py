@@ -35,6 +35,7 @@ from app.services.llm import untrusted
 from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
+from app.services.document_processor.headings import unescape_hashes
 from app.services.file_order import FILE_ID, FILE_ORDER, MATERIALS_FILE_ORDER
 from app.services.llm.slot import digest, files_digest, llm_slot, set_digest
 from app.services.llm.slot import enabled as slots_enabled
@@ -89,14 +90,16 @@ def _heading_path(hierarchy: Optional[str]) -> Tuple[str, ...]:
 
 def _snippet(text: str) -> str:
     """The start of a chunk's body text, without markdown heading lines."""
-    body = " ".join(line.strip() for line in (text or "").splitlines() if line.strip() and not line.lstrip().startswith("#"))
+    lines = (unescape_hashes(line).strip() for line in (text or "").splitlines() if not line.lstrip().startswith("#"))
+    body = " ".join(line for line in lines if line)
     body = re.sub(r"\s+", " ", body or text or "").strip()
     return body[:SNIPPET_CHARS]
 
 
 def _first_line(text: str) -> str:
     for line in (text or "").splitlines():
-        cleaned = line.strip().lstrip("#").strip()
+        line = line.strip()
+        cleaned = line.lstrip("#").strip() if line.startswith("#") else unescape_hashes(line)
         if cleaned:
             return cleaned[:80]
     return ""
@@ -1053,6 +1056,19 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
 
     async def write(conn) -> Dict[str, int]:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"plan:{project_id}")
+        # A file the student made a syllabus or past exam (or deleted) while the model was working must not become a topic
+        # source again. The share lock makes a role change that arrives now wait, and it then removes these sources.
+        planned_files = list({section.material_id for section in job.sections})
+        still_content = await conn.fetch(
+            "SELECT id FROM materials WHERE id = ANY($1::text[]) AND role <> ALL($2::text[]) ORDER BY id FOR SHARE",
+            planned_files,
+            list(NON_CONTENT_ROLES),
+        )
+        if len(still_content) != len(planned_files):
+            raise StalePlanError(project_id)
+        # Then every topic of the course, before any is read: files before topics, each in id order (_write in
+        # exam_relevance.py says who else follows this).
+        await conn.execute("SELECT id FROM topics WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         existing = await conn.fetch(
             f"SELECT id, name, {KEPT_TOPIC} AS user_confirmed, unit_id FROM topics t "
             "WHERE project_id = $1 ORDER BY order_index, created_at, id",
@@ -1064,16 +1080,6 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         # now be covered: nothing is written, and the caller plans again.
         planned_from = {topic.id for topic in job.existing_topics}
         if set(confirmed_ids) != planned_from:
-            raise StalePlanError(project_id)
-        # The same for the files: one the student made a syllabus or past exam (or deleted) meanwhile must not become a
-        # topic source again. The share lock makes a role change that arrives now wait, and it then removes these sources.
-        planned_files = list({section.material_id for section in job.sections})
-        still_content = await conn.fetch(
-            "SELECT id FROM materials WHERE id = ANY($1::text[]) AND role <> ALL($2::text[]) ORDER BY id FOR SHARE",
-            planned_files,
-            list(NON_CONTENT_ROLES),
-        )
-        if len(still_content) != len(planned_files):
             raise StalePlanError(project_id)
         unconfirmed = [row for row in existing if not row["user_confirmed"]]
         reusable = {} if job.mode == "incremental" else {
@@ -1095,6 +1101,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         if stale:
             await conn.execute("DELETE FROM topics WHERE id = ANY($1::text[])", stale)
 
+        # The units after the topics, in id order too (lockCourseUnits in the web app's lib/topics/lock-topics.ts).
+        await conn.execute("SELECT id FROM units WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         # Units: a full plan starts from a clean slate (nothing confirmed holds on to one); an
         # incremental one drops only the units its deleted topics emptied.
         if job.mode == "full":
@@ -1211,7 +1219,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
             "kept_confirmed": len(confirmed_ids),
         }
 
-    return await execute_in_transaction(write)
+    # The plan is paid for: a deadlock runs only this write again.
+    return await execute_in_transaction(write, attempts=3)
 
 
 async def _write_sources(conn, topic_id: str, sections: Sequence[Section], *, replace_mappings: bool) -> int:

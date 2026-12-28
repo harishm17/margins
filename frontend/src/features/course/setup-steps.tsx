@@ -33,7 +33,7 @@ export function CheckTopicsStep({
   topics: TopicListState
   /** The first topic names, shown under the count (names only; "+N more" for the rest). */
   topicPreview: string[]
-  /** The step's action: "Review topics" or "Confirm topics". */
+  /** The step's action: "Check topics" or "Confirm topics". */
   label: string
   filesProcessing: boolean
   /** Files that have been read, and all files, for "1 of 2 read" while the others are in progress. */
