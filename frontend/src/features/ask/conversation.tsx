@@ -123,7 +123,7 @@ export function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="relative min-h-0 flex-1 overflow-y-auto">
         <div ref={contentRef} className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
           {loadingThread ? (
             <div role="status" aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">

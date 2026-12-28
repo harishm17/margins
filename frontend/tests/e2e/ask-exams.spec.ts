@@ -487,7 +487,7 @@ test.describe('attempt-first Ask', () => {
     await expect(composer(page)).toBeFocused()
   })
 
-  test('an old conversation opens at its end, not at a check card left unanswered further up', async ({ page }) => {
+  test('a long old conversation opens at its end once it has drawn, not at a check card further up, and the page does not scroll past it', async ({ page }) => {
     await signIn(page, DEMO_EMAIL)
     const threadId = await withPrisma(async (prisma) => {
       const user = await prisma.user.findUniqueOrThrow({ where: { email: DEMO_EMAIL }, select: { id: true } })
@@ -495,7 +495,7 @@ test.describe('attempt-first Ask', () => {
       const started = Date.now() - 86_400_000
       const messages = [
         { role: 'user', content: 'Explain load factor: keys over buckets' },
-        { role: 'assistant', content: 'You have part of it.', tutor: { route: { intent: 'understand', broad: false, concepts: ['Load factor'] }, check } },
+        { role: 'assistant', content: LONG_REPLY, tutor: { route: { intent: 'understand', broad: false, concepts: ['Load factor'] }, check } },
         { role: 'user', content: 'And when does the table grow?' },
         { role: 'assistant', content: LONG_REPLY },
       ]
@@ -512,7 +512,9 @@ test.describe('attempt-first Ask', () => {
     await page.goto(`${course}/ask?thread=${threadId}`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('group', { name: 'Check yourself' })).toBeAttached()
     await scrollingDone(page)
-    await expect(page.getByText('Paragraph 30 of the reply.')).toBeInViewport()
+    await expect(page.getByText('Paragraph 30 of the reply.').last()).toBeInViewport()
     await expect(page.getByRole('group', { name: 'Check yourself' })).not.toBeInViewport()
+    // Only the messages scroll: text hidden from sight in them once made the page as long as the conversation, with nothing below the composer.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(1)
   })
 })
