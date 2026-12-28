@@ -575,6 +575,8 @@ A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844
 
 **"Review" means spaced review only.** During setup the button to the topic list said "Review topics", and a confirmed course said "3 new topics to review", next to a Review page that is something else. Both now say "check": "Check topics", "3 new topics to check". The step was already called "Check the topics".
 
+**"Replaced" is said once the old copy is gone.** Replacing a file uploads the new one and then deletes the old one. The page said "Replaced" without waiting for the delete, so a failed delete left both files under a message that said otherwise. Both ways to replace now wait. If an old copy stays, one message says the new file was added, which copy could not be removed and where to delete it. With several files the message covers all of them, so a later success does not hide an earlier failure.
+
 **Smaller ones.** An empty "Worth another try" is left out where it stands above other work (it stays in the margin of a wide screen). A single empty day on a rolling plan says "Nothing planned yet." and leaves the exam date to the row and the button that open it. The quiz's bottom bar stays one row on the last question. The topic hint on a new mock exam has the full width of a phone.
 
 **Kept as it was.** "Try again" in practice empties the box. Keeping the missed answer was considered, and it makes a second Enter send the same wrong answer as a second miss.
