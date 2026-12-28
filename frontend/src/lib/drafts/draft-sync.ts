@@ -273,19 +273,29 @@ export function createDraftEngine(options: EngineOptions) {
     return second.kind !== 'offline'
   }
 
-  /** Until the delete is done the tombstone stays in the cache, so a page that is left or reloaded finishes it on the next visit. */
+  /**
+   * Until the delete is done the tombstone stays in the cache, so a page that is left or reloaded finishes it on the next visit.
+   * After it, a page that was left leaves an entry without a value: the page that is open now still needs the count.
+   */
   async function sendDelete() {
     const seq = editSeq
     const done = await deleteDraft()
     // Cleared again or written again meanwhile: what is held now is not this delete's to settle.
     if (seq !== editSeq) return
-    if (done && cache.read()?.tombstone) cache.write(null)
+    if (done && cache.read()?.tombstone) cache.write(disposed ? { value: null, dirty: false, version, last: newest(), editedAt } : null)
     if (disposed) return
     if (!done) return goOffline()
     tombstone = false
     failures = 0
     status = 'saved'
     emit()
+  }
+
+  /** Sends the delete once the save that is out has its answer, unless the student has written or cleared again by then. */
+  async function finishClear() {
+    const seq = editSeq
+    if (inflight) await inflight
+    if (seq === editSeq) await sendDelete()
   }
 
   /** The draft was cleared and its delete is not confirmed: this page finishes it. */
@@ -297,114 +307,120 @@ export function createDraftEngine(options: EngineOptions) {
 
   /**
    * Whether the text this page took from the cache was cleared there since, by a page of this tab that was left and whose
-   * answer was graded late. It is then gone here too, unless the student has changed it.
+   * answer was graded late. It is then gone here too, unless the student has changed it, and this page finishes the clear: a
+   * save of its own may have landed after the other page's delete. Text the server gave it is not judged by the cache.
    */
   function clearedInTab(): boolean {
-    if (editSeq > 0 || tombstone || value === null) return false
+    if (editSeq > 0 || tombstone || value === null || (loaded && !dirty)) return false
     const cached = cache.read()
-    if (cached && !cached.tombstone) return false
+    if (!cached || (!cached.tombstone && cached.value !== null)) return false
+    takeTombstone(cached.tombstone ? cached : { ...cached, value, keepNewer: true })
     value = null
     dirty = false
-    if (cached) takeTombstone(cached)
+    // Before the first load, that load finishes it.
+    if (loaded) {
+      status = 'saving'
+      void finishClear()
+    }
+    emit()
     return true
   }
 
-  /** Saves the current value once, repeating when a conflict is settled in our favour. */
+  /** Saves the current value, one request at a time. */
   function drain(keepalive: boolean): Promise<void> {
     if (inflight) return inflight
     if (!dirty || tombstone || disposed || !loaded) return Promise.resolve()
-    inflight = (async () => {
-      try {
-        for (let round = 0; round < MAX_CONFLICT_ROUNDS && dirty && !tombstone; round++) {
-          if (clearedInTab()) {
-            status = tombstone ? 'saving' : 'saved'
-            emit()
-            return void (tombstone && sendDelete())
-          }
-          if (payloadBytes(value) > MAX_DRAFT_BYTES) {
-            status = 'error'
-            error = 'too_large'
-            emit()
-            return
-          }
-          const seq = editSeq
-          const number = numberSave()
-          status = 'saving'
+    // Not reset inside saveRounds: that can end without a request, before it is set here.
+    inflight = saveRounds(keepalive).finally(() => {
+      inflight = null
+    })
+    return inflight
+  }
+
+  /** Saves the current value once, repeating when a conflict is settled in our favour. */
+  async function saveRounds(keepalive: boolean) {
+    for (let round = 0; round < MAX_CONFLICT_ROUNDS && dirty && !tombstone; round++) {
+      if (clearedInTab()) return
+      if (payloadBytes(value) > MAX_DRAFT_BYTES) {
+        status = 'error'
+        error = 'too_large'
+        emit()
+        return
+      }
+      const seq = editSeq
+      const number = numberSave()
+      status = 'saving'
+      emit()
+      const result = await transport.put(value, { version, through: number - 1 }, { keepalive })
+      if (disposed) {
+        // The last save of a page that was left: a late clear() must know the version it made.
+        if (result.kind === 'saved') learn(result.version)
+        return
+      }
+      // Cleared meanwhile, here or by a page that was left: the delete that is waiting for this reply does the rest. A draft in
+      // the reply can be another device's, so its version is not taken for the one to delete.
+      if (clearedInTab() || tombstone) {
+        if (result.kind === 'saved') learn(result.version)
+        return
+      }
+      if (result.kind === 'saved') {
+        learn(result.version)
+        failures = 0
+        cancelRetry()
+        // Edits made while this was in flight keep it dirty. Their timer may have fired meanwhile, so set one again.
+        if (seq === editSeq) dirty = false
+        writeCache()
+        status = dirty ? 'saving' : 'saved'
+        if (dirty) debouncer.schedule()
+        emit()
+        return
+      }
+      if (result.kind === 'conflict') {
+        const other = result.draft
+        if (other === null) {
+          learn(result.version) // gone elsewhere (submitted, expired); we still hold edits, so write them again
+          continue
+        }
+        const same = sameJson(other.payload, value)
+        const ours = isOurs(sent, other)
+        learn(other.version)
+        // Below that a request of ours that is still on its way can take it: written again, it is out of reach.
+        if (same && other.version >= newest()) {
+          if (seq === editSeq) dirty = false
+          writeCache()
+          status = dirty ? 'saving' : 'saved'
+          if (dirty) debouncer.schedule()
           emit()
-          const result = await transport.put(value, { version, through: number - 1 }, { keepalive })
-          if (disposed) {
-            // The last save of a page that was left: a late clear() must know the version it made.
-            if (result.kind === 'saved') learn(result.version)
-            return
-          }
-          // Cleared meanwhile: the delete that is waiting for this reply does the rest.
-          if (tombstone) {
-            if (result.kind === 'saved') learn(result.version)
-            return
-          }
-          if (result.kind === 'saved') {
-            learn(result.version)
-            failures = 0
-            cancelRetry()
-            // Edits made while this was in flight keep it dirty. Their timer may have fired meanwhile, so set one again.
-            if (seq === editSeq) dirty = false
-            writeCache()
-            status = dirty ? 'saving' : 'saved'
-            if (dirty) debouncer.schedule()
-            emit()
-            return
-          }
-          if (result.kind === 'conflict') {
-            const other = result.draft
-            if (other === null) {
-              learn(result.version) // gone elsewhere (submitted, expired); we still hold edits, so write them again
-              continue
-            }
-            const same = sameJson(other.payload, value)
-            const ours = isOurs(sent, other)
-            learn(other.version)
-            // Below that a request of ours that is still on its way can take it: written again, it is out of reach.
-            if (same && other.version >= newest()) {
-              if (seq === editSeq) dirty = false
-              writeCache()
-              status = dirty ? 'saving' : 'saved'
-              if (dirty) debouncer.schedule()
-              emit()
-              return
-            }
-            if (same || ours || editedAt > other.updatedAtMs) continue // our edit is the newer one: overwrite
-            const theirs = parse(other.payload)
-            if (theirs === null) continue
-            value = theirs
-            dirty = false
-            conflict = 'server_won'
-            writeCache()
-            status = 'saved'
-            emit()
-            return
-          }
-          if (result.kind === 'refused') {
-            refused = { opensAt: result.opensAt }
-            status = 'error'
-            error = 'rejected'
-            emit()
-            return
-          }
-          if (result.kind === 'rejected') {
-            status = 'error'
-            error = result.reason
-            emit()
-            return
-          }
-          goOffline(result.retryAfterMs)
           return
         }
-        if (dirty && !disposed) goOffline() // kept losing conflict rounds: try again later rather than loop
-      } finally {
-        inflight = null
+        if (same || ours || editedAt > other.updatedAtMs) continue // our edit is the newer one: overwrite
+        const theirs = parse(other.payload)
+        if (theirs === null) continue
+        value = theirs
+        dirty = false
+        conflict = 'server_won'
+        writeCache()
+        status = 'saved'
+        emit()
+        return
       }
-    })()
-    return inflight
+      if (result.kind === 'refused') {
+        refused = { opensAt: result.opensAt }
+        status = 'error'
+        error = 'rejected'
+        emit()
+        return
+      }
+      if (result.kind === 'rejected') {
+        status = 'error'
+        error = result.reason
+        emit()
+        return
+      }
+      goOffline(result.retryAfterMs)
+      return
+    }
+    if (dirty && !disposed) goOffline() // kept losing conflict rounds: try again later rather than loop
   }
 
   /** Reads the server's draft and settles it against what is held here. */
@@ -518,7 +534,6 @@ export function createDraftEngine(options: EngineOptions) {
       // With nothing here yet, what the first load finds is the text that is done with. Text that is here is ended at once: the
       // load must not save it, and tells what is newer (mergeDraft).
       if (options.keepNewer && !disposed && !loaded && held === null) await loading
-      if (disposed && inflight) await inflight
       const keepNewer = disposed || options.keepNewer
       if (keepNewer && (editSeq !== seq || (held !== null && !sameJson(value, held)))) return
       if (disposed) {
@@ -532,7 +547,7 @@ export function createDraftEngine(options: EngineOptions) {
       value = null
       dirty = false
       tombstone = true
-      const seqNow = ++editSeq
+      editSeq++
       conflict = null
       refused = null
       error = null
@@ -543,8 +558,7 @@ export function createDraftEngine(options: EngineOptions) {
       }
       // The draft is gone here at once. Waiting comes after that, so what is typed meanwhile is a new draft and stays.
       if (!loaded && !disposed) return loading
-      if (inflight) await inflight
-      if (editSeq === seqNow) await sendDelete()
+      await finishClear()
     },
 
     /** Saves now (before navigating or submitting) and waits for the answer. */
@@ -556,6 +570,8 @@ export function createDraftEngine(options: EngineOptions) {
     /** The page is going away: sends what is unsaved, or a delete that is not confirmed, with `keepalive`, without waiting. */
     flushKeepalive() {
       debouncer.cancel()
+      // By a page that was left, while a save of this one is out: its text is not sent again.
+      if (loaded) clearedInTab()
       // Cleared, and the server has not confirmed it: the delete may still be waiting for a save, or its request may end with the page.
       if (tombstone) {
         const saveOut = inflight ? sent.at(-1)?.number : undefined
