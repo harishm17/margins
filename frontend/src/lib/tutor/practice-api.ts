@@ -22,6 +22,9 @@ export type PracticeTutorBody = {
   /** The problem's title, sent when it goes by its position (`problemName`). */
   problemTitle?: string
   stepIndex: number
+  /** The row the page shows and its run (`HeldRow`): a request about a run that is over is refused with 409 PRACTICE_MOVED. */
+  version?: number
+  run?: string
   event: PracticeTutorEvent
   /** check: the answer the student gave. */
   answer?: string

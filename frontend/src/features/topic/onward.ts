@@ -1,26 +1,31 @@
+import { isPositionId, type ProblemRef } from './practice-keys'
+
 /**
  * The way back from a detour out of practice (a worked example, the pages, the explainer): the link carries where the
- * student goes on to (`then`, with the id of the `problem` for practice), so the detour's own next button does not lose it.
+ * student goes on to (`then`, with the `problem` for practice), so the detour's own next button does not lose it.
  * With no problem to recommend, the way back is the list, where the student chooses.
  */
-export type Onward = { view: 'practice'; problemId: string | null } | { view: 'quiz' }
+export type Onward = { view: 'practice'; problem: ProblemRef | null } | { view: 'quiz' }
 
 /** `?problem=` for the list to choose from. */
 const CHOOSE = 'choose'
+
+/** A problem in an address: its id, and its title when the id is only a position, which the problem that replaces it may have too. */
+const addressOf = ({ id, title }: ProblemRef): string => (isPositionId(id) ? `${id}|${title}` : id)
 
 /** `href` with the way back in it. A link out of this topic (a review session, another topic) or into its practice ("Try an easier problem") is no detour and is left as it is. */
 export function withOnward(href: string, topicId: string, onward: Onward): string {
   const url = new URL(href, 'http://margins.local')
   if (!url.pathname.endsWith(`/topics/${topicId}`) || url.searchParams.get('view') === 'practice') return href
   url.searchParams.set('then', onward.view)
-  if (onward.view === 'practice') url.searchParams.set('problem', onward.problemId ?? CHOOSE)
+  if (onward.view === 'practice') url.searchParams.set('problem', onward.problem ? addressOf(onward.problem) : CHOOSE)
   return `${url.pathname}${url.search}${url.hash}`
 }
 
 /** Where practice opens for a `?problem=`: at that problem while it is there and unfinished, else at the list. Null when the address asks for nothing. */
-export function practiceStart(asked: string | undefined, problems: readonly { id: string; done: boolean }[]): { index: number } | 'choose' | null {
+export function practiceStart(asked: string | undefined, problems: readonly (ProblemRef & { done: boolean })[]): { index: number } | 'choose' | null {
   if (!asked) return null
-  const index = asked === CHOOSE ? -1 : problems.findIndex((problem) => problem.id === asked && !problem.done)
+  const index = asked === CHOOSE ? -1 : problems.findIndex((problem) => addressOf(problem) === asked && !problem.done)
   return index >= 0 ? { index } : 'choose'
 }
 

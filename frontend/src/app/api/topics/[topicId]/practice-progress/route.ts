@@ -4,7 +4,8 @@
  * POST /api/topics/[topicId]/practice-progress  - store one problem's solved, shown, hinted and checked steps and
  *   rungs; the steps that finish with it, and those whose first-try record is already decided, are written as evidence
  *   (spec §5.6, §18.4). A state that cannot follow the stored one (a rung going down) is refused with 400; Connect or
- *   deeper help, or a shown answer, on a step with no attempt is refused with 409 ATTEMPT_FIRST. Reading the progress
+ *   deeper help, or a shown answer, on a step with no attempt is refused with 409 ATTEMPT_FIRST; a state made on a row that
+ *   has moved since (`version`, `run`), and that does not follow it, with 409 PRACTICE_MOVED and the row as it is now. Reading the progress
  *   writes the evidence of misses left open on an earlier day.
  */
 
@@ -45,6 +46,10 @@ const saveSchema = z.object({
   maxRungs: record(z.number().int().min(0).max(5), 200, 4).optional(),
   missRungs: record(z.number().int().min(0).max(5), 200, 4).optional(),
   trippedUp: z.string().max(500).optional(),
+  // The version of the row this state was made on. Absent from a page opened before rows had versions.
+  version: z.number().int().min(0).optional(),
+  // The run it is in: a "Start over" names a new one.
+  run: z.string().max(100).optional(),
   // Progress that was kept in the browser before the server stored it, uploaded once.
   migrated: z.boolean().optional(),
 })
@@ -80,10 +85,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Check an answer first, or say you don\'t know.', code: 'ATTEMPT_FIRST' }, { status: 409 })
     }
     if (result.status === 'stale') {
-      // The practice was rewritten or removed since the student started: the browser reloads it.
+      // The practice was rewritten or removed since the student started: the page tells them to reload it.
       return NextResponse.json({ error: 'That problem is no longer in this practice.', code: 'STALE_PRACTICE' }, { status: 409 })
     }
-    return NextResponse.json({ completed: result.completed, completedNow: result.completedNow, score: result.score })
+    if (result.status === 'moved') {
+      return NextResponse.json({ error: 'This problem was changed elsewhere.', code: 'PRACTICE_MOVED', problem: result.row }, { status: 409 })
+    }
+    return NextResponse.json({ version: result.version, completed: result.completed, completedNow: result.completedNow, score: result.score })
   } catch (error) {
     logServerError('Practice progress save error', error)
     if (isUnauthorizedError(error)) return apiUnauthorized()

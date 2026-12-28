@@ -5,7 +5,8 @@
  *   a checked answer, "I don't know", an opened hint, a question about the student's working, "What is this
  *   asking?", "Show me a worked example" or "Show answer". Only the worked example and the two questions call the AI
  *   service (20 a minute per user). Connect, Structure, the worked example and Show answer need one attempt on the step:
- *   without it the answer is 409 ATTEMPT_FIRST (spec 18.4). When the tutor cannot answer, the state is left as it was and
+ *   without it the answer is 409 ATTEMPT_FIRST (spec 18.4). A request about a run of the problem that was started over since is
+ *   refused with 409 PRACTICE_MOVED and the row as it is now. When the tutor cannot answer, the state is left as it was and
  *   the body says why (error.details.code). A miss comes back with what to read next (`help`).
  *   A request that accepts application/x-ndjson gets the tutor's reply sentence by sentence once the first one is ready: `sentence`
  *   events, then `done` with the JSON body above or `error` with its status and code. Before the first sentence it is the JSON answer.
@@ -48,6 +49,9 @@ const bodySchema = z.object({
   // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
   problemTitle: z.string().max(2000).optional(),
   stepIndex: z.number().int().min(0).max(200),
+  // The row and the run the page shows. Absent from a page opened before rows had versions, and while the page's own save is on its way.
+  version: z.number().int().min(0).optional(),
+  run: z.string().max(100).optional(),
   event: z.enum(['check', 'hint', 'ask', 'clarify', 'show_worked', 'dont_know', 'reveal']),
   answer: z.string().max(2000).optional(),
   hintIndex: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
@@ -114,6 +118,9 @@ async function handlePOST(request: NextRequest, { params }: { params: Promise<{ 
 function resultResponse(result: PracticeTutorResult): NextResponse {
   if (result.status === 'stale') {
     return apiError(ApiErrorCode.CONFLICT, 'That problem is no longer in this practice.', { code: 'STALE_PRACTICE' }, 409)
+  }
+  if (result.status === 'moved') {
+    return apiError(ApiErrorCode.CONFLICT, 'This problem was started over elsewhere.', { code: 'PRACTICE_MOVED', problem: result.row }, 409)
   }
   if (result.status === 'attempt_first') {
     return apiError(ApiErrorCode.CONFLICT, 'Check an answer first, or say you don\'t know.', { code: 'ATTEMPT_FIRST' }, 409)
