@@ -98,6 +98,7 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
     put: [] as PutResult[],
     del: [] as DeleteResult[],
     gate: null as Promise<void> | null,
+    delGate: null as Promise<void> | null,
     putDefault: (v: number): PutResult => ({ kind: 'saved', version: v + 1, updatedAtMs: clock.timers.now() }),
   }
   const engine = createDraftEngine({
@@ -112,7 +113,11 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
         if (script.gate) await script.gate
         return script.put.shift() ?? script.putDefault(version)
       },
-      delete: async () => (log.deletes++, script.del.shift() ?? { kind: 'ok' }),
+      delete: async () => {
+        log.deletes++
+        if (script.delGate) await script.delGate
+        return script.del.shift() ?? { kind: 'ok' }
+      },
     },
   })
   const last = () => log.snapshots[log.snapshots.length - 1]
@@ -150,6 +155,36 @@ test('engine: an edit made while a save is in flight is saved next, not lost', a
   await h.clock.advance(800) // request one finished and set the timer again
   assert.deepEqual(h.log.puts.map((p) => [(p.payload as { text: string }).text, p.version]), [['one', 0], ['two', 1]])
   assert.equal(h.last().status, 'saved')
+})
+
+// "Try again" clears the missed answer and the student types the next one at once; a reload then showed an empty box.
+test('engine: text written right after a clear is kept, whether a save or the delete is still under way', async () => {
+  const h = harness()
+  await h.engine.start()
+  let release!: () => void
+  h.script.gate = new Promise<void>((r) => (release = r))
+  h.engine.set({ text: 'missed' })
+  await h.clock.advance(800) // its save is now open
+  const cleared = h.engine.clear()
+  h.engine.set({ text: 'second try' })
+  h.script.gate = null
+  release()
+  await cleared
+  await h.clock.advance(800)
+  assert.deepEqual(h.log.puts.map((p) => (p.payload as { text: string }).text), ['missed', 'second try'])
+  assert.deepEqual([h.last().value, h.cache()?.value, h.log.deletes], [{ text: 'second try' }, { text: 'second try' }, 0])
+
+  // The delete is on its way when the text is written: the save waits for it, or the delete could take the new text.
+  h.script.delGate = new Promise<void>((r) => (release = r))
+  const again = h.engine.clear()
+  await h.clock.advance(0)
+  h.engine.set({ text: 'third try' })
+  await h.clock.advance(800)
+  assert.deepEqual([h.log.deletes, h.log.puts.length], [1, 2])
+  release()
+  await again
+  await h.clock.advance(0)
+  assert.deepEqual([h.log.puts.length, h.last().value, h.last().status], [3, { text: 'third try' }, 'saved'])
 })
 
 test('engine: a stale version where the other tab is newer takes the server and reports the conflict', async () => {

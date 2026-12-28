@@ -168,6 +168,7 @@ export function createDraftEngine(options: EngineOptions) {
   let error: SyncError | null = null
   let disposed = false
   let inflight: Promise<void> | null = null
+  let deleting: Promise<boolean> | null = null
   let failures = 0
   let retryHandle: unknown = null
   let loading: Promise<void> | undefined
@@ -216,7 +217,9 @@ export function createDraftEngine(options: EngineOptions) {
 
   /** Until the delete is done the tombstone stays in the cache, so a page that is left or reloaded finishes it on the next visit. */
   async function sendDelete() {
-    const done = await deleteDraft()
+    const mine = (deleting = deleteDraft())
+    const done = await mine
+    if (deleting === mine) deleting = null
     if (done && cache.read()?.tombstone) cache.write(null)
     // Left meanwhile, or the student is writing again.
     if (disposed || !tombstone) return
@@ -233,6 +236,8 @@ export function createDraftEngine(options: EngineOptions) {
     if (!dirty || tombstone || disposed || !loaded) return Promise.resolve()
     inflight = (async () => {
       try {
+        // A delete still on its way could reach the server after this save and take it too. A page that is going away cannot wait.
+        if (deleting && !keepalive) await deleting
         for (let round = 0; round < MAX_CONFLICT_ROUNDS && dirty && !tombstone; round++) {
           if (payloadBytes(value) > MAX_DRAFT_BYTES) {
             status = 'error'
@@ -426,6 +431,8 @@ export function createDraftEngine(options: EngineOptions) {
       // What the server held is not known before the first load, and newer text could not be told from it.
       if (options.keepNewer && !disposed) await loading
       if (inflight) await inflight.catch(() => undefined)
+      // Written while that save was awaited: it is the draft now, and its own save replaces what was cleared.
+      if (editSeq !== seq && !tombstone) return
       const keepNewer = disposed || options.keepNewer
       if (keepNewer && (editSeq !== seq || (sent !== null && !sameJson(value, sent)))) return
       if (disposed) {
