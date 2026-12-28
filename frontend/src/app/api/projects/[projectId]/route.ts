@@ -14,7 +14,8 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { z } from 'zod'
 import { deleteQueuedFilesNow } from '@/lib/storage/pending-deletions'
 import { deleteCourse } from '@/lib/materials/references'
-import { dailyMinutesSchema, examDateColumn, examDateSchema } from '@/lib/learning/plan-settings'
+import { examDateColumn } from '@/lib/learning/plan-settings'
+import { dailyMinutesSchema, examDateSchema } from '@/lib/learning/plan-settings-schema'
 
 const updateProjectSchema = z.object({
   name: z.string().min(1).max(255).optional(),

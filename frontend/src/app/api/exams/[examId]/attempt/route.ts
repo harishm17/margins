@@ -33,7 +33,8 @@ import {
   startAttempt,
   toAttemptView,
 } from '@/lib/exams/attempts'
-import { EXAM_ANSWERS_MAX_BYTES, acceptsAnswers, examAnswersSchema, remainingSeconds, sanitizeAnswers } from '@/lib/exams/attempt-timing'
+import { examAnswersSchema } from '@/lib/exams/answers-schema'
+import { EXAM_ANSWERS_MAX_BYTES, acceptsAnswers, remainingSeconds, sanitizeAnswers } from '@/lib/exams/attempt-timing'
 
 export const dynamic = 'force-dynamic'
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseDraftKey, validateDraftPayload } from './draft-contract'
+import { parseDraftKey } from './draft-contract'
+import { validateDraftPayload } from './draft-payloads'
 import { explainerCheckKey, parseExplainerCheckDraft } from './explainer-check-draft'
 
 test('a block key is a valid explainer_check key that follows the question, not the spacing', () => {

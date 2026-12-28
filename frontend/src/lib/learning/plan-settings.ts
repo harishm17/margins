@@ -1,19 +1,14 @@
-import { z } from 'zod'
-import { isDayString, MAX_DAILY_MINUTES, MIN_DAILY_MINUTES } from './plan'
+import { MAX_DAILY_MINUTES, MIN_DAILY_MINUTES } from './plan'
 
-/** The exam date and daily study time a course can be given (course creation, settings). */
+/**
+ * The exam date and daily study time a course can be given (course creation, settings). The forms load this file, so the
+ * request schemas are in plan-settings-schema.ts: zod stays out of the browser.
+ */
 
 export const DEFAULT_DAILY_MINUTES = 45
 
 /** "I can study this long each day": the choices in the forms. */
 export const DAILY_MINUTE_CHOICES = [20, 30, 45, 60, 90, 120, 180] as const
-
-export const examDateSchema = z
-  .string()
-  .refine(isDayString, 'Use a date like 2026-12-14')
-  .nullable()
-
-export const dailyMinutesSchema = z.number().int().min(MIN_DAILY_MINUTES).max(MAX_DAILY_MINUTES)
 
 /** Why a daily time cannot be saved, in words for the field, or null when it can. NaN is an empty box. */
 export function dailyMinutesProblem(minutes: number): string | null {
