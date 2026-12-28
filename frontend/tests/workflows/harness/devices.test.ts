@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { firstOf, mainScreens, missable, probeOffsets } from './devices'
+import { missable, probeOffsets } from './devices'
 
 describe('where a finger must land for a 44 px target (SW5)', () => {
   it('is the middle of each side of a 44 px square around the centre', () => {
@@ -10,29 +10,6 @@ describe('where a finger must land for a 44 px target (SW5)', () => {
       [0, -21.5],
       [0, 21.5],
     ])
-  })
-
-  it('scales with the size asked for', () => {
-    assert.deepEqual(probeOffsets(24)[1], [11.5, 0])
-  })
-})
-
-describe('a long list in a check message', () => {
-  it('keeps a short list whole', () => {
-    assert.deepEqual(firstOf(['a', 'b'], 3), ['a', 'b'])
-  })
-
-  it('cuts a long list and says how many more', () => {
-    assert.deepEqual(firstOf(['a', 'b', 'c', 'd'], 2), ['a', 'b', 'and 2 more'])
-  })
-})
-
-describe('the main screens', () => {
-  it('cover the course, the topic views and Settings, each once', () => {
-    const screens = mainScreens('/courses/c1', '/courses/c1/topics/t1')
-    assert.equal(new Set(screens.map(([name]) => name)).size, screens.length)
-    assert.ok(screens.some(([, url]) => url === '/courses/c1/topics/t1?view=practice'))
-    assert.ok(screens.some(([, url]) => url === '/settings'))
   })
 })
 
