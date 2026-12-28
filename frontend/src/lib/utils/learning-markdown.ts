@@ -13,6 +13,24 @@
 const MARKDOWN_BLOCK_RE =
   /```|^\s*[-*+]\s+|^\s*\d+\.\s+|^\s*>\s+|^\s*#{1,6}\s+|^\s*\|.+\|\s*$/m
 
+/** The LaTeX commands KaTeX knows that start with "n": in a text with escaped line breaks, "\neq" is one and "\nThen" is not. */
+const LATEX_N_COMMANDS =
+  'nabla natnums natural ncong ne nearrow neg negmedspace negthickspace negthinspace neq newcommand newline nexists ngeq ngeqq ' +
+  'ngeqslant ngtr ni nleftarrow nLeftarrow nleftrightarrow nLeftrightarrow nleq nleqq nleqslant nless nmid nobreak nobreakspace ' +
+  'noexpand nolimits nonumber normalsize not notag notin notni nparallel nprec npreceq nrightarrow nRightarrow nshortmid ' +
+  'nshortparallel nsim nsubseteq nsubseteqq nsucc nsucceq nsupseteq nsupseteqq ntriangleleft ntrianglelefteq ntriangleright ' +
+  'ntrianglerighteq nu nvdash nvDash nVdash nVDash nwarrow'
+
+/** A code block, a code span, a LaTeX line break ("\\\\") or an escaped line break, whichever starts first. */
+const ESCAPED_BREAK = new RegExp(
+  '```[\\s\\S]*?(?:```|$)|`[^`]+`|\\\\\\\\|\\\\n(?!(?:' +
+    LATEX_N_COMMANDS.split(' ')
+      .map((name) => name.slice(1))
+      .join('|') +
+    ')(?![A-Za-z]))',
+  'g'
+)
+
 const toText = (value: unknown): string => {
   if (value == null) return ''
   return String(value)
@@ -22,9 +40,12 @@ const normalizeRaw = (value: unknown): string => {
   let text = toText(value).replace(/\r\n/g, '\n').trim()
   if (!text) return ''
 
-  // Some generations return escaped newlines as literal "\n".
+  // Some generations return escaped newlines as literal "\n". A LaTeX command and a code span keep theirs.
   if (!text.includes('\n') && text.includes('\\n')) {
-    text = text.replace(/\\n/g, '\n')
+    text = text.replace(ESCAPED_BREAK, (found) => {
+      if (found.startsWith('```')) return found.replace(/\\n/g, '\n')
+      return found === '\\n' ? '\n' : found
+    })
   }
 
   return text.trim()
