@@ -18,6 +18,7 @@ import re
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.db.connection import execute_in_transaction, execute_query
+from app.services.concepts.vectors import vector_literal
 from app.services.embeddings.generator import generate_query_embedding
 from app.services.file_order import FILE_ID, FILE_ORDER, row_file_place
 
@@ -131,10 +132,6 @@ def fulltext_query_sql(phrase_count: int, first_param: int) -> str:
     )
 
 
-def _vector_literal(values: Sequence[float]) -> str:
-    return "[" + ",".join(repr(float(v)) for v in values) + "]"
-
-
 def course_place(chunk: Dict) -> Tuple:
     """A chunk's place in the course: its file's place in the file order (`file_order`: position in the upload batch, upload
     time, id), then its position in the file. The order the service reads chunks in elsewhere. Equal scores are broken by
@@ -243,7 +240,7 @@ async def _vector_leg(
                 await conn.execute("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)")
         except Exception:
             pass
-        return await conn.fetch(sql, _vector_literal(query_embedding), project_id, pool_size, *filter_args)
+        return await conn.fetch(sql, vector_literal(query_embedding), project_id, pool_size, *filter_args)
 
     # The index scan's order is approximate ("relaxed_order") and has no tie-break: closest first, ties in course order.
     rows = [dict(row) for row in await execute_in_transaction(run)]
@@ -264,7 +261,7 @@ async def _fulltext_leg(
     # $1 is the project; $2 is the query vector when there is one; the phrases follow.
     params: List = [project_id]
     if query_embedding is not None:
-        params.append(_vector_literal(query_embedding))
+        params.append(vector_literal(query_embedding))
         similarity = (
             "CASE WHEN mc.chunk_embedding IS NULL THEN NULL "
             "ELSE 1 - (mc.chunk_embedding <=> $2::vector) END"

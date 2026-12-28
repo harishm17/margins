@@ -1,4 +1,4 @@
-import { loadTopicLearningState, resolveTopicActivity } from '@/lib/learning/next-activity-server'
+import { loadTopicLearningStates, resolveTopicActivities } from '@/lib/learning/next-activity-server'
 import { nextPathStep } from '@/features/topic/activity-copy'
 import { nextStepWords, pathGlyphs, pathSteps, type PathGlyph } from '@/features/topic/path-steps'
 import type { NextStep } from '@/lib/learning/next-step'
@@ -8,7 +8,7 @@ import { overlayActivity, overlayPlanItem, wantsTopicActivity, type ActivityOver
  * Today's tasks worded by their topics' next activities (spec §8.1): the reason is the activity's sentence, the button its
  * verb, the address where it opens. Reviews, exams and a finished day are returned as they are. Today, Home and the end of
  * a task all go through here, the plan page through `topicActivities`, and the topic page uses the same
- * `resolveTopicActivity`, so all of them agree.
+ * resolver, so all of them agree.
  */
 export async function withTopicActivity(userId: string, courseId: string, step: NextStep, topics: TopicRef[], listConfirmed: boolean): Promise<NextStep> {
   const first = wantsTopicActivity(step)
@@ -19,12 +19,6 @@ export async function withTopicActivity(userId: string, courseId: string, step: 
 }
 
 type TopicRef = { id: string; unitId: string | null; confirmed: boolean; name: string }
-
-/** The one place a topic's next activity (with its address) is worked out for a screen; every screen that names it comes here. */
-async function topicActivity(userId: string, courseId: string, topicId: string, topics: TopicRef[], listConfirmed: boolean): Promise<ActivityOverlay> {
-  const { kind, reason, href } = await resolveTopicActivity({ userId, courseId, topicId, topics, listConfirmed })
-  return { kind, reason, href, topicName: topics.find((topic) => topic.id === topicId)?.name ?? '' }
-}
 
 export type TopicPathSummary = { glyphs: PathGlyph[]; nextWords: string }
 
@@ -40,10 +34,12 @@ export async function topicPaths(
   topics: TopicRef[],
   listConfirmed: boolean
 ): Promise<Record<string, TopicPathSummary>> {
-  const entries = await Promise.all(
-    rows.map(async (row) => {
-      const state = await loadTopicLearningState({ userId, topicId: row.id })
-      const next = await resolveTopicActivity({ userId, courseId, topicId: row.id, topics, listConfirmed, state })
+  const states = await loadTopicLearningStates({ userId, topicIds: rows.map((row) => row.id) })
+  const activities = await resolveTopicActivities({ userId, courseId, topics, listConfirmed, states })
+  return Object.fromEntries(
+    rows.map((row) => {
+      const state = states.get(row.id)!
+      const next = activities.get(row.id)!
       const steps = pathSteps({
         hasConcepts: state.concepts.length > 0,
         warmupReady: state.warmupReady,
@@ -63,10 +59,9 @@ export async function topicPaths(
       return [row.id, { glyphs, nextWords: nextStepWords(next.kind) }] as const
     })
   )
-  return Object.fromEntries(entries)
 }
 
-/** The next activity of each of these topics, for the plan page (see `topicActivity`). */
+/** The next activity of each of these topics, with its address, for every screen that names it. */
 export async function topicActivities(
   userId: string,
   courseId: string,
@@ -74,7 +69,10 @@ export async function topicActivities(
   topics: TopicRef[],
   listConfirmed: boolean
 ): Promise<Record<string, ActivityOverlay>> {
-  const known = [...new Set(topicIds)].filter((id) => topics.some((item) => item.id === id))
-  const entries = await Promise.all(known.map(async (id) => [id, await topicActivity(userId, courseId, id, topics, listConfirmed)] as const))
-  return Object.fromEntries(entries)
+  const names = new Map(topics.map((topic) => [topic.id, topic.name]))
+  const known = [...new Set(topicIds)].filter((id) => names.has(id))
+  if (known.length === 0) return {}
+  const states = await loadTopicLearningStates({ userId, topicIds: known })
+  const activities = await resolveTopicActivities({ userId, courseId, topics, listConfirmed, states })
+  return Object.fromEntries([...activities].map(([id, { kind, reason, href }]) => [id, { kind, reason, href, topicName: names.get(id) ?? '' }]))
 }

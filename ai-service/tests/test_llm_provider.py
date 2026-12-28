@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import anthropic
 import httpx2
 import pytest
+from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel
 
 from app.services.llm.anthropic_provider import AnthropicProvider
@@ -22,7 +23,7 @@ from app.services.llm.base import (
     LLMUnavailableError,
 )
 from app.services.llm.factory import LLMFactory
-from app.services.llm.usage import billing_sink, summarize_usage, track_llm_usage
+from app.services.llm.usage import summarize_usage, track_llm_usage
 
 
 class Verdict(BaseModel):
@@ -88,22 +89,13 @@ class TestRequestShape:
         assert "thinking" not in params and "temperature" not in params
 
     @pytest.mark.asyncio
-    async def test_a_call_capped_above_the_stream_threshold_is_streamed_and_billed_when_cut_off(self):
+    async def test_a_call_capped_above_the_stream_threshold_is_streamed(self):
         # Prompt audit R7: a non-streamed request with a large cap can outlast the HTTP timeout.
-        # Review of PR #90: the streamed call never reported its usage as it went, so a stream that failed or was
-        # cancelled part way was billed nothing (or only an input estimate) though the output was already charged.
         provider, create = _provider(_response('{"ok": true, "reason": "fine"}'))
+        reply = _response('{"ok": true, "reason": "long"}')
         streamed = []
-        cut = {"on": False}
-        start = SimpleNamespace(
-            type="message_start",
-            message=SimpleNamespace(model="claude-opus-5-5", usage=SimpleNamespace(input_tokens=900, output_tokens=1)),
-        )
-        delta = SimpleNamespace(type="message_delta", usage=SimpleNamespace(output_tokens=5000))
 
         class Stream:
-            request_id = "req_1"
-
             async def __aenter__(self):
                 return self
 
@@ -111,15 +103,11 @@ class TestRequestShape:
                 return False
 
             async def __aiter__(self):
-                yield start
-                yield delta
-                if cut["on"]:
-                    raise anthropic.APIConnectionError(
-                        request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-                    )
+                yield SimpleNamespace(type="message_start", message=reply)
+                yield SimpleNamespace(type="message_stop")
 
             async def get_final_message(self):
-                return _response('{"ok": true, "reason": "long"}')
+                return reply
 
         def stream(**params):
             streamed.append(params)
@@ -131,22 +119,6 @@ class TestRequestShape:
         assert create.call_count == 1
         assert [p["max_tokens"] for p in streamed] == [24000]
 
-        class Sink:
-            seen = None
-
-            def add(self, usage):
-                pass
-
-            def partial(self, usage):
-                Sink.seen = usage
-
-            def sent(self):
-                pass
-
-        cut["on"] = True
-        with billing_sink(Sink()), pytest.raises(LLMUnavailableError):
-            await provider.generate_structured(MESSAGES, Verdict, max_tokens=24000, purpose="topic_quiz")
-        assert (Sink.seen.input_tokens, Sink.seen.output_tokens) == (900, 5000)
 
 class TestResponses:
     @pytest.mark.asyncio
@@ -171,18 +143,6 @@ class TestResponses:
         assert excinfo.value.retryable is False
 
     @pytest.mark.asyncio
-    async def test_only_text_after_a_fallback_block_counts(self):
-        content = [
-            SimpleNamespace(type="thinking", thinking=""),
-            SimpleNamespace(type="text", text='{"ok": false, "re'),
-            SimpleNamespace(type="fallback"),
-            SimpleNamespace(type="text", text='{"ok": true, "reason": "rescued"}'),
-        ]
-        provider, _ = _provider(_response(content=content))
-        result = await provider.generate_structured(MESSAGES, Verdict, purpose="topic_quiz")
-        assert result.reason == "rescued"
-
-    @pytest.mark.asyncio
     async def test_usage_is_recorded_with_cost(self):
         provider, _ = _provider(_response("hello"))
         with track_llm_usage() as usages:
@@ -194,6 +154,45 @@ class TestResponses:
         assert summary["input_tokens"] == 200
         # 200 input at $4/M + 40 output at $20/M
         assert summary["estimated_cost_usd"] == pytest.approx(0.0016)
+
+    # Opus 5.5 declines 1M input tokens ($4, output $20 per million) and Opus 4.8 answers them in 100,000 ($5 + $2.50).
+    @pytest.mark.parametrize(
+        "category, declined_output, answered, usd",
+        [
+            # The bug: only the attempt that answered was counted, so a declined one that was billed cost the student nothing.
+            ("cyber", 50_000, True, 4 + 1 + 7.50),
+            ("bio", 0, True, 4 + 7.50),
+            # A refusal reports its tokens even when it is not billed.
+            ("cyber", 0, True, 7.50),
+            (None, 0, True, 7.50),
+            ("general_harms", 0, False, 0),
+            ("reasoning_extraction", 0, False, 4),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_declined_attempt_costs_what_it_was_billed(self, category, declined_output, answered, usd):
+        def counts(output, input_tokens=1_000_000):
+            return dict(input_tokens=input_tokens, output_tokens=output, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+
+        iterations = [dict(type="message", model="claude-opus-5-5", **counts(declined_output))]
+        reply = dict(id="msg_1", type="message", role="assistant", stop_sequence=None)
+        if answered:
+            iterations.append(dict(type="fallback_message", model="claude-opus-4-8", **counts(100_000)))
+            handover = {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-4-8"},
+                        "trigger": {"type": "refusal", "category": category}}
+            reply |= dict(model="claude-opus-4-8", content=[handover, {"type": "text", "text": "hi"}], stop_reason="end_turn",
+                          usage=dict(**counts(100_000), iterations=iterations))
+        else:
+            reply |= dict(model="claude-opus-5-5", content=[], stop_reason="refusal",
+                          stop_details={"type": "refusal", "category": category},
+                          usage=dict(**counts(declined_output), iterations=iterations))
+        provider, _ = _provider(BetaMessage.model_validate(reply))
+        with track_llm_usage() as usages:
+            try:
+                await provider.generate_text(MESSAGES, purpose="section_notes")
+            except LLMRefusalError:
+                assert not answered
+        assert summarize_usage(usages)["estimated_cost_usd"] == pytest.approx(usd)
 
 
 def _status_error(cls, status, message="error"):

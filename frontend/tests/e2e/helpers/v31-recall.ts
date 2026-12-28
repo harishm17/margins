@@ -19,8 +19,6 @@ const LONG_NOTES = ['Hash function', 'Collision', 'Load factor'].map((name) => `
 /** Pages the three concepts' claims sit on (Hash function, Collision, Load factor). */
 export const CLAIM_PAGES = [3, 5, 6]
 
-export type RecallWorld = Awaited<ReturnType<typeof recallWorld>>
-
 /** A signed-in student with a course whose one topic is read from a file, with concepts, claims, recall prompts and a warm-up bank. */
 export async function recallWorld(page: Page, label: string, options: { recallAt?: boolean; warmup?: boolean; readAt?: boolean } = {}) {
   await setZoneCookie(page.context())

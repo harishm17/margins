@@ -135,6 +135,12 @@ class TestMerge:
         assert merged["points_distribution"] == [{"points": 3.0, "questions": 34}, {"points": 10.0, "questions": 6}]
         assert merged["exams_merged"] == 2
 
+    def test_a_profile_that_cannot_be_read_does_not_cost_the_course_the_others(self):
+        """Found in the second review of PR #132: one unreadable profile failed every exam in the course's style."""
+        good = stored(question_count=7)
+        assert merge_profiles(["{not json", json.dumps(good)]) == good
+        assert merge_profiles(["{not json"]) is None
+
     def test_lists_interleave_so_every_exam_is_represented(self):
         a = stored(example_stems=["a1", "a2", "a3"], phrasing_conventions=["pa"], task_verbs=["compute", "find"])
         b = stored(example_stems=["b1", "b2", "b3"], phrasing_conventions=["pb", "PA"], task_verbs=["show", "compute"])

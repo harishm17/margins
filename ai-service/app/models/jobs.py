@@ -1,6 +1,5 @@
 """Pydantic models for job processing."""
-from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from pydantic import BaseModel, Field
 
 
@@ -72,12 +71,3 @@ class ExamGenerationInput(BaseModel):
     projectId: str
     topicIds: list[str]
     config: Dict[str, Any]  # total_questions, duration_minutes, question_type_distribution, difficulty_level
-
-
-class JobUpdateData(BaseModel):
-    """Data for updating job status."""
-
-    status: str
-    progress_percent: int = 0
-    result_data: Optional[Dict[str, Any]] = None
-    error_message: Optional[str] = None

@@ -3,6 +3,7 @@
 // plain string answers in sessionStorage, and those still submit.
 
 import { isConfidenceId, type ConfidenceId } from './calibration'
+import { isRecord } from '@/lib/utils/is-record'
 
 // `confidenceLevel` is the level the student tapped. It is kept beside the value because two levels can
 // store the same value (a guess on a true or false question is 0.5, like "unsure").
@@ -18,9 +19,6 @@ const MAX_THINKING = 4000
  * turns the marker back into the flag. Nothing writes it any more.
  */
 export const LEGACY_IDK_MARKER = '\u200bidk\u200b'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * Both answer forms as one: strings become `{ answer }`. A confidence outside 0 to 1 is dropped

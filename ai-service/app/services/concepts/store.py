@@ -3,13 +3,13 @@ import json
 import logging
 import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, execute_update
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, execute_update, json_value
 from app.services.concepts.validate import ValidatedGraph
 from app.services.llm.schemas import ExtractedClaim
 from app.services.concepts.vectors import parse_vector, vector_literal
-from app.services.embeddings.generator import generate_embeddings
+from app.services.embeddings.generator import generate_embeddings, unit_vector
 
 logger = logging.getLogger(__name__)
 
@@ -234,15 +234,6 @@ async def _mark_new_topic_converted(conn, topic_id: str) -> None:
     )
 
 
-def _json_value(value: Any) -> Any:
-    return json.loads(value) if isinstance(value, str) else value
-
-
-def _cosine(a: List[float], b: List[float]) -> float:
-    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
-
-
 def _needs_mapping(item: Any, active_ids: set) -> bool:
     """An item that has no concept ids, or only ids of concepts that no longer exist."""
     if not isinstance(item, dict):
@@ -264,7 +255,7 @@ async def map_legacy_items(topic_id: str) -> int:
     )
     if not rows:
         return 0
-    concepts = [(row["id"], parse_vector(row["embedding"])) for row in rows]
+    concepts = [(row["id"], unit_vector(parse_vector(row["embedding"]))) for row in rows]
     active_ids = {concept_id for concept_id, _ in concepts}
 
     # All kinds on purpose: warm-up rows are tagged here too.
@@ -274,8 +265,8 @@ async def map_legacy_items(topic_id: str) -> int:
         "WHERE topic_id = $1 AND content_type IN ('solved_examples', 'interactive_examples')",
         topic_id,
     )
-    quiz_items = [(row["id"], _json_value(row["questions"]), "concepts_tested") for row in quizzes]
-    content_items = [(row["id"], _json_value(row["content_data"]), "key_concepts") for row in contents]
+    quiz_items = [(row["id"], json_value(row["questions"]), "concepts_tested") for row in quizzes]
+    content_items = [(row["id"], json_value(row["content_data"]), "key_concepts") for row in contents]
 
     strings = sorted({
         str(text).strip()
@@ -288,7 +279,7 @@ async def map_legacy_items(topic_id: str) -> int:
     })
     if not strings:
         return 0
-    vectors = dict(zip(strings, await generate_embeddings(strings)))
+    vectors = {text: unit_vector(vector) for text, vector in zip(strings, await generate_embeddings(strings))}
 
     position = {concept_id: place for place, (concept_id, _) in enumerate(concepts)}
 
@@ -299,7 +290,7 @@ async def map_legacy_items(topic_id: str) -> int:
             if vector is None:
                 continue
             for concept_id, concept_vector in concepts:
-                score = _cosine(vector, concept_vector)
+                score = math.sumprod(vector, concept_vector)
                 if score >= LEGACY_MATCH_THRESHOLD and score > best.get(concept_id, 0.0):
                     best[concept_id] = score
         # Equal scores keep the concepts' own order (order_index), not the order the strings happened to be read in.

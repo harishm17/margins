@@ -10,13 +10,11 @@ import { dontKnowEvidence } from './dont-know'
 import { studentTimeZone } from './student-time-zone'
 import { dueForEvidenceRetry, logIfGivenUp } from './evidence-retry-budget'
 import { localDateParts } from './study-plan-time'
+import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
 
 const MODES = ['recall', 'discrimination', 'composition']
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const nonEmpty = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null

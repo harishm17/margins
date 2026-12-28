@@ -12,7 +12,6 @@ to the caller one JSON object per line:
                                                   written and leak-checked before any of it is sent
     {"type": "text", "delta": "Hashing maps ..."}
     {"type": "citation", "marker": 1, "offset": 31, "source": {...}}
-    {"type": "reset"}                       a fallback model took over; discard what came before
     {"type": "done", "text": ..., "sources": [...], "marks": [...], "usage": {...}, ...}
     {"type": "error", "code": ..., "message": ..., "retryable": ..., "usage": {...} | null}
 
@@ -37,12 +36,12 @@ from app.config import settings
 from app.errors import describe_exception, public_message
 from app.services.budget import DailyBudgetExceeded
 from app.db.connection import execute_query
+from app.services.concepts.vectors import vector_literal
 from app.services.embeddings.generator import generate_query_embedding
 from app.services.embeddings.search import RRF_K, course_place, search_chunks_for_question
 from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
-    AnswerReset,
     AnswerText,
     Excerpt,
     LLMError,
@@ -52,8 +51,9 @@ from app.services.llm.base import (
 )
 from app.services.llm import untrusted
 from app.services.llm.factory import LLMFactory
+from app.services.llm.held import reply_held
 from app.services.llm.schemas import CheckQuestion, RouteDecision
-from app.services.llm.usage import estimate_cost_usd, track_llm_usage
+from app.services.llm.usage import ledger_figures, track_llm_usage
 from app.services.tutor.leak import judge_leak, reuses_problem_numbers
 from app.services.tutor.practice import ASK_WHAT_IS_UNCLEAR
 from app.services.llm.caps import output_cap
@@ -377,10 +377,6 @@ CONCEPT_MATCH_SIMILARITY = 0.6
 TEACHING_INTENTS = ("understand", "solve")
 
 
-def _vector_literal(values: Sequence[float]) -> str:
-    return "[" + ",".join(repr(float(v)) for v in values) + "]"
-
-
 async def resolve_concept_ids(
     project_id: str,
     topic_id: Optional[str],
@@ -418,7 +414,7 @@ async def resolve_concept_ids(
                 by_name.setdefault(str(row["name"]).lower(), str(row["id"]))
             pairs = [(name, by_name[name.lower()]) for name in route.concepts if name.lower() in by_name]
             return route.model_copy(update={"concepts": [n for n, _ in pairs], "concept_ids": [i for _, i in pairs]})
-        vector = _vector_literal(await generate_query_embedding(question[:ROUTER_MESSAGE_CHARS]))
+        vector = vector_literal(await generate_query_embedding(question[:ROUTER_MESSAGE_CHARS]))
         rows = await execute_query(
             """
             SELECT id, name, 1 - (embedding <=> $2::vector) AS similarity
@@ -638,18 +634,18 @@ def usage_total(usages: Sequence[LLMUsage]) -> Dict[str, Any]:
 
 
 def usage_payload(usage: Optional[LLMUsage]) -> Dict[str, Any]:
-    """Token counts and cost, as stored on the assistant message (the ledger row is written by the billing scope)."""
+    """One call's token counts and cost, as stored on the assistant message: the figures of its ledger row, which the
+    billing scope writes. Cache reads and writes are input too; they are also given apart (A4)."""
     if usage is None:
         return {"model": None, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0}
-    cost = estimate_cost_usd(usage)
+    figures = ledger_figures([usage])
     return {
         "model": usage.model,
-        # Cache reads and writes are input too; they are also given apart (A4).
-        "input_tokens": usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens,
-        "output_tokens": usage.output_tokens,
-        "cache_read_tokens": usage.cache_read_input_tokens,
-        "cache_write_tokens": usage.cache_creation_input_tokens,
-        "cost_usd": round(cost, 6),
+        "input_tokens": figures["input_tokens"],
+        "output_tokens": figures["output_tokens"],
+        "cache_read_tokens": figures["cache_read_tokens"],
+        "cache_write_tokens": figures["cache_write_tokens"],
+        "cost_usd": figures["cost_usd"],
     }
 
 
@@ -794,10 +790,6 @@ async def translate_answer(
                 if end > sent:
                     yield {"type": "text", "delta": raw[sent:end]}
                     sent = end
-            elif isinstance(event, AnswerReset):
-                markers.clear()
-                raw, sent = "", 0
-                yield {"type": "reset"}
             elif isinstance(event, AnswerCitation):
                 chunk = chunks_by_ref.get(event.ref)
                 if chunk is None or (hold_check and CHECK_OPEN in raw and event.offset > raw.find(CHECK_OPEN)):
@@ -1055,6 +1047,7 @@ async def _judged_answer(
     route: RouteResult,
     tutor: TutorParams,
     question: str,
+    spent: Dict[str, Any],
     reviewed: Optional[ReviewedItem] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """The answer to a message that is judged (see `is_judged`), sent only once the leak judge has cleared it.
@@ -1062,13 +1055,13 @@ async def _judged_answer(
     A flagged reply is written again once with the leak named; a second flag, or a judge that cannot
     run, sends a fixed reply that asks for the student's work. Nothing of a flagged reply is streamed.
     While the reply is written and checked the stream carries `progress` events, so a client and any
-    proxy in between see that the answer is coming."""
-    usage: Dict[str, Any] = {}
+    proxy in between see that the answer is coming. `spent` is kept up to date with what the drafts and checks have
+    cost, for the caller to report when a later one fails."""
     leak: Optional[str] = None
     for attempt in (1, 2):
         notice = leak_notice(leak)
         yield {"type": "progress", "stage": "writing"}
-        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt):
+        with llm_slot("ask_answer", turn=len(history), said=digest(question), asked=asked_identity(route, tutor, reviewed), earlier=_earlier(history), files=source_digest(chunks), attempt=attempt), reply_held():
             answer = translate_answer(
                 # The system stays byte-identical across the attempts; the notice rides in the user turn.
                 provider.stream_cited_answer(**answer_request(asked + notice, history, chunks)),
@@ -1083,7 +1076,7 @@ async def _judged_answer(
             for event in events:
                 yield event
             return
-        usage = _add_usage(usage, done["usage"])
+        spent.update(_add_usage(spent, done["usage"]))
         yield {"type": "progress", "stage": "checking"}
         try:
             with track_llm_usage() as judge_calls:
@@ -1091,17 +1084,17 @@ async def _judged_answer(
                     leak = await ask_leak_reason(done["text"], route, tutor, question, history, chunks)
                 finally:
                     # The judge costs what it costs, whatever it answered: the turn's ledger row carries it.
-                    usage = _add_usage(usage, usage_total(judge_calls))
+                    spent.update(_add_usage(spent, usage_total(judge_calls)))
         except Exception as exc:  # fail closed: a reply that was not checked is not sent
             logger.warning("event=tutor_leak_judge_failed scope=ask intent=%s cause=%s", route.intent, exc)
             break
         if leak is None:
             for event in events:
-                yield {**event, "usage": usage} if event["type"] == "done" else event
+                yield {**event, "usage": dict(spent)} if event["type"] == "done" else event
             return
         # The judge's reason can quote the answer it caught: the log says only that a draft was held back.
         logger.warning("event=tutor_leak scope=ask intent=%s rung=%s attempt=%s", route.intent, tutor.rung, attempt)
-    for event in _fallback_events(route, usage, len(chunks)):
+    for event in _fallback_events(route, dict(spent), len(chunks)):
         yield event
 
 
@@ -1153,9 +1146,10 @@ async def _stream_answer(
     tutoring = is_tutoring(route)
     # The student's words, then the turn's situation: lookup and logistics have one too.
     asked = asked_text(question, route, tutor, reviewed)
+    spent: Dict[str, Any] = {}  # by a judged reply's finished drafts and checks
     try:
         if route is not None and is_judged(route, question, history):
-            async with aclosing(_judged_answer(provider, chunks, asked, history, route, tutor, question, reviewed)) as judged:
+            async with aclosing(_judged_answer(provider, chunks, asked, history, route, tutor, question, spent, reviewed)) as judged:
                 async for event in judged:
                     yield event
             return
@@ -1177,17 +1171,17 @@ async def _stream_answer(
             "code": exc.code,
             "message": public_message(exc.code),
             "retryable": exc.retryable,
-            "usage": usage_payload(exc.usage) if exc.usage is not None else None,
+            "usage": _add_usage(spent, usage_payload(exc.usage) if exc.usage is not None else {}) or None,
         }
     except DailyBudgetExceeded as exc:  # the allowance ran out between the route's check and this call
         logger.info("Chat answer refused: %s", exc.code)
-        yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": False, "usage": None}
-    except Exception as exc:  # the stream has started: report it in-band
+        yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": False, "usage": spent or None}
+    except Exception:  # the stream has started: report it in-band
         logger.exception("Chat answer crashed")
         yield {
             "type": "error",
             "code": "CHAT_FAILED",
             "message": public_message("CHAT_FAILED"),
             "retryable": True,
-            "usage": None,
+            "usage": spent or None,
         }

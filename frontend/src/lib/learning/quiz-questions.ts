@@ -4,6 +4,7 @@
  * submitted: everything a browser receives before that goes through `toPublicQuestion`,
  * which keeps only the fields needed to show and answer the question.
  */
+import { isRecord } from '@/lib/utils/is-record'
 
 const PUBLIC_FIELDS = [
   'question_type',
@@ -51,9 +52,6 @@ export function answerUnit(unit: unknown): string {
   if (text.length > 24 || text.split(/\s+/).length > 3) return ''
   return text
 }
-
-const isRecord = (value: unknown): value is RawQuestion =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 export function toPublicQuestion(question: unknown): PublicQuizQuestion {
   const source = isRecord(question) ? question : {}

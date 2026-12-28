@@ -21,7 +21,7 @@ export const trueFalse = (text: string, conceptIds: string[], extra: Record<stri
 })
 
 /** A multiple-choice question with a known key (A) and a wrong option that names its wrong idea. */
-export const choice = (text: string, conceptIds: string[]) => ({
+const choice = (text: string, conceptIds: string[]) => ({
   question_type: 'multiple_choice',
   question_text: text,
   options: [
@@ -38,7 +38,7 @@ export const choice = (text: string, conceptIds: string[]) => ({
 })
 
 /** A short-answer question (graded by the model). */
-export const shortAnswer = (text: string, conceptIds: string[]) => ({
+const shortAnswer = (text: string, conceptIds: string[]) => ({
   question_type: 'short_answer',
   question_text: text,
   sample_answer: 'The sample answer.',
@@ -130,11 +130,11 @@ export async function answeredChips(page: Page): Promise<number> {
 }
 
 /** Answers question `index` (1-based, already on screen) with the option and moves on. */
-export async function pick(page: Page, name: string | RegExp) {
+async function pick(page: Page, name: string | RegExp) {
   await page.getByRole('radio', { name }).first().click()
 }
 
-export async function expectNoLeftoverDialog(page: Page) {
+async function expectNoLeftoverDialog(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 

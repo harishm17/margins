@@ -70,7 +70,8 @@ type JobStatusProps = {
   className?: string
 }
 
-const subscribeToClock = (callback: () => void) => {
+/** Calls back every second. */
+export const subscribeToClock = (callback: () => void) => {
   const timer = setInterval(callback, 1000)
   return () => clearInterval(timer)
 }

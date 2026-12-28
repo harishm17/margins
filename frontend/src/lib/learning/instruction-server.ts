@@ -30,6 +30,39 @@ export type HelpAfterMiss = {
 const topicBase = (projectId: string, topicId: string) => `/courses/${projectId}/topics/${topicId}`
 
 /**
+ * Where to read about each of these concepts of one course, in the order given: its first claim. An idea with no claim left
+ * (its file was deleted) has no page to point at: it is skipped, not pointed at nothing. One query however many concepts.
+ */
+export async function conceptPointers(
+  db: Db | typeof prisma,
+  projectId: string,
+  concepts: { id: string; name: string; topicId: string }[]
+): Promise<HelpAfterMiss['pointers']> {
+  if (concepts.length === 0) return []
+  const claims = await db.conceptClaim.findMany({
+    where: { conceptId: { in: concepts.map((concept) => concept.id) } },
+    distinct: ['conceptId'],
+    orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
+    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
+  })
+  const first = new Map(claims.map((claim) => [claim.conceptId, claim]))
+  return concepts.flatMap((concept) => {
+    const claim = first.get(concept.id)
+    if (!claim) return []
+    return [
+      {
+        conceptId: concept.id,
+        conceptName: concept.name,
+        page: claim.pageStart,
+        unit: placeUnit(claim.material.filename),
+        chunkId: claim.chunkId,
+        href: `${topicBase(projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(concept.id)}${claim.chunkId ? `#chunk-${claim.chunkId}` : ''}`,
+      },
+    ]
+  })
+}
+
+/**
  * What every surface shows after an "I don't know" or a failed first try (spec 18.3). Pointers come from stored claims, so
  * they work with the AI down. The pointer links need no model; opening one records the instruction (the opened page posts
  * `POST /api/topics/[topicId]/instruction` once it is on screen, features/topic/instruction-seen.tsx).
@@ -52,27 +85,7 @@ export async function helpAfterMiss(
   const known = ids.filter((id) => byId.has(id))
   if (known.length === 0) return empty
 
-  const claims = await db.conceptClaim.findMany({
-    where: { conceptId: { in: known } },
-    orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
-    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
-  })
-  const first = new Map<string, { chunkId: string | null; page: number | null; unit: PlaceUnit }>()
-  for (const claim of claims) if (!first.has(claim.conceptId)) first.set(claim.conceptId, { chunkId: claim.chunkId, page: claim.pageStart, unit: placeUnit(claim.material.filename) })
-
-  // An idea with no claim left (its file was deleted) has no page to point at: it is skipped, not pointed at nothing.
-  const pointers = known.filter((conceptId) => first.has(conceptId)).map((conceptId) => {
-    const concept = byId.get(conceptId)!
-    const claim = first.get(conceptId)!
-    return {
-      conceptId,
-      conceptName: concept.name,
-      page: claim.page,
-      unit: claim.unit,
-      chunkId: claim.chunkId,
-      href: `${topicBase(topic.projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(conceptId)}${claim.chunkId ? `#chunk-${claim.chunkId}` : ''}`,
-    }
-  })
+  const pointers = await conceptPointers(db, topic.projectId, known.map((id) => byId.get(id)!))
 
   // The explainer: written for one of these concepts (ready), or a recall left a gap on one (it can be written).
   const attempts = await newestAttempts(input.userId, input.topicId)

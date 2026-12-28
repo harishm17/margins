@@ -9,7 +9,6 @@ inside a question or an answer option.
 import re
 from typing import List, Optional, Sequence, Set
 
-from app.config import settings
 from app.services.llm.caps import output_cap
 from app.services.llm import untrusted
 from app.services.llm.base import LLMMessage
@@ -41,7 +40,7 @@ _ORDINARY_WORDS = frozenset(
     "zero one two three four five six seven eight nine ten eleven twelve yes no".split()
 )
 # The number words among those: the word form of a numeral answer. "pick any two items" for an answer of 2 is ordinary
-# prose, so with LEAK_WORD_FORMS_TO_JUDGE a hint or reply that matches only this way goes to a judge instead of being
+# prose, so a hint or reply that matches only this way goes to a judge instead of being
 # dropped (finding 99). The digit form, and an answer that is itself the word, stay hard leaks.
 _NUMBER_WORDS = _ORDINARY_WORDS - {"yes", "no"}
 # Number words read as values in a worked example. "one" is left out: "one of the routes", "pick one" is prose far more
@@ -264,9 +263,9 @@ def string_leak(
 
 
 def blocks_alone(match: Optional[str]) -> bool:
-    """Whether a `string_leak` result rejects a draft without a judge's reading. A hard match always does. A word-form
-    match does too unless LEAK_WORD_FORMS_TO_JUDGE is on, which hands it to the caller's judge."""
-    return match == HARD_LEAK or (match == WORD_FORM_LEAK and not settings.LEAK_WORD_FORMS_TO_JUDGE)
+    """Whether a `string_leak` result rejects a draft without a judge's reading. Only a hard match does; a word-form
+    match goes to the caller's judge."""
+    return match == HARD_LEAK
 
 
 JUDGE_SYSTEM_PROMPT = """You check a tutor's reply to a student for leaks. The student is practising a problem, and the practice only works if they do the work themselves, so a reply must not do it for them. A useful test is whether the student could finish the step by copying or calculating from the reply alone. For example, "compare the two ratios" points at the work and is fine, while "divide 12 by 30" does the work and is a leak.

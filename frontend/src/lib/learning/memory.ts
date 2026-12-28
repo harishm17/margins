@@ -9,7 +9,7 @@ import {
 } from 'ts-fsrs'
 import type { EventRow } from './evidence-types'
 import { FIRE } from './fire'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 // Concept memory: a pure replay of one concept's evidence events (spec §3.5).
 
@@ -72,8 +72,7 @@ export function withoutDiscrimination(mode: Mode, rising: boolean): Mode {
 }
 
 /**
- * The mode reached after one level-0 answer (spec §7.4); the replay and review selection's `nextMode`
- * share it. A success in the mode reached moves on one; a failure in a mode already reached drops to
+ * The mode reached after one level-0 answer (spec §7.4); the replay uses it. A success in the mode reached moves on one; a failure in a mode already reached drops to
  * the layer below the failed one; a failure in the first mode stays.
  */
 export function advanceMode(
@@ -199,11 +198,6 @@ export function gradeEventGroup(events: EventRow[]) {
   const allFirstTry = events.every((e) => e.assistance === 0 && e.score >= 0.9)
   const grade = gradeFor({ score: mean, confidence, allFirstTry })
   return { mean, score: mean, confidence, grade }
-}
-
-function localDay(at: Date, timeZone: string): string {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 function metaString(event: EventRow, key: string): string | null {

@@ -15,19 +15,19 @@ import {
 } from '@/lib/jobs/failure-message'
 import { maxUploadMb } from '@/lib/storage/upload-limits'
 import { readRole, type MaterialRole } from '@/lib/materials/role'
-import { practiceDoneTopics } from '@/lib/learning/practice-done'
 import { mergeSources, type SourceRef } from '@/lib/topics/sources'
 import { deriveSetupStep, filesStepDone, type CourseSetup, type TopicListState } from '@/lib/course-setup'
 import { getCourseShell, type CourseShell, type ShellTopic, type ShellUnit } from '@/server/queries/courses'
 import { getPlanData } from '@/server/queries/plan'
 import { nextStepOfPlan } from '@/server/queries/next-step'
 import { focusConcepts, type Progress } from '@/server/queries/progress'
-import { jobMaterialId, materialStatusOf } from '@/server/queries/material-status'
+import { jobMaterialId, materialCounts, materialStatusOf } from '@/server/queries/material-status'
 import { materialInProgress, type MaterialStatus } from '@/lib/materials/status'
 import { backfillIfDue } from '@/lib/learning/backfill'
 import { startPrepareConceptsForCourse } from '@/lib/learning/prepare-concepts'
 import { deriveExamStyleState, examProfileTarget, materialIdFromProfileTarget } from '@/lib/exams/style-state'
 import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * Read models for the course pages: overview (setup guide and Today view), materials and
@@ -38,9 +38,6 @@ export const CORE_CONTENT_TYPES = ['section_notes', 'solved_examples', 'interact
 
 const STALE_JOB_WINDOW_MS = 6 * 60 * 1000
 const PENDING_DISPATCH_STALE_MS = 90 * 1000
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** A running job, as the browser needs it to follow it. */
 export type JobRef = {
@@ -171,10 +168,23 @@ function pagesNotReadOf(metadata: unknown): number[] {
   return Array.isArray(value) ? value.filter((page): page is number => Number.isInteger(page) && page > 0) : []
 }
 
+/** The course's topic-finding job: the one running, or why the latest failed when it did and none is running. */
+async function latestExtraction(userId: string, courseId: string): Promise<Pick<MaterialsData, 'extractJob' | 'extractFailure'>> {
+  const jobs = await prisma.processingJob.findMany({
+    where: { projectId: courseId, userId, jobType: 'extract_topics' },
+    orderBy: { createdAt: 'desc' },
+    take: 3,
+    select: { id: true, status: true, stage: true, progressPercent: true, createdAt: true, errorCode: true },
+  })
+  const active = jobs.find((job) => ACTIVE_JOB_STATUSES.includes(job.status))
+  if (active) return { extractJob: toJobRef(active), extractFailure: null }
+  return { extractJob: null, extractFailure: jobs[0]?.status === 'failed' ? describeJobFailure(jobs[0].errorCode, 'extract_topics') : null }
+}
+
 export async function getMaterialsData(userId: string, courseId: string): Promise<MaterialsData> {
   // The materials page checks the course first, but runs this at the same time: an unusable id is a 404 either way.
   if (!areRecordIds(courseId)) notFound()
-  const [materials, pipelineJobs, extractJobs, model] = await Promise.all([
+  const [materials, pipelineJobs, extraction, model] = await Promise.all([
     prisma.material.findMany({
       where: { projectId: courseId, project: { userId } },
       orderBy: [...FILE_ORDER_NEWEST_FIRST],
@@ -206,12 +216,7 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
         inputData: true,
       },
     }),
-    prisma.processingJob.findMany({
-      where: { projectId: courseId, userId, jobType: 'extract_topics' },
-      orderBy: { createdAt: 'desc' },
-      take: 3,
-      select: { id: true, status: true, stage: true, progressPercent: true, createdAt: true, errorCode: true },
-    }),
+    latestExtraction(userId, courseId),
     readTimeModel(),
   ])
 
@@ -294,18 +299,12 @@ export async function getMaterialsData(userId: string, courseId: string): Promis
     }
   })
 
-  const activeExtract = extractJobs.find((job) => ACTIVE_JOB_STATUSES.includes(job.status))
-  const latestExtract = extractJobs[0]
   return {
     maxUploadMb: maxUploadMb(),
     materials: rows,
     readyCount: rows.filter((row) => row.status === 'ready').length,
     processingCount: rows.filter((row) => materialInProgress(row.status)).length,
-    extractJob: activeExtract ? toJobRef(activeExtract) : null,
-    extractFailure:
-      !activeExtract && latestExtract?.status === 'failed'
-        ? describeJobFailure(latestExtract.errorCode, 'extract_topics')
-        : null,
+    ...extraction,
     readTimeModel: model,
   }
 }
@@ -386,7 +385,6 @@ export async function getGenerationState(userId: string, course: CourseShell): P
         message: `${blockNoun(failure.contentType)} for ${topicName} couldn't be written. ${failure.message}`,
       }
     })
-
 
   const preparingAll = liveJobs.some(
     (job) => isRecord(job.inputData) && isRecord(job.inputData.preferences) && job.inputData.preferences.prepare_all === true
@@ -554,11 +552,6 @@ export type TopicRow = {
   orderIndex: number
   /** The unit it belongs to, or null (a flat course, or a topic added by hand). */
   unitId: string | null
-  /** What the student can do after the topic: verb phrases that finish "By the end you can ...". */
-  objectives: string[]
-  /** Topics (ids, same course, earlier in the order) this one builds on. */
-  prerequisiteIds: string[]
-  estimatedMinutes: number | null
   /** The topic's concepts appear on the student's past exams. */
   examRelevant: boolean
   /** What the topic is taught from, one entry per file and page range, in document order. Empty for topics added by hand. */
@@ -566,10 +559,7 @@ export type TopicRow = {
   confirmed: boolean
   mastery: number | null
   dueAt: string | null
-  lastReviewedAt: string | null
   progress: { notes: boolean; examples: boolean; quiz: boolean; quizScore: number | null }
-  /** At least 80% of the practice steps are solved (stored on the server). */
-  practiceDone: boolean
   content: string[]
 }
 
@@ -591,36 +581,17 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
   const course = await getCourseShell(userId, courseId)
   if (!course) return null
 
-  const [extra, sourceRows, materials, generation, practiceRows, practiceContent] = await Promise.all([
-    prisma.topic.findMany({
-      where: { projectId: courseId, project: { userId } },
-      select: {
-        id: true,
-        keywords: true,
-        objectives: true,
-        prerequisiteIds: true,
-        estimatedMinutes: true,
-        examRelevant: true,
-      },
-    }),
+  const [extra, sourceRows, files, extraction, generation] = await Promise.all([
+    prisma.topic.findMany({ where: { projectId: courseId, project: { userId } }, select: { id: true, keywords: true, examRelevant: true } }),
     prisma.topicSource.findMany({
       where: { role: 'primary', topic: { projectId: courseId, project: { userId } } },
       orderBy: [{ material: { uploadPosition: 'asc' } }, { material: { uploadedAt: 'asc' } }, { materialId: 'asc' }, { chunkIndexStart: 'asc' }],
       select: { topicId: true, materialId: true, pageStart: true, pageEnd: true, material: { select: { filename: true } } },
     }),
-    getMaterialsData(userId, courseId),
+    materialCounts(userId, courseId),
+    latestExtraction(userId, courseId),
     getGenerationState(userId, course),
-    prisma.practiceProgress.findMany({
-      where: { userId, topic: { projectId: courseId } },
-      select: { topicId: true, contentId: true, problemIndex: true, problemTitle: true, stepsSolved: true },
-    }),
-    prisma.topicContent.findMany({
-      where: { contentType: 'interactive_examples', topic: { projectId: courseId, project: { userId } } },
-      select: { id: true, topicId: true, contentData: true, updatedAt: true },
-    }),
   ])
-  // Practice is done when 80% of the steps of the current problems are solved.
-  const practiceDone = practiceDoneTopics(practiceContent, practiceRows)
   const extraById = new Map(extra.map((row) => [row.id, row]))
   const sourcesByTopic = new Map<string, SourceRef[]>()
   for (const row of sourceRows) {
@@ -636,17 +607,12 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
     keywords: extraById.get(topic.id)?.keywords ?? [],
     orderIndex: topic.orderIndex,
     unitId: topic.unitId,
-    objectives: extraById.get(topic.id)?.objectives ?? [],
-    prerequisiteIds: extraById.get(topic.id)?.prerequisiteIds ?? [],
-    estimatedMinutes: extraById.get(topic.id)?.estimatedMinutes ?? null,
     examRelevant: extraById.get(topic.id)?.examRelevant ?? false,
     sources: mergeSources(sourcesByTopic.get(topic.id) ?? []),
     confirmed: topic.confirmed,
     mastery: topic.mastery,
     dueAt: topic.dueAt,
-    lastReviewedAt: topic.lastReviewedAt ?? null,
     progress: topic.progress,
-    practiceDone: practiceDone.has(topic.id),
     content: topic.content,
   }))
 
@@ -655,10 +621,9 @@ export async function getTopicsData(userId: string, courseId: string): Promise<T
     units: course.units,
     topics,
     setup: course.setup,
-    materialsReady: materials.readyCount,
-    materialsProcessing: materials.processingCount,
-    extractJob: materials.extractJob,
-    extractFailure: materials.extractFailure,
+    materialsReady: files.readyCount,
+    materialsProcessing: files.processingCount,
+    ...extraction,
     generation,
   }
 }

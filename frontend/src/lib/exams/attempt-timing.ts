@@ -1,11 +1,11 @@
 /**
  * Timing and answer rules for a timed exam attempt. Pure functions: the server clock is the
- * only clock that counts, and everything here takes `now` as an argument.
+ * only clock that counts, and everything here takes `now` as an argument. The exam screens load
+ * this file, so the request schema is in answers-schema.ts: zod stays out of the browser.
  */
 
-import { z } from 'zod'
-import { record } from '@/lib/api/fields'
 import { isConfidenceId, type ConfidenceId } from '@/lib/learning/calibration'
+import { isRecord } from '@/lib/utils/is-record'
 
 /** Answers still count this long after the deadline, to cover the round trip of an auto-submit. */
 export const DEADLINE_GRACE_MS = 15_000
@@ -17,8 +17,6 @@ export const MAX_ANSWER_LENGTH = 20_000
 export const MAX_EXAM_QUESTIONS = 100
 /** Room for every answer at its length cap, plus the frame. */
 export const EXAM_ANSWERS_MAX_BYTES = MAX_EXAM_QUESTIONS * MAX_ANSWER_LENGTH * 3 + 4096
-/** The `{ answers }` body of an autosave or a submit. Values are cleaned by `sanitizeAnswers`; the body size is capped by the reader. */
-export const examAnswersSchema = z.object({ answers: record(z.unknown(), MAX_EXAM_QUESTIONS * 2, 4) })
 
 export type PlainAnswer = string | number | boolean | null
 /**
@@ -68,9 +66,6 @@ export function resolveFinalAnswers(input: {
 
 const isPlainAnswer = (value: unknown): value is PlainAnswer =>
   value === null || ['string', 'number', 'boolean'].includes(typeof value)
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 function cleanPlain(value: unknown): PlainAnswer | undefined {
   if (!isPlainAnswer(value)) return undefined

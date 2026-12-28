@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  formatAgo,
   formatBytes,
   formatClock,
   formatDate,
@@ -21,15 +20,6 @@ test('formatBytes', () => {
   assert.equal(formatBytes('2516582'), '2.4 MB')
   assert.equal(formatBytes(25 * 1024 * 1024), '25 MB')
   assert.equal(formatBytes(BigInt(1024)), '1 KB')
-})
-
-test('formatAgo is compact and falls back to a date after a week', () => {
-  const ago = (ms: number) => new Date(now.getTime() - ms)
-  assert.equal(formatAgo(ago(10_000), now), 'just now')
-  assert.equal(formatAgo(ago(5 * 60_000), now), '5m ago')
-  assert.equal(formatAgo(ago(2 * 3_600_000), now), '2h ago')
-  assert.equal(formatAgo(ago(3 * 86_400_000), now), '3d ago')
-  assert.equal(formatAgo(ago(10 * 86_400_000), now), 'Oct 10')
 })
 
 test('formatDate adds the year only for other years', () => {

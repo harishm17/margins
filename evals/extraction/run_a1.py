@@ -119,29 +119,24 @@ def text_read(corpus: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, str]:
 # ---------------------------------------------------------------------------- costs
 
 
-def batch_cost_usd(model: str, usage: Any) -> float:
+def batch_cost_usd(model: str, message: Any) -> float:
+    """What a batched reply was billed, by the app's own reading of it (a refusal can be free), at the Batch API's price."""
     _app()
-    from app.services.llm.base import LLMUsage
+    from app.services.llm.anthropic_usage import message_usage
     from app.services.llm.usage import estimate_cost_usd
 
-    counted = LLMUsage(
-        model=model,
-        purpose="a1",
-        input_tokens=getattr(usage, "input_tokens", 0) or 0,
-        output_tokens=getattr(usage, "output_tokens", 0) or 0,
-        cache_read_input_tokens=getattr(usage, "cache_read_input_tokens", 0) or 0,
-        cache_creation_input_tokens=getattr(usage, "cache_creation_input_tokens", 0) or 0,
-    )
-    return (estimate_cost_usd(counted) or 0.0) * BATCH_PRICE
+    return estimate_cost_usd(message_usage(message, model, "a1")) * BATCH_PRICE
 
 
 def estimate_usd(model: str, *, width: int, height: int, prompt_chars: int, text_chars: int) -> float:
     """What one page read should cost on the Batch API: the picture (width x height / 750 tokens), the prompt and the
     text layer (3.5 characters a token), and an answer of EST_OUTPUT_TOKENS."""
-    from types import SimpleNamespace
+    _app()
+    from app.services.llm.base import LLMUsage
+    from app.services.llm.usage import estimate_cost_usd
 
     tokens_in = round(width * height / 750 + (prompt_chars + text_chars) / CHARS_PER_TOKEN)
-    return batch_cost_usd(model, SimpleNamespace(input_tokens=tokens_in, output_tokens=EST_OUTPUT_TOKENS))
+    return estimate_cost_usd(LLMUsage(model=model, input_tokens=tokens_in, output_tokens=EST_OUTPUT_TOKENS)) * BATCH_PRICE
 
 
 def check_cap(*, estimate: float, spent: float, max_usd: float) -> None:
@@ -300,7 +295,7 @@ async def _vision(client, run_dir: Path, entry: Dict[str, Any], arm: str, png: b
             name: getattr(usage, name, 0) or 0
             for name in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
         }
-        record["usd"] = round(batch_cost_usd(model, usage), 6)
+        record["usd"] = round(batch_cost_usd(model, message), 6)
         if output is not None:
             reply = output
             markdown = reader.blocks_to_markdown(output)

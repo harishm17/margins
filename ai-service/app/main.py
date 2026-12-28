@@ -29,9 +29,11 @@ async def _run_startup_checks() -> None:
     check_model_prices()
     logger.info("LLM Provider: %s", settings.LLM_PROVIDER)
     # Voice needs the same setting in the web app, which logs its own list at start (prompt audit R9).
-    from app.prompt_revision import PROMPT_AREAS, prompts_v2
+    from app.prompt_revision import PROMPT_AREAS, prompts_v2, retired_areas_listed
 
     logger.info("Prompts v2 areas: %s", ", ".join(area for area in PROMPT_AREAS if prompts_v2(area)) or "none")
+    if retired := retired_areas_listed():
+        logger.warning("PROMPTS_V2 names areas that no longer switch anything, ignored: %s", ", ".join(retired))
     if not settings.llm_configured:
         logger.warning("ANTHROPIC_API_KEY is not set: generation, grading and validation calls will fail")
     db_info = settings.DATABASE_URL.split('@')[1] if '@' in settings.DATABASE_URL else 'configured'
@@ -71,14 +73,17 @@ async def _run_shutdown() -> None:
     logger.info("Margins AI service shutting down")
 
 
-async def _warm_exam_guard() -> None:
-    """Load the exam guard's model before the first sitting needs it, so its first check is not the slow one."""
-    from app.services import exam_guard
+async def _warm_embedders() -> None:
+    """Load the search model and the exam guard's model in the background, so that the first question after a start
+    does not wait for them. The search model goes first: every question asked of the files needs it."""
+    from app.services.embeddings.generator import get_embedder
+    from app.services.exam_guard import get_guard_embedder
 
-    try:
-        await exam_guard.get_guard_embedder().embed_documents(["warm up"])
-    except Exception as exc:
-        logger.warning("Could not warm the exam guard model: %s", exc)
+    for name, embedder in (("search", get_embedder), ("exam guard", get_guard_embedder)):
+        try:
+            await embedder().warm()
+        except Exception as exc:
+            logger.warning("Could not warm the %s model: %s", name, exc)
 
 
 @asynccontextmanager
@@ -90,7 +95,7 @@ async def lifespan(_: FastAPI):
     from app.services.job_runner import drain_jobs, start_accepting
 
     start_accepting()
-    warm = asyncio.create_task(_warm_exam_guard())
+    warm = asyncio.create_task(_warm_embedders())
     reaper = None
     if settings.JOB_REAPER_INTERVAL_SECONDS > 0:
         from app.services.job_reaper import reaper_loop
@@ -131,7 +136,7 @@ app = FastAPI(
 # CORS middleware
 # In production, allow requests from frontend URL
 # In development, allow all origins for ease of testing
-frontend_url = getattr(settings, "FRONTEND_URL", None)
+frontend_url = settings.FRONTEND_URL
 if settings.is_development:
     dev_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
     if frontend_url:

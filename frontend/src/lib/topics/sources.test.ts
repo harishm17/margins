@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parsePracticeProblems, parseSolvedExamples } from '@/features/topic/content'
-import { formatPages, fromLabel, fromLine, mergeSources, parseSources, pointersNotShown, sourceText, type SourceRef } from './sources'
+import { formatPages, mergeSources, parseSources, pointersNotShown, sourceText, type SourceRef } from './sources'
 
 const ref = (filename: string, pageStart: number | null, pageEnd: number | null, materialId: string | null = 'm1'): SourceRef => ({
   materialId,

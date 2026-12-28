@@ -4,12 +4,12 @@ import { withPrisma } from './db'
 /** Helpers of tests/e2e/v31-tutors.spec.ts: Ask on the demo course, with concepts of its own that the other specs never see. */
 
 export const composer = (page: Page) => page.getByLabel('Ask about your materials')
-export const lastReply = (page: Page) => page.locator('article:not([aria-busy])').last()
-export const settled = (page: Page) => expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
+const lastReply = (page: Page) => page.locator('article:not([aria-busy])').last()
+const settled = (page: Page) => expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
 
 // Ask allows ten questions a minute per student and these specs share one, so each message waits for room.
 const sentAt: number[] = []
-export async function say(page: Page, message: string) {
+async function say(page: Page, message: string) {
   await expect
     .poll(
       () => {

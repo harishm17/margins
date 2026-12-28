@@ -105,12 +105,18 @@ class TestWarmup:
         assert first["warmup_id"] != second["warmup_id"]
 
     async def test_questions_with_a_bare_distractor_are_dropped_and_too_few_fail(self, db, world):
-        bare = _choice(1, "easy")
-        bare.options[1].misconception = None
-        questions = [bare, bare, bare, _choice(2, "medium"), _choice(3, "hard")]
-        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=_llm(questions)):
+        bare = [_choice(n, "easy") for n in range(1, 7)]
+        for question in bare:
+            question.options[1].misconception = None
+        llm = _llm([])
+        llm.generate_structured.side_effect = [
+            WarmupSet(questions=[*bare[:3], _choice(7, "medium"), _choice(8, "hard")]),
+            WarmupSet(questions=bare[3:]),  # the three asked for again are no better
+        ]
+        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             with pytest.raises(LLMOutputError, match="2 usable questions of 5"):
                 await generate_warmup(world.topic_id)
+        assert llm.generate_structured.await_count == 2
         assert await _rows(db, world.topic_id) == []
 
     async def test_warmup_not_listed_as_quiz_set(self, db, world):

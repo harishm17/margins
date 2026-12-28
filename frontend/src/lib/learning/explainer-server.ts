@@ -22,8 +22,8 @@ import { getAiStatus } from '@/server/ai-status'
 import { recordEvidence } from './evidence'
 import { recordInstruction } from './instruction-server'
 import { inferStages } from './stage-inference'
+import { isRecord } from '@/lib/utils/is-record'
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 // ------------------------------------------------------------------------------------------ the gate
@@ -35,15 +35,6 @@ export type ExplainerAccess = {
   why: 'recalled' | 'unlocked' | 'no_recall' | null
   /** "I'd rather read an explanation now" is offered: the topic has been read. */
   canUnlock: boolean
-}
-
-/**
- * Whether the student can do a recall on this topic. The Recall step is offered only once the topic's history is
- * converted to evidence (`evidenceBackfilledAt`, the switch the path and mastery use) and it has a card, which needs an
- * active concept with a claim to grade against. Anything less and "Start recall" would lead nowhere, so the explainer is open.
- */
-export async function hasRecallPath(topicId: string): Promise<boolean> {
-  return (await prisma.conceptClaim.count({ where: { concept: { topicId, status: 'active', topic: { evidenceBackfilledAt: { not: null } } } } })) > 0
 }
 
 /**
@@ -159,19 +150,24 @@ function readExplainer(explainer: unknown): { ready: boolean; gaps: GapView[]; s
  * was not a recall and is left out, so it neither gets an explainer nor hides the gaps of the attempt before it.
  */
 export async function newestAttempts(userId: string, topicId: string) {
+  return (await newestAttemptsOf(userId, [topicId])).get(topicId) ?? []
+}
+
+/** `newestAttempts` of several topics, in one query. A topic with none is not in the map. */
+export async function newestAttemptsOf(userId: string, topicIds: string[]) {
   const rows = await prisma.recallAttempt.findMany({
-    where: { userId, topicId, kind: 'recall' },
+    where: { userId, topicId: { in: topicIds }, kind: 'recall' },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, objectiveIndex: true, result: true, explainer: true, createdAt: true },
+    select: { id: true, topicId: true, objectiveIndex: true, result: true, explainer: true, createdAt: true },
   })
-  // Newest first, so the first of each card is its newest.
-  const seen = new Set<number | null>()
-  return rows.filter((row) => {
-    if (isRecord(row.result) && row.result.abandoned === true) return false
-    if (seen.has(row.objectiveIndex)) return false
-    seen.add(row.objectiveIndex)
-    return true
-  })
+  const byTopic = new Map<string, typeof rows>()
+  for (const row of rows) {
+    if (isRecord(row.result) && row.result.abandoned === true) continue
+    const kept = byTopic.get(row.topicId) ?? []
+    // Newest first, so the first of each card is its newest.
+    if (!kept.some((other) => other.objectiveIndex === row.objectiveIndex)) byTopic.set(row.topicId, [...kept, row])
+  }
+  return byTopic
 }
 
 /** An attempt answered this recently with no explainer and no job yet: its job is being started, not lost. */
@@ -438,4 +434,3 @@ export async function recordGapsShown(input: { userId: string; topicId: string; 
   }
   return stamped
 }
-

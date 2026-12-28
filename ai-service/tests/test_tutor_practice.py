@@ -21,7 +21,6 @@ from app.services.llm.schemas import (
     TutorMistake,
 )
 from app.services.tutor.practice import (
-    CONFIRM_FALLBACK,
     MAX_REPLY_WORDS,
     SYSTEM_PROMPT,
     authored_closing,

@@ -2,8 +2,7 @@
 // and what they did with each hidden part (opened it, graded it). One draft holds every example of the topic.
 // No database or React imports.
 
-import type { DraftPayloads } from './draft-contract'
-import { validateDraftPayload } from './draft-contract'
+import { validateDraftPayload, type DraftPayloads } from './draft-payloads'
 
 export type WorkedExampleDraft = DraftPayloads['worked_example']
 export type WorkedExampleItem = WorkedExampleDraft['items'][string]

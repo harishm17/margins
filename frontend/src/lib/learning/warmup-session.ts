@@ -29,6 +29,8 @@ import { buildReview, toStoredResults, type QuizReviewItem } from './quiz-review
 import { itemKey } from './item-key'
 import { nextWarmupDifficulty, offersTestOut, pickWarmupItem, WARMUP_LENGTH, type WarmupDifficulty, type WarmupResult } from './warmup-bracket'
 import type { SourceRef } from '@/lib/topics/sources'
+import { isRecord } from '@/lib/utils/is-record'
+import { lockSession } from './session-lock'
 
 type RawQuestion = Record<string, unknown>
 
@@ -50,8 +52,6 @@ type GradedWarmup = {
 
 type Meta = { topicId: string; total: number; order: number[]; graded: Record<string, GradedWarmup> }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
-
 function readMeta(value: unknown): Meta {
   const base: Meta = { topicId: '', total: WARMUP_LENGTH, order: [], graded: {} }
   if (!isRecord(value)) return base
@@ -66,9 +66,6 @@ function readMeta(value: unknown): Meta {
 const readItems = (value: unknown): WarmupItem[] => (Array.isArray(value) ? (value.filter(isRecord) as unknown as WarmupItem[]) : [])
 
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
-
-const lockSession = (tx: Prisma.TransactionClient, sessionId: string) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`item_session:${sessionId}`}))`
 
 // ------------------------------------------------------------------------------------------ the state
 
@@ -180,8 +177,6 @@ export async function loadWarmupState(userId: string, topicId: string): Promise<
   return bank.length > 0 ? { status: 'ready', total: Math.min(WARMUP_LENGTH, bank.length) } : { status: 'none' }
 }
 
-export type StartResult = { status: 'ok'; state: WarmupState } | { status: 'not_found' }
-
 /**
  * Starts the warm-up: the first question is medium. A warm-up already begun is picked up where it was, and a
  * finished one is shown as it is (the pretest is taken once: it measures what the student knew before reading).
@@ -204,9 +199,22 @@ export async function startWarmup(input: { userId: string; topicId: string }): P
 
 /** What the warm-up showed about each question the student answered, newest finished warm-up of the topic; null when none finished. */
 export async function latestWarmupResults(userId: string, topicId: string): Promise<WarmupResult[] | null> {
-  const row = await latestSession(userId, topicId, true)
-  if (!row) return null
-  return toResults(readItems(row.items), readMeta(row.results))
+  return (await latestWarmupResultsOf(userId, [topicId])).get(topicId) ?? null
+}
+
+/** `latestWarmupResults` of several topics, in one query. A topic whose warm-up is not finished is not in the map. */
+export async function latestWarmupResultsOf(userId: string, topicIds: string[]): Promise<Map<string, WarmupResult[]>> {
+  const rows = await prisma.itemSession.findMany({
+    where: { userId, kind: 'warmup', topicIds: { hasSome: topicIds }, completedAt: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    select: { topicIds: true, items: true, results: true },
+  })
+  const byTopic = new Map<string, WarmupResult[]>()
+  for (const topicId of topicIds) {
+    const newest = rows.find((row) => row.topicIds.includes(topicId))
+    if (newest) byTopic.set(topicId, toResults(readItems(newest.items), readMeta(newest.results)))
+  }
+  return byTopic
 }
 
 // ------------------------------------------------------------------------------------------ answering

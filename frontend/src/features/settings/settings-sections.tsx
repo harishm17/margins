@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
-import { signOut } from 'next-auth/react'
+import { signOut } from '@/lib/auth/browser'
 import { CaretDown, SignOut } from '@phosphor-icons/react/dist/ssr'
 import { Button } from '@/components/ui/button'
 import { ConfirmByTypingDialog } from '@/components/ui/confirm-by-typing-dialog'

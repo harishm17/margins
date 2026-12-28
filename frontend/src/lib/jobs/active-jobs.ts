@@ -10,6 +10,7 @@
 import { GENERATION_JOB_TYPES, assertQuota } from '@/lib/api/quota'
 import { Prisma, type ProcessingJob } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
+import { isUniqueViolation } from '@/lib/db/errors'
 
 export const ACTIVE_JOB_STATUSES = ['pending', 'processing']
 
@@ -32,9 +33,6 @@ export const requoteConceptsTarget = (topicId: string) => `requote:${topicId}`
 export const gradeExamTarget = (submissionId: string) => `grade:${submissionId}`
 
 type NewJob = Prisma.ProcessingJobUncheckedCreateInput & { targetKey: string }
-
-export const isUniqueViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
 
 /**
  * Create the job, or return the pending/processing job that already has this targetKey.

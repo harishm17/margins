@@ -14,7 +14,7 @@ import { ExpectedMiss } from '@/features/learning/expected-miss'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { apiFetch } from '@/lib/api/client'
 import { CONFIDENCE_LEVELS, CONFIDENCE_WORDS, QUIZ_RATING, type ConfidenceId } from '@/lib/learning/calibration'
-import { formatScore } from '@/lib/format'
+import { formatScore, pluralize } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { reviewSessionHref } from '@/lib/learning/review-links'
 import type { PublicQuizQuestion } from '@/lib/learning/quiz-questions'
@@ -62,11 +62,9 @@ export function pointerLine(pointers: HelpAfterMiss['pointers']): { conceptId: s
 
 const points = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1))
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 /** What the student expected beside what they got, in words that work without a colour. */
 function predictionLine(predicted: number, actual: number) {
-  const expected = `You expected to get ${plural(predicted, 'question')} right and got ${actual}.`
+  const expected = `You expected to get ${pluralize(predicted, 'question')} right and got ${actual}.`
   if (actual === predicted) return `${expected} Your estimate was spot on.`
   return `${expected} ${actual > predicted ? 'You knew more than you thought.' : 'It was harder than it felt.'}`
 }
