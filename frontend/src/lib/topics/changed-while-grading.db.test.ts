@@ -188,6 +188,14 @@ for (const { name, change, kept, except, evidence } of changes) {
   }
 }
 
+test('reader: an explanation of a passage that carries no idea follows its topic into the one it is merged into', async (t) => {
+  if (!available) return t.skip('no migrated test database')
+  const w = await world()
+  await prisma.conceptClaim.deleteMany({ where: { conceptId: w.concept } })
+  during = () => merge(w)
+  assert.deepEqual(await surfaces['explain this'](w), { shown: true, storedOn: w.target })
+})
+
 test('reader: an explanation is kept, with its quote and no file, when the file is deleted during the call', async (t) => {
   if (!available) return t.skip('no migrated test database')
   const w = await world()

@@ -20,7 +20,7 @@
  * memory (the review dates) and evidence move to the target.
  */
 import type { Prisma } from '@prisma/client'
-import { lockSession } from '@/lib/learning/session-lock'
+import { lockSessions } from '@/lib/learning/session-lock'
 import { parseDraftKey, topicOfKey, surfaceNamesTopic, DRAFT_SURFACES } from '@/lib/drafts/draft-contract'
 
 type Tx = Prisma.TransactionClient
@@ -96,8 +96,8 @@ async function moveTutorStates({ tx, userId, sourceId, targetId }: MergeContext)
  */
 async function moveItemSessions({ tx, userId, sourceId, targetId }: MergeContext) {
   const named = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM item_sessions
-    WHERE user_id = ${userId} AND (${sourceId} = ANY(topic_ids) OR strpos(items::text, ${sourceId}) > 0 OR strpos(results::text, ${sourceId}) > 0) ORDER BY id`
-  for (const { id } of named) await lockSession(tx, id)
+    WHERE user_id = ${userId} AND (${sourceId} = ANY(topic_ids) OR strpos(items::text, ${sourceId}) > 0 OR strpos(results::text, ${sourceId}) > 0)`
+  await lockSessions(tx, named.map((row) => row.id))
   await tx.$executeRaw`UPDATE item_sessions SET
       topic_ids = ARRAY(SELECT DISTINCT CASE WHEN t = ${sourceId} THEN ${targetId} ELSE t END FROM unnest(topic_ids) AS t),
       items = replace(items::text, to_json(${sourceId}::text)::text, to_json(${targetId}::text)::text)::jsonb,

@@ -349,6 +349,14 @@ export async function applyQuizSubmission(userId: string, submissionId: string):
       questions: RawQuestion[]
       evidence: Parameters<typeof recordAttemptEvidence>[0] | null
     } | null> => {
+      // The submission's topic first, the order a merge takes them in. Without it a merge that had already moved the topic's attempts
+      // deleted the one stored here with the old topic. A merge this waited for has moved the submission: read again.
+      for (let held: string | null = null; ; ) {
+        const now = await tx.quizSubmission.findFirst({ where: { id: submissionId, userId }, select: { topicId: true } })
+        if (!now) return null
+        if (now.topicId === held) break
+        held = await holdTopic(tx, now.topicId, {})
+      }
       // The lock: a second look at the same submission waits here until the first has committed.
       const locked = await tx.$queryRaw<{ applied_at: Date | null }[]>`
         SELECT applied_at FROM quiz_submissions
