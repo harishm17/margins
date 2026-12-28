@@ -119,7 +119,8 @@ def structure_fingerprint(chunks: List[dict]) -> str:
 
 
 def embedder_fingerprint() -> str:
-    """Provider, model and the text that is embedded (heading path + text)."""
+    """Provider, model and the text that is embedded (heading path + text). What `embedding_text` calls to write that text
+    (`figures.embedder_text`, `headings.unescape_hashes`) is in document_processor, so `chunker_fingerprint` covers it."""
     from app.config import settings
     from app.services.embeddings.generator import embedding_text
 

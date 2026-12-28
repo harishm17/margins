@@ -10,7 +10,13 @@ from __future__ import annotations
 import re
 from typing import List
 
-from app.services.document_processor.markdown_lines import DASH_BULLET, GLYPH_BULLETS, MARKDOWN_MARKER, CodeFences
+from app.services.document_processor.markdown_lines import (
+    DASH_BULLET,
+    FENCE_OR_MATHS,
+    GLYPH_BULLETS,
+    MARKDOWN_MARKER,
+    CodeFences,
+)
 
 _MARKDOWN_ITEM = re.compile(rf"^\s*{MARKDOWN_MARKER}\s+\S")
 _GLYPH_ITEM = re.compile(rf"^(\s*)[{GLYPH_BULLETS}]\s+(?=\S)")
@@ -21,16 +27,11 @@ def tidy_lists(text: str) -> str:
     """The text with glyph bullets written as "- " and no blank lines between the items of a list. Code blocks and
     display maths are left as they are."""
     lines: List[str] = []
-    fences = CodeFences()
-    in_math = False
+    blocks = CodeFences(FENCE_OR_MATHS)
     in_list = False  # the last non-blank line was a list item
     pending_blank = 0  # blank lines held back until we know whether the list goes on
     for line in text.split("\n"):
-        code = fences.reads_code(line)
-        maths_edge = not code and line.strip() == "$$"
-        if maths_edge:
-            in_math = not in_math
-        if code or in_math or maths_edge:
+        if blocks.reads_code(line):
             lines += [""] * pending_blank + [line]
             pending_blank, in_list = 0, False
             continue

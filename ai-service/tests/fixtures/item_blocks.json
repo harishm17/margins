@@ -1,0 +1,14 @@
+[
+  {"why": "a code block at the margin, under a numbered item and a bullet", "written": "1. ```python\nfor x in xs:\n    print(x)\n\n```\n2. Next.\n- ~~~\n  y\n~~~\n## Head", "moved": "1. ```python\n   for x in xs:\n       print(x)\n\n   ```\n2. Next.\n- ~~~\n  y\n  ~~~\n## Head"},
+  {"why": "maths at the margin", "written": "$$\nx\n$$\n1. $$\nx^2\n$$\n2. Then.", "moved": "$$\nx\n$$\n1. $$\n   x^2\n   $$\n2. Then."},
+  {"why": "steps that each start with a block, with a sentence between them", "written": "1. ```python\nx = 1\n```\nThen print it:\n2. ```python\nprint(x)\n```\n\n## Next", "moved": "1. ```python\n   x = 1\n   ```\nThen print it:\n2. ```python\n   print(x)\n   ```\n\n## Next"},
+  {"why": "maths in two items in a row", "written": "1. $$\nx\n$$\n2. $$\ny\n$$", "moved": "1. $$\n   x\n   $$\n2. $$\n   y\n   $$"},
+  {"why": "maths that closes on the item's line opens nothing", "written": "- $$x^2$$\n  1. $$\n  y\n  $$", "moved": "- $$x^2$$\n  1. $$\n     y\n     $$"},
+  {"why": "words or a blank line after the fence", "written": "1. ```python title=\"a.py\"\n\nx = 1\n```\n- ```{r}\ny\n```\n## Head", "moved": "1. ```python title=\"a.py\"\n\n   x = 1\n   ```\n- ```{r}\n  y\n  ```\n## Head"},
+  {"why": "a fence of its own size closes the block, and other blocks follow", "written": "- ````md\n```\nx\n```\n````\n\n```\nout\n```\n1. ```sh\nls\n```\n```sh\ncd\n```", "moved": "- ````md\n  ```\n  x\n  ```\n  ````\n\n```\nout\n```\n1. ```sh\n   ls\n   ```\n```sh\ncd\n```"},
+  {"why": "after an item that names a fence", "written": "- ``` opens a block\n\n1. ```python\nprint(1)\n```\n\n## Head", "moved": "- ``` opens a block\n\n1. ```python\n   print(1)\n   ```\n\n## Head"},
+  {"why": "already in its item", "written": "1. ```python\n   x = 1\n\n   y = 2\n   ```\n2. Next.\n\n## Head", "moved": "1. ```python\n   x = 1\n\n   y = 2\n   ```\n2. Next.\n\n## Head"},
+  {"why": "an item that names a fence", "written": "- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\n- ``` opens a block\nand ends one.\n```\ncode\n```\n\n- ~~~\n- a line of tildes\n\n~~~\ncode\n~~~", "moved": "- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\n- ``` opens a block\nand ends one.\n```\ncode\n```\n\n- ~~~\n- a line of tildes\n\n~~~\ncode\n~~~"},
+  {"why": "never closed, with other blocks after it", "written": "1) ```sh\nx = 1\n\n```\nout\n```\n\n2) ```sh\nx = 1\n\n```sh\nls\n```", "moved": "1) ```sh\nx = 1\n\n```\nout\n```\n\n2) ```sh\nx = 1\n\n```sh\nls\n```"},
+  {"why": "an item inside a code block", "written": "~~~md\n1. ```sh\nls\n```\n~~~", "moved": "~~~md\n1. ```sh\nls\n```\n~~~"}
+]

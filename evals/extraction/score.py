@@ -15,10 +15,16 @@ Both sides are parsed into headings, formulas, tables, code lines, figures and w
 A score is None when the key has nothing of its kind.
 """
 import re
+import sys
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ai-service"))
+
+from app.services.document_processor.markdown_lines import MARKDOWN_MARKER, CodeFences  # noqa: E402
 
 GREEK = {
     name: chr(code)
@@ -47,6 +53,7 @@ _ALIGNMENT = re.compile(r"(?<!\\)&")
 _LATEX_TOKEN = re.compile(r"\\[A-Za-z]+|\\.|\S")
 _WORD = re.compile(r"[^\W\d_]+|\d+")
 _DISPLAY = re.compile(r"\$\$(.+?)\$\$|\\\[(.+?)\\\]", re.DOTALL)
+_DISPLAY_START = re.compile(rf"(?:{MARKDOWN_MARKER}[ \t]+)*\$\$")  # also as the first thing in a list item
 _INLINE = re.compile(r"\$(.+?)\$|\\\((.+?)\\\)")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
 _ESCAPE = re.compile(r"\\([^\w\s])")
@@ -134,16 +141,13 @@ def parse_markdown(text: str) -> Parsed:
     lines = (text or "").splitlines()
     flat: List[str] = []
     i = 0
-    in_code = False
+    fences = CodeFences()
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
         i += 1
-        if stripped.startswith("```"):
-            in_code = not in_code
-            continue
-        if in_code:
-            if stripped:
+        if fences.reads_code(line):
+            if stripped and fences.inside and fences.open:  # not a fence itself
                 parsed.code_lines.append(" ".join(stripped.split()))
                 parsed.words += plain_tokens(stripped)
                 flat.append(stripped)
@@ -157,7 +161,7 @@ def parse_markdown(text: str) -> Parsed:
                 _prose(parsed, caption.group(1))
                 flat.append(caption.group(1).strip())
             continue
-        if stripped.startswith("$$") and stripped.count("$$") == 1:
+        if _DISPLAY_START.match(stripped) and stripped.count("$$") == 1:
             block = [stripped]
             while i < len(lines) and "$$" not in lines[i]:
                 block.append(lines[i].strip())

@@ -1,8 +1,10 @@
 """Chunking and extraction, checked against files built at test time."""
 import asyncio
+import json
 import re
 import stat
 import time
+from pathlib import Path
 
 import httpx
 
@@ -20,6 +22,8 @@ from app.services.document_processor.chunker import (
 from app.config import settings
 from app.main import app
 from app.services.concepts.validate import normalize_for_match, quote_in
+from app.services.document_processor.headings import heading, settle_headings
+from app.services.document_processor.markdown_lines import indent_item_blocks
 from app.services.document_processor.parse_types import (
     ExtractedPage,
     ParseRefused,
@@ -285,9 +289,37 @@ class TestSections:
         text = "# Shell\n```\n# not a heading\nls\n```\nafter"
         # Bug: the "```" inside a longer fence ended the block for the chunker and the list step.
         longer = "# Shell\n````\n```\n# not a heading\n• kept\n```\n````\nafter"
-        for shell in (text, longer):
+        in_list = "# Shell\n1. ```\n   ls\n\n   # not a heading\n   ```\nafter"
+        not_closed = "# Shell\n```\n``` still code\n# not a heading\n```\nafter"
+        for shell in (text, longer, in_list, not_closed):
             chunks = chunk_pages([page(shell)])
             assert [(c.section_hierarchy, c.chunk_text) for c in chunks] == [("Shell", shell)]
+
+    def test_a_list_item_that_names_a_fence_does_not_turn_the_page_into_code(self):
+        marked = heading(1, "Fences") + "\n- ``` opens a block\n- ```\n" + heading(1, "Lists") + "\nA dash.\n1. ```\n   ls"
+        text = settle_headings(marked)
+        assert text == "# Fences\n- ``` opens a block\n- ```\n# Lists\nA dash.\n1. ```\n   ls\n   ```"
+        assert [c.section_hierarchy for c in chunk_pages([page(text), page("# Next\nafter")])] == ["Fences", "Lists", "Next"]
+        # A block does not go past a heading, also when the page ends in one.
+        assert settle_headings("- ```\n" + heading(1, "Lists") + "\n```\nls") == "- ```\n# Lists\n```\nls\n```"
+
+    # frontend/src/lib/markdown/join-broken-lists.test.ts reads the same list.
+    @pytest.mark.parametrize(
+        "case", json.loads((Path(__file__).parent / "fixtures" / "item_blocks.json").read_text(encoding="utf-8")), ids=lambda case: case["why"]
+    )
+    def test_a_block_on_the_line_of_a_list_item_is_moved_into_it(self, case):
+        assert indent_item_blocks(case["written"]) == case["moved"]
+
+    @pytest.mark.parametrize("opening, body, closing", [("```sh", "ls -l", "```"), ("$$", "· x^2", "$$")])
+    def test_what_follows_a_block_on_the_line_of_a_list_item_is_stored_as_text(self, opening, body, closing):
+        """Bug: the text after it was stored as code, with a fence at the end of the page that the web app then read as the
+        start of a block (review of 2026-12-28)."""
+        first = heading(1, "Shell") + f"\n1. {opening}\n{body}\n{closing}\n2. Then read it.\n# of files comes first\n• a bullet"
+        pages = [page(settle_headings(first)), page(settle_headings("More prose.\n" + heading(1, "Next") + "\nafter"), 2)]
+        assert [(c.section_hierarchy, c.chunk_text) for c in chunk_pages(pages)] == [
+            ("Shell", f"# Shell\n1. {opening}\n   {body}\n   {closing}\n2. Then read it.\n\\# of files comes first\n- a bullet\n\nMore prose."),
+            ("Next", "# Next\nafter"),
+        ]
 
     def test_section_spanning_pages_keeps_both_pages(self):
         chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])
@@ -670,8 +702,9 @@ async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_p
     assert "![Figure 1: A sorted array.](figure:p2-1)" in two.text
     # Bug: a heading right under a caption became the end of the caption, and its section was lost.
     assert "# Halving in code" in two.text.splitlines()
-    # So did a list right under it.
+    # So did a list right under it, and code.
     assert "1. The low half\n2. The high half" in two.text
+    assert "\n\n```\nmid = low + high\n```\n" in two.text
     assert all(f.data[:8] == PNG_SIGNATURE for f in two.figures)
     # Pages without a figure are read as they were before figures were kept.
     for number in (0, 2, 3):

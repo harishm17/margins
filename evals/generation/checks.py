@@ -1,4 +1,5 @@
-"""Automatic checks on generated study content. No model, no database, no app imports.
+"""Automatic checks on generated study content. No model and no database. The one app
+import is the rule for what a code block is.
 
 Every function takes plain data (strings, lists, dicts shaped like the generators' output) and
 returns plain data, so the checks are unit-tested in test_checks.py and can be re-run on stored
@@ -19,8 +20,14 @@ These are lexical heuristics. They find things worth looking at; they do not pro
 right or wrong. The README lists what each one can miss.
 """
 import re
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ai-service"))
+
+from app.services.document_processor.markdown_lines import code_runs  # noqa: E402
 
 NOTES = "notes"
 SOLVED = "solved"
@@ -45,7 +52,6 @@ DEFAULT_NOTES_WORD_BAND = (900, 1400)
 # examples.py INTERACTIVE_GUIDANCE (steps per problem by difficulty).
 INTERACTIVE_STEP_BANDS = {"easy": (2, 3), "medium": (3, 5), "hard": (5, 99)}
 
-_FENCED = re.compile(r"(?ms)^```.*?^```[^\n]*$")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 
@@ -54,7 +60,8 @@ _INLINE_CODE = re.compile(r"`[^`\n]*`")
 
 def strip_code(text: str) -> str:
     """Remove fenced code blocks and inline code, which are plain text on purpose."""
-    return _INLINE_CODE.sub(" ", _FENCED.sub(" ", text or ""))
+    prose = "\n".join(" " if is_code else run for is_code, run in code_runs(text or ""))
+    return _INLINE_CODE.sub(" ", prose)
 
 
 def word_count(text: str) -> int:

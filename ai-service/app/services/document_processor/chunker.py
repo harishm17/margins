@@ -27,7 +27,7 @@ from pydantic import BaseModel
 from app.services.document_processor.figures import FIGURE_LINE, model_text, without_figures
 from app.services.document_processor.parse_types import MAX_HEADING_CHARS, ExtractedPage
 from app.services.document_processor.lists import tidy_lists
-from app.services.document_processor.markdown_lines import CodeFences
+from app.services.document_processor.markdown_lines import FENCE_OR_MATHS, CodeFences
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +140,6 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
     stack: List[Tuple[int, str]] = []
     current = _Section(path=())
     fences = CodeFences()
-    in_math = False
 
     def start_section(page: Optional[int], level: int, heading_line: str) -> None:
         nonlocal current
@@ -160,10 +159,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
             current.add_line(page.number, "")  # a page break ends the paragraph
         for raw_line in tidy_lists(page.text).split("\n"):
             line = raw_line.rstrip()
-            in_code = fences.reads_code(line)
-            if not in_code and line.strip() == "$$":
-                in_math = not in_math
-            heading = None if in_code or in_math else HEADING_LINE.match(line)
+            heading = None if fences.reads_code(line) else HEADING_LINE.match(line)
             heading_text = _clean_heading(heading.group(2)) if heading else ""
             # A "heading" this long is body text set in a large font (an author list, a quote).
             if heading and heading_text and len(heading_text) <= MAX_HEADING_CHARS:
@@ -211,21 +207,20 @@ class _Block:
 
 def _find_blocks(text: str) -> List[_Block]:
     blocks: List[_Block] = []
-    position, fences = 0, CodeFences()
+    position, reader = 0, CodeFences(FENCE_OR_MATHS)
     math_start: Optional[int] = None
     table_start: Optional[int] = None
     for line in text.split("\n"):
         end = position + len(line)
         is_table_line = False
-        if not fences.reads_code(line):
+        if reader.reads_code(line):
+            if not reader.inside:
+                math_start = position if reader.open == "$$" else None
+            elif math_start is not None and not reader.open:
+                blocks.append(_Block(math_start, end))
+        else:
             stripped = line.strip()
-            if math_start is not None:
-                if stripped == "$$":
-                    blocks.append(_Block(math_start, end))
-                    math_start = None
-            elif stripped == "$$":
-                math_start = position
-            elif len(stripped) > 4 and stripped.startswith("$$") and stripped.endswith("$$"):
+            if len(stripped) > 4 and stripped.startswith("$$") and stripped.endswith("$$"):
                 blocks.append(_Block(position, end))
             elif FIGURE_LINE.fullmatch(line.rstrip()):
                 blocks.append(_Block(position, end))
