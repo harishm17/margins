@@ -52,8 +52,8 @@
       ],
       "note": "PDF page numbers of the source book. End-of-chapter summaries, quizzes and answer keys are left out.",
       "expected_structure": {
-        "chunks": 94,
-        "structure_sha256": "05696d6489584afa792f184bbe92401d4e4f7aedc7131e6d493cdb3bd5881656"
+        "chunks": 97,
+        "structure_sha256": "76ac7b768d7c9d891e4f911032a996662ca50f499131c61c97a202aa539def57"
       }
     },
     {

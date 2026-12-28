@@ -35,6 +35,7 @@ from app.services.llm import untrusted
 from app.services.llm.schemas import CoursePlan, CoursePlanV2, UnitOrder
 from app.services.llm.caps import output_cap
 from app.services.document_processor.figures import model_text, without_figures
+from app.services.document_processor.headings import unescape_hashes
 from app.services.file_order import FILE_ID, FILE_ORDER, MATERIALS_FILE_ORDER
 from app.services.llm.slot import digest, files_digest, llm_slot, set_digest
 from app.services.llm.slot import enabled as slots_enabled
@@ -89,14 +90,16 @@ def _heading_path(hierarchy: Optional[str]) -> Tuple[str, ...]:
 
 def _snippet(text: str) -> str:
     """The start of a chunk's body text, without markdown heading lines."""
-    body = " ".join(line.strip() for line in (text or "").splitlines() if line.strip() and not line.lstrip().startswith("#"))
+    lines = (unescape_hashes(line).strip() for line in (text or "").splitlines() if not line.lstrip().startswith("#"))
+    body = " ".join(line for line in lines if line)
     body = re.sub(r"\s+", " ", body or text or "").strip()
     return body[:SNIPPET_CHARS]
 
 
 def _first_line(text: str) -> str:
     for line in (text or "").splitlines():
-        cleaned = line.strip().lstrip("#").strip()
+        line = line.strip()
+        cleaned = line.lstrip("#").strip() if line.startswith("#") else unescape_hashes(line)
         if cleaned:
             return cleaned[:80]
     return ""

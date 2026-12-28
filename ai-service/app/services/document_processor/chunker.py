@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from app.services.document_processor.figures import FIGURE_LINE, model_text, without_figures
 from app.services.document_processor.parse_types import MAX_HEADING_CHARS, ExtractedPage
 from app.services.document_processor.lists import tidy_lists
+from app.services.document_processor.markdown_lines import CodeFences
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,6 @@ MIN_SENTENCE_OVERLAP_TOKENS = 20
 HEADING_LINE = re.compile(r"^(#{1,6})[ \t]+(\S.*)$")
 # "2", "2.1", "2.1.3." followed by a space. Bounded groups keep this linear.
 NUMBERED_HEADING = re.compile(r"^(\d{1,3}(?:\.\d{1,3})*)\.?\s+")
-CODE_FENCE = re.compile(r"^\s*(```|~~~)")
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n\s*")
 SENTENCE_END = re.compile(r"[.!?][\"')\]]*\s+|[。！？]|\n")
 WHITESPACE_RUN = re.compile(r"\s+")
@@ -139,7 +139,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
     sections: List[_Section] = []
     stack: List[Tuple[int, str]] = []
     current = _Section(path=())
-    in_code = False
+    fences = CodeFences()
     in_math = False
 
     def start_section(page: Optional[int], level: int, heading_line: str) -> None:
@@ -160,8 +160,7 @@ def _split_sections(pages: Sequence[ExtractedPage]) -> List[_Section]:
             current.add_line(page.number, "")  # a page break ends the paragraph
         for raw_line in tidy_lists(page.text).split("\n"):
             line = raw_line.rstrip()
-            if CODE_FENCE.match(line):
-                in_code = not in_code
+            in_code = fences.reads_code(line)
             if not in_code and line.strip() == "$$":
                 in_math = not in_math
             heading = None if in_code or in_math else HEADING_LINE.match(line)
@@ -212,15 +211,13 @@ class _Block:
 
 def _find_blocks(text: str) -> List[_Block]:
     blocks: List[_Block] = []
-    position, in_code = 0, False
+    position, fences = 0, CodeFences()
     math_start: Optional[int] = None
     table_start: Optional[int] = None
     for line in text.split("\n"):
         end = position + len(line)
-        if CODE_FENCE.match(line):
-            in_code = not in_code
         is_table_line = False
-        if not in_code:
+        if not fences.reads_code(line):
             stripped = line.strip()
             if math_start is not None:
                 if stripped == "$$":

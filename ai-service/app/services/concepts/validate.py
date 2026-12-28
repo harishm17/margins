@@ -44,6 +44,7 @@ def normalize(text: str) -> str:
 # What a PDF turned into markdown carries and a model leaves out, or adds, when it copies a passage.
 _MARKUP_TAG = re.compile(r"</?(?:sup|sub|br|b|i|em|strong|u)\s*/?>", re.IGNORECASE)
 _MARKUP_CHARS = str.maketrans("", "", "*_`")
+_ESCAPED_HASH = re.compile(r"\\(?=#)")  # "\# of keys" in a chunk: a line of text that is not a heading
 _ELLIPSIS = re.compile(r"\.{3,}|…")
 # Each part of a quote that leaves words out must be this long, so a few stray letters do not pass as a quote.
 MIN_ELIDED_PART_CHARS = 12
@@ -52,11 +53,13 @@ MIN_ELIDED_PART_CHARS = 12
 def normalize_for_match(text: str) -> str:
     """The text as it is compared when a quote is looked for in a chunk.
 
-    On top of `normalize`: emphasis marks (`**`, `_`, backticks) and <sup>/<sub> tags are dropped, compatibility
-    forms are folded (maths italic letters, ligatures, superscript digits), and whitespace is removed, so
-    `_O_ ( _n_ )` in a chunk and `O(n)` in a quote are the same text. Only for comparing: what is stored is `normalize`.
+    On top of `normalize`: emphasis marks (`**`, `_`, backticks), the backslash of an escaped "#" and <sup>/<sub> tags
+    are dropped, compatibility forms are folded (maths italic letters, ligatures, superscript digits), and whitespace is
+    removed, so `_O_ ( _n_ )` in a chunk and `O(n)` in a quote are the same text. Only for comparing: what is stored is
+    `normalize`.
     """
-    folded = unicodedata.normalize("NFKC", _MARKUP_TAG.sub("", strip_figure_text(text or ""))).translate(_QUOTE_MARKS)
+    plain = _ESCAPED_HASH.sub("", _MARKUP_TAG.sub("", strip_figure_text(text or "")))
+    folded = unicodedata.normalize("NFKC", plain).translate(_QUOTE_MARKS)
     return _SPACE.sub("", folded.translate(_MARKUP_CHARS))
 
 

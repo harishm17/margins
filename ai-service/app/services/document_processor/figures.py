@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+from app.services.document_processor.headings import unescape_hashes
+
 FIGURE_LINE = re.compile(r"^!\[(?P<alt>[^\]\n]*)\]\(figure:(?P<key>[A-Za-z0-9._-]{1,40})\)[ \t]*$", re.MULTILINE)
 _KEY_PAGE = re.compile(r"^p(\d+)-\d+$")
 
@@ -79,7 +81,9 @@ def _caption_only(match: "re.Match[str]") -> str:
 
 
 def embedder_text(text: str) -> str:
-    """The text as the embedder reads it: each figure line becomes its caption (nothing when it has none)."""
+    """The text as the embedder reads it: each figure line becomes its caption (nothing when it has none), and a "\\# " that
+    is not a heading is "# " as in the file."""
+    text = unescape_hashes(text)
     if "](figure:" not in text:
         return text
     return re.sub(r"\n{3,}", "\n\n", FIGURE_LINE.sub(_caption_only, text)).strip()
