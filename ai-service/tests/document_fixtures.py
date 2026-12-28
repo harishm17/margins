@@ -107,13 +107,13 @@ HASH_LINE = "# of buckets is fixed when the table is made."
 
 
 def build_with_hash_lines(path: Path) -> str:
-    """Two headings, "Hashing" and "Chaining", and between them text that starts with "# ". In the PDF the second heading
+    """Two headings, "Hashing" and "Chaining", and between them text that starts with "# ", in Word and slides also behind a typed bullet. In the PDF the second heading
     comes right after code."""
     if path.suffix == ".docx":
         document = Document()
         document.add_heading("Hashing", level=1)
         document.add_paragraph(HASH_LINE)
-        document.add_paragraph(f"Two lines in one paragraph:\n{HASH_LINE}")
+        document.add_paragraph(f"Two lines in one paragraph:\n• {HASH_LINE}")
         document.add_heading("Chaining", level=1)
         document.add_paragraph("Each bucket holds a list.")
         document.save(str(path))
@@ -123,7 +123,7 @@ def build_with_hash_lines(path: Path) -> str:
             slide = presentation.slides.add_slide(presentation.slide_layouts[5])
             slide.shapes.title.text = title
             slide.shapes.add_textbox(Inches(1), Inches(3), Inches(6), Inches(1)).text_frame.text = body
-            slide.notes_slide.notes_text_frame.text = f"Say this:\n{HASH_LINE}"
+            slide.notes_slide.notes_text_frame.text = f"Say this:\n• {HASH_LINE}"
         presentation.save(str(path))
     else:
         pdf = PdfBuilder()

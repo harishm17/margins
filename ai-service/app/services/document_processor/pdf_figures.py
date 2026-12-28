@@ -34,6 +34,7 @@ from app.services.document_processor.figures import (
     figure_line,
 )
 from app.services.document_processor.headings import pdf_headings
+from app.services.document_processor.markdown_lines import GLYPH_BULLETS, MARKDOWN_MARKER, CodeFences
 from app.services.document_processor.parse_types import ExtractedFigure
 
 FIGURE_DPI = 110
@@ -49,9 +50,8 @@ GRAPHIC_MIN_PATHS = 3  # a drawing needs at least this many strokes before a pag
 _MARKER = re.compile(r"^!\[\]\((?P<path>[^)\n]+)\)[ \t]*$", re.MULTILINE)
 _SPACING_SLACK_PX = 3
 _HEADING = re.compile(r"^#{1,6}[ \t]+\S")
-_FENCE = re.compile(r"^(?:```|~~~)")
 # The first line of a block that is not running text: a heading, a list item, a table row, a quote or a code fence.
-_BLOCK_START = re.compile(r"^(?:#{1,6}[ \t]+\S|[-*+][ \t]+\S|\d{1,3}[.)][ \t]+\S|\||>|```|~~~)")
+_BLOCK_START = re.compile(rf"^(?:#{{1,6}}[ \t]+\S|(?:{MARKDOWN_MARKER}|[{GLYPH_BULLETS}])[ \t]+\S|\||>|```|~~~)")
 
 
 def _png_dimensions(data: bytes) -> tuple[int, int] | None:
@@ -185,19 +185,18 @@ def _paragraphs(text: str) -> list[str]:
     comes on the line right after the paragraph above it. So a heading is always a block of its own, and a caption
     ends at the first line that starts another block. Lines inside a code fence are left as they are."""
     blocks: list[str] = []
-    in_code = False
+    fences = CodeFences()
     for chunk in text.split("\n\n"):
         block: list[str] = []
         for line in chunk.strip("\n").split("\n"):
-            if block and not in_code and (
+            if block and not fences.open and (
                 _HEADING.match(line)
                 or _HEADING.match(block[-1])
                 or (_BLOCK_START.match(line) and CAPTION_START.match(_plain(block[0])))
             ):
                 blocks.append("\n".join(block))
                 block = []
-            if _FENCE.match(line):
-                in_code = not in_code
+            fences.reads_code(line)
             block.append(line)
         blocks.append("\n".join(block))
     return blocks

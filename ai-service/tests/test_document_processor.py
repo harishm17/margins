@@ -283,9 +283,11 @@ class TestSections:
 
     def test_hash_lines_in_code_fences_are_not_headings(self):
         text = "# Shell\n```\n# not a heading\nls\n```\nafter"
-        chunks = chunk_pages([page(text)])
-        assert [c.section_hierarchy for c in chunks] == ["Shell"]
-        assert "# not a heading" in chunks[0].chunk_text
+        # Bug: the "```" inside a longer fence ended the block for the chunker and the list step.
+        longer = "# Shell\n````\n```\n# not a heading\n• kept\n```\n````\nafter"
+        for shell in (text, longer):
+            chunks = chunk_pages([page(shell)])
+            assert [(c.section_hierarchy, c.chunk_text) for c in chunks] == [("Shell", shell)]
 
     def test_section_spanning_pages_keeps_both_pages(self):
         chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])
@@ -336,7 +338,9 @@ async def test_only_real_headings_start_a_section_found_2026_12_28(tmp_path, kin
 
     assert [c.section_hierarchy for c in chunks] == ["Hashing", "Chaining"]
     assert f"\n\\{HASH_LINE}" in chunks[0].chunk_text
-    assert quote_in(HASH_LINE, normalize_for_match(chunks[0].chunk_text))
+    assert quote_in(f"Hashing {HASH_LINE}", normalize_for_match(chunks[0].chunk_text))
+    if kind != "pdf":  # bug: the bullet became "- " after this step, and the item was shown as a heading
+        assert f"\n- \\{HASH_LINE}" in chunks[0].chunk_text
     if kind == "pdf":
         assert "```\n# add one\nsize = size + 1\n```" in chunks[0].chunk_text
 
@@ -652,7 +656,7 @@ async def test_slides_keep_equations_charts_as_tables_and_pictures(tmp_path):
     assert slide.text.startswith("# Energy and growth")
     assert "$$\nE=mc^{2}\n$$" in slide.text
     assert "| Category | Revenue | Cost |" in slide.text and "| Q2 | 20.5 | 8 |" in slide.text
-    assert "![Hydrogen energy levels](figure:p1-1)" in slide.text
+    assert "![# of levels in hydrogen](figure:p1-1)" in slide.text
     assert [f.key for f in slide.figures] == ["p1-1"]
 
 

@@ -16,11 +16,15 @@ from __future__ import annotations
 import re
 from typing import List
 
+from app.services.document_processor.markdown_lines import LIST_MARKER, CodeFences
+
 # Goes before the "#" of a heading a reader wrote. No reader's text holds it: XML cannot, and `pdf_headings` removes it.
 _MARK = "\x00"
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
-# "# " where markdown reads a heading: at the start of a line or of a list item.
-_HASHES = re.compile(r"^( {0,3}|[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+)(?=#{1,6}(?:[ \t]|$))")
+# "# " where markdown reads a heading: at the start of a line, of a list item (also one whose bullet is still a glyph)
+# or of a quoted line.
+_LINE_START = rf"^( {{0,3}}|[ \t]*(?:(?:{LIST_MARKER}[ \t]|>)[ \t]*)+)"
+_HASHES = re.compile(_LINE_START + r"(?=#{1,6}(?:[ \t]|$))")
+_ESCAPED = re.compile(_LINE_START + r"\\(?=#{1,6}(?:[ \t]|$))", re.MULTILINE)
 
 # pymupdf4llm keeps only the length of the heading mark it is given, so its headings are marked with a run of "#" that
 # no text has.
@@ -55,33 +59,31 @@ def pdf_headings(markdown: str) -> str:
 
 def settle_headings(text: str) -> str:
     out: List[str] = []
-    fence = ""  # the fence of the code block that is open
-    cut = False  # a heading ended that block before its own end came
+    fences = CodeFences()
+    cut = False  # a heading ended the open code block before its own end came
     for line in text.split("\n"):
         if is_heading(line):
-            if fence and not cut:
-                out.append(fence)
+            if fences.open and not cut:
+                out.append(fences.open)
                 cut = True
             out.append(line[len(_MARK):])
             continue
-        found = _FENCE.match(line)
-        closes = bool(fence and found and found.group(1).startswith(fence) and not found.group(2).strip())
+        if cut and not line.strip():
+            out.append(line)
+            continue
+        fence = fences.open
+        code = fences.reads_code(line)
         if cut:
-            if not line.strip():
-                out.append(line)
-                continue
             cut = False
-            if closes:  # the end of the block, already written before the heading
-                fence = ""
+            if not fences.open:  # the end of the block, already written before the heading
                 continue
             out.append(fence)  # more code after the heading
-        if closes:
-            fence = ""
-        elif found and not fence:
-            fence = found.group(1)
-        elif not fence:
-            line = _HASHES.sub(r"\1\\", line)
-        out.append(line)
-    if fence and not cut:  # a page does not leave a block open for the next one
-        out.append(fence)
+        out.append(line if code else _HASHES.sub(r"\1\\", line))
+    if fences.open and not cut:  # a page does not leave a block open for the next one
+        out.append(fences.open)
     return "\n".join(out)
+
+
+def unescape_hashes(text: str) -> str:
+    """Page text for a reader that is not markdown (a label, the embedder): "\\# of buckets" is "# of buckets" again."""
+    return _ESCAPED.sub(r"\1", text)

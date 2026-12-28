@@ -10,31 +10,27 @@ from __future__ import annotations
 import re
 from typing import List
 
-# Glyphs that are only ever bullets at the start of a line.
-_GLYPH = "•●○◦▪▫■□‣⁃·"
-# An en dash also starts sentences, so it is a bullet only inside a run of list items (the second level of a bullet list).
-# An em dash is never one: it opens a sentence far more often.
-_DASH = "–"
+from app.services.document_processor.markdown_lines import DASH_BULLET, GLYPH_BULLETS, MARKDOWN_MARKER, CodeFences
 
-_MARKDOWN_ITEM = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)])\s+\S")
-_GLYPH_ITEM = re.compile(rf"^(\s*)[{_GLYPH}]\s+(?=\S)")
-_DASH_ITEM = re.compile(rf"^(\s*)[{_DASH}]\s+(?=\S)")
-_FENCE = re.compile(r"^\s*(```|~~~)")
+_MARKDOWN_ITEM = re.compile(rf"^\s*{MARKDOWN_MARKER}\s+\S")
+_GLYPH_ITEM = re.compile(rf"^(\s*)[{GLYPH_BULLETS}]\s+(?=\S)")
+_DASH_ITEM = re.compile(rf"^(\s*)[{DASH_BULLET}]\s+(?=\S)")
 
 
 def tidy_lists(text: str) -> str:
     """The text with glyph bullets written as "- " and no blank lines between the items of a list. Code blocks and
     display maths are left as they are."""
     lines: List[str] = []
-    in_code = in_math = False
+    fences = CodeFences()
+    in_math = False
     in_list = False  # the last non-blank line was a list item
     pending_blank = 0  # blank lines held back until we know whether the list goes on
     for line in text.split("\n"):
-        if _FENCE.match(line):
-            in_code = not in_code
-        elif not in_code and line.strip() == "$$":
+        code = fences.reads_code(line)
+        maths_edge = not code and line.strip() == "$$"
+        if maths_edge:
             in_math = not in_math
-        if in_code or in_math or _FENCE.match(line) or line.strip() == "$$":
+        if code or in_math or maths_edge:
             lines += [""] * pending_blank + [line]
             pending_blank, in_list = 0, False
             continue

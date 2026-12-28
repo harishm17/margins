@@ -100,7 +100,7 @@ def build_pptx_with_figures(path: Path) -> str:
         picture_png(path.with_name("slide-source.png")), Inches(5.2), Inches(1.5), Inches(3), Inches(2)
     )
     caption = slide.shapes.add_textbox(Inches(5.2), Inches(3.6), Inches(3), Inches(0.4))
-    caption.text_frame.text = "Hydrogen energy levels"
+    caption.text_frame.text = "# of levels in hydrogen"
     presentation.save(str(path))
     return str(path)
 

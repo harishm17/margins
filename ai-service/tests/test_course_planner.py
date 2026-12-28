@@ -102,6 +102,8 @@ class TestOutline:
         assert [s.tokens for s in sections] == [1200, 1200, 1200, 400]  # 400 x3 fits, a 4th would pass 1500
         assert sections[0].heading == "Slide 0"
         assert sections[1].heading == "Slide 3"
+        [section] = build_outline([chunk("m1", 0, None, tokens=400, text="\\# of buckets is fixed.\nBody")])
+        assert (section.heading, section.snippet) == ("# of buckets is fixed.", "# of buckets is fixed. Body")
         assert [s.chunk_start for s in sections] == [0, 3, 6, 9]
 
 

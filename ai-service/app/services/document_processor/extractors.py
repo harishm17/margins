@@ -910,7 +910,7 @@ def _caption_index(blocks: List[_SlideBlock], picture_index: int) -> Optional[in
     picture = blocks[picture_index]
     best, best_gap = None, None
     for index, candidate in enumerate(blocks):
-        if candidate.figure is not None or not candidate.plain or candidate.text.startswith(("#", "$$")):
+        if candidate.figure is not None or not candidate.plain or candidate.text.startswith("$$"):
             continue
         if len(candidate.text) > MAX_CAPTION_CHARS:
             continue
