@@ -31,8 +31,8 @@ export function shotSources(manifest: ScreensManifest, stem: string, theme: Shot
 }
 
 /**
- * The CSS width a screenshot is drawn at, as a `sizes` value, checked against the widths measured in a browser
- * (shot-sources.test.ts).
+ * The CSS width a screenshot is drawn at, as a `sizes` value. It matches the widths measured in a browser on 2026-10-28:
+ * 1294 px on a 1920 px screen, 814 on 1440, 654 on 1280, 506 on 1100.
  */
 export const SLOT_SIZES = {
   /** The sign-in panel from 1024px: beside the 480px form column, inside 16px and 40px (56px from 1280px) of padding. */

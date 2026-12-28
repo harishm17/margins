@@ -93,19 +93,26 @@ class TestTopicsWithoutPages:
         """The exam has the number asked for, over the topics that can be written from, and says which were left out."""
         from tests.context_stub import topic_context
 
+        asked = []
+
+        async def write(messages, *args, **kwargs):
+            asked.append([topic["name"] for topic in TOPICS if topic["name"] in messages[-1].content])
+            return _mcqs(8, "one")
+
         llm = MagicMock()
-        llm.generate_structured = AsyncMock(side_effect=[_mcqs(8, "one")])
+        llm.generate_structured = write
         with patch("app.services.exam_generator.execute_query", AsyncMock(return_value=TOPICS)), \
              stub_topic_context(CHUNKS, contexts={"t2": topic_context([])}), \
              patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             exam = await ExamGenerator().generate_exam(
                 "p1", ["t1", "t2"], {"total_questions": 5, "question_type_distribution": {"multiple_choice": 100}}
             )
+        # No request for the topic without pages: one that failed would be swallowed, and the exam would look the same.
+        assert asked == [["Topic 1"]]
         assert exam["total_questions"] == 5
         assert {q["topic_id"] for q in exam["questions"]} == {"t1"}
         assert exam["topics_covered"] == ["Topic 1"]
         assert exam["skipped_topics"] == ["Topic 2"]
-        assert llm.generate_structured.await_count == 1
 
     @pytest.mark.asyncio
     async def test_no_topic_with_pages_fails_the_exam(self):

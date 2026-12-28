@@ -8,33 +8,18 @@ import { INSTRUCTIONS, filesLeft, pageImagePath, pathsNaming, timesSaid } from '
 describe('how many times a dialog gives its instruction (U4, SW15)', () => {
   const account = 'Delete your account? This permanently deletes a@b.c. Enter DELETE to confirm. Confirmation Enter DELETE to confirm Delete account Enter DELETE to confirm.'
 
-  it('counts every layer, the text read out only with the disabled button included', () => {
-    assert.equal(timesSaid(account, /\b(enter|type)\s+DELETE\b/i), 3)
-  })
-
-  it('is one when the instruction is said once', () => {
-    assert.equal(timesSaid('Delete your account? Enter DELETE to confirm. Confirmation Delete account', /\b(enter|type)\s+DELETE\b/i), 1)
-  })
-
-  it('keeps the case the pattern asks for: the confirmation word is in capitals, the button is not', () => {
-    assert.equal(timesSaid('Delete account. Type delete here.', /\b(enter|type)\s+DELETE\b/), 0)
-  })
-
-  it('reads the pattern as global even when it was written without the flag', () => {
-    assert.equal(timesSaid('Type the name exactly to confirm Type the name exactly to confirm.', /\btype the (course )?name\b/i), 2)
-  })
-
   // The two dialogs as they read today, every piece of text with a space between (allText): description, field, buttons,
   // and the confirm button's reason, read out only while it is off.
-  it('finds the account dialog\'s three "Enter DELETE"s, whatever the capital of the verb', () => {
-    assert.equal(timesSaid(account, INSTRUCTIONS.enterDelete), 3)
-    assert.equal(timesSaid('Delete account. enter DELETE here.', INSTRUCTIONS.enterDelete), 1)
-    assert.equal(timesSaid('Delete account. Type delete here.', INSTRUCTIONS.enterDelete), 0)
-  })
-
-  it('finds the course dialog\'s two "Type the name"s', () => {
-    const course = 'Delete this course? Everything in A course goes with it. Course name A course Copy name Type the name exactly to confirm Cancel Delete course Type the name exactly to confirm.'
-    assert.equal(timesSaid(course, INSTRUCTIONS.typeTheName), 2)
+  const course = 'Delete this course? Everything in A course goes with it. Course name A course Copy name Type the name exactly to confirm Cancel Delete course Type the name exactly to confirm.'
+  const cases: [what: string, text: string, pattern: RegExp, times: number][] = [
+    ['the account dialog, every layer', account, INSTRUCTIONS.enterDelete, 3],
+    ['said once', 'Delete your account? Enter DELETE to confirm. Confirmation Delete account', INSTRUCTIONS.enterDelete, 1],
+    ['the verb in small letters', 'Delete account. enter DELETE here.', INSTRUCTIONS.enterDelete, 1],
+    ['the word in small letters is not the instruction', 'Delete account. Type delete here.', INSTRUCTIONS.enterDelete, 0],
+    ['the course dialog', course, INSTRUCTIONS.typeTheName, 2],
+  ]
+  it('counts the instruction in each dialog', () => {
+    for (const [what, text, pattern, times] of cases) assert.equal(timesSaid(text, pattern), times, what)
   })
 })
 

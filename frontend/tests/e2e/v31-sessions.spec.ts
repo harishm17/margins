@@ -300,8 +300,6 @@ test.describe('S4: review sessions and drills', () => {
 })
 
 test.describe('S5: the 10-minute session and quick-pass triage', () => {
-  test.afterEach(markAiAvailable)
-
   /** A course with `concepts` overdue concepts over two topics, each concept with two easy items. */
   async function dueWorld(page: Page, label: string, concepts: number) {
     await setZoneCookie(page.context())
@@ -362,6 +360,9 @@ test.describe('S5: the 10-minute session and quick-pass triage', () => {
     expect(await withPrisma((prisma) => prisma.quizAttempt.count({ where: { topic: { project: { name: { startsWith: `Short s5-home-${stamp}` } } } } }))).toBe(0)
   })
 
+  test.describe('AI down', () => {
+  test.afterEach(markAiAvailable)
+
   test('read but not recalled offers one recall card, and the AI down offers a short check instead', async ({ page }) => {
     test.setTimeout(120_000)
     await setZoneCookie(page.context())
@@ -385,6 +386,7 @@ test.describe('S5: the 10-minute session and quick-pass triage', () => {
     await expect(page.getByTestId('short-session').locator('visible=true')).toContainText('About 2 minutes · 2 questions')
     await page.getByTestId('short-session').locator('visible=true').getByRole('button', { name: 'Start' }).click()
     await expect(page.getByRole('heading', { name: /^Question 1 of 2/ })).toBeVisible({ timeout: 60_000 })
+  })
   })
 
   test('quick pass shortens a topic and re-fits the plan, and undo puts it back', async ({ page }) => {

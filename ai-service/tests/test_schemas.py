@@ -63,12 +63,8 @@ class TestShuffle:
             assert by_id[shuffled["correct_answer"]] == "text C"
             assert [o["id"] for o in shuffled["options"]] == ["A", "B", "C", "D"]
 
-    @pytest.mark.parametrize("seeded", [False], ids=["default_generator"])
-    def test_answer_position_is_spread(self, seeded):
-        if seeded:
-            shuffled = (shuffle_choice_options(_mcq().normalized(), random.Random(seed)) for seed in range(40))
-        else:
-            shuffled = (shuffle_choice_options(_mcq(question_text=f"Question {n}").normalized()) for n in range(40))
+    def test_answer_position_is_spread(self):
+        shuffled = (shuffle_choice_options(_mcq(question_text=f"Question {n}").normalized()) for n in range(40))
         assert {question["correct_answer"] for question in shuffled} == {"A", "B", "C", "D"}
 
     def test_the_same_question_is_always_shuffled_the_same_way(self):

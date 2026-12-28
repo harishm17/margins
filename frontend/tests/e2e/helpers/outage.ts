@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { expect, type Page } from '@playwright/test'
 
 /** The provider errors a test can stage: the mock and replay providers fail every model call with one (LLM_FAULT_FILE). */
 export type FaultCode = 'LLM_UNAVAILABLE' | 'LLM_RATE_LIMITED' | 'LLM_CREDIT_EXHAUSTED' | 'LLM_AUTH_FAILED'
@@ -18,7 +19,24 @@ export function stageOutage(code: FaultCode): void {
   writeFileSync(faultFile(), code)
 }
 
-/** The provider answers again. The shared AI status may still say "unavailable" until it is cleared. */
+/** The provider answers again. The shared AI status may still say "unavailable": `markAiAvailable` (db.ts) clears it too. */
 export function endStagedOutage(): void {
   writeFileSync(faultFile(), '')
+}
+
+/**
+ * The provider runs out of credit while the page is open, and `act` sends the request that finds out: the real POST to
+ * `path` must come back as the typed 503, and only then does the shared banner show. Nothing tells the page beforehand,
+ * so what it shows is the failed request's doing. End the outage with `markAiAvailable` in afterEach.
+ */
+export async function failsInOutage(page: Page, path: RegExp, act: () => Promise<void>): Promise<void> {
+  const banner = page.getByRole('status').filter({ hasText: 'AI features are paused' })
+  await expect(banner).toHaveCount(0)
+  stageOutage('LLM_CREDIT_EXHAUSTED')
+  const answered = page.waitForResponse((response) => response.request().method() === 'POST' && path.test(new URL(response.url()).pathname))
+  await act()
+  const response = await answered
+  expect(response.status()).toBe(503)
+  expect((await response.json()).error.details.code).toBe('LLM_CREDIT_EXHAUSTED')
+  await expect(banner).toBeVisible()
 }

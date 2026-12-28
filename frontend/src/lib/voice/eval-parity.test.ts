@@ -5,6 +5,7 @@ import { isDontKnow } from '@/lib/learning/dont-know'
 import {
   ASSEMBLED_REPLY_FIXTURE,
   TEACH_PROMPT_FIXTURE,
+  TEACH_PROMPT_FIXTURE_V2,
   TEACH_SCENARIOS,
   TEACH_STATE_FIXTURE,
   TEACH_STATE_FIXTURE_V2,
@@ -45,11 +46,11 @@ test('with the audited voice prompts on, the same replay equals the v2 parity fi
   }
 })
 
-test('the coach prompt and tools the eval sends equal the committed fixture', () => {
+test('the coach prompt and tools the eval sends equal the committed fixture, v1 and v2', () => {
   const scenarios = loadTeachScenarios(TEACH_SCENARIOS)
-  const actual = JSON.parse(JSON.stringify(teachPromptFixture(scenarios)))
-  const expected = JSON.parse(fs.readFileSync(TEACH_PROMPT_FIXTURE, 'utf8'))
-  assert.deepEqual(actual, expected)
+  for (const [v2, file] of [[false, TEACH_PROMPT_FIXTURE], [true, TEACH_PROMPT_FIXTURE_V2]] as const) {
+    assert.deepEqual(JSON.parse(JSON.stringify(teachPromptFixture(scenarios, v2))), JSON.parse(fs.readFileSync(file, 'utf8')), `v2: ${v2}`)
+  }
 })
 
 test('a scenario turn is an "I don\'t know" exactly when the app\'s own detector hears one', () => {

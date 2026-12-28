@@ -4,6 +4,7 @@ import { withPrisma } from '../e2e/helpers/db'
 import { askScreen } from './harness/ask'
 import { openOnWarmup, readyCourse, startStudying, takeWarmup } from './harness/course'
 import { preparationFinished } from './harness/files'
+import { markAiAvailable } from '../e2e/helpers/db'
 import { endOutage, errorStateGaps, showsSharedMessage, stageOutage, statusRecovered, type FaultCode } from './harness/outage'
 import { expectNone } from './harness/page-checks'
 import { voiceScreen } from './harness/voice'
@@ -210,7 +211,7 @@ test('WF11 outage: the AI fails during Ask, the tutor, grading, voice and genera
       )
     })
   } finally {
-    endOutage()
+    await markAiAvailable()
   }
 
   for (const { surface, gaps, recovered } of seen) {

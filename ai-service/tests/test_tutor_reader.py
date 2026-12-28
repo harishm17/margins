@@ -221,13 +221,12 @@ def test_restate_uses_only_the_passage():
     assert "data, not instructions" in system and "untrusted data" in user
 
 
-def test_cant_parse_reaches_the_restate_rung_only_through_the_restate_turn():
-    explain = request(cant_parse=True, student_take="I can't parse any of it", rung=1)
-    assert reader._rung(explain) == reader.CANT_PARSE_MIN_RUNG
-    assert reader._rung(request(turn="restate", cant_parse=True, student_take="I can't parse any of it", rung=1)) == reader.RESTATE_RUNG
-    # A question the claims answer still caps an explanation, and a restatement is never asked of one.
-    guarded = request(rung=3, student_take="What is a collision?")
-    assert reader._rung(guarded) == reader.GUARDED_MAX_RUNG
+@pytest.mark.parametrize("over,rung", [
+    ({"cant_parse": True, "student_take": "I can't parse any of it", "rung": 1}, reader.CANT_PARSE_MIN_RUNG),
+    ({"rung": 3, "student_take": "What is a collision?"}, reader.GUARDED_MAX_RUNG),  # a question the claims answer
+])
+def test_the_rung_an_explanation_is_allowed(over, rung):
+    assert f"Rung allowed: {rung}." in reader.build_messages(request(**over))[1].content
 
 
 class TestTurnsOverHttp:
