@@ -3,7 +3,8 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { expectMinuteLimit, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, markAiAvailable, withPrisma } from './helpers/db'
+import { failsInOutage } from './helpers/outage'
 import { addContent, createCourse, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 import { chooseConfidence } from './helpers/confidence'
 import { signIn } from './helpers/auth'
@@ -361,8 +362,6 @@ test.describe('the warm-up', () => {
 })
 
 test.describe('the reader', () => {
-  test.afterEach(markAiAvailable)
-
   test('missed warm-up concepts mark their passages Focus here and hide nothing', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     const { topicUrl } = await readerWorld(page, 'rd-focus')
@@ -487,19 +486,20 @@ test.describe('the reader', () => {
     await expect(page.locator('[data-check]').nth(1).getByRole('textbox')).toHaveValue('')
   })
 
+  test.describe('AI down', () => {
+  test.afterEach(markAiAvailable)
+
   test('explain this: a failure because AI is down turns the tutor buttons off everywhere', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
     const { topicUrl } = await readerWorld(page, 'rd-ai-down')
     await openReader(page, `${topicUrl}?view=read`)
-    await page.route(/\/api\/topics\/[0-9a-f-]{36}\/reader-explain$/, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'AI features are paused right now. Your files and progress are safe. Try again later.', details: { code: 'LLM_CREDIT_EXHAUSTED' } } }) }))
     const passage = page.locator('[data-passage]').nth(2)
     await passage.getByRole('button', { name: /Explain this passage: passage 3/ }).click()
     await passage.getByRole('textbox').fill('The passage says the table is rebuilt.')
-    await markAiUnavailable()
-    await passage.getByRole('button', { name: 'Ask the tutor' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'AI features are paused' })).toBeVisible()
+    await failsInOutage(page, /^\/api\/topics\/[0-9a-f-]{36}\/reader-explain$/, () => passage.getByRole('button', { name: 'Ask the tutor' }).click())
     await expect(passage.getByRole('button', { name: 'Ask the tutor' })).toBeDisabled()
     await expect(passage.getByRole('button', { name: /parse/i })).toBeDisabled()
+  })
   })
 
   test('explain this requires a take first', async ({ page }) => {

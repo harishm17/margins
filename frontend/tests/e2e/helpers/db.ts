@@ -52,8 +52,9 @@ export async function endOutage(targetKey: string, timeoutMs = 90_000): Promise<
 }
 
 /**
- * An outage as the whole app meets it: the shared AI status says unavailable and every model call fails. Pair it with
- * `markAiAvailable` in afterEach so no other spec sees it. The calls must fail too: any call that succeeds clears the
+ * An outage as the whole app meets it: the shared AI status says unavailable and every model call fails. It is for what
+ * a page shows while the AI is down; for what a failed request does to an open page use `failsInOutage` (outage.ts).
+ * Pair it with `markAiAvailable` in afterEach so no other spec sees it. The calls must fail too: any call that succeeds clears the
  * status (record_success in ai_status.py), so a background job of the course on the page could end the "outage" in the
  * middle of a test ("explain this" in topic-path.spec.ts passed only on a second try, 11 times in 150 CI runs).
  */
@@ -67,25 +68,45 @@ export async function markAiUnavailable() {
   })
 }
 
-/** The outage ends: model calls work again first, so none of them can mark the cleared status unavailable once more. */
+/** How long the status must stay clear: a call that failed just before the outage ended writes its row within this. */
+const STATUS_QUIET_MS = 1_000
+
+/**
+ * The outage ends, for good: model calls work again first, then the shared status is cleared until it stays clear. A call
+ * that met the fault just before it ended writes "unavailable" after the first clear (_mark_unavailable in ai_status.py),
+ * and nothing would remove that row for 5 minutes, because every caller reads the status before it calls the model.
+ */
 export async function markAiAvailable() {
   endStagedOutage()
-  await withPrisma((prisma) => prisma.aiStatus.deleteMany({}))
+  await withPrisma(async (prisma) => {
+    const deadline = Date.now() + 15_000
+    await prisma.aiStatus.deleteMany({})
+    for (let clearSince = Date.now(); Date.now() - clearSince < STATUS_QUIET_MS; ) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      const { count } = await prisma.aiStatus.deleteMany({ where: { state: 'unavailable' } })
+      if (count === 0) continue
+      if (Date.now() > deadline) throw new Error('The AI status is still being marked unavailable 15 s after the staged outage ended')
+      clearSince = Date.now()
+    }
+  })
 }
 
 /**
- * Checks a route's limit of `limit` calls a minute: the last allowed call passes and the next is refused with a wait.
- * The counter is set in the database instead of sending `limit` calls, because the limiter counts whole clock minutes
- * (lib/api/rate-limit.ts): calls that ran over into the next minute started from none and were never refused. This
- * minute and the next hold the same count, so the check is the same on both sides of the change.
+ * Checks a route's limit of `limit` calls a minute: the last allowed call passes and takes the last place, and the next is
+ * refused with a wait. The counter is set in the database instead of sending `limit` calls, because the limiter counts
+ * whole clock minutes (lib/api/rate-limit.ts): calls that ran over into the next minute started from none and were never
+ * refused. This minute and the next hold the same count, so the check is the same on both sides of the change. What the
+ * accepted call left in its own minute is read back, and only that count is carried to the other minute.
  */
 export async function expectMinuteLimit(topicId: string, limiter: string, limit: number, post: () => Promise<APIResponse>) {
   // The first call gives a new account its spend key, which names its counter.
   expect((await post()).status()).toBe(200)
+  const key = await withPrisma(async (prisma) => {
+    const topic = await prisma.topic.findUniqueOrThrow({ where: { id: topicId }, select: { project: { select: { user: { select: { spendKey: true } } } } } })
+    return `${limiter}:${topic.project.user.spendKey}`
+  })
   const setCount = (count: number) =>
     withPrisma(async (prisma) => {
-      const topic = await prisma.topic.findUniqueOrThrow({ where: { id: topicId }, select: { project: { select: { user: { select: { spendKey: true } } } } } })
-      const key = `${limiter}:${topic.project.user.spendKey}`
       const minute = Math.floor(Date.now() / 60_000) * 60_000
       for (const windowStart of [new Date(minute), new Date(minute + 60_000)]) {
         await prisma.rateLimitHit.upsert({ where: { key_windowStart: { key, windowStart } }, create: { key, windowStart, count }, update: { count } })
@@ -93,7 +114,9 @@ export async function expectMinuteLimit(topicId: string, limiter: string, limit:
     })
   await setCount(limit - 1)
   expect((await post()).status()).toBe(200)
-  await setCount(limit)
+  const counts = await withPrisma((prisma) => prisma.rateLimitHit.findMany({ where: { key, count: { gte: limit - 1 } }, select: { count: true }, orderBy: { count: 'asc' } }))
+  expect(counts.map((row) => row.count), `the accepted ${limiter} call is counted once`).toEqual([limit - 1, limit])
+  await setCount(counts[1].count)
   const refused = await post()
   expect(refused.status()).toBe(429)
   expect(Number(refused.headers()['retry-after'])).toBeGreaterThan(0)

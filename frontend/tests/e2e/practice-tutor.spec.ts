@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { openMoreHelp, workingBox } from './helpers/practice'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { expectMinuteLimit, withPrisma } from './helpers/db'
+import { expectMinuteLimit, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addContent, createCourse, practiceProblem, signUpAndIn } from './helpers/loop'
 
 // "Ask about my working" in practice (spec §5.6, §6.2): the tutor panel under a step, the one-time offer
@@ -206,25 +206,23 @@ test.describe('the practice tutor', () => {
     )
   })
 
+  test.describe('AI down', () => {
+  test.afterEach(markAiAvailable)
+
   test('while AI is unavailable the tutor controls are hidden and the hints still work', async ({ page }) => {
     test.setTimeout(120_000)
     await open(page, 'tutor-off')
-    const now = new Date()
-    const row = { state: 'unavailable', reason: 'LLM_CREDIT_EXHAUSTED', since: now, checkedAt: now, detail: 'e2e' }
-    await withPrisma((prisma) => prisma.aiStatus.upsert({ where: { id: 'global' }, create: { id: 'global', ...row }, update: row }))
-    try {
-      await page.reload()
-      await openHelp(page)
-      await expect(await workingBox(page)).toBeVisible()
-      await expect(clarifyButton(page)).toHaveCount(0)
-      await expect(askButton(page)).toHaveCount(0)
-      await expect(workedButton(page)).toHaveCount(0)
-      await expect(page.getByText('AI features are paused right now. Your files and progress are safe. Try again later.').locator('visible=true').first()).toBeVisible()
-      await page.getByRole('button', { name: /Show where to look/ }).click()
-      await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
-    } finally {
-      await withPrisma((prisma) => prisma.aiStatus.deleteMany({}))
-    }
+    await markAiUnavailable()
+    await page.reload()
+    await openHelp(page)
+    await expect(await workingBox(page)).toBeVisible()
+    await expect(clarifyButton(page)).toHaveCount(0)
+    await expect(askButton(page)).toHaveCount(0)
+    await expect(workedButton(page)).toHaveCount(0)
+    await expect(page.getByText('AI features are paused right now. Your files and progress are safe. Try again later.').locator('visible=true').first()).toBeVisible()
+    await page.getByRole('button', { name: /Show where to look/ }).click()
+    await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
+  })
   })
 
   test("the tutor's events reach the server in the order the student made them: a check is recorded before the question after it", async ({ page }) => {

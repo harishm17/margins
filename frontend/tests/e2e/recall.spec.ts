@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { expectMinuteLimit, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, markAiAvailable, withPrisma } from './helpers/db'
+import { failsInOutage } from './helpers/outage'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // Recall (spec §5.3): close the book, write what you remember, get it graded claim by claim against the student's own
@@ -122,14 +123,11 @@ test('when grading fails because AI is down, the shared status learns of it and 
   await page.setViewportSize(DESKTOP)
   const { email, topicUrl, topicId } = await world(page, 'rc-ai-down')
   await seedConcepts(email, topicId('Hash tables'))
-  await page.route(/\/api\/topics\/[0-9a-f-]{36}\/recall$/, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'AI features are paused right now. Your files and progress are safe. Try again later.', details: { code: 'LLM_CREDIT_EXHAUSTED' } } }) }))
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
   await expect(box(page)).toBeVisible()
   // AI goes down while the student is writing: the failure is what tells the page.
-  await markAiUnavailable()
-  await answer(page)
-  // The banner and the button agree with the failure, and what was written is still there.
-  await expect(page.getByRole('status').filter({ hasText: 'AI features are paused' })).toBeVisible()
+  await failsInOutage(page, /^\/api\/topics\/[0-9a-f-]{36}\/recall$/, () => answer(page))
+  // The button agrees with the banner, and what was written is still there.
   await expect(card(page).getByRole('button', { name: 'Check', exact: true })).toBeDisabled()
   await expect(box(page)).toHaveValue(ANSWER)
 })

@@ -2,7 +2,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Page } from './helpers/page-loads'
 import { openAboutTopic, openMoreHelp } from './helpers/practice'
-import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { markAiAvailable, withPrisma } from './helpers/db'
+import { failsInOutage } from './helpers/outage'
 import {
   ZONE,
   addContent,
@@ -580,8 +581,6 @@ test.describe('evidence backfill', () => {
 // the pace, and nothing that was missed ends the session unretested. Concepts and their items are written
 // straight into the database; the AI service is the mock.
 test.describe('review sessions', () => {
-  test.afterEach(markAiAvailable)
-
   const sessionIdOf = (page: Page) => new URL(page.url()).searchParams.get('session') as string
   const checkTrue = async (page: Page, options: { confidence?: string } = {}) => {
     await page.getByRole('radio', { name: /True/ }).click()
@@ -794,16 +793,30 @@ test.describe('review sessions', () => {
     expect(new Set(events.map((e) => e.conceptId))).toEqual(new Set([hashing, joins]))
   })
 
+  test.describe('AI down', () => {
+  test.afterEach(markAiAvailable)
+
   test('a failed check because AI is down reaches the shared status and offers to skip', async ({ page, context }) => {
     await setZoneCookie(context)
-    const w = await dueCourse(page, 'ai-down')
-    await page.route(/\/api\/review-sessions\/[0-9a-f-]{36}\/answer$/, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'AI features are paused right now. Your files and progress are safe. Try again later.', details: { code: 'LLM_CREDIT_EXHAUSTED' } } }) }))
-    await page.goto(`/courses/${w.course.courseId}/review/session`)
-    await expect(page.getByRole('heading', { level: 1, name: 'Question 1 of 3' })).toBeVisible({ timeout: 30_000 })
-    await markAiUnavailable()
-    await checkTrue(page)
-    await expect(page.getByRole('status').filter({ hasText: 'AI features are paused' })).toBeVisible()
+    // Short answers: the only questions of a review that the model grades.
+    const user = await signUpAndIn(page, 'ai-down', { own: true })
+    const course = await createCourse(page, 'Session ai-down', [{ name: 'Hash tables', minutes: 30 }])
+    const topic = course.topics['Hash tables']
+    const concepts = [await seedDueConcept(user.email, topic, 'Hashing', { orderIndex: 0 }), await seedDueConcept(user.email, topic, 'Collisions', { orderIndex: 1 })]
+    await addQuizSet(topic, concepts.map((id, n) => ({
+      ...reviewItem(id, `Explain idea ${n + 1} in your own words.`),
+      question_type: 'short_answer',
+      correct_answer: undefined,
+      sample_answer: 'A key is sent to a bucket.',
+      key_points: ['names the bucket'],
+    })))
+    await page.goto(`/courses/${course.courseId}/review/session`)
+    await expect(page.getByRole('heading', { level: 1, name: 'Question 1 of 2' })).toBeVisible({ timeout: 30_000 })
+    await answer(page).fill('A key goes to a bucket.')
+    await failsInOutage(page, /^\/api\/review-sessions\/[0-9a-f-]{36}\/answer$/, () => page.getByRole('button', { name: 'Check answer' }).click())
     await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+    await expect(answer(page)).toHaveValue('A key goes to a bucket.')
+  })
   })
 
   test('Try again after a failed read goes on with the session it made, never a second one', async ({ page, context }) => {
