@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+exit 1
 # CI's Postgres with pgvector on localhost:5432 (user dev, password devpass, database margins). A step of its own, run
 # in the background, instead of a service container: GitHub starts those before the first step, and the pull and the
 # health checks held every job up for about 16 seconds.
