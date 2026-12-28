@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { request, type APIRequestContext } from '@playwright/test'
 import { signInApi } from './auth'
 import { Deadline, failedJobs, json, missingContent, waitForContent, waitForFiles, waitForJob, waitForTopics, within, type Json } from './course-jobs'
+import { stageOutage } from './outage'
 import { withPrisma } from './db'
 
 /**
@@ -91,6 +92,7 @@ const STRUCTURE: Record<
 }
 
 /** The whole seed, usually 6 to 9 seconds in CI. Less than the time CI gives the specs (playwright.config.ts). */
+const FAULT = (process.env.E2E_SEED_FAULTS ?? '').split(' ')[Number(process.env.E2E_WEB_PORT) - 3000]
 const SEED_MS = 600_000
 
 export type DemoIds = {
@@ -420,11 +422,25 @@ export async function seedDemo(baseURL: string): Promise<DemoIds> {
     const found = (await ensureTopics(api, course, wait)).filter((topic) => topic.name !== MATH_TOPIC)
     const topicIds = found.map((topic) => topic.id as string)
     await ensureContent(api, course, topicIds, wait)
+    if (FAULT === 'no-quiz') await withPrisma((prisma) => prisma.topicContent.deleteMany({ where: { topicId: found[0].id, contentType: 'topic_quiz' } }))
+    if (FAULT === 'quiz') {
+      // The mock's quiz has no question that needs the AI, so it gets one, and then the AI is away.
+      await withPrisma(async (prisma) => {
+        const quiz = await prisma.topicContent.findFirstOrThrow({ where: { topicId: found[0].id, contentType: 'topic_quiz' } })
+        const question = { question_type: 'short_answer', question_text: 'Why?', sample_answer: 'So.', key_points: ['so'], points: 2 }
+        const questions = [...(quiz.contentData as object[]), question]
+        await prisma.topicContent.update({ where: { id: quiz.id }, data: { contentData: questions } })
+        await prisma.topicQuiz.updateMany({ where: { topicId: found[0].id, kind: 'standard' }, data: { questions } })
+      })
+      stageOutage('LLM_CREDIT_EXHAUSTED')
+    }
     const results = {
       quizAttempt: await ensureQuizAttempt(api, found[0].id),
       examSubmission: await ensureExam(api, course, topicIds, deadline),
       chatAnswer: await ensureChat(api, course, deadline),
     }
+    if (FAULT === 'chat') await withPrisma((prisma) => prisma.chatMessage.updateMany({ where: { id: results.chatAnswer }, data: { content: '' } }))
+    if (FAULT === 'exam') await withPrisma((prisma) => prisma.examSubmission.updateMany({ where: { id: results.examSubmission }, data: { gradedAt: null } }))
     const mathTopic = await ensureMathTopic(api, course, deadline)
     // Last, so that the content above is written the way a hand-made topic's is: from a search.
     await ensureStructure(api, course, deadline)
