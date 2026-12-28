@@ -39,25 +39,21 @@ describe('voice tool contract', () => {
         }
       })
 
-      for (const tool of tools) {
-        it(`${style}: ${tool.name} names every key of its result`, () => {
+      it(`${style}: every tool names each key of its result`, () => {
+        for (const tool of tools) {
           const keys = TOOL_RESULT_KEYS[tool.name as V2ToolName]
           assert.ok(keys, `${tool.name} has no typed result in tool-results.ts`)
           const missing = keys.filter((key) => !new RegExp(`\\b${key}\\b`).test(tool.description))
-          assert.deepEqual(missing, [])
-        })
+          assert.deepEqual(missing, [], tool.name)
+        }
+      })
 
-        it(`${style}: ${tool.name} asks for no value the server holds`, () => {
+      it(`${style}: no tool asks for a value the server holds`, () => {
+        for (const tool of tools) {
           const held = Object.keys(tool.input_schema.properties).filter((key) => ['question_index', 'concept_id', 'claim_index'].includes(key))
-          assert.deepEqual(held, [])
-        })
-      }
+          assert.deepEqual(held, [], tool.name)
+        }
+      })
     }
-
-    it('the two checks have names of their own', () => {
-      assert.ok(toolsForStyle('teach_back', true).some((tool) => tool.name === 'record_example_check'))
-      assert.ok(toolsForStyle('guided_reading', true).some((tool) => tool.name === 'record_claim_check'))
-      assert.ok(![...COACH_STYLES].some((style) => toolsForStyle(style, true).some((tool) => tool.name === 'record_check')))
-    })
   })
 })

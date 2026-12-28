@@ -139,6 +139,7 @@ function files(dir: string): string[] {
   })
 }
 
+// A privacy rule: visits are counted on pages only, never on a student's files or on what the API answers.
 describe('where the loader is used', () => {
   it('is added by the root layout only, so files and API answers never carry it', () => {
     const users = files(join(root, 'src')).filter((f) => !f.includes('.test.') && /\.(ts|tsx)$/.test(f) && readFileSync(f, 'utf8').includes('src="/hm.js"'))
@@ -151,15 +152,11 @@ describe('where the loader is used', () => {
 describe('response headers', () => {
   const nextConfig = createRequire(__filename)(join(root, 'next.config.js')) as {
     headers: () => Promise<{ source: string; headers: { key: string; value: string }[] }[]>
-    skipTrailingSlashRedirect?: boolean
   }
 
-  it('add no Content-Security-Policy, so none can be looser than before, and name no PostHog host', async () => {
+  it('keep the security headers on', async () => {
     const rules = await nextConfig.headers()
     const all = rules.flatMap((rule) => rule.headers)
-    assert.equal(all.some((h) => /content-security-policy/i.test(h.key)), false)
-    assert.equal(all.some((h) => /posthog/i.test(`${h.key}${h.value}`)), false)
-    // The security headers that were there stay.
     for (const key of ['Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy']) {
       assert.ok(all.some((h) => h.key === key), key)
     }

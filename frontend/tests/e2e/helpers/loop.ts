@@ -245,6 +245,9 @@ export async function seedDueConcept(
     const concept = await prisma.concept.create({
       data: { projectId: topic.projectId, topicId, name, summary: `${name}.`, kind: 'concept', orderIndex: options.orderIndex ?? 0, objectiveIndexes: [] },
     })
+    // The memory below has no events behind it. An unconverted topic is converted in the background when the course is opened,
+    // which rebuilds the memory from its events: here, to nothing.
+    await prisma.topic.update({ where: { id: topicId }, data: { evidenceBackfilledAt: new Date() } })
     const reviewed = new Date(Date.now() - (options.daysAgo ?? 21) * 86_400_000)
     const due = new Date(reviewed.getTime() + 3 * 86_400_000)
     await prisma.conceptMemory.create({

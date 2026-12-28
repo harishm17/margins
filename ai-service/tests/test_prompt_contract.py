@@ -132,6 +132,7 @@ MESSAGES: Dict[str, Callable[[], List[LLMMessage]]] = {
     "extract_concepts": lambda: extraction_messages(TOPIC, CHUNKS, "Sorting; Hashing", ["Explain merge sort"], {}),
     "requote_concepts": lambda: requote_messages(TOPIC, CHUNKS, "Sorting; Hashing", [{"id": "k1", "name": "Merge sort", "summary": "Split, sort, merge."}]),
     "plan": lambda: plan_messages("Algorithms", _sections(), syllabus_text="Week 1: sorting", exam_names=["midterm.pdf"]),
+    "plan of an addition": lambda: plan_messages("Algorithms", _sections(), existing_context="Existing units:\nU1 | Intro"),
     "order_units": lambda: order_units_messages(_units(), "Week 1: sorting. Week 2: hashing."),
     "exam_relevance": lambda: relevance_messages(
         [{"key": "T1", "name": "Sorting", "objectives": ["Explain merge sort"]}], [{"filename": "midterm.pdf", "body": "1. Sort [3,1,2]."}]
@@ -193,6 +194,7 @@ EXPECTED: Dict[str, str] = {
     "link_concepts": "d3ecd221c1bf66f2",
     "order_units": "ea1b4c68d52eee44",
     "plan": "824a530a4e1960c3",
+    "plan of an addition": "fc6b4397dcf5bdbe",
     "read_page": "237c7244d73d515a",
     "read_scan": "fc1b7f92bdb2c5ab",
     "recall_grading": "b352b301fdb632d6",
@@ -220,12 +222,13 @@ EXPECTED_V2: Dict[str, str] = {
     "link_concepts": "1e9912708a4115e8",
     "order_units": "e5003cd650b7537d",
     "plan": "7e74694afc586497",
+    "plan of an addition": "3ebe9fdb07140a67",
     "validate_material": "69714e7b07424148",
 }
 
 # Which pinned requests each `llm_slot` task sends. A task with none fails the test below.
 COVERS: Dict[str, List[str]] = {
-    "plan": ["plan"],
+    "plan": ["plan", "plan of an addition"],
     "order_units": ["order_units"],
     "read_page": ["read_page"],
     "read_scan": ["read_scan"],
