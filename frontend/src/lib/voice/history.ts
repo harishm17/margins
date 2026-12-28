@@ -52,6 +52,9 @@ export function appendUserText(messages: readonly VoiceMessage[], text: string):
   return [...messages, { role: 'user', content: text }]
 }
 
+/** False when nothing is left for the model to read: a `fallback` block only marks where one model took over from another. */
+const saysSomething = (blocks: readonly VoiceBlock[]): boolean => blocks.some((block) => block.type !== 'fallback')
+
 /** True for a user message that answers a tool call. */
 function hasToolResult(message: VoiceMessage): boolean {
   return message.role === 'user' && typeof message.content !== 'string' && message.content.some((b) => b.type === 'tool_result')
@@ -91,7 +94,7 @@ export function toStoredHistory(messages: readonly VoiceMessage[], max = MAX_HIS
       continue
     }
     const blocks = message.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking')
-    if (blocks.length > 0) cleaned.push({ role: message.role, content: blocks })
+    if (saysSomething(blocks)) cleaned.push({ role: message.role, content: blocks })
   }
   return v2 ? trimHistorySteps(cleaned) : trimHistory(cleaned, max)
 }
@@ -163,7 +166,7 @@ export function markInterrupted(messages: readonly VoiceMessage[], heard: string
     }
     const rest = blocksOf(message).filter((block) => block.type !== 'text')
     const content = index === lastAssistant ? [{ type: 'text', text }, ...rest] : rest
-    if (content.length > 0) edited.push({ role: 'assistant', content })
+    if (saysSomething(content)) edited.push({ role: 'assistant', content })
   })
   return [...messages.slice(0, start + 1), ...edited]
 }

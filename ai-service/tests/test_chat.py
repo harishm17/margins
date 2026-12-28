@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import List
 
 import pytest
@@ -12,22 +13,23 @@ from app.api.routes import chat as chat_route
 from app.config import settings
 from app.main import app
 from app.services.ownership import NotOwnedError
-from app.services.budget import Allowance
+from app.services.budget import Allowance, DailyBudgetExceeded
 from app.services import chat as chat_service
 from app.services.embeddings import search
 from app.services.embeddings.search import search_chunks_for_question
 from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
-    AnswerReset,
     AnswerText,
     LLMMessage,
     LLMOutputError,
     LLMProvider,
     LLMRefusalError,
+    LLMUnavailableError,
     LLMUsage,
 )
 from app.services.llm.factory import LLMFactory
+from app.services.llm.held import is_reply_held
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import LeakVerdict, RouteDecision
 from tests.db_helpers import add_chunk, new_id, seed_material, seed_project, seed_topic, seed_user, unit
@@ -162,23 +164,6 @@ class TestStreamAnswer:
         assert done["sources"] == [] and done["stop_reason"] == "no_sources"
         assert done["usage"]["cost_usd"] == 0 and done["usage"]["input_tokens"] == 0
 
-    async def test_a_fallback_model_resets_the_markers(self):
-        chunks = [chunk("a"), chunk("b")]
-        provider = ScriptedProvider(
-            [
-                AnswerText(text="old"),
-                cited("chunk:a", 3),
-                AnswerReset(),
-                AnswerText(text="new"),
-                cited("chunk:b", 3),
-                AnswerDone(text="new", citations=[cited("chunk:b", 3)], stop_reason="end_turn", usage=usage()),
-            ]
-        )
-        events = await run(provider, chunks)
-        assert [e["type"] for e in events][2:5] == ["citation", "reset", "text"]
-        assert events[5]["marker"] == 1 and events[5]["source"]["chunk_id"] == "b"
-        assert events[-1]["sources"][0]["marker"] == 1
-
     async def test_a_refusal_becomes_an_error_event_with_usage(self):
         error = LLMRefusalError("Claude declined the request (category: cyber)")
         error.usage = usage()
@@ -200,6 +185,7 @@ class RoutingProvider(ScriptedProvider):
         super().__init__()
         self.decision, self.route_error, self.scripts = decision, route_error, scripts or []
         self.structured_calls = []
+        self.held = []  # for each stream call, whether it was read as a held reply
 
     async def generate_structured(self, messages, schema, **kwargs):
         self.structured_calls.append((messages, schema, kwargs))
@@ -209,6 +195,7 @@ class RoutingProvider(ScriptedProvider):
 
     async def stream_cited_answer(self, **kwargs):
         self.calls.append(kwargs)
+        self.held.append(is_reply_held())
         for event in self.scripts[min(len(self.calls), len(self.scripts)) - 1]:
             yield event
 
@@ -397,6 +384,17 @@ class TestSolveLeakJudge:
         # Nothing of the first reply reached the client.
         assert "".join(e["delta"] for e in events if e["type"] == "text") == "What do you get after dividing both sides?"
         assert events[-1]["text"] == "What do you get after dividing both sides?"
+
+    async def test_only_a_judged_reply_is_read_as_held(self, judged):
+        # A held reply may be asked for again after an overload part way; one the student is reading may not.
+        judged["verdicts"] = [LeakVerdict(answer_revealed=True, reason="a"), LeakVerdict(answer_revealed=False, reason="")]
+        provider = RoutingProvider(scripts=[answer_script("So x is 4."), answer_script("What comes next?")])
+        await ask(provider, route_of("solve"), chat_service.TutorParams(rung=1))
+        assert provider.held == [True, True]
+        for route in (None, route_of("understand", has_attempt=True)):
+            provider = RoutingProvider(scripts=[answer_script("Keys map to buckets.")])
+            await ask(provider, route)
+            assert provider.held == [False]
 
     async def test_a_second_leak_sends_the_fixed_reply(self, judged, caplog):
         judged["verdicts"] = [LeakVerdict(answer_revealed=True, reason="a"), LeakVerdict(answer_revealed=True, reason="b")]
@@ -859,6 +857,38 @@ class TestTurnLedger:
         # The answer's 2000 in and 100 out, and the router's 1000 in and 50 out.
         assert (usage_["input_tokens"], usage_["output_tokens"]) == (3000, 150)
         assert usage_["cost_usd"] > 0.01
+
+    @pytest.mark.parametrize("failure", ["the model", "the allowance", "the app"])
+    async def test_a_second_draft_that_fails_leaves_the_first_and_its_check_in_the_cost(self, monkeypatch, failure):
+        """The bug: the error event had the failed draft's cost only, or none, while the ledger had every call."""
+        from app.services.llm.usage import billing_sink, ledger_figures, record_usage
+
+        ledger = SimpleNamespace(calls=[])
+        ledger.add, ledger.partial, ledger.sent = ledger.calls.append, lambda usage: None, lambda: None
+
+        def fail():
+            if failure == "the model":
+                error = LLMUnavailableError(detail="cut off")
+                error.usage = usage()
+                record_usage(error.usage)
+                return error
+            return DailyBudgetExceeded("spent") if failure == "the allowance" else RuntimeError("a bug")
+
+        class Provider(self.structured(lambda purpose: LLMUsage(model="claude-haiku-5-5", purpose=purpose, input_tokens=1000, output_tokens=50))):
+            async def stream_cited_answer(self, **kwargs):
+                self.calls.append(kwargs)
+                if len(self.calls) == 2:
+                    raise fail()
+                record_usage(usage())
+                for event in answer_script("So x is 4."):
+                    yield event
+
+        provider = Provider(decision=LeakVerdict(answer_revealed=True, reason="states the value"))
+        monkeypatch.setattr(LLMFactory, "get_provider", classmethod(lambda cls: provider))
+        with billing_sink(ledger):
+            events = await ask(provider, route_of("solve"), chat_service.TutorParams(rung=1))
+        assert events[-1]["type"] == "error" and len(ledger.calls) == (3 if failure == "the model" else 2)
+        assert events[-1]["usage"]["cost_usd"] == pytest.approx(sum(ledger_figures([call])["cost_usd"] for call in ledger.calls))
 
     async def test_the_router_is_charged_even_when_nothing_was_found_to_answer_from(self, monkeypatch):
         small = lambda purpose: LLMUsage(model="claude-haiku-5-5", purpose=purpose, input_tokens=1000, output_tokens=50)

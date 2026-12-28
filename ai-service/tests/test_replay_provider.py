@@ -35,6 +35,7 @@ from app.services.llm.replay_provider import (
     LLMReplayStoppedError,
     ReplayProvider,
     normalise,
+    recording_cost,
 )
 from app.services.llm.slot import files_digest, llm_slot
 from app.services.llm.usage import billing_sink, note_partial_usage, record_usage, track_llm_usage
@@ -657,7 +658,18 @@ class TestStoppedStreams:
             assert (await replayed.__anext__()).text == "Let's che"
             with pytest.raises(LLMReplayStoppedError):
                 await replayed.__anext__()
-        assert [u.input_tokens for u in sink.partials] == [100] and sink.added == []
+        assert [u.input_tokens for u in sink.partials] == [100] and sink.added == sink.partials
+
+    async def test_a_stopped_recording_costs_every_attempt_the_call_made(self, tmp_path):
+        """Review of PR #135: the cost of a recording run left out the models that declined before one answered."""
+        model = _StoppingModel()
+        declined = LLMUsage(model="claude-opus-5-5", input_tokens=1_000_000)
+        model._usage = lambda purpose: LLMUsage(model="claude-opus-4-8", input_tokens=1_000_000, earlier=[declined])
+        stream = self._turn(_recorder(tmp_path, model))
+        await stream.__anext__()
+        await stream.aclose()
+        cost = recording_cost(tmp_path)
+        assert (cost["calls"], cost["attempts"], cost["cost_usd"]) == (1, 2, pytest.approx(4 + 5))
 
     async def test_a_consumer_that_stops_itself_at_the_same_point_sees_no_error(self, tmp_path):
         await self._record_stopped(tmp_path)
