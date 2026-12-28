@@ -598,3 +598,20 @@ When a model declines after it has started to answer, the API hands the same str
 - A reply that is not streamed is different: it leaves out the first model's words and the fallback model starts again. So no text comes before the handover there, and one rule covers both: the reply is all of its text.
 
 So the student keeps what they read and the rest follows it, with citations counted from the start. The `reset` event is gone. A tool the first model called is not run, and its thinking is not sent back on the next turn, as the same page asks. The `fallback` block is sent back where it appeared, because the API checks the thinking around it by its place. It is accepted only with the fallback beta, so a voice or tutor turn whose conversation holds one sends the beta even on a model that has no fallback. A stored voice message with nothing left but that block is dropped, as an empty one is.
+
+## Only real headings are headings, and a heading always starts its section (2026-12-28)
+
+A file's page text is markdown, where a line that starts with "# " is a heading. Two faults came from that, and both put passages under the wrong section name.
+
+- **Text that starts with "# " became a heading.** "# of buckets is fixed" in a Word file, on a slide, in speaker notes or in a PDF started a section of that name, and the real headings after it could end up under it. Each reader now marks the headings it writes (a Word heading style, a slide title, a heading font size, a heading block of the image reader). Any other such line outside a code block is stored as `\# of buckets`, which the page shows as "# of buckets". A model's quote matches with or without the backslash.
+- **A heading right after code in a PDF started no section.** The PDF library writes the heading first and the end of the code block after it, so the heading was read as code. The block now ends before the heading. In the Python chapter used for the retrieval eval, seven headings came back ("Nested for loops", "Functions calling functions", "Using functions as values" and four practice boxes). A "# comment" inside code is still code.
+- A file that is already uploaded keeps its stored text until it is processed again.
+- Left for later: some running page headers stay in the text of the Python book ("5.1 • While loop 117", "142 6 • Functions").
+
+## Notes on one line keep LaTeX that starts with "n" (2026-12-28)
+
+Notes that arrive on one line with `\n` written out get real line breaks. That also cut `\neq`, `\nu`, `\nabla` and the like in two. The commands KaTeX knows that start with "n" are now left alone, and so are code spans and the LaTeX line break `\\`. Inside a fenced code block every `\n` is still a line break. No other place in the app turns a written-out `\n` into a line break.
+
+## Repeated questions: pairs with one key that are drawn differently stay as they are (2026-12-28)
+
+In a check of 1,566 generated pairs with the same key, 17 were drawn differently. In each, the two texts differ only in spaces or line breaks: a line inside `$...$` that starts with "+ " or "=" (read as a list or a heading), `\$` inside maths over several lines, a line that ends in a backslash after a price, and the written-out `\n` fixed above. They are the same question typed oddly, so counting them as repeats is right, and the key rule does not change.
