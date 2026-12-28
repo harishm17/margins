@@ -7,7 +7,7 @@ import type { MissKind } from '../tutor/state'
 import { conceptBand, type BandInputs } from './level'
 import { advanceMode, withoutDiscrimination, type Mode } from './memory'
 import type { Rung } from './practice-evidence'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 export type { Mode }
 
@@ -94,11 +94,6 @@ export function targetDifficulty(concept: DueConcept): Difficulty {
 
 function targetBand(concept: DueConcept): number {
   return conceptBand(concept.bandInputs)
-}
-
-function localDay(at: Date, timeZone: string): number {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return year * 10000 + month * 100 + day
 }
 
 function answeredToday(item: BankItem, now: Date, timeZone: string): boolean {

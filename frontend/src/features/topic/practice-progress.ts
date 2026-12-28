@@ -8,6 +8,7 @@ import {
   mergeServerProgress,
   parseProgress,
   progressFromProblems,
+  sameProblem,
   type PracticeProgress,
   type ProblemProgress,
 } from './practice-keys'
@@ -157,9 +158,6 @@ if (typeof window !== 'undefined') {
     if (document.visibilityState === 'hidden') flushPending()
   })
 }
-
-const sameProblem = (a: ProblemProgress, b: { problemIndex: number; problemTitle: string }) =>
-  a.problemIndex === b.problemIndex && a.problemTitle === b.problemTitle
 
 /** The problems whose steps differ between two states, including problems that became empty. */
 function changedProblems(before: PracticeProgress, after: PracticeProgress) {

@@ -11,7 +11,7 @@ import { logServerError } from '@/lib/ops/log'
 import type { OwnedExam } from '@/server/owned'
 import type { ExamSubmission } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { createJobOrFindActive, gradeExamTarget, isUniqueViolation } from '@/lib/jobs/active-jobs'
+import { createJobOrFindActive, gradeExamTarget } from '@/lib/jobs/active-jobs'
 import {
   deadlineFor,
   isExpired,
@@ -20,6 +20,7 @@ import {
   resolveFinalAnswers,
   type AnswerMap,
 } from './attempt-timing'
+import { isUniqueViolation } from '@/lib/db/errors'
 
 export const ATTEMPT_IN_PROGRESS = 'in_progress'
 export const ATTEMPT_SUBMITTED = 'submitted'

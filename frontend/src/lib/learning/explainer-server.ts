@@ -22,8 +22,8 @@ import { getAiStatus } from '@/server/ai-status'
 import { recordEvidence } from './evidence'
 import { recordInstruction } from './instruction-server'
 import { inferStages } from './stage-inference'
+import { isRecord } from '@/lib/utils/is-record'
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 // ------------------------------------------------------------------------------------------ the gate

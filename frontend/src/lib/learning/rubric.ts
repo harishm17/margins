@@ -3,13 +3,11 @@
  * whether each one was met. Points are not split per line (the grader gives one score for the whole
  * answer), so a line says met, partly or missing, and the score is shown for the answer as a whole.
  */
+import { isRecord } from '@/lib/utils/is-record'
 
 export type RubricResult = 'met' | 'partly' | 'not_met'
 
 export type RubricLine = { text: string; result: RubricResult | null }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const isResult = (value: unknown): value is RubricResult => value === 'met' || value === 'partly' || value === 'not_met'
 

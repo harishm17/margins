@@ -7,11 +7,9 @@ import { recordEvidence } from './evidence'
 import { itemKey } from './item-key'
 import { buildGradedEvidence } from './quiz-evidence'
 import type { QuizAnswer } from './quiz-answers'
+import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** The session key of one exam submission: a regrade replaces every event written under it. */
 export const examSessionKey = (submissionId: string) => `exam:${submissionId}`

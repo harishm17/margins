@@ -1,5 +1,6 @@
 /** Server-side pieces of the chat routes that do not need a request or a database. */
 import { aiServiceHeaders } from '@/lib/ai-service/headers'
+import { readErrorCode } from '@/lib/ai-service/error-code'
 
 export const MAX_QUESTION_CHARS = 2000
 export const MAX_THREAD_TITLE_CHARS = 80
@@ -73,12 +74,8 @@ export function requestChatAnswer(request: ChatAnswerRequest, signal?: AbortSign
 
 /** The error code in an AI service error body, or a generic one. */
 export async function errorCodeFromResponse(response: Response): Promise<string> {
-  try {
-    const body = (await response.json()) as { error_code?: unknown }
-    if (typeof body.error_code === 'string') return body.error_code
-  } catch {
-    // Not JSON: a proxy or crash page.
-  }
+  const code = await readErrorCode(response)
+  if (code !== null) return code
   // 401/403/5xx without a code: the service itself is not reachable as intended.
   return response.status >= 500 || response.status === 401 || response.status === 403
     ? 'CHAT_UNAVAILABLE'

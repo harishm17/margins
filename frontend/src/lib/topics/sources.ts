@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * A place in the student's files: a file and, for formats with pages, a page range. Topic
@@ -11,9 +12,6 @@ export type SourceRef = {
   pageStart: number | null
   pageEnd: number | null
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * `sources` of a generated item as stored (snake_case): [{ material_id, filename, page_start,

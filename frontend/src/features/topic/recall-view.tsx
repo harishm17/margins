@@ -31,6 +31,7 @@ import { statusLabel, useServerDraft } from '@/features/learning/use-server-draf
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
 import { focusElement, useFocusRequest } from '@/lib/hooks/use-focus'
+import { subscribeNever } from '@/lib/utils/subscribe-never'
 
 type Props = {
   topicId: string
@@ -63,15 +64,13 @@ const checkKey = (topicId: string, cardKey: string) => `${topicId}:${cardKey}`
 /** How long an answer may take to be graded. The server gives the grader 60 seconds, so its own error comes first. */
 const CHECK_TIMEOUT_MS = 90_000
 
-const noSubscribe = () => () => {}
-
 /** The browser can turn speech into text (Chrome, Edge, Safari): dictation is offered only then. */
-const useCanDictate = () => React.useSyncExternalStore(noSubscribe, () => getRecognitionConstructor() !== null, () => false)
+const useCanDictate = () => React.useSyncExternalStore(subscribeNever, () => getRecognitionConstructor() !== null, () => false)
 
 /** The card's older, sessionStorage-only draft (text, and the reading-was-opened mark): read when the page shows, never during the server render. */
 function useStoredDraft(topicId: string, cardKey: string) {
   const raw = React.useSyncExternalStore(
-    noSubscribe,
+    subscribeNever,
     () => {
       try {
         return window.sessionStorage.getItem(draftKey(topicId, cardKey))

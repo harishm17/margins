@@ -251,7 +251,7 @@ export function replaceProblem(
   }
 }
 
-const sameProblem = (a: { problemIndex: number; problemTitle: string }, b: { problemIndex: number; problemTitle: string }) =>
+export const sameProblem = (a: { problemIndex: number; problemTitle: string }, b: { problemIndex: number; problemTitle: string }) =>
   a.problemIndex === b.problemIndex && a.problemTitle === b.problemTitle
 
 /**

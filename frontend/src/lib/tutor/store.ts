@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { AUTHORED_HINT_RUNG, type Rung } from '@/lib/learning/practice-evidence'
 import { applyTutorEvent, nextCheckedAnswer, nextChecks, type CheckCounts, type TutorEvent } from './state'
+import { isUniqueViolation } from '@/lib/db/errors'
 
 export type TutorScope = 'practice' | 'ask' | 'voice' | 'reader'
 
@@ -68,8 +69,6 @@ const fromRow = (row: Prisma.TutorStateGetPayload<object>): StoredTutorState => 
   checkedAnswer: row.checkedAnswer,
   dontKnow: row.dontKnowAt !== null,
 })
-
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
 
 /** The stored state, or a fresh one when this conversation has none yet. */
 export async function getTutorState(userId: string, scope: TutorScope, scopeKey: string): Promise<StoredTutorState> {

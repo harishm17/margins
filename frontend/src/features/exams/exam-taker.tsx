@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Progress } from '@/components/ui/progress'
-import { QuestionRenderer } from '@/components/ui/question-renderer'
+import { subscribeToClock } from '@/components/ui/job-status'
+import { isTypingTarget, QuestionRenderer } from '@/components/ui/question-renderer'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { toast } from '@/components/ui/toaster'
 import type { ConfidenceId } from '@/lib/learning/calibration'
@@ -37,11 +38,6 @@ export type ExamTakerProps = {
 
 const clientNow = () => Date.now()
 const RESYNC_MS = 30_000
-
-const subscribeToClock = (callback: () => void) => {
-  const timer = setInterval(callback, 1000)
-  return () => clearInterval(timer)
-}
 
 const SAVE_TEXT: Record<SaveStatus, string> = {
   idle: '',
@@ -103,11 +99,6 @@ function Timer({ secondsLeft }: { secondsLeft: number }) {
       {formatClock(secondsLeft)}
     </span>
   )
-}
-
-const isTypingTarget = (target: EventTarget | null) => {
-  const el = target as HTMLElement | null
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
 }
 
 /** The exam: one question at a time, a server-timed countdown, autosave, flags and submit. */

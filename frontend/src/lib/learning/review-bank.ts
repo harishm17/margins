@@ -15,6 +15,7 @@ import { itemKey } from './item-key'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState } from './level'
 import { stateFromMemoryRow } from './mastery'
 import { toMissKind, toRung, type BankItem, type Difficulty, type DueConcept, type Mode } from './review-select'
+import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
 
@@ -39,8 +40,6 @@ const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard']
 const MODES: Mode[] = ['recall', 'discrimination', 'composition']
 // A proposed link counts at this confidence or above (the link job's floor, ai-service MIN_LINK_CONFIDENCE).
 const LINK_CONFIDENCE = 0.6
-
-const isRecord = (value: unknown): value is RawQuestion => !!value && typeof value === 'object' && !Array.isArray(value)
 
 const textKey = (question: RawQuestion) => String(question.question_text ?? '').toLowerCase().split(/\s+/).join(' ').trim()
 

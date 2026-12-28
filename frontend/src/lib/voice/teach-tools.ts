@@ -78,6 +78,7 @@ import {
 import { asksForHelp } from '@/lib/voice/utterance'
 import { assembled, assembledReply, type ReplyFacts, type SpokenNext } from '@/lib/voice/assembled-reply'
 import { asTitle } from '@/lib/format'
+import { isRecord } from '@/lib/utils/is-record'
 
 export type TeachToolContext = {
   sessionId: string
@@ -145,8 +146,6 @@ const MAX_RECALL_ASKED = 40
 /** Utterances kept on the session. */
 export const SAID_KEPT = 8
 const MAX_UTTERANCE_CHARS = 5000
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** The questions already asked, by claim, as stored; undefined when there are none. */
 function askedOf(value: unknown): Record<string, string[]> | undefined {
@@ -914,7 +913,6 @@ async function writeAssistedEvidence(
     logServerError('Recording voice evidence failed', failure)
   }
 }
-
 
 /** The check after a full-coverage explanation: one new example or prediction, answered and graded against the concept's claims. */
 async function recordExampleCheck(

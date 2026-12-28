@@ -1,5 +1,6 @@
 import { intervalFromMastery } from './mastery-math'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
+import { pluralize } from '@/lib/format'
 
 /**
  * The study plan: a deterministic, pure computation (no database, no model, no clock of its own).
@@ -230,12 +231,6 @@ const dayToUtc = (day: string): number => {
 const utcToDay = (ms: number): string => {
   const date = new Date(ms)
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-}
-
-/** The calendar date it is at `instant` in `timeZone`, as YYYY-MM-DD. */
-export function localDay(instant: Date, timeZone: string): string {
-  const { year, month, day } = localDateParts(instant, timeZone)
-  return `${year}-${pad(month)}-${pad(day)}`
 }
 
 export const addDays = (day: string, count: number): string => utcToDay(dayToUtc(day) + count * DAY_MS)
@@ -936,8 +931,6 @@ function doneItems(input: PlanInput, today: string, topicById: Map<string, PlanT
   return items
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 function hoursLabel(minutes: number): string {
   if (minutes < 90) return `${Math.round(minutes)} minutes`
   const hours = Math.round((minutes / 60) * 2) / 2
@@ -1095,7 +1088,7 @@ export function buildPlan(input: PlanInput): Plan {
     const opening =
       fits === 0
         ? `Time is short. The ${total === 1 ? 'topic' : `${total} topics`} left ${total === 1 ? 'needs' : 'need'} about ${needs}, and there is no room for ${total === 1 ? 'it' : 'them'} before your exam.`
-        : `Time is short. ${fits} of the ${plural(total, 'topic')} left fit before your exam (about ${hoursLabel(placedMinutes)} of the ${needs} they need).`
+        : `Time is short. ${fits} of the ${pluralize(total, 'topic')} left fit before your exam (about ${hoursLabel(placedMinutes)} of the ${needs} they need).`
     shortMessage =
       opening +
       (fits === 0 ? '' : anyRelevant ? ' Topics that appear on your past exams come first, then course order.' : ' They are in course order.') +
