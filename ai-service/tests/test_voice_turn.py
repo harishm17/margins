@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any, List
 
 import pytest
-from anthropic.types.beta import BetaRawContentBlockDeltaEvent, BetaTextDelta
+from anthropic.types.beta import BetaFallbackBlock, BetaRawContentBlockDeltaEvent, BetaTextDelta
 from fastapi.testclient import TestClient
 
 from app.api.routes import voice as voice_route
@@ -118,25 +118,43 @@ class TestClaudeTurn:
         ]
         assert done.usage.input_tokens == 900 and done.usage.model == "claude-haiku-5-5"
 
-    async def test_a_tool_called_by_a_model_that_then_declined_is_not_run(self):
+    async def test_a_turn_a_model_declined_part_way_is_sent_back_as_the_api_wants_it(self):
+        def handover(declined, to):
+            return BetaFallbackBlock.model_validate(
+                {"type": "fallback", "from": {"model": declined}, "to": {"model": to}, "trigger": {"type": "refusal", "category": "cyber"}}
+            )
+
         content = [
+            handover("claude-opus-5-5", "claude-opus-5"),
             SimpleNamespace(type="thinking", thinking="", signature="declined"),
             SimpleNamespace(type="text", text="Let me "),
             SimpleNamespace(type="tool_use", id="toolu_1", name="get_next_question", input={}),
-            SimpleNamespace(type="fallback"),
+            handover("claude-opus-5", "claude-opus-4-8"),
             SimpleNamespace(type="thinking", thinking="", signature="answered"),
             SimpleNamespace(type="text", text="get one."),
             SimpleNamespace(type="tool_use", id="toolu_2", name="get_next_question", input={}),
         ]
-        provider, _ = claude([delta("Let me "), delta("get one.")], final_message(content, "tool_use"))
+        provider, calls = claude([delta("Let me "), delta("get one.")], final_message(content, "tool_use"))
         events = await collect(provider)
         assert [e.id for e in events if isinstance(e, TurnToolUse)] == ["toolu_2"]
-        assert events[-1].content == [
+        assert "betas" not in calls[0]
+
+        messages = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": events[-1].content},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_2", "content": "{}"}]},
+        ]
+        await collect(provider, messages=messages)
+        assert calls[1]["messages"][1]["content"] == [
+            {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-5"}},
             {"type": "text", "text": "Let me "},
+            {"type": "fallback", "from": {"model": "claude-opus-5"}, "to": {"model": "claude-opus-4-8"}},
             {"type": "thinking", "thinking": "", "signature": "answered"},
             {"type": "text", "text": "get one."},
             {"type": "tool_use", "id": "toolu_2", "name": "get_next_question", "input": {}},
         ]
+        # The voice model has no fallback of its own, and the API refuses a `fallback` block without the beta.
+        assert calls[1]["betas"] == ["server-side-fallback-2026-07-01"] and "fallbacks" not in calls[1]
 
     async def test_refusal_raises_with_usage(self):
         final = final_message([], "refusal", stop_details=SimpleNamespace(category="cyber"))

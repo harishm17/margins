@@ -447,7 +447,7 @@ def stored_history(messages: List[Dict[str, Any]], limits: Dict[str, int]) -> Li
             cleaned.append(message)
             continue
         blocks = [block for block in content if block.get("type") not in ("thinking", "redacted_thinking")]
-        if blocks:
+        if any(block.get("type") != "fallback" for block in blocks):
             cleaned.append({"role": message["role"], "content": blocks})
     if "high" in limits:
         if len(cleaned) <= limits["high"]:

@@ -1,6 +1,8 @@
 """What a streamed call returns and is billed for, however it ends. The Anthropic SDK runs for real here: only the HTTP
 responses, the server-sent events of each reply, are made up. A case runs through each of the calls the app streams."""
+import asyncio
 import json
+from contextlib import aclosing
 
 import httpx2
 import pytest
@@ -9,7 +11,7 @@ from anthropic import AsyncAnthropic
 from app.services.chat import usage_payload
 from app.services.llm import anthropic_provider
 from app.services.llm.anthropic_provider import AnthropicProvider
-from app.services.llm.base import AnswerText, Excerpt, LLMMessage, LLMRequestError, LLMUnavailableError, TurnText
+from app.services.llm.base import AnswerText, Excerpt, LLMError, LLMMessage, LLMRequestError, LLMUnavailableError, TurnText
 from app.services.llm.held import reply_held
 from app.services.llm.usage import billing_sink, ledger_figures, track_llm_usage
 
@@ -53,6 +55,7 @@ OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message": 
 SERVER_ERROR = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
 REJECTED = {"type": "error", "error": {"type": "invalid_request_error", "message": "No"}}
 LOST = httpx2.ReadError("connection lost")
+SILENCE = {"type": "ping"}  # the reply goes quiet
 
 # Opus 5.5 declines part way (1M in, 50,000 out: $4 + $1) and Opus 4.8 answers (1.2M in, 100,000 out: $6 + $2.50).
 DECLINED_PART_WAY = [
@@ -62,29 +65,42 @@ DECLINED_PART_WAY = [
 
 
 
-async def ask(provider):
+def ask_events(provider):
     excerpts = [Excerpt(ref="chunk:a", title="notes.pdf", text="A heap is a tree.")]
-    *streamed, done = [e async for e in provider.stream_cited_answer(system="s", history=[], question="q", excerpts=excerpts)]
-    assert "".join(e.text for e in streamed if isinstance(e, AnswerText)) == done.text
+    return provider.stream_cited_answer(system="s", history=[], question="q", excerpts=excerpts)
+
+
+def turn_events(provider):
+    return provider.stream_turn(system="s", messages=[{"role": "user", "content": "hi"}], tools=[], purpose="chat")
+
+
+async def read(events, handed_over):
+    """The last event of a stream; its text is added to `handed_over` as it arrives."""
+    async for event in events:
+        if isinstance(event, (AnswerText, TurnText)):
+            handed_over.append(event.text)
+    return event
+
+
+async def ask(provider, handed_over):
+    done = await read(ask_events(provider), handed_over)
     return done.text, done.usage
 
 
-async def held_ask(provider):
+async def held_ask(provider, handed_over):
     """An Ask reply that is checked whole before the student sees any of it."""
     with reply_held():
-        return await ask(provider)
+        return await ask(provider, handed_over)
 
 
-async def turn(provider):
-    messages = [{"role": "user", "content": "hi"}]
-    *streamed, done = [e async for e in provider.stream_turn(system="s", messages=messages, tools=[], purpose="chat")]
-    text = "".join(block["text"] for block in done.content)
-    assert "".join(e.text for e in streamed if isinstance(e, TurnText)) == text
-    return text, done.usage
+async def turn(provider, handed_over):
+    done = await read(turn_events(provider), handed_over)
+    return "".join(block["text"] for block in done.content if block["type"] == "text"), done.usage
 
 
-async def long_call(provider):
+async def long_call(provider, handed_over):
     reply = await provider.generate_text([LLMMessage(role="user", content="hi")], purpose="section_notes", max_tokens=24_000)
+    handed_over.append(reply.content)
     return reply.content, reply.usage
 
 
@@ -92,6 +108,7 @@ SHOWN, UNSEEN = [ask, turn], [held_ask, long_call]
 EVERY = SHOWN + UNSEEN
 STARTED = 4 + 0.00002  # 1M in and the one output token of the first event
 ANSWERED = [start(OPUS_5_5), *words(0), ending(50_000), STOP]  # $4 + $1
+NOT_ASKED_FOR = list(ANSWERED)  # there for a request that must not be sent
 
 # name: (the calls it runs through, the events of the reply to each request, the error or the text, what it costs)
 CASES = {
@@ -126,7 +143,7 @@ CASES = {
     "overloaded before any text, then answered": (EVERY, [[start(OPUS_5_5), OVERLOADED], ANSWERED], "Some words.", STARTED + 5),
     "a server error before anything, then answered": (EVERY, [[SERVER_ERROR], ANSWERED], "Some words.", 5),
     "overloaded every time": (EVERY, [[start(OPUS_5_5), OVERLOADED]] * 3, LLMUnavailableError, 3 * STARTED),
-    "overloaded after the student had text": (SHOWN, [[start(OPUS_5_5), *words(0), OVERLOADED]], LLMUnavailableError, STARTED),
+    "overloaded after the student had text": (SHOWN, [[start(OPUS_5_5), *words(0), OVERLOADED], NOT_ASKED_FOR], LLMUnavailableError, STARTED),
     "overloaded after text nobody had seen": (UNSEEN, [[start(OPUS_5_5), *words(0), OVERLOADED], ANSWERED], "Some words.", STARTED + 5),
     "a request the API rejects": (EVERY, [[start(OPUS_5_5), REJECTED]], LLMRequestError, STARTED),
 }
@@ -140,6 +157,8 @@ class Body(httpx2.AsyncByteStream):
         for event in self.events:
             if isinstance(event, Exception):
                 raise event
+            if event is SILENCE:
+                await asyncio.sleep(60)
             yield f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode()
 
 
@@ -149,6 +168,10 @@ def replying(replies) -> AnthropicProvider:
     transport = httpx2.MockTransport(lambda request: httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=Body(replies.pop(0))))
     provider.client = AsyncAnthropic(api_key="test-key", max_retries=2, http_client=httpx2.AsyncClient(transport=transport))
     return provider
+
+
+def text_of(reply):
+    return "".join(event["delta"]["text"] for event in reply if isinstance(event, dict) and event["type"] == "content_block_delta")
 
 
 class Ledger:
@@ -171,16 +194,43 @@ class Ledger:
 )
 async def test_a_streamed_call_is_billed_once_for_every_attempt_however_it_ends(monkeypatch, call, replies, outcome, usd):
     monkeypatch.setattr(anthropic_provider, "_RETRY_FIRST_SECONDS", 0)
-    ledger, replies = Ledger(), list(replies)
+    ledger, unsent, handed_over = Ledger(), list(replies), []
     with track_llm_usage() as job, billing_sink(ledger):
-        if isinstance(outcome, str):
-            text, usage = await call(replying(replies))
-            assert text == outcome
-        else:
-            with pytest.raises(outcome) as raised:
-                await call(replying(replies))
-            usage = raised.value.usage
-    assert not replies  # every request that should have been sent was
+        try:
+            ended, usage = await call(replying(unsent), handed_over)
+        except LLMError as exc:
+            ended, usage = type(exc), exc.usage
+    # Every request that should have been sent was, and no other. The caller got the text of the last reply, once; of a
+    # reply that failed it got only what a student may see at once.
+    expected = [reply for reply in replies if reply is NOT_ASKED_FOR]
+    last = replies[len(replies) - len(expected) - 1]
+    text = text_of(last) if call in SHOWN or isinstance(outcome, str) else ""
+    assert (len(unsent), "".join(handed_over), ended) == (len(expected), text, outcome)
     # The ledger, the job's totals and what an Ask reply stores all have the one call, at the same cost.
     assert ledger.calls == job == [usage]
     assert ledger_figures(job)["cost_usd"] == usage_payload(usage)["cost_usd"] == pytest.approx(usd)
+
+
+@pytest.mark.parametrize("events_of", [ask_events, turn_events])
+@pytest.mark.parametrize("ending", ["closed by its reader", "task cancelled"])
+async def test_a_stream_left_after_its_first_text_is_billed_once(events_of, ending):
+    """The student leaves or speaks over the reply: no error is raised, and what the reply had reported is still billed."""
+    ledger, started = Ledger(), asyncio.Event()
+
+    async def leave_or_wait():
+        async with aclosing(events_of(replying([[start(OPUS_5_5), *words(0), SILENCE]]))) as events:
+            async for _ in events:
+                started.set()
+                if ending == "closed by its reader":
+                    return
+
+    with track_llm_usage() as job, billing_sink(ledger):
+        reader = asyncio.create_task(leave_or_wait())
+        await asyncio.wait_for(started.wait(), 5)
+        if ending == "task cancelled":
+            await asyncio.sleep(0)  # the reader is back in the stream, waiting for more
+            reader.cancel()
+        await asyncio.wait([reader], timeout=5)
+    assert reader.cancelled() == (ending == "task cancelled")
+    assert len(ledger.calls) == len(job) == 1 and ledger.calls == job
+    assert ledger_figures(job)["cost_usd"] == pytest.approx(STARTED)

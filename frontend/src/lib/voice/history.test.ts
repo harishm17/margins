@@ -138,6 +138,28 @@ describe('trimHistorySteps (M6)', () => {
   })
 })
 
+describe('a turn that one model declined and another finished', () => {
+  const fallback = { type: 'fallback', from: { model: 'claude-opus-5-5' }, to: { model: 'claude-opus-4-8' } }
+  const tool = { type: 'tool_use', id: 't1', name: 'get_next_question', input: {} }
+  const before = { type: 'text', text: 'Let me ' }
+  const after = { type: 'text', text: 'get one.' }
+
+  it('is stored with its fallback block in place, and dropped when only that block is left', () => {
+    const spoken: VoiceMessage = { role: 'assistant', content: [before, fallback, { type: 'thinking', thinking: '', signature: 's' }, after, tool] }
+    assert.deepEqual(toStoredHistory([user('hi'), spoken, result('t1')]), [
+      user('hi'),
+      { role: 'assistant', content: [before, fallback, after, tool] },
+      result('t1'),
+    ])
+    assert.deepEqual(toStoredHistory([user('hi'), { role: 'assistant', content: [fallback] }]), [user('hi')])
+  })
+
+  it('leaves no message with only that block when the student interrupts', () => {
+    const turn: VoiceMessage[] = [user('hi'), { role: 'assistant', content: [before, fallback, after] }, user(FINISH_CUT_OFF_NOTE), say('Ready?')]
+    assert.deepEqual(markInterrupted(turn, 'Let me get one.'), [user('hi'), say(`Let me get one. ${INTERRUPTED_NOTE}`)])
+  })
+})
+
 describe('toStoredHistory', () => {
   it('v1 still slides a window of 30', () => {
     assert.equal(toStoredHistory(exchanges(25), 30, false).length, 30)

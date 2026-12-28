@@ -29,6 +29,7 @@ from app.services.llm.base import (
     LLMUsage,
 )
 from app.services.llm.factory import LLMFactory
+from app.services.llm.held import is_reply_held
 from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import LeakVerdict, RouteDecision
 from tests.db_helpers import add_chunk, new_id, seed_material, seed_project, seed_topic, seed_user, unit
@@ -184,6 +185,7 @@ class RoutingProvider(ScriptedProvider):
         super().__init__()
         self.decision, self.route_error, self.scripts = decision, route_error, scripts or []
         self.structured_calls = []
+        self.held = []  # for each stream call, whether it was read as a held reply
 
     async def generate_structured(self, messages, schema, **kwargs):
         self.structured_calls.append((messages, schema, kwargs))
@@ -193,6 +195,7 @@ class RoutingProvider(ScriptedProvider):
 
     async def stream_cited_answer(self, **kwargs):
         self.calls.append(kwargs)
+        self.held.append(is_reply_held())
         for event in self.scripts[min(len(self.calls), len(self.scripts)) - 1]:
             yield event
 
@@ -381,6 +384,17 @@ class TestSolveLeakJudge:
         # Nothing of the first reply reached the client.
         assert "".join(e["delta"] for e in events if e["type"] == "text") == "What do you get after dividing both sides?"
         assert events[-1]["text"] == "What do you get after dividing both sides?"
+
+    async def test_only_a_judged_reply_is_read_as_held(self, judged):
+        # A held reply may be asked for again after an overload part way; one the student is reading may not.
+        judged["verdicts"] = [LeakVerdict(answer_revealed=True, reason="a"), LeakVerdict(answer_revealed=False, reason="")]
+        provider = RoutingProvider(scripts=[answer_script("So x is 4."), answer_script("What comes next?")])
+        await ask(provider, route_of("solve"), chat_service.TutorParams(rung=1))
+        assert provider.held == [True, True]
+        for route in (None, route_of("understand", has_attempt=True)):
+            provider = RoutingProvider(scripts=[answer_script("Keys map to buckets.")])
+            await ask(provider, route)
+            assert provider.held == [False]
 
     async def test_a_second_leak_sends_the_fixed_reply(self, judged, caplog):
         judged["verdicts"] = [LeakVerdict(answer_revealed=True, reason="a"), LeakVerdict(answer_revealed=True, reason="b")]

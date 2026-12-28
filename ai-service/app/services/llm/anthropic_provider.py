@@ -251,7 +251,7 @@ def _content_block_param(block: Any) -> Optional[Dict[str, Any]]:
     if kind == "redacted_thinking":
         return {"type": "redacted_thinking", "data": block.data}
     if kind == "fallback":
-        return None
+        return {"type": "fallback", "from": {"model": block.from_.model}, "to": {"model": block.to.model}}
     dump = getattr(block, "model_dump", None)
     return dump(exclude_none=True) if dump else None
 
@@ -259,10 +259,16 @@ def _content_block_param(block: Any) -> Optional[Dict[str, Any]]:
 def _turn_content(content: List[Any]) -> List[Dict[str, Any]]:
     """A reply's blocks to append to the conversation. Of what a model wrote before it declined only the text stays:
     the fallback model read nothing else, so a tool that model called is not run and its thinking is not sent back.
+    Every `fallback` block keeps its place: the API reads the thinking after it against that place.
     https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses"""
     handover = max((i for i, block in enumerate(content) if getattr(block, "type", None) == "fallback"), default=-1)
-    kept = [block for i, block in enumerate(content) if i > handover or getattr(block, "type", None) == "text"]
+    kept = [block for i, block in enumerate(content) if i > handover or getattr(block, "type", None) in ("text", "fallback")]
     return [param for param in map(_content_block_param, kept) if param is not None]
+
+
+def _has_fallback_block(messages: List[Dict[str, Any]]) -> bool:
+    contents = [message.get("content") for message in messages]
+    return any(isinstance(block, dict) and block.get("type") == "fallback" for content in contents if isinstance(content, list) for block in content)
 
 
 # The longest wait we pass on to the dispatcher, whatever the API asked for.
@@ -622,6 +628,9 @@ class AnthropicProvider(LLMProvider):
         if _supports_server_fallback(model):
             params["betas"] = [_SERVER_FALLBACK_BETA]
             params["fallbacks"] = "default"
+        elif _has_fallback_block(messages):
+            # The conversation began on another model. The API takes its `fallback` blocks only with the beta.
+            params["betas"] = [_SERVER_FALLBACK_BETA]
 
         async with self._stream(params, purpose, held=is_reply_held()) as stream:
             async for event in stream:
