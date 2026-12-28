@@ -1,6 +1,7 @@
 'use client'
 
 import { usePolling } from '@/lib/hooks/use-polling'
+import { bringIntoView } from '@/lib/hooks/use-focus'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -124,7 +125,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
 
   // A failure shows at the top of the form: bring it into view.
   React.useEffect(() => {
-    if (phase.kind === 'failed') failureRef.current?.scrollIntoView({ block: 'nearest' })
+    if (phase.kind === 'failed') bringIntoView(failureRef.current)
   }, [phase])
 
   const { job, timedOut } = useJob(phase.kind === 'writing' ? phase.jobId : null, {
@@ -224,7 +225,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
       className="flex flex-col gap-8"
     >
       {failure ? (
-        <div ref={failureRef} className="scroll-mt-20">
+        <div ref={failureRef}>
           <InlineAlert
             tone={failure.tone === 'neutral' ? 'warning' : failure.tone}
             title={FAILED_TITLE}
@@ -242,11 +243,11 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
       ) : null}
 
       <section aria-labelledby="exam-topics" className="flex flex-col gap-3">
-        <div className="flex items-end justify-between gap-3">
+        <div className="flex items-end justify-between gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1">
           <SectionLabel id="exam-topics" hint="Topics you have not mastered yet, or that are due for review, are ticked for you. Topics without source pages are left out until you add some.">
             Topics
           </SectionLabel>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-2.5">
             {/* Neither greys out: a button that disables and re-enables swapped which of the two looked live. */}
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Set(topics.map((t) => t.id)))}>
               Select all

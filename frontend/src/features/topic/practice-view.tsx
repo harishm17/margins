@@ -1,6 +1,7 @@
 'use client'
 
 import { formatPages } from '@/lib/topics/sources'
+import { useFocusRequest } from '@/lib/hooks/use-focus'
 import * as React from 'react'
 import Link from 'next/link'
 import { CaretDown } from '@phosphor-icons/react/dist/ssr'
@@ -80,9 +81,13 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   // the next problem are seen; without this the view would move on to the next open problem at once.
   const pin = () => setPicked((current) => current ?? problemIndex)
 
+  // The button that was pressed goes with the step or the problem it belonged to: the student lands on what took its place.
+  const focus = useFocusRequest()
+
   function select(index: number) {
     setPicked(Math.max(0, Math.min(problems.length - 1, index)))
     setFeedback(null)
+    focus.request('problem')
   }
 
   function onDontKnow(key: string) {
@@ -120,7 +125,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
 
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
-          <h2 className="text-fg">
+          <h2 ref={focus.register('problem')} className="text-fg outline-none">
             {/* "Problem 1 of 1" says nothing, so it only shows when there is a choice. */}
             {problems.length > 1 ? (
               <span className="mb-2 block text-small font-normal text-fg-3 tabular">
@@ -186,6 +191,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
                 feedback={feedback?.key === key ? feedback.kind : null}
                 isLast={index === problem.steps.length - 1}
                 label={problem.steps.length > 1 ? `Step ${index + 1} of ${problem.steps.length}` : undefined}
+                labelRef={focus.register('now')}
                 onCheck={(answer) => onCheck(step, key, answer)}
                 onDontKnow={() => onDontKnow(key)}
                 onTryAgain={() => setFeedback(null)}
@@ -207,7 +213,10 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
                   markRevealed(key)
                   setFeedback({ key, kind: 'revealed' })
                 }}
-                onNext={() => setFeedback(null)}
+                onNext={() => {
+                  setFeedback(null)
+                  focus.request('now')
+                }}
               />
             </li>
           )
@@ -223,6 +232,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
         <div className={cn(sheet.step.print, 'pb-16 group-data-[attempt]/topic:max-sm:pb-24')}>
           {complete ? (
             <ProblemComplete
+              headingRef={focus.register('now')}
               topicId={topicId}
               courseId={courseId}
               problems={problems}
@@ -232,7 +242,10 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               helps={helps}
               last={lastProblemOf(progress, problem, problemIndex)}
               finished={problems.map((item, index) => problemDone(progress, item, index))}
-              onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
+              onStartOver={() => {
+                clear(keys, problemKey(problemIndex, problem.title))
+                focus.request('problem')
+              }}
               onGo={select}
             />
           ) : null}
@@ -270,6 +283,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
  * says that is common, with a pointer to the pages.
  */
 function ProblemComplete({
+  headingRef,
   topicId,
   courseId,
   problems,
@@ -282,6 +296,7 @@ function ProblemComplete({
   onStartOver,
   onGo,
 }: {
+  headingRef: React.Ref<HTMLHeadingElement>
   topicId: string
   courseId: string | null
   problems: PracticeProblem[]
@@ -309,8 +324,8 @@ function ProblemComplete({
   const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
   const exampleFirst = finishedAll && next.offerExample && exampleHref !== null
   return (
-    <div role="status" className="border-t border-border pt-7">
-      <h3 className="text-title text-fg">Problem complete</h3>
+    <div role="status" data-focus-block="" className="border-t border-border pt-7">
+      <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {easier ? ' The next problem is an easier one.' : ''}

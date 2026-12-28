@@ -1,6 +1,7 @@
 'use client'
 
 import { cn } from '@/lib/utils'
+import { bringIntoView } from '@/lib/hooks/use-focus'
 import { touchStandaloneLink } from '@/components/ui/styles'
 import { formatPages } from '@/lib/topics/sources'
 import { NEEDS_REREADING_TEXT } from '@/lib/learning/needs-rereading'
@@ -71,14 +72,13 @@ export function NodePanel({
     const box = sectionRef.current?.getBoundingClientRect()
     if (box && box.top >= 0 && box.top < window.innerHeight * 0.6) return
     headingRef.current?.focus({ preventScroll: true })
-    sectionRef.current?.scrollIntoView({ block: 'nearest' })
+    bringIntoView(sectionRef.current)
   }, [panel.id, inSheet])
 
   // The card opens at the bottom of a long panel: on a phone it is scrolled up until its button is clear of the tab bar.
   React.useEffect(() => {
     if (!explaining) return
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    document.getElementById('map-teach-back')?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' })
+    bringIntoView(document.getElementById('map-teach-back'))
   }, [explaining])
 
   const backToNodes = () => document.querySelector<HTMLElement>('[data-node-link][aria-current="true"]')?.focus()

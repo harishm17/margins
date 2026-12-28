@@ -8,10 +8,12 @@ import { IconButton } from '@/components/ui/icon-button'
 import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
+import { InlineAlert } from '@/components/ui/inline-alert'
 import { apiFetch } from '@/lib/api/client'
 import { viewerUrl } from '@/lib/chat/citations'
 import { formatPages, placeUnit } from '@/lib/topics/sources'
 import { cn } from '@/lib/utils'
+import { jumpTo } from '@/lib/hooks/use-focus'
 import { figureBaseFor } from '@/lib/markdown/figure-components'
 import { nestHeadings } from '@/lib/reader/passage-text'
 import type { MarginNoteView, ReaderCheckView, ReaderData, ReaderFile, ReaderPassage } from '@/lib/reader/load-reader'
@@ -21,6 +23,7 @@ import { CompletionRow } from './completion-row'
 import { MarginPanel } from './reader-margin'
 import { ReaderCheck } from './reader-check'
 import { useMarkComplete } from './use-mark-complete'
+import { useReadingPlace } from './use-reading-place'
 
 
 type Props = {
@@ -61,14 +64,6 @@ function ReaderNote({ focusCount, hasPdf, onClose }: { focusCount: number; hasPd
       <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="-mt-[5px] shrink-0 pointer-coarse:-mt-3 pointer-coarse:size-11" onClick={onClose} />
     </section>
   )
-}
-
-function jumpTo(id: string) {
-  const element = document.getElementById(id)
-  if (!element) return
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  element.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
-  history.replaceState(null, '', `#${id}`)
 }
 
 const passageDomId = (chunkId: string) => `passage-${chunkId}`
@@ -203,7 +198,7 @@ function Passage({ topicId, file, passage, focused, number, notes, check, first,
   return (
     <>
       {/* The note shares the file line's row and the top of the text, so neither pushes the other down. */}
-      <div id={passageDomId(passage.chunkId)} className={cn('group/passage scroll-mt-[140px]', sheet.step.row, aside && 'lg:grid-rows-[auto_auto_1fr]')} data-passage="">
+      <div id={passageDomId(passage.chunkId)} className={cn('group/passage scroll-mt-6 outline-none', sheet.step.row, aside && 'lg:grid-rows-[auto_auto_1fr]')} data-passage="">
         {first ? (
           <div className={cn(sheet.step.print, 'mb-5')}>
             <FileLine file={file} page={passage.divider} />
@@ -294,9 +289,37 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
   const questions = reader.focusQuestions
   const shown = React.useMemo(() => new Set(reader.files.flatMap((file) => file.passages.map((passage) => passage.chunkId))), [reader.files])
   const conceptFocus = useConceptFocus(topicId, focusConceptId, shown)
+  // A visit that opened at one idea (a pointer after a miss) is not the reading itself: it leaves the place as it was.
+  const chunkIds = React.useMemo(() => [...shown], [shown])
+  const stoppedAt = useReadingPlace(topicId, chunkIds, passageDomId, { finished: isCompleted, paused: !!focusConceptId })
+  const [resumed, setResumed] = React.useState(false)
+  const stop = stoppedAt && !resumed ? reader.files.flatMap((file) => file.passages.map((passage) => ({ file, passage }))).find(({ passage }) => passage.chunkId === stoppedAt) : undefined
 
   return (
     <div data-sheet="" className={topicSheet}>
+      {stop ? (
+        <div className={sheet.step.row}>
+          <InlineAlert
+            className={cn(sheet.step.print, 'mb-8')}
+            tone="neutral"
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                className="pointer-coarse:min-h-11"
+                onClick={() => {
+                  setResumed(true)
+                  jumpTo(passageDomId(stop.passage.chunkId))
+                }}
+              >
+                Go on from there
+              </Button>
+            }
+          >
+            You stopped {stop.passage.pageStart !== null ? `at ${formatPages(stop.passage.pageStart, null, placeUnit(stop.file.filename))} of` : 'partway through'} {stop.file.filename}.
+          </InlineAlert>
+        </div>
+      ) : null}
       {questions.length > 0 ? (
         <div className={sheet.step.row}>
           <section aria-labelledby="read-to-answer" className={cn(sheet.step.print, 'mb-10')}>

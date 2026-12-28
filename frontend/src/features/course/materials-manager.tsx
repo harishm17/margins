@@ -1156,7 +1156,7 @@ export function MaterialsManager({
             <span>{notice.text}</span>
             {notice.reviewTopics ? (
               <Link href={`/courses/${courseId}/topics?edit=1`} className="rounded-chip font-medium text-accent underline-offset-[3px] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">
-                Review topics
+                Check topics
               </Link>
             ) : null}
           </span>

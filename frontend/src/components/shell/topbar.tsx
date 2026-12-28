@@ -79,7 +79,7 @@ export function Topbar() {
       // During a study attempt the phone shows the attempt bar alone; the notch gap stays so nothing sits under it.
       className={cn(
         attemptActive && 'max-sm:h-[env(safe-area-inset-top,0px)] max-sm:overflow-hidden max-sm:border-0 max-sm:p-0 max-sm:[&>*]:hidden',
-        'sticky top-0 z-topbar shrink-0 border-b border-transparent pt-[env(safe-area-inset-top)]',
+        'app-bar sticky top-0 z-topbar shrink-0 border-b border-transparent pt-[env(safe-area-inset-top)]',
         'transition-[background-color,border-color,backdrop-filter] duration-180',
         'data-[scrolled]:border-border data-[scrolled]:bg-canvas data-[scrolled]:backdrop-blur-md'
       )}

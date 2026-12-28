@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { sheet } from '@/components/ui/margin-sheet'
 import { ShortSessionCard } from '@/features/home/short-session-card'
+import { NextToday } from '@/features/learning/next-today'
 import { WorthAnotherTry } from '@/features/learning/worth-another-try'
 import { ProgressPanel } from '@/features/review/progress-panel'
 import { KeepStudying } from '@/features/review/keep-studying'
@@ -99,6 +100,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ courseI
         <div className="flex flex-col gap-10">
           {/* Nothing is due: the page says so, gives the next date, and keeps everything else behind one closed "Keep studying" so due work and optional practice are not mixed up. */}
           <ReviewList data={data} active={active} omitUpcoming />
+          {/* A student with nothing to review still has a day: the task Today has next is the way on from here. */}
+          <NextToday courseId={courseId} />
           {lockedNote}
           {hasExtras ? (
             <KeepStudying>

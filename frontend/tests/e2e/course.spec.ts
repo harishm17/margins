@@ -56,7 +56,7 @@ test('setup guide: upload materials and wait for topics', async ({ page }) => {
 
   // Files read: each shows its phase while it is read. Once the topics are found step 1 folds to a line, and "Add more files"
   // opens the list again with every file in it.
-  await expect(page.getByRole('link', { name: 'Review topics' })).toBeVisible({ timeout: 90_000 })
+  await expect(page.getByRole('link', { name: 'Check topics' })).toBeVisible({ timeout: 90_000 })
   await page.getByText('Add more files', { exact: true }).click()
   await expect(page.getByText('Every file here has been read.')).toBeVisible()
   await expect(page.getByText('Ready', { exact: true })).toHaveCount(2)

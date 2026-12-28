@@ -28,7 +28,7 @@ import { ConfidenceRow, optionCountOf } from './quiz-confidence'
 import { formatAnswer, formatKey } from './quiz-format'
 import { StepActions } from './step-actions'
 import { useActivityInProgress, useAttemptFocus } from './topic-provider'
-import { useFocusWhen } from '@/lib/hooks/use-focus'
+import { focusElement, useFocusWhen } from '@/lib/hooks/use-focus'
 
 /** A finished warm-up also says how many passages the reader marks Focus here. */
 export type WarmupDisplay = WarmupState | (Extract<WarmupState, { status: 'done' }> & { focusCount: number })
@@ -159,7 +159,7 @@ function Question({
   useAttemptFocus(true, { status: `Warm-up, ${state.position} of ${state.total}` })
 
   React.useEffect(() => {
-    if (moved) headingRef.current?.focus({ preventScroll: true })
+    if (moved) focusElement(headingRef.current)
   }, [moved])
 
   /** The answer, or "I don't know" (spec 18.3): a miss with no confidence, which the bracket answers by going easier. */

@@ -10,7 +10,7 @@ import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfidenceRow } from '@/features/topic/quiz-confidence'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { useFocusRequest } from '@/lib/hooks/use-focus'
+import { bringIntoView as showWhole, useFocusRequest } from '@/lib/hooks/use-focus'
 import type { CheckView } from '@/lib/ask/tutor-message'
 import type { ConfidenceId } from '@/lib/learning/calibration'
 import type { CheckGrade } from '@/lib/reader/checks'
@@ -56,8 +56,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
       // scrolled up until it ends above the composer. Later cards of an opened conversation are left where they are.
       if (!bringOnMount.current || settled) return
     }
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    cardRef.current?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' })
+    showWhole(cardRef.current)
   }, [revealed, settled])
   const whyId = React.useId()
   const focus = useFocusRequest()

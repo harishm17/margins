@@ -29,7 +29,7 @@ import { type QuizAnswer } from '@/lib/learning/quiz-answers'
 import { parseReviewDraft, type ReviewDraft } from '@/lib/drafts/review-draft'
 import { reviewSessionHref } from '@/lib/learning/review-links'
 import type { PublicSessionItem, SessionSummary, SessionView } from '@/lib/learning/review-session-types'
-import { useFocusWhen } from '@/lib/hooks/use-focus'
+import { focusElement, useFocusWhen } from '@/lib/hooks/use-focus'
 import { useQuestionMotion } from '@/lib/question-motion'
 import { cn } from '@/lib/utils'
 
@@ -480,7 +480,7 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, asi
 
   // Focus lands on the feedback when it arrives, and on the question when a new one opens.
   React.useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true })
+    focusElement(headingRef.current)
   }, [result])
 
   async function send(kind: 'check' | 'idk') {
