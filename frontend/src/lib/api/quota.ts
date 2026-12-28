@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import type { NextResponse } from 'next/server'
 import { ApiErrorCode, apiError } from '@/lib/api/errors'
 import { MAX_DRAFTS_PER_USER } from '@/lib/drafts/draft-contract'
@@ -114,7 +114,8 @@ async function used(tx: Db, kind: QuotaKind, userId: string, scope: QuotaScope):
     case 'notes':
       return tx.marginNote.count({ where: { userId, topicId: scope.topicId } })
     case 'drafts':
-      return tx.studyDraft.count({ where: { userId, expiresAt: { gt: scope.now ?? new Date() } } })
+      // A cleared draft leaves an empty row (draft-store.ts).
+      return tx.studyDraft.count({ where: { userId, expiresAt: { gt: scope.now ?? new Date() }, payload: { not: Prisma.JsonNull } } })
     case 'generationJobs':
       // The student's own requests only: the jobs the AI service chains after one (a topic's other content) are not counted.
       return tx.processingJob.count({ where: { userId, quotaCounted: true, jobType: { in: [...GENERATION_JOB_TYPES] }, createdAt: { gte: since } } })

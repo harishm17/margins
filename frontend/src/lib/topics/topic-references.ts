@@ -64,17 +64,20 @@ export function rewriteDraftKey(surface: string, key: string, sourceId: string, 
 async function moveDrafts({ tx, userId, sourceId, targetId }: MergeContext) {
   const rows = await tx.studyDraft.findMany({
     where: { userId, OR: [{ topicId: sourceId }, { scopeKey: { contains: sourceId } }] },
-    select: { id: true, surface: true, scopeKey: true, topicId: true },
+    select: { id: true, surface: true, scopeKey: true, topicId: true, version: true },
   })
   for (const row of rows) {
     const key = rewriteDraftKey(row.surface, row.scopeKey, sourceId, targetId) ?? row.scopeKey
-    const taken = key === row.scopeKey ? null : await tx.studyDraft.findFirst({ where: { userId, surface: row.surface, scopeKey: key }, select: { id: true } })
-    if (taken) {
+    const taken = key === row.scopeKey ? null : await tx.studyDraft.findFirst({ where: { userId, surface: row.surface, scopeKey: key }, select: { id: true, payload: true, version: true } })
+    if (taken && taken.payload !== null) {
       // Both topics had an unsent draft at the same place: the target's stays.
       await tx.studyDraft.delete({ where: { id: row.id } })
       continue
     }
-    await tx.studyDraft.update({ where: { id: row.id }, data: { scopeKey: key, topicId: row.topicId === sourceId ? targetId : row.topicId } })
+    // The target's was cleared: its number goes on, so a late save for it is still refused.
+    if (taken) await tx.studyDraft.delete({ where: { id: taken.id } })
+    const version = Math.max(row.version, (taken?.version ?? 0) + 1)
+    await tx.studyDraft.update({ where: { id: row.id }, data: { scopeKey: key, topicId: row.topicId === sourceId ? targetId : row.topicId, version } })
   }
 }
 

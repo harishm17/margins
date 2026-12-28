@@ -1,4 +1,4 @@
-import { withPrisma } from '../../e2e/helpers/db'
+import { LIVE_DRAFT, withPrisma } from '../../e2e/helpers/db'
 
 /** What a dialog that starts AI work must say besides what changes (SW8; the time and the share are D1 with X4). */
 export type DialogPart = 'what is kept' | 'how long' | 'share of today'
@@ -48,7 +48,7 @@ export async function regenerated(topicId: string, contentType: string, since: D
 /** The keys of the student's saved drafts on one surface ("quiz", "practice", ...). The student never sees them. */
 export async function draftKeys(email: string, surface: string): Promise<string[]> {
   return withPrisma(async (prisma) => {
-    const drafts = await prisma.studyDraft.findMany({ where: { user: { email }, surface }, select: { scopeKey: true }, orderBy: { scopeKey: 'asc' } })
+    const drafts = await prisma.studyDraft.findMany({ where: { user: { email }, surface, ...LIVE_DRAFT }, select: { scopeKey: true }, orderBy: { scopeKey: 'asc' } })
     return drafts.map((draft) => draft.scopeKey)
   })
 }

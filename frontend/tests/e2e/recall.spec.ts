@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { expectMinuteLimit, markAiAvailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, LIVE_DRAFT, markAiAvailable, withPrisma } from './helpers/db'
 import { failsInOutage } from './helpers/outage'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
@@ -262,12 +262,12 @@ test('an answer being checked survives going to another idea, and is sent once',
   await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible()
   letGo()
   await expect.poll(() => withPrisma((prisma) => prisma.recallAttempt.count({ where: { topicId: topicId('Hash tables') } }))).toBe(2)
-  await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables') } }))).toBe(0)
+  await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables'), ...LIVE_DRAFT } }))).toBe(0)
 
   // Back before the reply: the check is still on its way, and what is added meanwhile is kept when the answer is graded.
   const PROMPT_2 = 'Explain this topic in your own words: its main ideas and how they fit together.'
   const MORE = `${ANSWER} It also grows when it gets full.`
-  const saved = () => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { topicId: topicId('Hash tables') } }))?.payload ?? null)
+  const saved = () => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { topicId: topicId('Hash tables'), ...LIVE_DRAFT } }))?.payload ?? null)
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
   await answer(page, ANSWER, PROMPT_2)
   await expect.poll(() => sent).toBe(4)
@@ -317,21 +317,43 @@ test('an answer being checked survives going to another idea, and is sent once',
   }
 })
 
-test('an answer typed before the page is ready is kept', async ({ page }) => {
+/** On a slow connection a box is on screen before its code: holds the code back until the returned function is called. */
+async function holdCode(page: Page): Promise<() => void> {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await released
+    await route.continue()
+  })
+  return release
+}
+
+test('an answer typed before the page is ready is kept, with a word still being composed', async ({ page }) => {
   await page.setViewportSize(DESKTOP)
   const { email, topicUrl, topicId } = await world(page, 'rc-early')
   await seedConcepts(email, topicId('Hash tables'))
-  // On a slow connection the box is on screen before its code: hold the code back until the answer is in.
-  let release = () => {}
-  const typed = new Promise<void>((resolve) => (release = resolve))
-  await page.route('**/_next/static/**/*.js', async (route) => {
-    await typed
-    await route.continue()
-  })
+  const release = await holdCode(page)
   await page.goto(`${topicUrl('Hash tables')}?view=recall`, { waitUntil: 'commit' })
-  await box(page).fill(ANSWER)
+  // The last word is still being composed, as in Japanese input, when the code arrives.
+  await box(page).pressSequentially(`${ANSWER} `)
+  const keyboard = await page.context().newCDPSession(page)
+  await keyboard.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+  await box(page).evaluate((element) => element.addEventListener('compositionend', () => (element.dataset.ended = '')))
   release()
-  await card(page).getByRole('button', { name: 'Check', exact: true }).click()
+  const check = card(page).getByRole('button', { name: 'Check', exact: true })
+  await expect(check).toBeEnabled()
+  await expect(box(page)).not.toHaveAttribute('data-ended')
+  await keyboard.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 })
+  await keyboard.send('Input.insertText', { text: 'にほん' })
+  await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
+  // What was typed can still be taken back, and brought back.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await expect(box(page)).toHaveValue('')
+  await page.keyboard.press('Control+Shift+z')
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
+  await check.click()
   await expect(card(page).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
 })
 
@@ -479,3 +501,32 @@ test('teach-back of one concept grades that concept', async ({ page }) => {
   })
 })
 
+test('what is typed before the page is ready is saved as a draft, without another key', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  const { email, course, topicUrl, topicId } = await world(page, 'rc-early-draft')
+  await seedConcepts(email, topicId('Hash tables'))
+  const askUrl = `/courses/${course.courseId}/ask`
+  const question = page.getByRole('textbox', { name: 'Ask about your materials' })
+  const places = [
+    { surface: 'recall', url: `${topicUrl('Hash tables')}?view=recall`, field: box(page), text: ANSWER },
+    { surface: 'ask', url: askUrl, field: question, text: 'Why keep a list in each bucket?' },
+    // The box arrives with a question in it, and React writes that back as it takes the box over.
+    { surface: 'ask', url: `${askUrl}?q=${encodeURIComponent('Why chain?')}`, field: question, text: 'Why chain? And why not probe?', arrives: 'Why chain?' },
+  ]
+  for (const { surface, url, field, text, arrives = '' } of places) {
+    const release = await holdCode(page)
+    await page.goto(url, { waitUntil: 'commit' })
+    await expect(field).toHaveValue(arrives)
+    await field.press('End')
+    await field.pressSequentially(text.slice(arrives.length))
+    release()
+    await expect
+      .poll(() => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { surface, project: { id: course.courseId }, ...LIVE_DRAFT }, orderBy: { updatedAt: 'desc' } }))?.payload), { message: `${url}: the draft` })
+      .toMatchObject({ text })
+    await expect(field).toHaveValue(text)
+    await page.unroute('**/_next/static/**/*.js')
+    // A visit without the link's question, so the text can only come from the draft.
+    await page.goto(url.split('?q=')[0])
+    await expect(field).toHaveValue(text)
+  }
+})
