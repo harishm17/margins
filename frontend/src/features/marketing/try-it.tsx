@@ -15,64 +15,100 @@ import { cn } from '@/lib/utils'
  * JavaScript at all the <noscript> style below shows the page text and hides the form.
  */
 
-/** Row by row; you stand in 1, 5 is locked. The rooms exactly two moves away are 3 and 7. */
-const ROOMS = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-const LOCKED = 5
-const ANSWER_ROOMS = [3, 7]
-const CELL = 65
+/**
+ * How many shortest routes lead from A to each room, row by row; null is a locked room. Each count is the sum of the
+ * counts of its neighbours one move closer to A. A is the first room and B the last.
+ */
+const ROUTES = [
+  1, 1, 1, 1, 1,
+  1, null, 1, null, 1,
+  1, 1, 2, 2, 3,
+  null, 1, 3, 5, 8,
+  1, 1, null, 5, 13,
+]
+const SIDE = 5
+const CELL = 39
+const A = 0
+const B = ROUTES.length - 1
+const ANSWER = 13
 
-const CHOICES = ['1', '2', '3', '4']
+const CHOICES = ['8', '11', '13', '16']
 
 type Try = { said: string; result: 'right' | 'wrong' | 'unknown' }
 
+const place = (index: number) => `row ${Math.floor(index / SIDE) + 1}, column ${(index % SIDE) + 1}`
+const LOCKED = ROUTES.flatMap((routes, i) => (routes === null ? [place(i)] : [])).join('; ')
+const COUNTS = Array.from({ length: SIDE }, (_, row) =>
+  ROUTES.slice(row * SIDE, (row + 1) * SIDE)
+    .map((routes) => routes ?? 'locked')
+    .join(', '),
+).join('; ')
+
+/** The rooms, then, once there is an answer, how many shortest routes lead to each one. */
 function Rooms({ found }: { found: boolean }) {
   return (
-    <svg
-      viewBox="0 0 198 198"
-      role="img"
-      aria-label="A 3 by 3 grid of rooms numbered 1 to 9. You are in room 1. Room 5 is locked."
-      className="w-full lg:mb-[22px] lg:mt-5 lg:w-72"
-    >
-      {ROOMS.map((room) => {
-        const x = ((room - 1) % 3) * CELL + 1.5
-        const y = Math.floor((room - 1) / 3) * CELL + 1.5
-        return (
-          <g key={room}>
-            <rect
-              x={x}
-              y={y}
-              width={CELL}
-              height={CELL}
-              className={cn('stroke-border-strong', room === 1 ? 'fill-fg' : room === LOCKED ? 'fill-surface-3' : 'fill-surface')}
-            />
-            {/* Inside the cell, so it reads as Margins marking the room, not as the visitor picking it. */}
-            {found && ANSWER_ROOMS.includes(room) ? (
-              <rect x={x + 3} y={y + 3} width={CELL - 6} height={CELL - 6} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" className="stroke-accent" />
-            ) : null}
-            {room === LOCKED ? (
-              <g transform={`translate(${x + 21} ${y + 20})`}>
-                <rect x="2" y="10" width="18" height="13" rx="2" className="fill-fg-3" />
-                <path d="M6 10V7a5 5 0 0 1 10 0v3" fill="none" strokeWidth="2" className="stroke-fg-3" />
-              </g>
-            ) : (
-              <text
-                x={x + CELL / 2}
-                y={y + CELL / 2 + 1}
-                textAnchor="middle"
-                dominantBaseline="central"
-                className={cn('text-[21px] font-medium lg:text-[13px]', room === 1 ? 'fill-canvas' : 'fill-fg-2')}
-              >
-                {room}
-              </text>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <figure className="lg:mb-[22px] lg:mt-5 lg:w-72">
+      <svg
+        viewBox="0 0 198 198"
+        role="img"
+        aria-label={
+          found
+            ? `Shortest routes from A to each room, row by row: ${COUNTS}.`
+            : `A 5 by 5 grid of rooms. A is the top left corner and B the bottom right. The locked rooms are ${LOCKED}.`
+        }
+        className="block w-full"
+      >
+        {ROUTES.map((routes, index) => {
+          const x = (index % SIDE) * CELL + 1.5
+          const y = Math.floor(index / SIDE) * CELL + 1.5
+          const label = found ? routes : index === A ? 'A' : index === B ? 'B' : null
+          return (
+            <g key={index}>
+              <rect
+                x={x}
+                y={y}
+                width={CELL}
+                height={CELL}
+                className={cn('stroke-border-strong', index === A ? 'fill-fg' : routes === null ? 'fill-surface-3' : 'fill-surface')}
+              />
+              {index === B ? (
+                <rect
+                  x={x + 3}
+                  y={y + 3}
+                  width={CELL - 6}
+                  height={CELL - 6}
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
+                  className={found ? 'fill-accent-soft stroke-accent' : 'fill-surface stroke-fg'}
+                />
+              ) : null}
+              {routes === null ? (
+                <g transform={`translate(${x + 10.7} ${y + 8.5}) scale(0.8)`}>
+                  <rect x="2" y="10" width="18" height="13" rx="2" className="fill-fg-3" />
+                  <path d="M6 10V7a5 5 0 0 1 10 0v3" fill="none" strokeWidth="2" className="stroke-fg-3" />
+                </g>
+              ) : label !== null ? (
+                <text
+                  x={x + CELL / 2}
+                  y={y + CELL / 2 + 1}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className={cn('text-[20px] font-medium lg:text-[13px]', index === A ? 'fill-canvas' : index === B ? 'fill-fg' : 'fill-fg-2')}
+                >
+                  {label}
+                </text>
+              ) : null}
+            </g>
+          )
+        })}
+      </svg>
+      {found ? <figcaption className="mt-1.5 text-small text-fg-2">Routes from A</figcaption> : null}
+    </figure>
   )
 }
 
-const EXPLANATION = "First you can reach 2 and 4. From there, the next new rooms are 3 and 7. That's how breadth-first search works."
+const EXPLANATION =
+  'There are 13. The routes to a room are the routes to its neighbors one move closer to A, added up. Breadth-first search finishes every room at one distance before the next, so each count is complete when it is needed.'
 
 /** What the visitor said, then the way to the answer. The explanation is the same after any try, so no try is a dead end. */
 function Verdict({ attempt }: { attempt: Try }) {
@@ -85,9 +121,9 @@ function Verdict({ attempt }: { attempt: Try }) {
       <p className="mt-3 border-t border-border pt-3 text-pretty text-[15px] leading-6 text-fg">
         {attempt.result === 'right' ? (
           <strong className="font-semibold text-accent">Correct.</strong>
-        ) : (
-          <strong className="font-semibold">{attempt.result === 'wrong' ? 'Not quite, there are 2.' : 'There are 2.'}</strong>
-        )}{' '}
+        ) : attempt.result === 'wrong' ? (
+          <strong className="font-semibold">Not quite.</strong>
+        ) : null}{' '}
         {EXPLANATION}
       </p>
       <p className="mt-2 text-[15px] leading-6 text-fg-2 max-lg:hidden">Page 4 is open, with the line you need marked.</p>
@@ -151,7 +187,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
   function check(form: FormData) {
     const answer = form.get('answer')
     if (form.get('unknown') !== null) setAttempt({ said: "I don't know", result: 'unknown' })
-    else if (typeof answer === 'string') setAttempt({ said: answer, result: Number(answer) === ANSWER_ROOMS.length ? 'right' : 'wrong' })
+    else if (typeof answer === 'string') setAttempt({ said: answer, result: Number(answer) === ANSWER ? 'right' : 'wrong' })
     else {
       setMissing(true)
       firstChoice.current?.focus()
@@ -176,9 +212,9 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         <p className="text-small text-fg-3">Before you read page 4</p>
         <div className="mt-1 grid grid-cols-[minmax(0,1fr)_132px] items-start gap-3.5 max-[359px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_176px] sm:gap-8 lg:mt-1.5 lg:block">
           <div>
-            <p className="text-pretty text-body text-fg-2">Start in room 1. Room 5 is locked. Move up, down, left or right.</p>
+            <p className="text-pretty text-body text-fg-2">Move up, down, left or right. Four rooms are locked.</p>
             <p id="try-question" className="mt-2 text-pretty text-[17px] font-bold leading-[23px] text-fg">
-              How many rooms are exactly two moves away by the shortest route?
+              How many different shortest routes are there from A to B?
             </p>
           </div>
           <div className="max-[359px]:w-[132px]">
@@ -187,7 +223,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         </div>
         <noscript>
           <p className="mt-4 text-[15px] leading-6 text-fg lg:mt-0">
-            <strong className="font-semibold">The answer is {ANSWER_ROOMS.length}.</strong> {EXPLANATION}
+            {EXPLANATION}
           </p>
         </noscript>
         {attempt ? (
@@ -197,7 +233,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         ) : (
           <form data-try-form action={check} noValidate className="mt-4 lg:mt-0">
             <fieldset aria-describedby={missing ? 'try-missing' : undefined}>
-              <legend className="mb-1.5 text-small text-fg-2">Number of rooms</legend>
+              <legend className="mb-1.5 text-small text-fg-2">Number of routes</legend>
               <div className="grid max-w-[336px] grid-cols-4 gap-2">
                 {CHOICES.map((choice, index) => (
                   <label
