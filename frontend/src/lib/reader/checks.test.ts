@@ -71,5 +71,5 @@ test('headings of a passage sit below the page headings', () => {
   // A passage that starts deep, or goes back up, never skips a level.
   assert.equal(nestHeadings('#### Deep\n\n## Part\n\n#### Again'), '### Deep\n\n### Part\n\n#### Again')
   // Code fences and lines that only look like headings are left alone.
-  assert.equal(nestHeadings('```python\n# a comment\n```\n#hashtag'), '```python\n# a comment\n```\n#hashtag')
+  for (const code of ['```python\n# a comment\n```\n#hashtag', '````\n```\n# a comment\n```\n````']) assert.equal(nestHeadings(code), code)
 })

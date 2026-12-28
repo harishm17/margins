@@ -54,7 +54,8 @@ class TestLocalEmbedder:
 
 
 class TestEmbeddingText:
-
+    def test_heading_comes_first_and_the_text_follows(self):
+        assert embedding_text("Ch 6 > 6.2 Operant", "Rats pressed a lever.\n\\# of presses rose.") == "Ch 6 > 6.2 Operant\n\nRats pressed a lever.\n# of presses rose."
 
     def test_null_bytes_are_dropped(self):
         assert embedding_text("A\x00B", "te\x00xt") == "AB\n\ntext"

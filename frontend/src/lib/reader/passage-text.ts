@@ -1,17 +1,14 @@
-const isFence = (line: string) => /^\s*(```|~~~)/.test(line)
+import { codeLines } from '@/lib/markdown/code-fences'
+
 const HEADING = /^(#{1,6})(\s+\S.*)$/
 
 /** Calls `change` for every heading line outside a code fence; other lines, and `#` lines that are no heading, are kept. */
 function mapHeadings(markdown: string, change: (level: number) => number): string {
-  let fenced = false
+  const isCode = codeLines()
   return markdown
     .split('\n')
     .map((line) => {
-      if (isFence(line)) {
-        fenced = !fenced
-        return line
-      }
-      const heading = fenced ? null : HEADING.exec(line)
+      const heading = isCode(line) ? null : HEADING.exec(line)
       return heading ? '#'.repeat(change(heading[1].length)) + heading[2] : line
     })
     .join('\n')

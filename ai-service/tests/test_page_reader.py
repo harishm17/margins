@@ -185,7 +185,7 @@ def test_list_items_from_an_image_read_are_markdown_lists_with_their_nesting():
             item("–", 2, "Induct on k"),
             item("–", 3, "Assume it holds for k"),
             item("•", 1, "Done"),
-            paragraph_block("Steps"),
+            paragraph_block("# of steps"),
             item("1.", 1, "First"),
             item("(a)", 2, "Part a"),
             item("2)", 1, "Second"),
@@ -194,7 +194,7 @@ def test_list_items_from_an_image_read_are_markdown_lists_with_their_nesting():
     markdown, _ = blocks_to_markdown(page, [])
     assert markdown == (
         "Induction\n\n- For small inputs, use case analysis\n    - Induct on k\n        - Assume it holds for k\n- Done\n\n"
-        "Steps\n\n1. First\n    - (a) Part a\n2. Second"
+        "\\# of steps\n\n1. First\n    - (a) Part a\n2. Second"
     )
 
 
