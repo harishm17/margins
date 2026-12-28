@@ -147,10 +147,11 @@ async def test_recall_grader_abstains_on_unclear_answer():
 
 
 @pytest.mark.asyncio
-async def test_a_confidence_of_exactly_point_eight_is_graded():
-    with use(Scripted([result([verdict("cl-1", "covered", "they collide"), verdict("cl-2", "missing"), verdict("cl-3", "missing")], confidence=0.8)])):
+@pytest.mark.parametrize("confidence,status", [(0.8, "graded"), (0.79, "ungraded")])
+async def test_an_answer_is_graded_from_a_confidence_of_point_eight(confidence, status):
+    with use(Scripted([result([verdict("cl-1", "covered", "they collide"), verdict("cl-2", "missing"), verdict("cl-3", "missing")], confidence=confidence)])):
         out = await grade_recall(request())
-    assert out.status == "graded"
+    assert out.status == status
 
 
 @pytest.mark.asyncio

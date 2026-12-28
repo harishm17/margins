@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { missable, probeOffsets } from './devices'
+import { mainScreens, missable, probeOffsets } from './devices'
 
 describe('where a finger must land for a 44 px target (SW5)', () => {
   it('is the middle of each side of a 44 px square around the centre', () => {
@@ -10,6 +10,16 @@ describe('where a finger must land for a 44 px target (SW5)', () => {
       [0, -21.5],
       [0, 21.5],
     ])
+  })
+})
+
+// WF10 opens whatever this list holds: a screen dropped from it is a screen no longer checked.
+describe('the main screens', () => {
+  it('are the course pages, the topic views, Home and Settings, each once', () => {
+    const urls = mainScreens('/courses/c1', '/courses/c1/topics/t1').map(([, url]) => url)
+    const course = ['', '/materials', '/topics', '/plan', '/review', '/ask'].map((page) => `/courses/c1${page}`)
+    const views = ['read', 'practice', 'quiz', 'voice'].map((view) => `/courses/c1/topics/t1?view=${view}`)
+    assert.deepEqual([...urls].sort(), ['/home', '/settings', ...course, ...views].sort())
   })
 })
 

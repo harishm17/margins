@@ -295,12 +295,20 @@ class TestGradingFixes:
     async def test_every_short_answer_is_graded_and_shows_its_sample(self):
         with patch('app.services.exam_grader.LLMFactory.get_provider') as factory:
             llm = MagicMock()
-            llm.generate_structured = AsyncMock(return_value=SimpleNamespace(points_earned=3, feedback='ok'))
+            points = {'answer one': 9, 'answer two': 2, 'answer three': 7, 'answer four': 0, 'answer five': 4}
+
+            async def grade(messages, *args, **kwargs):
+                [said] = [answer for answer in points if answer in messages[-1].content]
+                return SimpleNamespace(points_earned=points[said], feedback=f'About {said}')
+
+            llm.generate_structured = grade
             factory.return_value = llm
-            questions = [dict(SHORT_QUESTION, question_text=f'Q{i}') for i in range(5)]
-            result = await ExamGrader().grade_submission('s', questions, {str(i): 'ans' for i in range(5)})
-        assert result['earned_points'] == 15
-        assert result['graded_questions'][0]['correct_answer'] == 'Answer'
+            questions = [dict(SHORT_QUESTION, question_text=f'Q{i}', sample_answer=f'Sample {i}') for i in range(5)]
+            result = await ExamGrader().grade_submission('s', questions, {str(i): said for i, said in enumerate(points)})
+        assert result['earned_points'] == 22
+        assert [(q['student_answer'], q['points_earned'], q['feedback'], q['correct_answer']) for q in result['graded_questions']] == [
+            (said, earned, f'About {said}', f'Sample {i}') for i, (said, earned) in enumerate(points.items())
+        ]
 
     @pytest.mark.asyncio
     async def test_blank_answer_counts_as_unanswered(self):

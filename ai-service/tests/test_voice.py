@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.api.routes import voice
 from app.api.routes.voice import DrillGenerateRequest, _is_conceptual_text
-from app.services.llm.schemas import DrillQuestion, DrillQuestionSet
+from app.services.llm.schemas import DrillQuestion, DrillQuestionSet, DrillQuestionSetV2
 
 
 @pytest.mark.parametrize(
@@ -60,6 +60,12 @@ async def _drill_call(monkeypatch, flag: str, notes: str = "n", topic: str | Non
             DrillGenerateRequest(user_id="u1", project_id="p1", notes=notes, count=3, topic=topic), request
         )
     return llm.generate_structured.call_args
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag,schema", [("", DrillQuestionSet), ("voice", DrillQuestionSetV2)])
+async def test_a_drill_asks_for_the_schema_of_its_prompt_version(flag, schema, monkeypatch):
+    assert (await _drill_call(monkeypatch, flag)).args[1] is schema
 
 
 @pytest.mark.asyncio
