@@ -52,7 +52,7 @@ case "${1:-}" in
       awk '{ total[$3] += $1 * ($2 == "ms" ? 0.001 : $2 == "m" ? 60 : 1) }
         END { for (file in total) printf "%.0f %s\n", total[file], file }' | sort -k1,1nr -k2
     ;;
-  migrate)
+  migrate) exit 1
     cd "$ROOT/frontend"
     for stack in $(seq "$STACKS"); do (use_stack "$stack"; npx prisma migrate deploy); done
     ;;
