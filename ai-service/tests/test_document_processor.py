@@ -631,6 +631,8 @@ async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_p
     assert [f.key for f in two.figures] == ["p2-1", "p2-2"]
     assert [f.caption for f in two.figures] == ["Figure 1: A sorted array.", "Figure 2: Halving the range."]
     assert "![Figure 1: A sorted array.](figure:p2-1)" in two.text
+    # Bug: a heading right under a caption became the end of the caption, and its section was lost.
+    assert "# Halving in code" in two.text.splitlines()
     assert all(f.data[:8] == PNG_SIGNATURE for f in two.figures)
     # Pages without a figure are read as they were before figures were kept.
     for number in (0, 2, 3):

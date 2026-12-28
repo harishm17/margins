@@ -132,6 +132,7 @@ def build_pdf_with_figures(path: Path) -> str:
             page.draw_circle((140, 540), 14, width=1.5)
             page.draw_line((72, 470), (420, 520), width=1.5)
             page.insert_textbox(pymupdf.Rect(72, 575, 540, 600), "Figure 2: Halving the range.", fontsize=10)
+            page.insert_text((72, 608), "Halving in code", fontsize=18)
             page.insert_textbox(pymupdf.Rect(72, 620, 540, 700), PDF_BODY, fontsize=11)
     document.save(str(path))
     document.close()
