@@ -34,7 +34,7 @@ export type CacheEntry = {
   dirty: boolean
   /** The student cleared it (submitted) and the server has not confirmed the delete yet. */
   tombstone?: boolean
-  /** With a tombstone: only the draft at `version`, or one up to `last` that holds `value` or is in `sent`, is to be deleted. Any other is newer and stays. */
+  /** With a tombstone, whose own number is `last`: only the draft at `version`, or one up to `last` that holds `value` or is in `sent`, is to be deleted. Any other is newer and stays. */
   keepNewer?: boolean
   /** Saves of this tab that were not confirmed, oldest first. One of them on the server is our own older text, whatever its date. */
   sent?: Sent[]
@@ -59,9 +59,9 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, inKeyOrder) === J
 const hashOf = (value: unknown) => shortHash(JSON.stringify(value, inKeyOrder))
 /** Whether the server's draft is one of these saves. */
 const isOurs = (sent: Sent[] | undefined, draft: ServerDraft) => !!sent?.some((one) => one.number === draft.version && one.hash === hashOf(draft.payload))
-/** Whether the server's draft is one that a clear with `keepNewer` ended: it held `value`, and the newest save before it was `through`. */
-const isEnded = (value: unknown, sent: Sent[] | undefined, through: number, draft: ServerDraft) =>
-  draft.version <= through && (sameJson(draft.payload, value) || isOurs(sent, draft))
+/** Whether the server's draft is one that a clear with `keepNewer`, numbered `cleared`, ended: it held `value`. What this tab saves later has a higher number. */
+const isEnded = (value: unknown, sent: Sent[] | undefined, cleared: number, draft: ServerDraft) =>
+  draft.version <= cleared && (sameJson(draft.payload, value) || isOurs(sent, draft))
 
 /**
  * Which side of a cache entry and the server's draft wins at start.
@@ -74,8 +74,8 @@ const isEnded = (value: unknown, sent: Sent[] | undefined, through: number, draf
  *   version, or no draft), the cache is pushed. The same if it moved to a save of this tab: one that was
  *   out when the page was left is dated later than the edit that followed it. If it moved to anything
  *   else, the newer `updatedAt` wins and a tie goes to the server. Identical content is not a conflict,
- *   but below `last` it is saved again: a clear that is on its way can still take it. Two clocks are compared, so a client clock that is minutes off can pick the wrong side;
- *   the cost is one stale draft.
+ *   but below `last` it is saved again: a clear that is on its way can still take it. Two clocks are
+ *   compared, so a client clock that is minutes off can pick the wrong side; the cost is one stale draft.
  */
 export function mergeDraft(cache: CacheEntry | null, server: ServerDraft | null): Merge {
   if (!cache) return server ? { take: 'server', draft: server, lostLocal: false } : { take: 'none' }
@@ -264,8 +264,10 @@ export function createDraftEngine(options: EngineOptions) {
     // Another draft is there. The number held here can be an old one (the reply to a save was lost), so the draft is read. When
     // only this page's text is to go, anything else was written since and stays.
     const now = await transport.get()
+    // Left while that was read: what it found can be the next page's text.
+    if (!only && disposed) return false
     if (now.kind !== 'ok') return now.kind !== 'offline'
-    if (!now.draft || (only ? !isEnded(only.value, sent, through, now.draft) : !tombstone)) return true
+    if (!now.draft || (only ? !isEnded(only.value, sent, through + 1, now.draft) : !tombstone)) return true
     const second = await transport.delete({ version: now.draft.version, through }, { keepalive: false })
     if (second.kind === 'ok') learn(Math.max(version, second.version))
     return second.kind !== 'offline'
@@ -286,6 +288,27 @@ export function createDraftEngine(options: EngineOptions) {
     emit()
   }
 
+  /** The draft was cleared and its delete is not confirmed: this page finishes it. */
+  function takeTombstone(cached: CacheEntry) {
+    tombstone = true
+    cleared = last = cached.last
+    ended = cached.keepNewer ? { value: cached.value } : null
+  }
+
+  /**
+   * Whether the text this page took from the cache was cleared there since, by a page of this tab that was left and whose
+   * answer was graded late. It is then gone here too, unless the student has changed it.
+   */
+  function clearedInTab(): boolean {
+    if (editSeq > 0 || tombstone || value === null) return false
+    const cached = cache.read()
+    if (cached && !cached.tombstone) return false
+    value = null
+    dirty = false
+    if (cached) takeTombstone(cached)
+    return true
+  }
+
   /** Saves the current value once, repeating when a conflict is settled in our favour. */
   function drain(keepalive: boolean): Promise<void> {
     if (inflight) return inflight
@@ -293,6 +316,11 @@ export function createDraftEngine(options: EngineOptions) {
     inflight = (async () => {
       try {
         for (let round = 0; round < MAX_CONFLICT_ROUNDS && dirty && !tombstone; round++) {
+          if (clearedInTab()) {
+            status = tombstone ? 'saving' : 'saved'
+            emit()
+            return void (tombstone && sendDelete())
+          }
           if (payloadBytes(value) > MAX_DRAFT_BYTES) {
             status = 'error'
             error = 'too_large'
@@ -382,7 +410,8 @@ export function createDraftEngine(options: EngineOptions) {
   /** Reads the server's draft and settles it against what is held here. */
   async function load() {
     const result = await transport.get()
-    if (disposed) return
+    // Two can be out at once (back online and visible again): once one has settled, the other's answer is old.
+    if (disposed || loaded) return
     if (result.kind === 'offline') return goOffline()
     if (result.kind === 'error') {
       // The server answered with something unusable. Work from the cache; edits will try to save.
@@ -393,6 +422,8 @@ export function createDraftEngine(options: EngineOptions) {
       emit()
       return
     }
+    // The answer can be from before that clear, so it is asked for again.
+    if (clearedInTab()) return load()
     // Edits made while the load was in flight are newer than anything the cache held.
     const merged = mergeDraft(held(), result.draft)
     loaded = true
@@ -437,11 +468,8 @@ export function createDraftEngine(options: EngineOptions) {
         last = cached.last
         editedAt = cached.editedAt
         sent = cached.sent ?? []
-        if (cached.tombstone) {
-          tombstone = true
-          cleared = last
-          ended = cached.keepNewer ? { value: cached.value } : null
-        } else {
+        if (cached.tombstone) takeTombstone(cached)
+        else {
           const parsed = parse(cached.value)
           if (parsed !== null) {
             value = parsed

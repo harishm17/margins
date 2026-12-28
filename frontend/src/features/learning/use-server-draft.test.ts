@@ -94,7 +94,7 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
   const log: { puts: Put[]; deletes: number; gets: number; snapshots: SyncSnapshot[] } = { puts: [], deletes: 0, gets: 0, snapshots: [] }
   let cached: CacheEntry | null = opts.cached ?? null
   const script = {
-    get: opts.get ?? ({ kind: 'ok', draft: null, version: 0 } as GetResult),
+    get: (opts.get ?? { kind: 'ok', draft: null, version: 0 }) as GetResult | Promise<GetResult>,
     put: [] as PutResult[],
     del: [] as DeleteResult[],
     gate: null as Promise<void> | null,
@@ -340,6 +340,72 @@ test('an answer graded after the page was left ends only the draft that page hel
     const kept = since === 'nothing' ? null : NEWER
     assert.deepEqual([w.draft()?.payload ?? null, back.shows], [kept, kept], since)
   }
+
+  // Typed on the next page and not saved yet, so only this tab's cache has it. Then the browser ends the page.
+  const w = world()
+  const left = w.tab()
+  await left.engine.start()
+  left.engine.set(SENT)
+  left.leave()
+  await flushed()
+  const next = w.tab()
+  await next.engine.start()
+  await w.advance(50)
+  next.engine.set(NEWER)
+  await left.engine.clear()
+  next.engine.dispose()
+  const back = w.tab()
+  await back.engine.start()
+  await flushed()
+  assert.deepEqual([w.draft()?.payload ?? null, back.shows], [NEWER, NEWER], 'typed and not saved')
+})
+
+test('an answer graded after the page was left is not saved again by the next page, which took its text from the cache', async () => {
+  // A quick check: the grade was posted, and the student left and came back to the page before the reply.
+  for (const at of ['its load', 'its load, the delete still out', 'its save'] as const) {
+    const w = world()
+    const left = w.tab()
+    let load = () => {}
+    let arrive = () => {}
+    // Left before its own load, the text was never sent, so the next page has to save it.
+    if (at === 'its save') w.slowGet = new Promise(() => {})
+    const started = left.engine.start()
+    if (at !== 'its save') await started
+    left.engine.set(SENT)
+    left.leave()
+    await flushed()
+    w.slowGet = at === 'its save' ? null : new Promise((resolve) => (load = resolve))
+    if (at === 'its save') w.held.PUT = new Promise((resolve) => (arrive = resolve))
+    const next = w.tab()
+    void next.engine.start()
+    await flushed()
+    if (at === 'its load, the delete still out') w.held.DELETE = new Promise((resolve) => (arrive = resolve))
+    void left.engine.clear()
+    await flushed()
+    w.slowGet = null
+    load()
+    await flushed()
+    arrive()
+    await flushed()
+    await w.advance(60_000)
+    await flushed()
+    assert.deepEqual([w.draft(), next.shows], [null, null], at)
+  }
+
+  // What the student has typed there since is saved, also when the clock was set back and the cache takes the clear for the later one.
+  const w = world()
+  const left = w.tab()
+  await left.engine.start()
+  left.engine.set(SENT)
+  left.leave()
+  await flushed()
+  const next = w.tab()
+  await next.engine.start()
+  next.engine.set(NEWER)
+  await left.engine.clear()
+  await w.advance(800)
+  await flushed()
+  assert.deepEqual([w.draft()?.payload ?? null, next.shows], [NEWER, NEWER], 'typed since')
 })
 
 test('text typed again right after a clear is a new draft, also when it is the same text or the page is reloaded at once', async () => {
@@ -467,6 +533,29 @@ test('text typed over several saves that are still out is the one that stays', a
     await flushed()
     assert.deepEqual([w.draft()?.payload ?? null, page.shows], [NEWER, NEWER], arrive)
   }
+
+  // The words that were saved are sent again as the page is left. That is a save of its own, on its way while the next page is
+  // typed in, so its later date does not make it newer.
+  const w = world()
+  const page = w.tab()
+  await page.engine.start()
+  await page.write(SENT.text)
+  page.engine.set(NEWER)
+  page.engine.set(SENT)
+  let arrive = () => {}
+  let read = () => {}
+  w.held.PUT = new Promise((resolve) => (arrive = resolve))
+  page.leave()
+  w.held.GET = new Promise((resolve) => (read = resolve))
+  const next = w.tab()
+  void next.engine.start()
+  next.engine.set(NEWER)
+  await w.advance(50)
+  arrive()
+  await flushed()
+  read()
+  await flushed()
+  assert.deepEqual([w.draft()?.payload ?? null, next.shows], [NEWER, NEWER], 'sent again as the page is left')
 })
 
 test('a slow reply to a clear does not cost the text typed since', async () => {
@@ -504,6 +593,26 @@ test('a slow reply to a clear does not cost the text typed since', async () => {
     await back.engine.start()
     assert.deepEqual([w.draft()?.payload ?? null, back.shows], [NEWER, NEWER], how)
   }
+
+  // Another device saved text this page never saw, so the clear reads the draft. The page is left while it does, and what that
+  // read finds is what the next page has saved since.
+  const w = world()
+  const page = w.tab()
+  await page.engine.start()
+  const phone = w.phone()
+  await phone.engine.start()
+  await phone.write(SENT.text)
+  let read = () => {}
+  w.held.GET = new Promise((resolve) => (read = resolve))
+  void page.engine.clear()
+  await flushed()
+  page.leave()
+  const next = w.tab()
+  await next.engine.start()
+  await next.write(NEWER.text)
+  read()
+  await flushed()
+  assert.deepEqual([w.draft()?.payload ?? null, next.shows], [NEWER, NEWER], 'left while the draft was read')
 })
 
 test('closing the tab while a save is out sends what the student did last: newer text, or that the box was cleared or its answer graded', async () => {
@@ -669,6 +778,20 @@ test('offline while loading: shows the cache, retries the load, then pushes unsa
   assert.equal(h.log.gets, 2)
   assert.deepEqual(h.log.puts.map((p) => p.payload), [{ text: 'typed again' }])
   assert.equal(h.last().status, 'saved')
+})
+
+test('back online and visible again at once: the slower of the two loads does not replace what the first one settled', async () => {
+  const h = harness({ get: { kind: 'offline' } })
+  await h.engine.start()
+  let slow!: (result: GetResult) => void
+  h.script.get = new Promise<GetResult>((resolve) => (slow = resolve))
+  h.engine.retryNow()
+  h.script.get = { kind: 'ok', draft: server({ payload: { text: 'saved' } }), version: 3 }
+  h.engine.retryNow()
+  await settle()
+  slow({ kind: 'ok', draft: null, version: 0 })
+  await settle()
+  assert.deepEqual([h.last().value, h.last().status], [{ text: 'saved' }, 'saved'])
 })
 
 test('a rejected save (too large, invalid) is an error, not retried, and the next edit tries again', async () => {
