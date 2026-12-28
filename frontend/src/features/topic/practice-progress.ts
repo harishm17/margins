@@ -244,7 +244,7 @@ export function usePracticeProgress(topicId: string) {
         ...current,
         missRungs: current.missRungs[key] === undefined ? { ...current.missRungs, [key]: current.rungs[key] ?? 0 } : current.missRungs,
         attempted: current.attempted.includes(key) ? current.attempted : [...current.attempted, key],
-        idk: (current.idk ?? []).includes(key) ? current.idk : [...(current.idk ?? []), key],
+        idk: current.idk.includes(key) ? current.idk : [...current.idk, key],
       })),
     [update]
   )
@@ -274,7 +274,7 @@ export function usePracticeProgress(topicId: string) {
         firstTry: current.firstTry.filter((item) => !keys.includes(item)),
         rungs: Object.fromEntries(Object.entries(current.rungs).filter(([item]) => !keys.includes(item))),
         missRungs: Object.fromEntries(Object.entries(current.missRungs).filter(([item]) => !keys.includes(item))),
-        idk: (current.idk ?? []).filter((item) => !keys.includes(item)),
+        idk: current.idk.filter((item) => !keys.includes(item)),
         trippedUp: Object.fromEntries(Object.entries(current.trippedUp).filter(([item]) => item !== problem)),
       })),
     [update]

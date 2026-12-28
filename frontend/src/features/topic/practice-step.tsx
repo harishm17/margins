@@ -20,6 +20,7 @@ import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, availableHints } from '@/lib/learning/practice-evidence'
 import { cn } from '@/lib/utils'
 import { HintLadder } from './hint-ladder'
+import { withOnward } from './onward'
 import { answerText, choicesOf, missNote } from './practice-check'
 import { type PracticeProgress } from './practice-keys'
 import { ConfirmPanel, TalkOffer, TutorActions, TutorThread, useStepTutor, type StepTutorConfig } from './practice-tutor'
@@ -28,8 +29,11 @@ import { useOptionalTopic } from './topic-provider'
 import type { PracticeProblem, PracticeStep } from './types'
 import { problemDone, problemSolved, stepFailedFirstTry, stepKeys, stepStatus, type Feedback } from './practice-state'
 
-/** What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no model. */
-const helpLinks = (help: HelpAfterMiss | null): { key: string; href: string; label: string }[] => {
+/**
+ * What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no
+ * model. Each leads back to this problem.
+ */
+const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemIndex: number): { key: string; href: string; label: string }[] => {
   if (!help) return []
   const { pointers, explainer, easierStep } = help
   return [
@@ -40,7 +44,7 @@ const helpLinks = (help: HelpAfterMiss | null): { key: string; href: string; lab
     })),
     ...(explainer ? [{ key: 'explainer', href: explainer.href, label: explainer.ready ? 'Read a short explanation' : 'Get a short explanation' }] : []),
     ...(easierStep && easierStep.kind !== 'easier_problem' ? [{ key: 'easier', href: easierStep.href, label: easierStep.label }] : []),
-  ]
+  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problem: problemIndex }) }))
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -154,7 +158,7 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
-  const toLearn = helpLinks(tutor.help)
+  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, tutorConfig.problemIndex)
   const choices = choicesOf(step)
   const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'

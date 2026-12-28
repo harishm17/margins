@@ -17,14 +17,14 @@ export type PracticeProgress = {
   rungs: Record<string, number>
   missRungs: Record<string, number>
   trippedUp: Record<string, string>
-  /** Steps where "I don't know" was pressed. Kept in this browser only, to choose the next problem; the server has its own record. */
-  idk?: string[]
+  /** Steps where "I don't know" was pressed, to choose the next problem. The server reads them from its own record (the tutor state). */
+  idk: string[]
 }
 
 /** The rung of a hint opened before rungs existed: the old single hint is the connect hint. */
 const LEGACY_HINT_RUNG = 3
 
-export const EMPTY: PracticeProgress = { solved: [], revealed: [], hinted: [], attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {} }
+export const EMPTY: PracticeProgress = { solved: [], revealed: [], hinted: [], attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {}, idk: [] }
 export const practiceStepKey = (problemIndex: number, title: string, stepIndex: number): string =>
   `${problemIndex}|${title}|${stepIndex}`
 export const problemKey = (problemIndex: number, title: string): string => `${problemIndex}|${title}`
@@ -65,7 +65,7 @@ export function parseProgress(raw: string | null | undefined): PracticeProgress 
       rungs,
       missRungs,
       trippedUp,
-      ...(Array.isArray(value.idk) ? { idk: strings(value.idk) } : {}),
+      idk: strings(value.idk),
     }
   } catch {
     return EMPTY
@@ -113,6 +113,8 @@ export type ProblemProgress = {
   missRungs?: Record<string, number>
   /** The student's answer to "What tripped you up?". */
   trippedUp?: string
+  /** Steps where "I don't know" was pressed, from the server's tutor state. A save does not store what the browser says here. */
+  dontKnowSteps?: number[]
 }
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
@@ -124,6 +126,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
     firstTrySteps: number[]
     maxRungs: Record<string, number>
     missRungs: Record<string, number>
+    dontKnowSteps: number[]
   }
   const groups = new Map<string, Group>()
   const groupOf = (parsed: { problemIndex: number; title: string }): Group => {
@@ -138,11 +141,12 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
       firstTrySteps: [],
       maxRungs: {},
       missRungs: {},
+      dontKnowSteps: [],
     }
     groups.set(id, group)
     return group
   }
-  const add = (keys: string[], field: 'solvedSteps' | 'revealedSteps' | 'hintedSteps' | 'attemptedSteps' | 'firstTrySteps') => {
+  const add = (keys: string[], field: 'solvedSteps' | 'revealedSteps' | 'hintedSteps' | 'attemptedSteps' | 'firstTrySteps' | 'dontKnowSteps') => {
     for (const key of keys) {
       const parsed = parseStepKey(key)
       if (parsed) groupOf(parsed)[field].push(parsed.stepIndex)
@@ -153,6 +157,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
   add(progress.hinted, 'hintedSteps')
   add(progress.attempted, 'attemptedSteps')
   add(progress.firstTry, 'firstTrySteps')
+  add(progress.idk, 'dontKnowSteps')
   for (const [key, rung] of Object.entries(progress.rungs)) {
     const parsed = parseStepKey(key)
     if (parsed) groupOf(parsed).maxRungs[String(parsed.stepIndex)] = rung
@@ -174,6 +179,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
       hintedSteps: sortedUnique(group.hintedSteps),
       attemptedSteps: sortedUnique(group.attemptedSteps),
       firstTrySteps: sortedUnique(group.firstTrySteps),
+      dontKnowSteps: sortedUnique(group.dontKnowSteps),
     }))
     .sort((a, b) => a.problemIndex - b.problemIndex)
 }
@@ -203,6 +209,7 @@ export function progressFromProblems(problems: ProblemProgress[]): PracticeProgr
     rungs,
     missRungs,
     trippedUp,
+    idk: problems.flatMap((problem) => (problem.dontKnowSteps ?? []).map((step) => key(problem, step))),
   }
 }
 
@@ -222,6 +229,7 @@ export function withoutProblem(progress: PracticeProgress, problemIndex: number,
     rungs: keep(progress.rungs),
     missRungs: keep(progress.missRungs),
     trippedUp: Object.fromEntries(Object.entries(progress.trippedUp).filter(([id]) => id !== problemKey(problemIndex, title))),
+    idk: progress.idk.filter(other),
   }
 }
 
@@ -248,6 +256,7 @@ export function replaceProblem(
     rungs: { ...rest.rungs, ...theirs.rungs },
     missRungs: { ...rest.missRungs, ...theirs.missRungs },
     trippedUp: { ...rest.trippedUp, ...theirs.trippedUp },
+    idk: [...rest.idk, ...theirs.idk],
   }
 }
 

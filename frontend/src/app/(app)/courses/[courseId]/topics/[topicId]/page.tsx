@@ -4,8 +4,10 @@ import { bareTopicRedirect } from '@/features/topic/activity-copy'
 import { EntryPreparing } from '@/features/topic/entry-preparing'
 import { ExamplesView } from '@/features/topic/examples-view'
 import { ContentGate } from '@/features/topic/generation-ui'
+import { exampleConcepts } from '@/features/topic/content'
 import { ExplainerGate } from '@/features/topic/explainer-gate'
 import { ExplainerView, NotesView } from '@/features/topic/notes-view'
+import { onwardLink, problemParam } from '@/features/topic/onward'
 import { PracticeView } from '@/features/topic/practice-view'
 import { QuizView } from '@/features/topic/quiz-view'
 import { RecallAbandonOnOpen } from '@/features/topic/recall-abandon'
@@ -41,6 +43,9 @@ type SearchParams = Promise<{
   focus?: string | string[]
   /** The examples' starting level when the next activity asks for it (`full` after two fails). */
   fade?: string | string[]
+  /** Where a detour out of practice leads back to (features/topic/onward.ts); `problem` also opens Practice on that problem. */
+  then?: string | string[]
+  problem?: string | string[]
   /** `1` on the address a topic nobody has started opens on: the preparation screen, which moves on to the warm-up when it is written. */
   entry?: string | string[]
 }>
@@ -67,7 +72,7 @@ const FADE_LEVELS: FadeLevel[] = ['full', 'partial', 'problem_first']
 export default async function TopicPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const user = await requireUser()
   const { courseId, topicId } = await params
-  const { view: requested, set: requestedSet, start, difficulty, mode, concept, style, focus, fade, entry } = await searchParams
+  const { view: requested, set: requestedSet, start, difficulty, mode, concept, style, focus, fade, then, problem, entry } = await searchParams
   const focusConceptId = first(focus) ?? null
   const data = await getTopicPage(user.id, courseId, topicId)
   if (!data) notFound()
@@ -78,10 +83,11 @@ export default async function TopicPage({ params, searchParams }: { params: Para
   if (!wanted) redirect(bareTopicRedirect(base, null, data.nextActivity, data.preparingEntry) ?? base)
 
   const { content, topic } = data
-  // After the notes: recall when the path has it, else practice (a topic without concepts is Read, Practice, Quiz).
-  const afterNotes = data.pathSteps.includes('recall')
-    ? { href: `${base}?view=recall`, label: 'Next: Recall' }
-    : { href: `${base}?view=practice`, label: 'Next: Practice' }
+  // After the examples or the explainer: back to where practice sent the student from, else practice.
+  const onward = onwardLink(base, first(then), first(problem))
+  const afterHelp = onward ?? { href: `${base}?view=practice`, label: 'Next: Practice' }
+  // After the notes: the same way back, else recall when the path has it, else practice (a topic without concepts is Read, Practice, Quiz).
+  const afterReading = !onward && data.pathSteps.includes('recall') ? { href: `${base}?view=recall`, label: 'Next: Recall' } : afterHelp
 
   // The notes are the reading for a topic with no text to read from: opening them abandons an open recall card.
   const notesView = () => (
@@ -93,8 +99,8 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             topicId={topicId}
             notes={content.notes}
             completed={topic.progress.notes || data.pathDone.read}
-            nextHref={afterNotes.href}
-            nextLabel={afterNotes.label}
+            nextHref={afterReading.href}
+            nextLabel={afterReading.label}
           />
         ) : null}
       </ContentGate>
@@ -166,7 +172,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
           <>
             <RecallAbandonOnOpen topicId={topicId} />
             {pointerSeen}
-            <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterNotes.href} nextLabel={afterNotes.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
+            <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterReading.href} nextLabel={afterReading.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
           </>
         )
       }
@@ -200,12 +206,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
           <ExplainerView
             topicId={topicId}
             gaps={gaps}
-            nextHref={`${base}?view=practice`}
-            nextLabel="Next: Practice"
+            nextHref={afterHelp.href}
+            nextLabel={afterHelp.label}
             focusConceptId={focusConceptId}
             full={
               <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
-                {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={`${base}?view=practice`} nextLabel="Next: Practice" form="explainer" /> : null}
+                {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={afterHelp.href} nextLabel={afterHelp.label} form="explainer" /> : null}
               </ContentGate>
             }
           />
@@ -225,7 +231,8 @@ export default async function TopicPage({ params, searchParams }: { params: Para
               courseId={courseId}
               examples={content.examples}
               completed={topic.progress.examples}
-              nextHref={`${base}?view=practice`}
+              nextHref={afterHelp.href}
+              nextLabel={afterHelp.label}
               level={level}
               focusConceptId={focusConceptId}
             />
@@ -236,7 +243,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={exampleConcepts(content.examples)} startAt={problemParam(first(problem))} /> : null}
         </ContentGate>
       )
     case 'quiz':

@@ -480,13 +480,30 @@ export async function loadPracticeProgress(userId: string, topicId: string, time
   const practice = await currentPractice(topic)
   if (!practice) return []
   await settleOpenMisses(userId, topicId, timeZone ?? (await studentTimeZone())).catch((error) => logServerError('Settling open practice misses failed', error))
-  const rows = await prisma.practiceProgress.findMany({
-    where: { userId, topicId, contentId: practice.contentId },
-    orderBy: { problemIndex: 'asc' },
-  })
+  const [rows, dontKnow] = await Promise.all([
+    prisma.practiceProgress.findMany({
+      where: { userId, topicId, contentId: practice.contentId },
+      orderBy: { problemIndex: 'asc' },
+    }),
+    loadDontKnowSteps(userId, practice.contentId),
+  ])
   return rows
     .filter((row) => practice.problems[row.problemIndex]?.title === row.problemTitle)
-    .map((row) => practiceRowProgress(row, practice.problems[row.problemIndex].steps.length))
+    .map((row) => practiceRowProgress(row, practice.problems[row.problemIndex].steps.length, dontKnow.get(row.problemIndex)))
+}
+
+/** The steps of a practice where the student pressed "I don't know", by problem, from the tutor state ("Start over" deletes it). */
+export async function loadDontKnowSteps(userId: string, contentId: string): Promise<Map<number, number[]>> {
+  const rows = await prisma.tutorState.findMany({
+    where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:` }, dontKnowAt: { not: null } },
+    select: { scopeKey: true },
+  })
+  const steps = new Map<number, number[]>()
+  for (const row of rows) {
+    const [problemIndex, step] = row.scopeKey.split(':').slice(1).map(Number)
+    steps.set(problemIndex, [...(steps.get(problemIndex) ?? []), step].sort((a, b) => a - b))
+  }
+  return steps
 }
 
 /** A stored row as the progress the browser holds (rows from before rungs have empty attempts and no rungs). */
@@ -503,7 +520,8 @@ export function practiceRowProgress(
     missRungs: unknown
     trippedUp: string | null
   },
-  stepsTotal: number
+  stepsTotal: number,
+  dontKnowSteps: number[] = []
 ): ProblemProgress {
   return {
     problemIndex: row.problemIndex,
@@ -516,6 +534,8 @@ export function practiceRowProgress(
     maxRungs: cleanRungs(row.maxRungs as Record<string, number> | null, stepsTotal),
     missRungs: cleanRungs(row.missRungs as Record<string, number> | null, stepsTotal),
     ...(row.trippedUp ? { trippedUp: row.trippedUp } : {}),
+    // An I don't know is an attempt: one on a step this row has no attempt on belongs to a problem since rewritten.
+    dontKnowSteps: dontKnowSteps.filter((step) => row.attemptedSteps.includes(step)),
   }
 }
 

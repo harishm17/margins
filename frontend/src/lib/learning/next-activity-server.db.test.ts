@@ -167,6 +167,10 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
 
   await prisma.topicProgress.create({ data: { userId: w.user.id, topicId: w.topic.id, readAt: now, recallAt: now, testedOutAt: now, triage: 'quick', triageAt: now } })
   await prisma.topicQuiz.create({ data: { topicId: w.topic.id, kind: 'standard', questions: [{ question_text: 'q', difficulty: 'hard' }] } })
+  // An example tagged with both ideas whose only step works with A covers A.
+  await prisma.topicContent.create({
+    data: { topicId: w.topic.id, contentType: 'solved_examples', contentData: [{ title: 'E', problem_statement: 'p', concept_ids: [a.id, b.id], solution_steps: [{ description: 's', concept_ids: [a.id] }] }] },
+  })
   await prisma.recallAttempt.create({
     data: {
       userId: w.user.id, topicId: w.topic.id, kind: 'recall', promptText: 'p', answerText: 'x', mode: 'text',
@@ -188,6 +192,7 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   assert.equal(sa.latestGroupGoodToday, false)
   assert.ok(state.testedOutAt)
   assert.equal(state.triage, 'quick')
+  assert.deepEqual(state.exampleConceptIds, [a.id])
   assert.deepEqual(state.gapExplainerReadyFor, [a.id])
   assert.equal(state.hardSetOnHand, true)
   const dues = (await prisma.conceptMemory.findMany({ where: { userId: w.user.id } })).map((m) => m.dueAt!.getTime())

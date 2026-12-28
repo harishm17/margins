@@ -99,7 +99,8 @@ export async function helpAfterMiss(
       }
     } else if (input.surface === 'practice') {
       easierStep = { kind: 'easier_problem', href: `${topicBase(topic.projectId, input.topicId)}?view=practice`, label: 'Try an easier problem' }
-    } else {
+    } else if (state.exampleConceptIds === null || state.exampleConceptIds.includes(needy.id)) {
+      // With examples written and none on this idea there is none to offer: the pointers above lead to its pages.
       easierStep = {
         kind: 'examples',
         href: `${topicBase(topic.projectId, input.topicId)}?view=examples&focus=${encodeURIComponent(needy.id)}&fade=full`,

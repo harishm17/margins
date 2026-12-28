@@ -11,7 +11,7 @@ import { getTimeZone } from '@/server/timezone'
 import { convertTopicIfDue } from '@/lib/learning/backfill'
 import { getLastAttemptAt, getMissedQuestions } from '@/lib/learning/review-server'
 import { getWaitingQuizzes, type WaitingQuiz } from '@/lib/learning/quiz-submissions'
-import { practiceRowProgress } from '@/lib/learning/practice-server'
+import { loadDontKnowSteps, practiceRowProgress } from '@/lib/learning/practice-server'
 import { mergeSources, type SourceRef } from '@/lib/topics/sources'
 import { parseNotes, parsePracticeProblems, parseSolvedExamples } from '@/features/topic/content'
 import type { ProblemProgress } from '@/features/topic/practice-keys'
@@ -245,6 +245,7 @@ export const getTopicPage = cache(async function getTopicPage(
   const examplesRow = byType.get(CONTENT_TYPE_BY_KIND.examples)
   const practiceRow = byType.get(CONTENT_TYPE_BY_KIND.practice)
   const quizRow = byType.get(CONTENT_TYPE_BY_KIND.quiz)
+  const dontKnow = practiceRow && practiceRows.length > 0 ? await loadDontKnowSteps(userId, practiceRow.id) : new Map<number, number[]>()
 
   // Quiz sets, newest first. Without any set rows the legacy copy in topic_content is the quiz.
   const storedSets = quizRows
@@ -378,7 +379,7 @@ export const getTopicPage = cache(async function getTopicPage(
     review,
     practiceProgress: practiceRows
       .filter((row) => row.contentId === practiceRow?.id && content.practice?.items[row.problemIndex]?.title === row.problemTitle)
-      .map((row) => practiceRowProgress(row, content.practice?.items[row.problemIndex]?.steps.length ?? 0)),
+      .map((row) => practiceRowProgress(row, content.practice?.items[row.problemIndex]?.steps.length ?? 0, dontKnow.get(row.problemIndex))),
     failures,
     nextActivity: nextWithHref,
     pathSteps: pathSteps({ hasConcepts, warmupReady: learningState.warmupReady, warmupDone: learningState.warmupAt !== null, readDone: learningState.readAt !== null, preparingConcepts, preparingEntry }),

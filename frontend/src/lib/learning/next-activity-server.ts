@@ -13,6 +13,8 @@ import { localDateParts } from './study-plan-time'
 import { studentTimeZone } from './student-time-zone'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState, conceptBand } from './level'
 import { activityWithHref, type NextActivity, type TopicConceptState, type TopicLearningState } from './next-activity'
+import { exampleConcepts, parseSolvedExamples } from '@/features/topic/content'
+import { CONTENT_TYPE_BY_KIND } from '@/features/topic/types'
 import { loadPracticeState } from './practice-done'
 import { warmupPriorByConcept } from './warmup-bracket'
 import { latestWarmupResults } from './warmup-session'
@@ -126,25 +128,25 @@ const localDayKey = (at: Date, timeZone: string): string => {
 
 /**
  * The concepts that had an easier step after their last fail (spec 8.1, rule 7): a worked example delivered on them
- * (an instruction event of that kind), or a drill session scoped to them, created after `lastFailAt`. The rule cannot
- * repeat without a new fail.
+ * (an instruction event of that kind), or a drill session scoped to them, created after `lastFailAt`; and those whose
+ * pages were opened after it. The rule cannot repeat without a new fail.
  */
-async function easierStepSince(userId: string, projectId: string, fails: Map<string, Date>): Promise<Set<string>> {
-  const out = new Set<string>()
+async function easierStepSince(userId: string, projectId: string, fails: Map<string, Date>): Promise<{ easier: Set<string>; reread: Set<string> }> {
+  const out = { easier: new Set<string>(), reread: new Set<string>() }
   if (fails.size === 0) return out
   const earliest = new Date(Math.min(...[...fails.values()].map((d) => d.getTime())))
-  const [examples, drills] = await Promise.all([
+  const [shown, drills] = await Promise.all([
     prisma.evidenceEvent.findMany({
-      where: { userId, conceptId: { in: [...fails.keys()] }, source: 'instruction', itemKey: { startsWith: 'instruction:worked_example:' }, createdAt: { gte: earliest } },
-      select: { conceptId: true, createdAt: true },
+      where: { userId, conceptId: { in: [...fails.keys()] }, source: 'instruction', OR: [{ itemKey: { startsWith: 'instruction:worked_example:' } }, { itemKey: { startsWith: 'instruction:pointer:' } }], createdAt: { gte: earliest } },
+      select: { conceptId: true, itemKey: true, createdAt: true },
     }),
     prisma.itemSession.findMany({ where: { userId, projectId, kind: 'drill', createdAt: { gte: earliest } }, select: { results: true, createdAt: true } }),
   ])
-  for (const event of examples) if (event.createdAt > (fails.get(event.conceptId) as Date)) out.add(event.conceptId)
+  for (const event of shown) if (event.createdAt > (fails.get(event.conceptId) as Date)) (event.itemKey.startsWith('instruction:pointer:') ? out.reread : out.easier).add(event.conceptId)
   for (const session of drills) {
     const scope = isRecord(session.results) && isRecord(session.results.scope) ? session.results.scope : null
     const conceptId = scope && typeof scope.conceptId === 'string' ? scope.conceptId : null
-    if (conceptId && fails.has(conceptId) && session.createdAt > (fails.get(conceptId) as Date)) out.add(conceptId)
+    if (conceptId && fails.has(conceptId) && session.createdAt > (fails.get(conceptId) as Date)) out.easier.add(conceptId)
   }
   return out
 }
@@ -187,7 +189,7 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
       return at ? ([[id, at]] as const) : []
     })
   )
-  const easier = await easierStepSince(userId, rows[0].projectId, lastFails)
+  const { easier, reread } = await easierStepSince(userId, rows[0].projectId, lastFails)
   const today = localDayKey(now, timeZone)
   return rows.map((concept) => {
     const memory = memoryOf.get(concept.id)
@@ -214,6 +216,7 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
       band,
       needsInstruction: replayed ? needsInstruction(replayed) : false,
       easierStepSinceFail: easier.has(concept.id),
+      rereadSinceFail: reread.has(concept.id),
       // The latest rated group was on today's local day and graded Good or Easy (a group of failed first tries grades Again).
       latestGroupGoodToday:
         !!replayed &&
@@ -292,7 +295,7 @@ export async function loadTopicLearningState(input: {
   const timeZone = input.timeZone ?? (await studentTimeZone())
 
   const newest = { orderBy: { createdAt: 'desc' as const }, select: { createdAt: true } }
-  const [topic, progress, warmupBank, recalls, teachBackAttempt, hardQuiz, examEvent, teachBackEvent, anyEvidence, quizAttempts, nextReview, practice, writtenContent, conceptCount] =
+  const [topic, progress, warmupBank, recalls, teachBackAttempt, hardQuiz, examEvent, teachBackEvent, anyEvidence, quizAttempts, nextReview, practice, examples, writtenContent, conceptCount] =
     await Promise.all([
       prisma.topic.findFirst({ where: { id: topicId, project: { userId } }, select: { evidenceBackfilledAt: true } }),
       prisma.topicProgress.findUnique({ where: { topicId_userId: { topicId, userId } } }),
@@ -308,6 +311,7 @@ export async function loadTopicLearningState(input: {
       prisma.quizAttempt.count({ where: { userId, topicId } }),
       prisma.conceptMemory.findFirst({ where: { userId, topicId, dueAt: { not: null }, concept: { status: 'active' } }, orderBy: { dueAt: 'asc' }, select: { dueAt: true } }),
       loadPracticeState(userId, topicId),
+      prisma.topicContent.findFirst({ where: { topicId, contentType: CONTENT_TYPE_BY_KIND.examples, topic: { project: { userId } } }, select: { contentData: true } }),
       prisma.topicContent.count({ where: { topicId, topic: { project: { userId } } } }),
       prisma.concept.count({ where: { topicId, status: 'active', project: { userId } } }),
     ])
@@ -334,6 +338,7 @@ export async function loadTopicLearningState(input: {
     prepared: conceptCount > 0 || warmupBank > 0 || writtenContent > 0,
     practiceDone: practice.done,
     practiceWritten: practice.written,
+    exampleConceptIds: examples && exampleConcepts(parseSolvedExamples(examples.contentData, '')),
     warmupReady: warmupBank > 0,
     warmupAt: progress?.warmupAt ?? null,
     readAt,

@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
 import { answerText, checkPracticeAnswer } from './practice-check'
+import { withOnward, type Onward } from './onward'
 import { problemKey } from './practice-keys'
 import { NextToday } from '@/features/learning/next-today'
 import { usePracticeProgress } from './practice-progress'
@@ -26,7 +27,7 @@ import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topi
 import type { PracticeContent, PracticeProblem, PracticeStep } from './types'
 import { ActiveStep, DoneStep, ProblemList, TrippedUp } from './practice-step'
 import { StepActions } from './step-actions'
-import { lastProblemOf, problemDone, stepKeys, stepStatus, type Feedback } from './practice-state'
+import { lastProblemOf, problemDone, problemStates, stepKeys, stepStatus, type Feedback } from './practice-state'
 
 /**
  * Practice: one problem at a time, worked a step at a time. The step on screen is the only open one: those before it are a line
@@ -34,7 +35,19 @@ import { lastProblemOf, problemDone, stepKeys, stepStatus, type Feedback } from 
  * browser. Solved steps, answers shown and hints used are remembered in the browser and stored on the
  * server (see practice-progress.ts), so they follow the student across devices.
  */
-export function PracticeView({ topicId, practice }: { topicId: string; practice: PracticeContent }) {
+export function PracticeView({
+  topicId,
+  practice,
+  exampleConceptIds,
+  startAt = null,
+}: {
+  topicId: string
+  practice: PracticeContent
+  /** The concepts the written worked examples cover (`exampleConcepts`), or null when none are written yet. */
+  exampleConceptIds: string[] | null
+  /** `?problem=`: the problem a detour out of practice leads back to. Ignored when there is no such problem or it is finished. */
+  startAt?: number | null
+}) {
   const problems = practice.items
   const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId)
   const courseId = useOptionalTopic()?.courseId ?? null
@@ -47,8 +60,9 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   const setFeedback = (next: Feedback | null) => setShown(next && { ...next, rejections })
 
   const firstOpenProblem = problems.findIndex((problem, index) => !problemDone(progress, problem, index))
-  // Until the student picks one, start where they left off.
-  const problemIndex = Math.min(picked ?? Math.max(0, firstOpenProblem), problems.length - 1)
+  const askedFor = startAt !== null && problems[startAt] && !problemDone(progress, problems[startAt], startAt) ? startAt : null
+  // Until the student picks one, start at the problem the address asks for, else where they left off.
+  const problemIndex = Math.min(picked ?? askedFor ?? Math.max(0, firstOpenProblem), problems.length - 1)
   const problem = problems[problemIndex]
   const keys = stepKeys(problem, problemIndex)
   const statuses = keys.map((key) => stepStatus(progress, key))
@@ -231,16 +245,8 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               solved={statuses.filter((status) => status === 'solved').length}
               helps={helps}
               last={lastProblemOf(progress, problem, problemIndex)}
-              states={problems.map((item, index) => {
-                const finished = problemDone(progress, item, index)
-                return {
-                  difficulty: item.difficulty,
-                  finished,
-                  // Step concepts only: a step without its own already carries the problem's (content.ts).
-                  conceptIds: [...new Set(item.steps.flatMap((step) => step.conceptIds))],
-                  struggledConceptIds: finished ? lastProblemOf(progress, item, index).struggledConceptIds : [],
-                }
-              })}
+              states={problemStates(progress, problems)}
+              exampleConceptIds={exampleConceptIds}
               onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
               onGo={select}
             />
@@ -275,8 +281,9 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
 
 /**
  * The closing line of a problem (spec 18.6): what comes next follows how it went (`nextPracticeProblem`). After help, an I
- * don't know or a shown answer, a problem on the same idea (easier first), else an easier one; when a worked example is
- * recommended first it is the primary action. After a clean sweep, a harder one. A problem with nothing solved says that is
+ * don't know or a shown answer, a problem on the same idea (easier first), else an easier one. When support is recommended
+ * first it is the primary action: a worked example, or the pages when the written examples do not cover the idea; its link
+ * carries the problem (or the quiz) to go on to. After a clean sweep, a harder one. A problem with nothing solved says that is
  * common, with a pointer to the pages.
  */
 function ProblemComplete({
@@ -289,6 +296,7 @@ function ProblemComplete({
   helps,
   last,
   states,
+  exampleConceptIds,
   onStartOver,
   onGo,
 }: {
@@ -301,44 +309,50 @@ function ProblemComplete({
   helps: Record<string, HelpAfterMiss>
   last: ReturnType<typeof lastProblemOf>
   states: PracticeProblemState[]
+  exampleConceptIds: string[] | null
   onStartOver: () => void
   onGo: (index: number) => void
 }) {
   const next = nextPracticeProblem(states, last)
   const target = next.index !== null ? problems[next.index] : null
-  const harder = target !== null && !next.offerExample && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
+  const harder = target !== null && !next.supportFirst && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
   const easier = target !== null && difficultyRank(target.difficulty) < difficultyRank(problem.difficulty) && (last.anyRung3 || last.idk || last.surrendered)
-  // The worked example is about the idea that went badly (the one the next problem shares), when one did.
+  // The support is about the idea that went badly (the one the next problem shares), when one did.
   const focus = next.focusConceptId ?? problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
-  const exampleHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=examples&fade=full${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : null
+  const base = `/courses/${courseId}/topics/${topicId}`
   // Nothing is left to practice: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
-  // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
+  // When support is recommended first, that is said and offered, and the quiz stays as the plain way on.
   const finishedAll = next.index === null
-  const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
-  const exampleFirst = next.offerExample && exampleHref !== null
+  const quizHref = courseId ? `${base}?view=quiz` : null
+  const onward: Onward = next.index === null ? { view: 'quiz' } : { view: 'practice', problem: next.index }
+  // Examples are written and none works with the idea: its pages are the support. With none written yet, opening them writes them.
+  const reread = focus !== null && exampleConceptIds !== null && !exampleConceptIds.includes(focus)
+  const focusQuery = focus ? `&focus=${encodeURIComponent(focus)}` : ''
+  const supportHref = next.supportFirst && courseId ? withOnward(`${base}?${reread ? 'view=read' : 'view=examples&fade=full'}${focusQuery}`, topicId, onward) : null
+  const supportWords = reread ? 'Reading that part again first will help' : finishedAll ? 'A worked example first will help' : 'One worked through first will help'
   return (
     <div role="status" className="border-t border-border pt-7">
       <h3 className="text-title text-fg">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
-        {exampleFirst ? (finishedAll ? ' A worked example first will help, then the quiz.' : ' One worked through first will help.') : ''}
-        {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
+        {supportHref ? ` ${supportWords}${finishedAll ? ', then the quiz.' : '.'}` : ''}
+        {finishedAll && !next.supportFirst ? ' That is all the practice for this topic.' : ''}
       </p>
-      {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} /> : null}
+      {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} onward={onward} /> : null}
       <StepActions className="mt-6">
-        {exampleFirst ? (
+        {supportHref ? (
           <Button asChild size="lg" variant="primary">
-            <a href={exampleHref ?? undefined}>See one worked through first</a>
+            <a href={supportHref}>{reread ? 'Read that part again first' : 'See one worked through first'}</a>
           </Button>
         ) : null}
         {next.index !== null ? (
-          <Button size="lg" variant={exampleFirst ? 'ghost' : 'primary'} onClick={() => onGo(next.index as number)}>
+          <Button size="lg" variant={supportHref ? 'ghost' : 'primary'} onClick={() => onGo(next.index as number)}>
             {harder ? 'A harder one' : 'Next problem'}
           </Button>
         ) : null}
         {finishedAll && quizHref ? (
-          <Button asChild size="lg" variant={exampleFirst ? 'ghost' : 'primary'}>
+          <Button asChild size="lg" variant={supportHref ? 'ghost' : 'primary'}>
             <Link href={quizHref} scroll={false} data-testid="practice-to-quiz">
               Continue to Quiz
             </Link>
@@ -353,7 +367,7 @@ function ProblemComplete({
 }
 
 /** "None of these came easily": the expected-miss line with the page where the first missed concept is covered, and a link to it. */
-function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string; problemIndex: number; problem: PracticeProblem; helps: Record<string, HelpAfterMiss> }) {
+function NoneSolved({ topicId, problemIndex, problem, helps, onward }: { topicId: string; problemIndex: number; problem: PracticeProblem; helps: Record<string, HelpAfterMiss>; onward: Onward }) {
   const [read, setRead] = React.useState<HelpAfterMiss | null>(null)
   const known = Object.values(helps).flatMap((help) => help.pointers)
   const stepIndex = problem.steps.findIndex((step) => step.conceptIds.length > 0)
@@ -375,7 +389,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
     <div className="mt-1 flex flex-col gap-1 text-small text-fg-2">
       <ExpectedMiss surface="practice_none_solved" page={pointer?.page ?? null} />
       {pointer ? (
-        <a href={pointer.href} className="self-start text-accent underline underline-offset-2 hover:text-accent-hover">
+        <a href={withOnward(pointer.href, topicId, onward)} className="self-start text-accent underline underline-offset-2 hover:text-accent-hover">
           Re-read {asTitle(pointer.conceptName)}
           {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
         </a>

@@ -58,6 +58,8 @@ export type TopicConceptState = {
   needsInstruction: boolean
   /** A worked example was delivered on it, or a drill held it, after its last fail. */
   easierStepSinceFail: boolean
+  /** The pages were opened at it after its last fail. Loaded, like the easier step, for concepts that failed twice. */
+  rereadSinceFail: boolean
   /** Its latest level-0 group today was graded Good or better. */
   latestGroupGoodToday: boolean
   /** When its latest retrieval failed (an Again group or an IDK), or null. */
@@ -79,6 +81,8 @@ export type TopicLearningState = {
   practiceDone: boolean
   /** Practice problems are written for the topic. Without them, opening Practice has to write them, which needs the model. */
   practiceWritten: boolean
+  /** The concepts the written worked examples work through, or null when none are written yet (opening them writes them). */
+  exampleConceptIds: string[] | null
   /** The warm-up bank exists. */
   warmupReady: boolean
   warmupAt: Date | null
@@ -252,10 +256,11 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
   }
 
   // 7. The easier step: a concept missed twice in a row (so an instruction came between the fails), with no easier step
-  // since its last fail. A weak prerequisite is drilled; otherwise the worked examples at full support.
+  // since its last fail. A weak prerequisite is drilled; otherwise the worked examples at full support. When examples are
+  // written and none covers the concept, its pages stand in, unless they were what it was shown after that fail: then
+  // there is no easier step to offer and the rules below go on.
   const stuck = s.concepts.filter((c) => c.consecutiveFails >= FAILS_BEFORE_EASIER_STEP && !c.easierStepSinceFail).sort(byLowest((c) => c.mastery))
-  if (stuck.length > 0) {
-    const c = stuck[0]
+  for (const c of stuck) {
     if (c.prerequisiteWeak && c.prerequisiteIds.length > 0) {
       return pick({
         kind: 'prerequisite_drill',
@@ -264,7 +269,12 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
         reason: 'You have missed this more than once. A drill on what it builds on may help.',
       })
     }
-    return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. See one worked through, then try again.' })
+    if (s.exampleConceptIds === null || s.exampleConceptIds.includes(c.id)) {
+      return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. See one worked through, then try again.' })
+    }
+    if (c.firstClaim && !c.rereadSinceFail) {
+      return pick({ kind: 'instruct', conceptIds: [c.id], reason: instructReason(c, 'reread'), target: { conceptId: c.id, via: 'reread', chunkId: c.firstClaim.chunkId } })
+    }
   }
 
   // 8. Due for review: a card exists and retrievability has fallen under the retention target.

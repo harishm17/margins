@@ -25,6 +25,7 @@ function concept(id: string, overrides: Partial<TopicConceptState> = {}): TopicC
     band: 1,
     needsInstruction: false,
     easierStepSinceFail: false,
+    rereadSinceFail: false,
     latestGroupGoodToday: false,
     lastFailAt: null,
     firstClaim: null,
@@ -44,6 +45,7 @@ function solid(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
     prepared: true,
     practiceDone: true,
     practiceWritten: true,
+    exampleConceptIds: null,
     warmupReady: true,
     warmupAt: d('2026-09-30T00:00:00Z'),
     readAt: READ,
@@ -105,6 +107,14 @@ test('prerequisite drill when a prerequisite is weak, else examples', () => {
   assert.equal(strong.kind, 'examples')
   // No prerequisite at all: the examples at full support.
   assert.equal(nextActivity(solid({ concepts: [concept('c', { consecutiveFails: 3, mastery: 0.5 })] })).kind, 'examples')
+  // Written examples are offered only on a concept they cover; else its pages, once after a fail, and then the rules go on.
+  const page = { page: 14, chunkId: 'chunk-14' }
+  const covered = solid({ exampleConceptIds: ['b'], concepts: [stuck({ firstClaim: page })] })
+  assert.equal(nextActivity(covered).kind, 'examples')
+  const uncovered = nextActivity({ ...covered, exampleConceptIds: ['z'] })
+  assert.equal(uncovered.kind, 'instruct')
+  assert.equal(activityHref(uncovered.kind, { courseId: 'c1', topicId: 't1', conceptIds: uncovered.conceptIds, target: uncovered.target }), '/courses/c1/topics/t1?view=read&focus=b#chunk-chunk-14')
+  assert.equal(nextActivity({ ...covered, exampleConceptIds: ['z'], concepts: [stuck({ firstClaim: page, rereadSinceFail: true })] }).kind, 'practice')
   // One fail is not enough.
   assert.equal(nextActivity(solid({ concepts: [concept('c', { consecutiveFails: 1, mastery: 0.5 })] })).kind, 'practice')
 })

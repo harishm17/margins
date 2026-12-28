@@ -93,6 +93,14 @@ export function parseSolvedExamples(contentData: unknown, updatedAt: string): Ex
 
 const ANSWER_TYPES = ['numeric', 'text', 'multiple_choice'] as const
 
+/**
+ * The concepts the written worked examples work through, or null when none are written yet (opening the examples then
+ * writes them). By step: a step without its own concepts carries the example's, so a tag on the example that no step
+ * works with does not count.
+ */
+export const exampleConcepts = (examples: ExamplesContent | null): string[] | null =>
+  examples && [...new Set(examples.items.flatMap((example) => example.steps.flatMap((step) => step.conceptIds)))]
+
 /** Locate, connect, structure. Content from before hint rungs has one `hint`, which is the connect hint. */
 function stepHints(step: Record<string, unknown>): [string, string, string] {
   const hints = strings(step.hints).map((hint) => hint.trim())

@@ -23,7 +23,7 @@ test('a step key is read back, even when the title has bars in it', () => {
   assert.equal(parseStepKey('-1|title|1'), null)
 })
 
-const none = { attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {} }
+const none = { attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {}, idk: [] }
 
 test('stored progress parses with and without hints, and survives garbage', () => {
   assert.deepEqual(parseProgress(JSON.stringify({ solved: ['a'], revealed: ['b'] })), {
@@ -49,6 +49,7 @@ test('server rows turn back into the keys the views use', () => {
       firstTrySteps: [0],
       maxRungs: { '2': 1 },
       missRungs: { '1': 0 },
+      dontKnowSteps: [1],
     },
   ]
   assert.deepEqual(progressFromProblems(rows), {
@@ -60,6 +61,7 @@ test('server rows turn back into the keys the views use', () => {
     rungs: { [key(1, 'B', 2)]: 1 },
     missRungs: { [key(1, 'B', 1)]: 0 },
     trippedUp: {},
+    idk: [key(1, 'B', 1)],
   })
   assert.deepEqual(groupProgress(progressFromProblems(rows)), rows)
 })

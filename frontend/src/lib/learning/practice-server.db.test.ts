@@ -137,10 +137,15 @@ dbTest('rungs cannot go down and solved steps cannot un-solve, but Start over is
   assert.equal(down.status, 'invalid')
   const unsolved = await save(w, { solvedSteps: [], attemptedSteps: [0], firstTrySteps: [0], maxRungs: { '0': 3 }, hintedSteps: [0] })
   assert.equal(unsolved.status, 'invalid')
+  // An "I don't know" comes back from the server's own record, so another device chooses the same next problem.
+  const dontKnows = async () => (await mod.loadPracticeProgress(w.user.id, w.topic.id, 'UTC')).map((problem) => problem.dontKnowSteps)
+  await seen(w, 0, { checks: 1, wrongChecks: 1, dontKnowAt: new Date() })
+  assert.deepEqual(await dontKnows(), [[0]])
   const reset = await save(w, { solvedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
   assert.equal(reset.status, 'saved')
   const row = await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })
   assert.deepEqual(row.solvedSteps, [])
+  assert.deepEqual(await dontKnows(), [[]])
 })
 
 dbTest('the evidence level is the server\'s record, not what the browser says', async () => {
