@@ -1,6 +1,7 @@
 'use client'
 
 import { pointerText, pointersNotShown } from '@/lib/topics/sources'
+import { focusElement } from '@/lib/hooks/use-focus'
 import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -160,7 +161,7 @@ export function QuizResults({
   // Focus moves to the results when they arrive, so a screen reader starts at the score and not at the page's top.
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   React.useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true })
+    focusElement(headingRef.current)
   }, [])
   const entries = React.useMemo(
     () => buildEntries(questions, result.review, result.answers),
@@ -436,7 +437,7 @@ export function PartialResults({
   const entries = React.useMemo(() => buildEntries(questions, partial.review, partial.answers), [questions, partial.review, partial.answers])
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   React.useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true })
+    focusElement(headingRef.current)
   }, [])
   return (
     <section aria-labelledby="partial-results" data-sheet="" className={topicSheet} data-testid="partial-results">

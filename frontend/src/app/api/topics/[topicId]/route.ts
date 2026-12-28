@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { id, list, record } from '@/lib/api/fields'
 import { moveInOrder } from '@/lib/topics/ordering'
 import { ownedTopic } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { normalizeTopicOrder } from '@/lib/topics/normalize-order'
 import { cleanPrerequisites, reachesPrerequisite } from '@/lib/topics/units'
 
@@ -84,6 +85,7 @@ export async function PATCH(
     }
 
     const updatedTopic = await prisma.$transaction(async (tx) => {
+      if (orderIndex !== undefined || unitId !== undefined) await lockCourseTopics(tx, topic.projectId)
       let targetIndex = orderIndex
       if (unitId !== undefined && unitId !== topic.unitId && targetIndex === undefined) {
         // Moved to another unit with no position: last in that unit (or last overall for none).
@@ -171,6 +173,7 @@ export async function DELETE(
     // topic and keeps the course and the quote: "Notes from removed topics"); every other table follows its rule in
     // lib/topics/topic-references.ts, which also clears the tutor states that were keyed to the topic.
     await prisma.$transaction(async (tx) => {
+      await lockCourseTopics(tx, topic.projectId)
       await tx.$executeRaw`UPDATE topics SET prerequisite_ids = array_remove(prerequisite_ids, ${topicId}) WHERE project_id = ${topic.projectId} AND ${topicId} = ANY(prerequisite_ids)`
       await deleteTopicReferences(tx, session.user.id, topicId)
       await tx.topic.delete({ where: { id: topicId } })

@@ -102,6 +102,32 @@ test.describe('practice: help after an attempt', () => {
     await expect(page.getByText('Missing a step is part of practice.')).toHaveCount(0)
   })
 
+  // The verdict sat under the phone's fixed bar, with nothing on the screen to say the check had landed; Next step left the keyboard on the page.
+  test('on a phone the result of a check is on screen, and Next step goes to the new step', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 664 })
+    await open(page, 'q-phone', [{ ...problem('Squares', 'medium'), problem_statement: 'A square has a side of two. '.repeat(24) }])
+    /** The text stands clear of the bar with this button. */
+    const clearOf = async (text: string, name: string) =>
+      expect
+        .poll(async () => {
+          const [result, bar] = [await visible(page, text).first().boundingBox(), await button(page, name).boundingBox()]
+          return !!result && !!bar && result.y > 0 && result.y + result.height <= bar.y
+        })
+        .toBe(true)
+    await check(page, '5')
+    await clearOf('Not quite', 'Try again')
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await clearOf('Correct', 'Next step')
+    await button(page, 'Next step').click()
+    await expect(visible(page, 'Step 2 of 2')).toBeFocused()
+    await clearOf('Step 2 of 2', 'Check')
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await expect(page.getByRole('heading', { name: 'Problem complete' })).toBeFocused()
+  })
+
   test('a try is a check: after a miss the answer stands until Try again, and only checks are recorded', async ({ page }) => {
     test.setTimeout(180_000)
     // One problem per sequence, so each step's record stands alone.
@@ -231,7 +257,7 @@ test.describe('practice: help after an attempt', () => {
     await expect(visible(page, 'You solved 2 of 2 steps. The next problem tries the same idea again, at an easier level.')).toBeVisible()
     await screenshotIfAsked(page, 'q-practice-complete-easier-1440x900')
     await expectNoAxeViolations(page, 'practice complete, 1440')
-    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+    await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 4 of 5' })).toContainText('Easy squares')
 
     // That goes badly too, and only a problem of the same level is left on the idea: an example is what is recommended first.
@@ -278,7 +304,7 @@ test.describe('practice: help after an attempt', () => {
       await expect(visible(page, 'Problem complete')).toBeVisible()
     }
     await struggleThrough()
-    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+    await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 5' })).toContainText('Easy cubes')
     await struggleThrough()
     await expect(page.getByText('The problems left are harder').locator('visible=true')).toBeVisible()
@@ -316,6 +342,17 @@ test.describe('practice: help after an attempt', () => {
     await addContent(topicId, { interactive_examples: [{ ...problem('Squares', 'easy'), id: 'new-a' }, { ...problem('More squares', 'medium'), id: 'new-b' }] })
     await wayBack('1')
     await expect(list).toBeVisible()
+
+    // Only a harder problem is left after this one goes badly: the button to the list goes, and the keyboard is on the list.
+    await page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: /^Problem 1/ }).click()
+    await button(page, "I don't know").click()
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await button(page, 'Next step').click()
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await button(page, 'Choose a problem').click()
+    await expect(list).toBeFocused()
   })
 
 })

@@ -177,7 +177,7 @@ type TopicsListProps = {
   generation: GenerationState
   /** When this page was rendered, in ms, so "Needs work" can tell what is due. */
   now: number
-  /** "3 new topics to review" while found topics wait for the student, else null. */
+  /** "3 new topics to check" while found topics wait for the student, else null. */
   newTopics?: string | null
 }
 
@@ -208,7 +208,7 @@ export function TopicsList({ courseId, topics, units, summary, generation, now, 
             title={newTopics}
             action={
               <Button asChild size="sm" variant="primary">
-                <Link href={`/courses/${courseId}/topics?edit=1`}>Review new topics</Link>
+                <Link href={`/courses/${courseId}/topics?edit=1`}>Check new topics</Link>
               </Button>
             }
           >

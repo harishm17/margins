@@ -1,6 +1,7 @@
 'use client'
 
 import { formatPages } from '@/lib/topics/sources'
+import { useFocusRequest } from '@/lib/hooks/use-focus'
 import * as React from 'react'
 import Link from 'next/link'
 import { CaretDown } from '@phosphor-icons/react/dist/ssr'
@@ -102,10 +103,14 @@ export function PracticeView({
   // the next problem are seen; without this the view would move on to the next open problem at once.
   const pin = () => setPicked((current) => current ?? problemIndex)
 
+  // The button that was pressed goes with the step or the problem it belonged to: the student lands on what took its place.
+  const focus = useFocusRequest()
+
   function select(index: number) {
     setChoose(false)
     setPicked(Math.max(0, Math.min(problems.length - 1, index)))
     setFeedback(null)
+    focus.request('problem')
   }
 
   function onDontKnow(key: string) {
@@ -127,7 +132,7 @@ export function PracticeView({
       <div data-sheet="" className={topicSheet}>
         <div className={sheet.step.row}>
           <div className={cn(sheet.step.print, 'pb-16')}>
-            <h2 className="mb-4 text-title text-fg">Choose a problem</h2>
+            <h2 ref={focus.register('choose')} className="mb-4 text-title text-fg outline-none">Choose a problem</h2>
             <ProblemList problems={problems} progress={progress} current={null} onSelect={select} />
           </div>
         </div>
@@ -156,7 +161,7 @@ export function PracticeView({
 
       <div className={sheet.step.row}>
         <div className={sheet.step.print}>
-          <h2 className="text-fg">
+          <h2 ref={focus.register('problem')} className="text-fg outline-none">
             {/* "Problem 1 of 1" says nothing, so it only shows when there is a choice. */}
             {problems.length > 1 ? (
               <span className="mb-2 block text-small font-normal text-fg-3 tabular">
@@ -222,6 +227,7 @@ export function PracticeView({
                 feedback={feedback?.key === key ? feedback.kind : null}
                 isLast={index === problem.steps.length - 1}
                 label={problem.steps.length > 1 ? `Step ${index + 1} of ${problem.steps.length}` : undefined}
+                labelRef={focus.register('now')}
                 onCheck={(answer) => onCheck(step, key, answer)}
                 onDontKnow={() => onDontKnow(key)}
                 onTryAgain={() => setFeedback(null)}
@@ -243,7 +249,10 @@ export function PracticeView({
                   markRevealed(key)
                   setFeedback({ key, kind: 'revealed' })
                 }}
-                onNext={() => setFeedback(null)}
+                onNext={() => {
+                  setFeedback(null)
+                  focus.request('now')
+                }}
               />
             </li>
           )
@@ -259,6 +268,7 @@ export function PracticeView({
         <div className={cn(sheet.step.print, 'pb-16 group-data-[attempt]/topic:max-sm:pb-24')}>
           {complete ? (
             <ProblemComplete
+              headingRef={focus.register('now')}
               topicId={topicId}
               courseId={courseId}
               problems={problems}
@@ -270,9 +280,15 @@ export function PracticeView({
               states={problemStates(progress, problems)}
               examplesState={examplesState}
               passageConceptIds={passageConceptIds}
-              onStartOver={() => clear(keys, problem.id)}
+              onStartOver={() => {
+                clear(keys, problem.id)
+                focus.request('problem')
+              }}
               onGo={select}
-              onChoose={() => setChoose(true)}
+              onChoose={() => {
+                setChoose(true)
+                focus.request('choose')
+              }}
             />
           ) : null}
           {complete && keys.some((key) => progress.missRungs[key] !== undefined) ? (
@@ -311,6 +327,7 @@ export function PracticeView({
  * common, with a pointer to the pages.
  */
 function ProblemComplete({
+  headingRef,
   topicId,
   courseId,
   problems,
@@ -326,6 +343,7 @@ function ProblemComplete({
   onGo,
   onChoose,
 }: {
+  headingRef: React.Ref<HTMLHeadingElement>
   topicId: string
   courseId: string | null
   problems: PracticeProblem[]
@@ -368,8 +386,8 @@ function ProblemComplete({
   const focusQuery = focus ? `&focus=${encodeURIComponent(focus)}` : ''
   const supportHref = next.supportFirst && support && courseId ? withOnward(`${base}?${support.query}${focusQuery}`, topicId, onward) : null
   return (
-    <div role="status" className="border-t border-border pt-7">
-      <h3 className="text-title text-fg">Problem complete</h3>
+    <div data-focus-block="" data-testid="problem-complete" className="border-t border-border pt-7">
+      <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}

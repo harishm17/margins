@@ -16,11 +16,11 @@
  *   draft.error            why status is 'error': 'too_large' | 'rejected'; null otherwise
  *
  * Arguments
- *   surface  'quiz' | 'recall' | 'reader_check' | 'explainer_check' | 'review' | 'practice' | 'ask' | 'worked_example'
+ *   surface  'quiz' | 'recall' | 'reader_check' | 'explainer_check' | 'review' | 'practice' | 'ask' | 'worked_example' | 'reader'
  *   key      the surface's scope key (lib/drafts/draft-contract.ts, spec §18.7 table), or null to switch the
  *            draft off until the id is known. Changing the key switches to that draft (the old one is saved first).
  *   opts.projectId  the project the draft belongs to; required to save. Null switches the draft off.
- *   opts.topicId    the topic, for surfaces whose key starts with one (quiz, recall, explainer_check).
+ *   opts.topicId    the topic, for surfaces whose key starts with one (quiz, recall, explainer_check, worked_example, reader).
  *   opts.parse      turns a stored value into T, or returns null for one that is not usable (an older shape).
  *                   Both the server's and the cache's values pass through it. Without it values are used as they are.
  *

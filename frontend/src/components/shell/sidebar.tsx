@@ -127,7 +127,7 @@ function TopicList({ course, activeTopicId }: { course: NavCourse; activeTopicId
 
   if (course.units.length === 0) {
     return (
-      <ul className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+      <ul className="relative min-h-0 flex-1 overflow-y-auto px-3 pb-2">
         {course.topics.map((topic) => (
           <TopicLink key={topic.id} courseId={course.id} topic={topic} active={activeTopicId === topic.id} />
         ))}
@@ -136,7 +136,7 @@ function TopicList({ course, activeTopicId }: { course: NavCourse; activeTopicId
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
+    <div className="relative min-h-0 flex-1 overflow-y-auto px-3 pb-2">
       {groups.map((group, index) => {
         if (!group.unit) {
           return (

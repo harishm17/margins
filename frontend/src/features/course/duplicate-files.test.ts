@@ -14,8 +14,11 @@ test('a file with the name and size of one in the course is a duplicate, and say
   assert.deepEqual(duplicates[0].matches.map((m) => m.id), ['a'])
 })
 
-test('the second copy within one batch is a duplicate with nothing to replace', () => {
-  const { fresh, duplicates } = splitDuplicates([{ name: 'new.pdf', size: 5 }, { name: 'new.pdf', size: 5 }], known)
-  assert.equal(fresh.length, 1)
-  assert.deepEqual(duplicates.map((d) => d.matches.length), [0])
+// Picked together, the copy matched no file in the course, so Replace reported it "Replaced" and kept both (review of PR 133).
+test('a file picked twice is used once, whether or not the course has it', () => {
+  const twice = (name: string, size: number) => [{ name, size }, { name, size }]
+  const { fresh, duplicates, repeated } = splitDuplicates([...twice('new.pdf', 5), ...twice('notes.pdf', 1000)], known)
+  assert.deepEqual(fresh.map((f) => f.name), ['new.pdf'])
+  assert.deepEqual(duplicates.map((d) => [d.file.name, d.matches.map((m) => m.id)]), [['notes.pdf', ['a']]])
+  assert.deepEqual(repeated.map((f) => f.name), ['new.pdf', 'notes.pdf'])
 })

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { holdJobs, waitForHeld } from '../workflows/harness/hold'
 import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
@@ -56,7 +58,7 @@ test('setup guide: upload materials and wait for topics', async ({ page }) => {
 
   // Files read: each shows its phase while it is read. Once the topics are found step 1 folds to a line, and "Add more files"
   // opens the list again with every file in it.
-  await expect(page.getByRole('link', { name: 'Review topics' })).toBeVisible({ timeout: 90_000 })
+  await expect(page.getByRole('link', { name: 'Check topics' })).toBeVisible({ timeout: 90_000 })
   await page.getByText('Add more files', { exact: true }).click()
   await expect(page.getByText('Every file here has been read.')).toBeVisible()
   await expect(page.getByText('Ready', { exact: true })).toHaveCount(2)
@@ -139,7 +141,7 @@ test('starting the first topic writes its notes, then topics list and materials'
   await page.goto(courseUrl)
   await page.getByRole('button', { name: 'Save and start warm-up' }).click()
   // A topic nobody has opened lands on the step the path names (the preparation screen, then the warm-up when it is written), not on Read.
-  await expect(page).toHaveURL(/\/topics\/[0-9a-f-]{36}\?view=(warmup|read&entry=1|read)$/)
+  await expect(page).toHaveURL(/\/topics\/[0-9a-f-]{36}\?view=(warmup|read)(&entry=1)?$/)
   await expect(
     page.getByText(/couldn't be written/).or(page.getByRole('button', { name: 'Start warm-up' })).or(page.getByRole('heading', { name: 'Getting this topic ready' })).or(page.getByRole('heading', { name: 'Overview' }).first()).or(page.getByRole('button', { name: "I've read it" })).first()
   ).toBeVisible({ timeout: 60_000 })
@@ -216,16 +218,88 @@ test.describe('files and addresses', () => {
     // Keep both: a second row.
     await input.setInputFiles(FIXTURE_PDF)
     await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Keep both' }).click()
-    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(2, { timeout: 30_000 })
+    // Both read, so the job held below is the replacement's and not this copy's.
+    await expect(fileRows(page, 'algorithms.pdf').getByText('Ready')).toHaveCount(2, { timeout: 90_000 })
 
-    // Replace: the new copy goes in and the earlier ones come out.
-    await input.setInputFiles(FIXTURE_PDF)
-    await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
-    await expect.poll(async () => fileRows(page, 'algorithms.pdf').count(), { timeout: 60_000 }).toBe(1)
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // Replace: while the new copy waits to be read the earlier ones are there and are not called replaced.
+    const release = await holdJobs('validate_material')
+    try {
+      await input.setInputFiles(FIXTURE_PDF)
+      await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
+      await waitForHeld('validate_material')
+      await page.reload()
+      await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(3)
+    } finally {
+      await release()
+    }
+    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(1, { timeout: 60_000 })
+    await expect(fileRows(page, 'algorithms.pdf').getByText('Ready')).toBeVisible()
+  })
+
+  // Replace deleted the earlier copy before the new file had been read, and reported a batch by its first file (review of PR 133).
+  test('replacing two files, one of them unreadable: each is reported, and the unreadable one keeps its earlier copy', async ({ page }) => {
+    const id = await courseWithFile(page, 'ws1-replace')
+    const good = { name: 'algorithms.pdf', mimeType: 'application/pdf', buffer: readFileSync(FIXTURE_PDF) }
+    const broken = { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nnot really a PDF') }
+    for (const file of [good, broken]) await addFileRow(id, file.name, file.buffer.length)
+    await page.goto(`/courses/${id}/materials`)
+    const notice = page.getByTestId('materials-notice')
+    const release = await holdJobs('validate_material')
+    try {
+      await page.getByLabel('Choose files to upload').setInputFiles([good, broken])
+      await page.getByRole('dialog', { name: 'These files are already here' }).getByRole('button', { name: 'Replace' }).click()
+      await expect(notice).toHaveText('Replacing algorithms.pdf, broken.pdf. The earlier copies go once the new ones are read.')
+      await expect(page.getByRole('row').getByText('step 1 of 3')).toHaveCount(2)
+      await expect(notice).not.toContainText('Replaced')
+      for (const file of [good, broken]) await expect(fileRows(page, file.name)).toHaveCount(2)
+    } finally {
+      await release()
+    }
+    await expect(notice).toHaveText("Couldn't read broken.pdf, so your earlier copy is kept. Replaced the earlier copy of algorithms.pdf.", { timeout: 60_000 })
+    await expect(notice).toHaveRole('alert')
+    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(1)
+    await expect(fileRows(page, 'broken.pdf')).toHaveCount(2)
+    await expect(fileRows(page, 'broken.pdf').filter({ hasText: 'Your earlier copy is kept.' })).toHaveCount(1)
   })
 
   // A NUL byte is not valid database input: it must be "not found", not a server error.
+  // A file read by an instance from before Replace is ready next to its earlier copy, until the AI service's next round.
+  test('a replaced file that is read before its earlier copy goes says so, and looks again by itself', async ({ page }) => {
+    const id = await courseWithFile(page, 'ws1-read')
+    const file = { name: 'algorithms.pdf', mimeType: 'application/pdf', buffer: readFileSync(FIXTURE_PDF) }
+    await addFileRow(id, file.name, file.buffer.length)
+    const old = await withPrisma((prisma) => prisma.material.findFirstOrThrow({ where: { projectId: id, filename: file.name }, select: { id: true } }))
+    await page.clock.install()
+    await page.goto(`/courses/${id}/materials`)
+    await page.clock.resume()
+    const notice = page.getByTestId('materials-notice')
+    const release = await holdJobs('validate_material')
+    try {
+      await page.getByLabel('Choose files to upload').setInputFiles(file)
+      await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
+      const held = await waitForHeld('validate_material')
+      await withPrisma(async (prisma) => {
+        await prisma.material.updateMany({ where: { projectId: id, id: { not: old.id }, filename: file.name }, data: { validationStatus: 'valid' } })
+        await prisma.processingJob.updateMany({ where: { id: { in: held }, projectId: id }, data: { status: 'completed', completedAt: new Date() } })
+      })
+      const read = 'algorithms.pdf has been read. The earlier copy will be removed in a few minutes.'
+      await expect(notice).toHaveText(read, { timeout: 30_000 })
+
+      // The refreshes that follow a finished file (after 3 and 8 seconds) are over; from here on only the notice's own look is left.
+      const refreshed = page.waitForResponse((response) => response.url().includes('_rsc='))
+      await page.clock.fastForward(9_000)
+      await (await refreshed).finished()
+      await page.waitForTimeout(1000)
+      await withPrisma((prisma) => prisma.material.delete({ where: { id: old.id } }))
+      await expect(notice).toHaveText(read)
+      await page.clock.fastForward(15_000)
+      await expect(notice).toHaveText('Replaced the earlier copy of algorithms.pdf.')
+      await expect(fileRows(page, file.name)).toHaveCount(1)
+    } finally {
+      await release()
+    }
+  })
+
   test('an address that names nothing answers 404, in the app and in the exam shell', async ({ page }) => {
     const { course } = demoIds()
     await signIn(page, DEMO_EMAIL)
