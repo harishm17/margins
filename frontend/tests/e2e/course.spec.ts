@@ -218,7 +218,8 @@ test.describe('files and addresses', () => {
     // Keep both: a second row.
     await input.setInputFiles(FIXTURE_PDF)
     await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Keep both' }).click()
-    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(2, { timeout: 30_000 })
+    // Both read, so the job held below is the replacement's and not this copy's.
+    await expect(fileRows(page, 'algorithms.pdf').getByText('Ready')).toHaveCount(2, { timeout: 90_000 })
 
     // Replace: while the new copy waits to be read the earlier ones are there and are not called replaced.
     const release = await holdJobs('validate_material')
@@ -248,7 +249,7 @@ test.describe('files and addresses', () => {
       await page.getByLabel('Choose files to upload').setInputFiles([good, broken])
       await page.getByRole('dialog', { name: 'These files are already here' }).getByRole('button', { name: 'Replace' }).click()
       await expect(notice).toHaveText('Replacing algorithms.pdf, broken.pdf. The earlier copies go once the new ones are read.')
-      await expect(page.getByText('step 1 of 3')).toHaveCount(2)
+      await expect(page.getByRole('row').getByText('step 1 of 3')).toHaveCount(2)
       await expect(notice).not.toContainText('Replaced')
       for (const file of [good, broken]) await expect(fileRows(page, file.name)).toHaveCount(2)
     } finally {
