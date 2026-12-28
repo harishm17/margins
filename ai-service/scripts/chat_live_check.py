@@ -24,7 +24,6 @@ from app.services.chat import FROZEN_SYSTEM_PROMPT, build_sources, to_excerpt, u
 from app.services.llm.base import (  # noqa: E402
     AnswerCitation,
     AnswerDone,
-    AnswerReset,
     AnswerText,
 )
 from app.services.billing import unbilled  # noqa: E402
@@ -94,8 +93,6 @@ async def ask(question: str) -> None:
             print(event.text, end="", flush=True)
         elif isinstance(event, AnswerCitation):
             print(f" <cite {event.ref} blocks {event.start_block_index}:{event.end_block_index}>", end="", flush=True)
-        elif isinstance(event, AnswerReset):
-            print("\n[reset: a fallback model took over]")
         elif isinstance(event, AnswerDone):
             done = event
 

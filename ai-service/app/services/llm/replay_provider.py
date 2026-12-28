@@ -107,7 +107,6 @@ from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
     AnswerEvent,
-    AnswerReset,
     AnswerText,
     Excerpt,
     LLMError,
@@ -130,7 +129,7 @@ from app.services.llm.volatile import PLACEHOLDER, filled, normalise, renumbered
 
 logger = logging.getLogger(__name__)
 
-_ANSWER_EVENTS: Dict[str, Type[BaseModel]] = {"text": AnswerText, "citation": AnswerCitation, "reset": AnswerReset, "done": AnswerDone}
+_ANSWER_EVENTS: Dict[str, Type[BaseModel]] = {"text": AnswerText, "citation": AnswerCitation, "done": AnswerDone}
 _TURN_EVENTS: Dict[str, Type[BaseModel]] = {"text": TurnText, "tool_use": TurnToolUse, "done": TurnDone}
 
 
@@ -594,19 +593,25 @@ class ReplayProvider(LLMProvider):
         consumer got and then raises LLMReplayStoppedError when asked for more: a consumer that stopped there before
         stops there again, and one that reads on is told so, never given a finish that did not happen. Record mode never
         replays one (see `_replayable`)."""
-        for event in events:
-            if isinstance(event, done_type):
-                record_usage(event.usage)
-            yield event
         stopped = answer.get("stopped")
-        if stopped is not None:
-            # What the original reported before it was stopped: a call that reported nothing is billed as a call that
-            # was cut off (billing.py), the same as it was then.
-            if stopped.get("partial_usage"):
-                note_partial_usage(LLMUsage.model_validate(stopped["partial_usage"]))
-            raise LLMReplayStoppedError(
-                f"The recording of {request.describe()} was stopped after {stopped['after_events']} events (last: {stopped.get('last_event')})"
-            )
+        # What the original reported before it was stopped, reported the way it was then: before the first event, and as
+        # the call's usage however this stream ends. A call that reported nothing is billed as one that was cut off
+        # (billing.py), the same as it was then.
+        reported = LLMUsage.model_validate(stopped["partial_usage"]) if stopped and stopped.get("partial_usage") else None
+        if reported is not None:
+            note_partial_usage(reported)
+        try:
+            for event in events:
+                if isinstance(event, done_type):
+                    record_usage(event.usage)
+                yield event
+            if stopped is not None:
+                raise LLMReplayStoppedError(
+                    f"The recording of {request.describe()} was stopped after {stopped['after_events']} events (last: {stopped.get('last_event')})"
+                )
+        finally:
+            if reported is not None:
+                record_usage(reported)
 
     async def _record_stream(self, request: _Request, real: AsyncGenerator[Any, None]) -> AsyncGenerator[Any, None]:
         """Pass the real model's stream through and keep it. A stream that ends is kept as a finished one. A stream its
@@ -780,7 +785,7 @@ def _usages(response: Dict[str, Any]) -> List[LLMUsage]:
 
 def recording_cost(cassette_dir: Path | str, *, since: float = 0.0) -> Dict[str, Any]:
     """What the recordings written at or after `since` (a Unix time) cost to make: a recording run's spend."""
-    from app.services.llm.usage import estimate_cost_usd, has_price
+    from app.services.llm.usage import all_attempts, estimate_cost_usd, has_price
 
     recordings, usages = 0, []
     for path in Path(cassette_dir).rglob("*.json"):
@@ -791,8 +796,9 @@ def recording_cost(cassette_dir: Path | str, *, since: float = 0.0) -> Dict[str,
     return {
         "recordings": recordings,
         "calls": len(usages),
+        "attempts": len(all_attempts(usages)),
         "cost_usd": sum(estimate_cost_usd(u) for u in usages),
-        "unpriced_calls": sum(1 for u in usages if not has_price(u.model)),
+        "unpriced_calls": sum(1 for u in usages if not all(has_price(a.model) for a in u.attempts())),
     }
 
 

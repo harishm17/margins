@@ -43,7 +43,7 @@ _PRICES: Dict[str, Prices] = {
     "claude-sonnet-5-5": Prices(2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": Prices(0.10, 0.50, 0.01, 0.125),
     # The models that may answer when Opus 5.5 or Sonnet 5.5 declines (the server-side fallback in
-    # anthropic_provider.py). The reply names the model that ran, and it is billed at that model's prices.
+    # anthropic_provider.py). Each attempt is billed at the prices of the model that ran it.
     "claude-opus-5": Prices(5.00, 25.00, 0.50, 6.25),
     "claude-opus-4-8": Prices(5.00, 25.00, 0.50, 6.25),
     "claude-sonnet-5": Prices(2.00, 10.00, 0.20, 2.50),
@@ -58,9 +58,9 @@ _LONG_PROMPT_PRICES: Dict[str, Prices] = {
 
 
 def record_usage(usage: LLMUsage, *, bill: bool = True) -> None:
-    """Providers call this the moment a call's usage is known (also when the call then fails). The job's collector
-    keeps it for the job row; the billing scope writes it to the ledger. `bill=False` is for a provider that repeats
-    usage an inner provider already reported (the replay provider recording a real call)."""
+    """Providers call this once for each call, the moment its usage is known (also when the call then fails or is cut
+    off). The job's collector keeps it for the job row; the billing scope writes it to the ledger. `bill=False` is for a
+    provider that repeats usage an inner provider already reported (the replay provider recording a real call)."""
     collector = _collector.get()
     if collector is not None:
         collector.append(usage)
@@ -75,8 +75,8 @@ def current_sink() -> Optional[UsageSink]:
 
 
 def note_partial_usage(usage: LLMUsage) -> None:
-    """A stream reports what it has seen of its usage so far (the input tokens at its first event, the output tokens
-    as they grow), so a stream that is cut off is billed for that instead of nothing. A final `record_usage` wins."""
+    """A stream reports what it has seen of its usage so far, so whoever stops it knows it has been charged for before it
+    has ended. The `record_usage` at its end, however it ends, replaces this."""
     sink = _billing_sink.get()
     if sink is not None:
         sink.partial(usage)
@@ -123,9 +123,14 @@ def has_price(model: str) -> bool:
 
 
 def estimate_cost_usd(usage: LLMUsage) -> float:
-    """What one call cost. Give it one call's usage, not a sum of several: the price can depend on how long each prompt
-    is. A model with no price is billed at the most expensive known price, never $0, and logged once (the start-up
-    check in app/config.py keeps every configured model priced, so this is a stray response.model)."""
+    """What one call cost, unrounded: each of its attempts (`LLMUsage.attempts`) at its own model's prices. Never give it
+    a sum of several calls: the price can depend on how long each prompt is."""
+    return sum(_attempt_cost_usd(attempt) for attempt in usage.attempts())
+
+
+def _attempt_cost_usd(usage: LLMUsage) -> float:
+    """A model with no price is billed at the most expensive known price, never $0, and logged once (the start-up check in
+    app/config.py keeps every configured model priced, so this is a stray response.model)."""
     prices = _PRICES.get(usage.model)
     if prices is None:
         if usage.model not in _unpriced_logged:
@@ -167,24 +172,32 @@ def ledger_figures(usages: Sequence[LLMUsage]) -> LedgerFigures:
     """The figures of one ledger row (`budget.record_usage_event`) for the calls of one billed piece of work: a job
     attempt, a tutor or grading reply, a voice turn. Input counts cache reads and writes, as the API bills them; they
     are also given apart (A4)."""
-    cost = sum(estimate_cost_usd(u) for u in usages)
+    attempts = all_attempts(usages)
     return LedgerFigures(
-        models=",".join(sorted({u.model for u in usages})),
-        input_tokens=sum(u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens for u in usages),
-        output_tokens=sum(u.output_tokens for u in usages),
-        cache_read_tokens=sum(u.cache_read_input_tokens for u in usages),
-        cache_write_tokens=sum(u.cache_creation_input_tokens for u in usages),
-        cost_usd=round(cost, 6),
+        models=",".join(sorted({a.model for a in attempts})),
+        input_tokens=sum(a.input_tokens + a.cache_read_input_tokens + a.cache_creation_input_tokens for a in attempts),
+        output_tokens=sum(a.output_tokens for a in attempts),
+        cache_read_tokens=sum(a.cache_read_input_tokens for a in attempts),
+        cache_write_tokens=sum(a.cache_creation_input_tokens for a in attempts),
+        cost_usd=round(sum(estimate_cost_usd(u) for u in usages), 6),
     )
 
 
+def all_attempts(usages: Sequence[LLMUsage]) -> List[LLMUsage]:
+    """The attempts of several calls: what to sum tokens over (a call's own counts are only those of its last attempt)."""
+    return [attempt for usage in usages for attempt in usage.attempts()]
+
+
 def _totals(usages: Sequence[LLMUsage]) -> Dict[str, object]:
+    attempts = all_attempts(usages)
     return {
+        # One that a model declined and another answered, or that broke off and was sent again, is one call and two attempts.
         "calls": len(usages),
-        "models": sorted({u.model for u in usages}),
-        "input_tokens": sum(u.input_tokens for u in usages),
-        "output_tokens": sum(u.output_tokens for u in usages),
-        "cache_read_input_tokens": sum(u.cache_read_input_tokens for u in usages),
-        "cache_creation_input_tokens": sum(u.cache_creation_input_tokens for u in usages),
+        "attempts": len(attempts),
+        "models": sorted({a.model for a in attempts}),
+        "input_tokens": sum(a.input_tokens for a in attempts),
+        "output_tokens": sum(a.output_tokens for a in attempts),
+        "cache_read_input_tokens": sum(a.cache_read_input_tokens for a in attempts),
+        "cache_creation_input_tokens": sum(a.cache_creation_input_tokens for a in attempts),
         "estimated_cost_usd": round(sum(estimate_cost_usd(u) for u in usages), 6) if usages else None,
     }

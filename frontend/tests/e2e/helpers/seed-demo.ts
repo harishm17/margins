@@ -2,6 +2,7 @@ import path from 'node:path'
 import { readFileSync } from 'node:fs'
 import { request, type APIRequestContext } from '@playwright/test'
 import { signInApi } from './auth'
+import { Deadline, failedJobs, json, missingContent, waitForContent, waitForFiles, waitForJob, waitForTopics, within, type Json } from './course-jobs'
 import { withPrisma } from './db'
 
 /**
@@ -9,7 +10,9 @@ import { withPrisma } from './db'
  * mock AI service (so it is free and quick): "CS 161 Algorithms" with two uploaded files, four
  * confirmed topics with every kind of study content, a quiz attempt, one graded mock exam and one
  * chat answer, and a second, empty course that stays on the setup guide. Idempotent: each step
- * looks at what exists first. `global-setup.ts` runs it once per Playwright run.
+ * looks at what exists first, and what is not finished does not count. Everything shares one time limit, and the ids
+ * are handed out only when the graded quiz, the graded exam and the chat answer are in the database (`verifyResults`).
+ * `global-setup.ts` runs it once per Playwright run.
  */
 // An @example.com address: the only kind the test sign-in accepts (src/lib/auth/test-login.ts).
 export const DEMO_EMAIL = 'demo@example.com'
@@ -87,6 +90,9 @@ const STRUCTURE: Record<
   },
 }
 
+/** The whole seed, usually 6 to 9 seconds in CI. Less than the time CI gives the specs (playwright.config.ts). */
+const SEED_MS = 600_000
+
 export type DemoIds = {
   course: string
   setupCourse: string
@@ -103,37 +109,15 @@ export function demoIds(): DemoIds {
   return JSON.parse(raw) as DemoIds
 }
 
-type Json = Record<string, any>
-
-async function json(response: Awaited<ReturnType<APIRequestContext['get']>>, what: string): Promise<Json> {
-  if (!response.ok()) throw new Error(`${what}: HTTP ${response.status()} ${(await response.text()).slice(0, 300)}`)
-  const text = await response.text()
-  return text ? JSON.parse(text) : {}
-}
-
-async function waitFor<T>(check: () => Promise<T | null | false>, what: string, timeoutMs: number, intervalMs = 200): Promise<T> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    const value = await check()
-    if (value) return value
-    await new Promise((resolve) => setTimeout(resolve, intervalMs))
-  }
-  throw new Error(`timed out waiting for ${what}`)
-}
-
-
-async function ensureCourse(api: APIRequestContext, name: string, description?: string): Promise<string> {
-  const existing = await withPrisma((prisma) =>
-    prisma.project.findFirst({ where: { name, user: { email: DEMO_EMAIL } }, select: { id: true } })
+async function ensureCourse(api: APIRequestContext, deadline: Deadline, name: string, description?: string): Promise<string> {
+  const existing = await withPrisma(
+    (prisma) => prisma.project.findFirst({ where: { name, user: { email: DEMO_EMAIL } }, select: { id: true } }),
+    deadline.left()
   )
   if (existing) return existing.id
   const body = await json(await api.post('/api/projects', { data: { name, description } }), `create course ${name}`)
   return body.project.id as string
 }
-
-const activeJobs = async (api: APIRequestContext, courseId: string, types?: string) =>
-  ((await json(await api.get(`/api/jobs?active=1&projectId=${courseId}${types ? `&types=${types}` : ''}`), 'active jobs')).jobs ??
-    []) as Json[]
 
 const materials = async (api: APIRequestContext, courseId: string) =>
   (await json(await api.get(`/api/projects/${courseId}/materials`), 'materials')).materials as Json[]
@@ -141,7 +125,9 @@ const materials = async (api: APIRequestContext, courseId: string) =>
 const topics = async (api: APIRequestContext, courseId: string) =>
   (await json(await api.get(`/api/projects/${courseId}/topics`), 'topics')).topics as Json[]
 
-async function ensureMaterials(api: APIRequestContext, courseId: string) {
+type Wait = { deadline: Deadline; earlierFailures: ReadonlySet<string> }
+
+async function ensureMaterials(api: APIRequestContext, courseId: string, wait: Wait) {
   const present = new Set((await materials(api, courseId)).map((item) => item.filename))
   for (const { file, filename, mime } of FILES) {
     if (present.has(filename)) continue
@@ -151,32 +137,11 @@ async function ensureMaterials(api: APIRequestContext, courseId: string) {
     })
     await json(response, `upload ${filename}`)
   }
-  await waitFor(
-    async () => {
-      const items = await materials(api, courseId)
-      return items.length >= FILES.length && items.every((item) => item.validationStatus !== 'pending')
-    },
-    'materials to validate',
-    300_000
-  )
+  await waitForFiles(api, courseId, FILES.length, wait)
 }
 
-async function ensureTopics(api: APIRequestContext, courseId: string): Promise<Json[]> {
-  if ((await topics(api, courseId)).length === 0) {
-    // Extraction usually starts on its own once the last file is chunked; start it if it did not.
-    await waitFor(
-      async () => {
-        if ((await topics(api, courseId)).length > 0) return true
-        if ((await activeJobs(api, courseId, 'extract_topics,chunk_material')).length === 0) {
-          await api.post(`/api/projects/${courseId}/extract-topics`)
-        }
-        return false
-      },
-      'topics to be found',
-      300_000,
-      3000
-    )
-  }
+async function ensureTopics(api: APIRequestContext, courseId: string, wait: Wait): Promise<Json[]> {
+  await waitForTopics(api, courseId, { ...wait, start: true })
   let found = await topics(api, courseId)
   if (found.some((topic) => String(topic.name).endsWith('(mock)'))) {
     for (const topic of found.filter((item) => String(item.name).endsWith('(mock)'))) {
@@ -193,13 +158,17 @@ async function ensureTopics(api: APIRequestContext, courseId: string): Promise<J
 }
 
 /** Units, objectives, prerequisites, minutes and sources for the hand-made topics. Idempotent. */
-async function ensureStructure(api: APIRequestContext, courseId: string) {
+async function ensureStructure(api: APIRequestContext, courseId: string, deadline: Deadline) {
   // The mock plan wrote a unit per file; its topics are gone by now, so those units are empty.
-  await withPrisma((prisma) => prisma.unit.deleteMany({ where: { projectId: courseId, title: { endsWith: '(mock)' } } }))
+  await withPrisma(
+    (prisma) => prisma.unit.deleteMany({ where: { projectId: courseId, title: { endsWith: '(mock)' } } }),
+    deadline.left()
+  )
   const unitIds: string[] = []
   for (const unit of UNITS) {
-    const existing = await withPrisma((prisma) =>
-      prisma.unit.findFirst({ where: { projectId: courseId, title: unit.title }, select: { id: true } })
+    const existing = await withPrisma(
+      (prisma) => prisma.unit.findFirst({ where: { projectId: courseId, title: unit.title }, select: { id: true } }),
+      deadline.left()
     )
     unitIds.push(
       existing?.id ??
@@ -240,20 +209,27 @@ async function ensureStructure(api: APIRequestContext, courseId: string) {
           role: 'primary',
         },
       })
-    })
+    }, deadline.left())
   }
 }
 
-async function ensureContent(api: APIRequestContext, courseId: string) {
+/**
+ * The study content of the four topics. Asked for only when some is missing: on a course that is used again the request
+ * would also start a job for the math topic, which has no concepts and is in neither file, so that job always fails.
+ */
+async function ensureContent(api: APIRequestContext, courseId: string, topicIds: string[], wait: Wait) {
+  if ((await missingContent(topicIds, wait.deadline)).length === 0) return
   await json(await api.post(`/api/projects/${courseId}/generate-missing-content`), 'generate missing content')
-  await waitFor(async () => (await activeJobs(api, courseId, 'generate_content')).length === 0, 'content generation', 600_000)
+  await waitForContent(courseId, topicIds, wait)
 }
 
-async function ensureQuizAttempt(api: APIRequestContext, topicId: string) {
+/** The student's graded quiz on the topic: the id of the attempt. */
+async function ensureQuizAttempt(api: APIRequestContext, topicId: string): Promise<string> {
+  // A row here is graded: a quiz that waits for its grade is kept elsewhere (quiz_submissions).
   const { attempts } = await json(await api.get(`/api/topics/${topicId}/quiz-attempts`), 'attempts')
-  if (attempts.length > 0) return
+  if (attempts.length > 0) return attempts[0].id
   const { content } = await json(await api.get(`/api/topics/${topicId}/content?type=topic_quiz`), 'quiz')
-  if (!content) return
+  if (!content) throw new Error(`topic ${topicId} has no quiz to take`)
   const answers: Record<string, string> = {}
   ;(content.contentData as Json[]).forEach((question, index) => {
     const kind = question.question_type
@@ -267,27 +243,29 @@ async function ensureQuizAttempt(api: APIRequestContext, topicId: string) {
             : 'A queue gives level order, so the first time BFS reaches a node is by a shortest path.'
   })
   const quizSetId = content.metadata?.quiz_set_id
-  await json(
+  const submitted = await json(
     await api.post(`/api/topics/${topicId}/quiz-attempts`, { data: { answers, ...(quizSetId ? { quizSetId } : {}) } }),
     'submit quiz'
   )
+  // 202, which is a success too: the answers are kept and wait for the AI. The mock is never away, so nothing is worth waiting for.
+  if (submitted.status !== 'graded') {
+    throw new Error(`the quiz of topic ${topicId} was not graded: ${submitted.status}, submission ${submitted.submissionId}, job ${submitted.jobId} (${submitted.code})`)
+  }
+  return submitted.attempt.id
 }
 
-async function pollJob(api: APIRequestContext, jobId: string, what: string): Promise<Json> {
-  return waitFor(
-    async () => {
-      const job = await json(await api.get(`/api/jobs/${jobId}`), what)
-      if (job.status === 'failed') throw new Error(`${what} failed: ${job.errorCode} ${job.errorMessage}`)
-      return job.status === 'completed' ? job : null
-    },
-    what,
-    300_000
+/** The course's graded mock exam: the id of the submission. */
+async function ensureExam(api: APIRequestContext, courseId: string, topicIds: string[], deadline: Deadline): Promise<string> {
+  const graded = await withPrisma(
+    (prisma) =>
+      prisma.examSubmission.findFirst({
+        where: { sampleExam: { projectId: courseId }, user: { email: DEMO_EMAIL }, status: 'submitted', gradedAt: { not: null } },
+        select: { id: true },
+      }),
+    deadline.left()
   )
-}
-
-async function ensureExam(api: APIRequestContext, courseId: string, topicIds: string[]) {
+  if (graded) return graded.id
   const { exams } = await json(await api.get(`/api/projects/${courseId}/exams`), 'exams')
-  if ((exams as Json[]).some((exam) => (exam.attemptsCount ?? 0) > 0)) return
   let examId: string
   if (exams.length > 0) {
     examId = exams[0].id
@@ -298,7 +276,7 @@ async function ensureExam(api: APIRequestContext, courseId: string, topicIds: st
       }),
       'create exam'
     )
-    examId = (await pollJob(api, job.jobId, 'exam generation')).resultData.exam_id
+    examId = (await waitForJob(api, job.jobId, 'exam generation', deadline)).resultData.exam_id
   }
   await json(await api.post(`/api/exams/${examId}/attempt`), 'start exam')
   const { exam } = await json(await api.get(`/api/exams/${examId}`), 'exam')
@@ -316,24 +294,65 @@ async function ensureExam(api: APIRequestContext, courseId: string, topicIds: st
   })
   await json(await api.put(`/api/exams/${examId}/attempt`, { data: { answers } }), 'save exam answers')
   const submitted = await json(await api.post(`/api/exams/${examId}/submit`, { data: { answers } }), 'submit exam')
-  await pollJob(api, submitted.jobId, 'exam grading')
+  await waitForJob(api, submitted.jobId, 'exam grading', deadline)
+  return submitted.submissionId
 }
 
-async function ensureChat(api: APIRequestContext, courseId: string) {
-  const { threads } = await json(await api.get(`/api/projects/${courseId}/chat/threads`), 'threads')
-  if (threads.length > 0) return
+/** An answered question in the course's chat: the id of the answer. */
+async function ensureChat(api: APIRequestContext, courseId: string, deadline: Deadline): Promise<string> {
+  const answered = await withPrisma(
+    (prisma) =>
+      prisma.chatMessage.findFirst({
+        where: { role: 'assistant', content: { not: '' }, thread: { projectId: courseId, user: { email: DEMO_EMAIL } } },
+        select: { id: true },
+      }),
+    deadline.left()
+  )
+  if (answered) return answered.id
   const response = await api.post(`/api/projects/${courseId}/chat`, {
     data: { question: 'How does breadth-first search differ from depth-first search?' },
     timeout: 180_000,
   })
   const body = await response.text()
   if (!response.ok()) throw new Error(`chat: HTTP ${response.status()} ${body.slice(0, 300)}`)
-  const failure = body
+  const events = body
     .split('\n')
     .filter((line) => line.trim())
     .map((line) => JSON.parse(line) as Json)
-    .find((event) => event.type === 'error')
+  const failure = events.find((event) => event.type === 'error')
   if (failure) throw new Error(`chat error: ${failure.code} ${failure.message}`)
+  const saved = events.find((event) => event.type === 'saved')
+  if (!saved) throw new Error(`the chat answer was not saved, the last event: ${JSON.stringify(events.at(-1) ?? null).slice(0, 300)}`)
+  return saved.messageId
+}
+
+type Results = { quizAttempt: string; examSubmission: string; chatAnswer: string }
+
+/** The three results the specs start from, read back from the database by the ids the steps above gave. */
+async function verifyResults(courseId: string, topicId: string, ids: Results, deadline: Deadline) {
+  const user = { email: DEMO_EMAIL }
+  const [quiz, exam, answer] = await withPrisma(
+    (prisma) =>
+      Promise.all([
+        prisma.quizAttempt.findFirst({ where: { id: ids.quizAttempt, topicId, user }, select: { results: true } }),
+        prisma.examSubmission.findFirst({
+          where: { id: ids.examSubmission, sampleExam: { projectId: courseId }, user },
+          select: { status: true, gradedAt: true, aiGrading: true },
+        }),
+        prisma.chatMessage.findFirst({
+          where: { id: ids.chatAnswer, role: 'assistant', thread: { projectId: courseId, user } },
+          select: { content: true },
+        }),
+      ]),
+    deadline.left()
+  )
+  const missing: string[] = []
+  // One entry for each question, by its number.
+  if (Object.keys((quiz?.results as Json | undefined) ?? {}).length === 0) missing.push(`a graded quiz (attempt ${ids.quizAttempt})`)
+  const score = (exam?.aiGrading as Json | null | undefined)?.overall_score
+  if (exam?.status !== 'submitted' || !exam.gradedAt || typeof score !== 'number') missing.push(`a graded exam (submission ${ids.examSubmission})`)
+  if (!answer?.content.trim()) missing.push(`a saved chat answer (message ${ids.chatAnswer})`)
+  if (missing.length > 0) throw new Error(`the demo course ${courseId} is not ready, the database does not have: ${missing.join(', ')}`)
 }
 
 /**
@@ -341,7 +360,7 @@ async function ensureChat(api: APIRequestContext, courseId: string) {
  * titles with LaTeX, currency inside and outside math, prose in math mode, long display math.
  * The mock content never stresses the renderer or the layout, this does.
  */
-async function ensureMathTopic(api: APIRequestContext, courseId: string): Promise<string> {
+async function ensureMathTopic(api: APIRequestContext, courseId: string, deadline: Deadline): Promise<string> {
   const algorithms = (await materials(api, courseId)).find((item) => item.filename === 'algorithms.pdf')?.id as string
   // Sources in the fixture name the sample PDF by a placeholder; the real id exists only now.
   const fixture = JSON.parse(readFileSync(path.join(FIXTURES, 'math-topic.json'), 'utf8').replaceAll('__ALGORITHMS_PDF__', algorithms)) as Json
@@ -367,7 +386,7 @@ async function ensureMathTopic(api: APIRequestContext, courseId: string): Promis
         update: { contentData: contentData as object },
       })
     }
-  })
+  }, deadline.left())
   await json(await api.post(`/api/projects/${courseId}/topics/confirm`), 'confirm topics')
   return topicId
 }
@@ -383,28 +402,39 @@ export async function seedDemo(baseURL: string): Promise<DemoIds> {
         'against a local stack (PLAYWRIGHT_BASE_URL=http://localhost:<port>).',
     )
   }
-  const api = await request.newContext({ baseURL, timeout: 120_000 })
+  const deadline = new Deadline(SEED_MS)
+  const context = await request.newContext({ baseURL, timeout: 120_000 })
+  const api = within(deadline, context)
   try {
     await signInApi(api, DEMO_EMAIL, DEMO_NAME)
     // The demo student has closed the one-time "try before it helps" card, so it does not push every topic
     // page down in the specs that share this account (topic-path.spec.ts covers the card with its own accounts).
-    await withPrisma((prisma) =>
-      prisma.user.updateMany({ where: { email: DEMO_EMAIL, seenEffortIntroAt: null }, data: { seenEffortIntroAt: new Date() } })
+    await withPrisma(
+      (prisma) => prisma.user.updateMany({ where: { email: DEMO_EMAIL, seenEffortIntroAt: null }, data: { seenEffortIntroAt: new Date() } }),
+      deadline.left()
     )
-    const course = await ensureCourse(api, DEMO_COURSE, DEMO_COURSE_DESCRIPTION)
-    await ensureMaterials(api, course)
+    const course = await ensureCourse(api, deadline, DEMO_COURSE, DEMO_COURSE_DESCRIPTION)
+    const wait = { deadline, earlierFailures: await failedJobs(course, deadline) }
+    await ensureMaterials(api, course, wait)
     // Later runs find the math topic too; it is not one of the four mock-content topics.
-    const found = (await ensureTopics(api, course)).filter((topic) => topic.name !== MATH_TOPIC)
-    await ensureContent(api, course)
-    await ensureQuizAttempt(api, found[0].id)
-    await ensureExam(api, course, found.map((topic) => topic.id))
-    await ensureChat(api, course)
-    const mathTopic = await ensureMathTopic(api, course)
+    const found = (await ensureTopics(api, course, wait)).filter((topic) => topic.name !== MATH_TOPIC)
+    const topicIds = found.map((topic) => topic.id as string)
+    await ensureContent(api, course, topicIds, wait)
+    const results = {
+      quizAttempt: await ensureQuizAttempt(api, found[0].id),
+      examSubmission: await ensureExam(api, course, topicIds, deadline),
+      chatAnswer: await ensureChat(api, course, deadline),
+    }
+    const mathTopic = await ensureMathTopic(api, course, deadline)
     // Last, so that the content above is written the way a hand-made topic's is: from a search.
-    await ensureStructure(api, course)
-    const setupCourse = await ensureCourse(api, SETUP_COURSE, 'Reaction mechanisms and synthesis.')
-    return { course, setupCourse, topics: found.map((topic) => topic.id as string), mathTopic }
+    await ensureStructure(api, course, deadline)
+    const setupCourse = await ensureCourse(api, deadline, SETUP_COURSE, 'Reaction mechanisms and synthesis.')
+    await verifyResults(course, found[0].id, results, deadline)
+    return { course, setupCourse, topics: topicIds, mathTopic }
+  } catch (error) {
+    if (!deadline.over) throw error
+    throw new Error(`the demo seed did not finish in its ${SEED_MS / 1000} s: ${error instanceof Error ? error.message : error}`, { cause: error })
   } finally {
-    await api.dispose()
+    await context.dispose()
   }
 }

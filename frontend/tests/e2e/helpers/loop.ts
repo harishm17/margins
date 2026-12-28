@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { withPrisma } from './db'
+import { waitForFiles, waitForTopics } from './course-jobs'
 import { FIXTURE_PDF } from './seed-demo'
 import { signIn } from './auth'
 
@@ -189,7 +190,7 @@ export async function makeDue(topicId: string, userEmail: string, options: { mas
 
 /**
  * Uploads the sample PDF so topics have text to write from, waits until topic finding has finished
- * (it would otherwise undo the confirmation of the hand-made topics) and removes the topics it made.
+ * (the hand-made topics cannot be confirmed before that) and removes the topics it made.
  * Call before `createCourse` topics are confirmed: create the course first, add the material, then the topics.
  */
 export async function addMaterial(page: Page, courseId: string) {
@@ -198,14 +199,10 @@ export async function addMaterial(page: Page, courseId: string) {
     headers: { 'content-type': 'application/pdf' },
   })
   expect(upload.ok()).toBeTruthy()
-  await expect
-    .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/materials`)).json()).materials.map((m: { validationStatus: string }) => m.validationStatus).join(), { timeout: 120_000 })
-    .toBe('valid')
-  await expect
-    .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/topics`)).json()).topics.length, { timeout: 120_000 })
-    .toBeGreaterThan(0)
+  await waitForFiles(page.request, courseId, 1)
+  await waitForTopics(page.request, courseId)
   const { topics } = await (await page.request.get(`/api/projects/${courseId}/topics`)).json()
-  for (const topic of topics as { id: string }[]) await page.request.delete(`/api/topics/${topic.id}`)
+  for (const topic of topics as { id: string }[]) expect((await page.request.delete(`/api/topics/${topic.id}`)).ok()).toBeTruthy()
 }
 
 /** An empty course, to add a material to before its topics exist. */

@@ -30,28 +30,18 @@ jobs:
         # A job's run defaults replace the workflow's, so the shell is named here too.
         shell: bash
         working-directory: frontend
-    # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
-    # test step below fails if any test skipped.
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret
       NEXTAUTH_URL: http://localhost:3000
     steps:
       - uses: actions/checkout@v7
+      # Postgres with pgvector: the *.db.test.ts files run against the migrated database and skip without one, so the
+      # test step below fails if any test skipped.
+      - name: Postgres
+        id: postgres
+        background: true
+        run: ${{ github.workspace }}/scripts/ci-postgres.sh
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -97,6 +87,8 @@ jobs:
           key: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-${{ github.sha }}
           restore-keys: eslint-${{ hashFiles('frontend/package-lock.json', 'frontend/eslint.config.mjs') }}-
       - run: npm run db:generate
+      - name: Postgres is ready
+        wait: postgres
       # Independent checks, at the same time. The build comes after the type check, which would otherwise read the route
       # types while the build writes them.
       - name: Schema, lint, dependency audit, types and build, tests, tutoring eval parity
@@ -125,23 +117,6 @@ jobs:
         # A job's run defaults replace the workflow's, so the shell is named here too.
         shell: bash
         working-directory: ai-service
-    # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
-    # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
-    # they skip.
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       TEST_DB_ADMIN_URL: postgresql://dev:devpass@localhost:5432/postgres
@@ -150,6 +125,13 @@ jobs:
       ENVIRONMENT: development
     steps:
       - uses: actions/checkout@v7
+      # Postgres with pgvector: the tests that touch the database build a throwaway one from the Prisma migrations
+      # (tests/conftest.py), including the check that every SQL statement matches the migrated schema. Without it
+      # they fail, because TEST_DB_ADMIN_URL is set.
+      - name: Postgres
+        id: postgres
+        background: true
+        run: ${{ github.workspace }}/scripts/ci-postgres.sh
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
         with:
           version: '0.12.23'
@@ -158,6 +140,8 @@ jobs:
       - run: uv sync --locked --python 3.14
       # Before the tests, which write the same bytecode files.
       - run: uv run python -m compileall -q app
+      - name: Postgres is ready
+        wait: postgres
       - name: Dependency audit, migrations, tests and eval tests
         run: |
           # The locked runtime requirements; accepted findings are in audit-ignore.txt.
@@ -177,55 +161,75 @@ jobs:
             "tests=uv run pytest -q -n 4 --durations=5" \
             "eval tests=uv run pytest ../evals -q"
 
+  e2e-manifest:
+    # The list of every Playwright test, made once: the e2e jobs take their share from it, and e2e-verified checks their
+    # results against it (scripts/e2e-ci.sh). It runs beside the e2e jobs, which wait for it only once they need it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The frontend job saves this cache and explains it; the key must be the same.
+      - name: Name the cache of installed packages
+        id: packages
+        env:
+          FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
+        run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: node-modules
+        with:
+          path: frontend/node_modules
+          key: ${{ steps.packages.outputs.key }}
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npx prisma generate
+      # For the four runners of the e2e job.
+      - run: scripts/e2e-ci.sh manifest 4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-manifest
+          path: e2e-ci/manifest.json
+          retention-days: 7
+          if-no-files-found: error
+          # When the job is run again.
+          overwrite: true
+
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
-    # Split across three runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
+    # Split across four runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
     # timed-out run on main makes Railway skip the deploy, and a slow runner once cut a 25-minute limit short.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     timeout-minutes: 40
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: margins
-          POSTGRES_USER: dev
-          POSTGRES_PASSWORD: devpass
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dev -d margins"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+    # actions: read is to download the manifest while the run is going on.
+    permissions:
+      contents: read
+      actions: read
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret-ci-secret-ci-secret-32chars
       NEXTAUTH_URL: http://localhost:3000
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
+    # Everything before the specs overlaps. The web app's build takes longest, so its packages are restored first, beside
+    # Postgres only (beside every download that took three times as long); the rest is fetched and set up beside it.
     steps:
       - uses: actions/checkout@v7
+      - name: Postgres
+        id: postgres
+        background: true
+        run: scripts/ci-postgres.sh
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
-        with:
-          version: '0.12.23'
-          enable-cache: true
-          cache-dependency-glob: ai-service/uv.lock
-      - name: Cache the embedding model, the tokenizer and the browser
-        uses: actions/cache@v6
-        with:
-          path: |
-            .cache/models
-            .cache/tiktoken
-            ~/.cache/ms-playwright
-          key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
       # The frontend job saves this cache and explains it; the key must be the same.
       - name: Name the cache of installed packages
         id: packages
@@ -241,28 +245,74 @@ jobs:
         if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: frontend
         run: npm ci
-      - name: Generate the database client
-        working-directory: frontend
-        run: npx prisma generate
-      # The browser's system libraries come with the runner's image, which has Chrome; without them no spec could start.
       # The frontend job type checks this commit, so this build does not.
-      - name: Build the web app, install the AI service and the browser, migrate the databases
+      - name: Build the web app
+        background: true
+        working-directory: frontend
         run: |
-          ai_service() {
-            cd ai-service
-            uv sync --locked --python 3.14
-            # Fetched once here, not by both stacks when they start.
-            uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
-            uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
-          }
-          export -f ai_service
-          scripts/side-by-side.sh \
-            "web app=cd frontend; E2E_BUILD_WITHOUT_TYPES=1 npm run build" \
-            "AI service, embedding model and tokenizer=ai_service" \
-            "browser=cd frontend; npx playwright install chromium" \
-            "databases=scripts/e2e-ci.sh migrate"
+          npx prisma generate
+          E2E_BUILD_WITHOUT_TYPES=1 npm run build
+      - name: Restore the embedding model, the tokenizer and the browser
+        id: assets
+        background: true
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/models
+            .cache/tiktoken
+            ~/.cache/ms-playwright
+          key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
+      - name: The list of every test, from the e2e-manifest job
+        background: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/e2e-ci.sh fetch-manifest
+      - name: Install uv
+        id: uv
+        background: true
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        with:
+          version: '0.12.23'
+          enable-cache: true
+          cache-dependency-glob: ai-service/uv.lock
+      - name: Postgres, the browser, the models and uv are here
+        wait: [postgres, assets, uv]
+      - name: Migrate the databases
+        background: true
+        run: scripts/e2e-ci.sh migrate
+      # The browser's system libraries come with the runner's image, which has Chrome; without them no spec could start.
+      - name: Install the browser, unless it was restored
+        background: true
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Install the AI service, its embedding model and tokenizer
+        working-directory: ai-service
+        run: |
+          uv sync --locked --python 3.14
+          # Fetched once here, not by every stack when it starts.
+          uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5', cache_dir='$EMBEDDING_CACHE_DIR')"
+          uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
+      - name: Everything the specs need is ready
+        wait-all:
+      # Playwright stops by itself after 25 minutes (playwright.config.ts). The step's limit is for anything else that
+      # hangs, and leaves the job time for the uploads.
       - name: Playwright
-        run: scripts/e2e-ci.sh test ${{ matrix.shard }} 3
+        id: playwright
+        timeout-minutes: 30
+        run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
+      # No files is an error: when the job is run again, the results of its earlier attempt are still there, and
+      # e2e-verified would read those.
+      - name: Upload the results for e2e-verified
+        if: ${{ !cancelled() && steps.playwright.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: |
+            e2e-ci/*/lane.json
+            e2e-ci/*/results.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
       - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -274,6 +324,40 @@ jobs:
             e2e-ci/*/*.log
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: true
+
+  e2e-verified:
+    # Every test of the manifest was run by one of the e2e jobs' stacks, was not skipped, and passed. This job also runs
+    # after an e2e job has failed, to say which tests did not run.
+    needs: [e2e-manifest, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-manifest
+          path: e2e-ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-results-*
+          path: e2e-results
+      # Both jobs have to be green as well. A runner that stopped before it sent its results leaves those of an earlier
+      # attempt of this run in place. They are not refused for their age: after "Re-run failed jobs" the runners that
+      # were green are not run again, and their results are from the earlier attempt.
+      - name: Every test was run, and passed
+        env:
+          MANIFEST_JOB: ${{ needs.e2e-manifest.result }}
+          E2E_JOBS: ${{ needs.e2e.result }}
+        run: |
+          failed=0
+          scripts/e2e-ci.sh verify e2e-results || failed=1
+          if [ "$MANIFEST_JOB" != success ] || [ "$E2E_JOBS" != success ]; then
+            echo "::error::e2e-manifest ended with $MANIFEST_JOB and the e2e jobs with $E2E_JOBS: both have to succeed"
+            failed=1
+          fi
+          exit "$failed"
 
   frontend-image:
     runs-on: ubuntu-latest
