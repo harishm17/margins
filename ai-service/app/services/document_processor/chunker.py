@@ -25,7 +25,7 @@ import tiktoken
 from pydantic import BaseModel
 
 from app.services.document_processor.figures import FIGURE_LINE, model_text, without_figures
-from app.services.document_processor.parse_types import ExtractedPage
+from app.services.document_processor.parse_types import MAX_HEADING_CHARS, ExtractedPage
 from app.services.document_processor.lists import tidy_lists
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,6 @@ PIECE_TOKENS = CHUNK_TOKENS - OVERLAP_TOKENS
 PIECE_CHARS = CHUNK_CHARS - OVERLAP_CHARS
 # An overlap shorter than this starts mid-sentence instead of at a sentence boundary.
 MIN_SENTENCE_OVERLAP_TOKENS = 20
-MAX_HEADING_CHARS = 120
 
 HEADING_LINE = re.compile(r"^(#{1,6})[ \t]+(\S.*)$")
 # "2", "2.1", "2.1.3." followed by a space. Bounded groups keep this linear.

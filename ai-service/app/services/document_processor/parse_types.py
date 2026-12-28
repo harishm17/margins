@@ -21,6 +21,9 @@ MAX_FILE_BYTES = 50 * 1024 * 1024
 # A page with fewer letters and digits than this counts as having no text (scans, pure images).
 EMPTY_PAGE_ALNUM_CHARS = 20
 
+# A "heading" longer than this is body text set in a large font.
+MAX_HEADING_CHARS = 120
+
 
 class UnreadableDocumentError(ValueError):
     """The file's content cannot be read: corrupt, protected, or a format we cannot convert.

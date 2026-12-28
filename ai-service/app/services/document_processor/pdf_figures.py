@@ -14,7 +14,7 @@ where each one sits in the text. This module asks it to, then keeps what is a fi
 
 A page with nothing left is read exactly as before (`ignore_images=True`), so text-only pages are unchanged.
 A caption is the paragraph that starts "Figure N" right after the figure line (or two paragraphs before it);
-it becomes the figure's caption and leaves the text.
+it becomes the figure's caption and leaves the text. The caption ends where the next block begins (`_paragraphs`).
 """
 from __future__ import annotations
 
@@ -47,6 +47,10 @@ GRAPHIC_MIN_PATHS = 3  # a drawing needs at least this many strokes before a pag
 
 _MARKER = re.compile(r"^!\[\]\((?P<path>[^)\n]+)\)[ \t]*$", re.MULTILINE)
 _SPACING_SLACK_PX = 3
+_HEADING = re.compile(r"^#{1,6}[ \t]+\S")
+_FENCE = re.compile(r"^(?:```|~~~)")
+# The first line of a block that is not running text: a heading, a list item, a table row, a quote or a code fence.
+_BLOCK_START = re.compile(r"^(?:#{1,6}[ \t]+\S|[-*+][ \t]+\S|\d{1,3}[.)][ \t]+\S|\||>|```|~~~)")
 
 
 def _png_dimensions(data: bytes) -> tuple[int, int] | None:
@@ -171,12 +175,35 @@ class PdfFigureReader:
         return _place_with_captions(text, figures), figures
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"[*_]", "", text.strip())
+
+
 def _paragraphs(text: str) -> list[str]:
-    return text.split("\n\n")
+    """The blocks of the page. A blank line ends one, but pymupdf4llm does not write one before every block: a heading
+    comes on the line right after the paragraph above it. So a heading is always a block of its own, and a caption
+    ends at the first line that starts another block. Lines inside a code fence are left as they are."""
+    blocks: list[str] = []
+    in_code = False
+    for chunk in text.split("\n\n"):
+        block: list[str] = []
+        for line in chunk.strip("\n").split("\n"):
+            if block and not in_code and (
+                _HEADING.match(line)
+                or _HEADING.match(block[-1])
+                or (_BLOCK_START.match(line) and CAPTION_START.match(_plain(block[0])))
+            ):
+                blocks.append("\n".join(block))
+                block = []
+            if _FENCE.match(line):
+                in_code = not in_code
+            block.append(line)
+        blocks.append("\n".join(block))
+    return blocks
 
 
 def _caption_of(paragraph: str) -> str | None:
-    plain = re.sub(r"[*_]", "", paragraph.strip())
+    plain = _plain(paragraph)
     if plain and "](figure:" not in plain and len(plain) <= MAX_CAPTION_CHARS and CAPTION_START.match(plain):
         return plain
     return None
@@ -191,7 +218,7 @@ def _place_with_captions(text: str, figures: list[ExtractedFigure]) -> str:
     captions as unpaired figures, they are paired in reading order, and the figure line moves to its caption's place
     (pymupdf4llm puts figures where the layout finds room for them, not always beside their caption).
     """
-    paragraphs = [chunk.strip("\n") for chunk in _paragraphs(text)]
+    paragraphs = _paragraphs(text)
     position = {figure.key: index for index, paragraph in enumerate(paragraphs)
                 for figure in figures if f"(figure:{figure.key})" in paragraph}
     ordered = sorted((figure for figure in figures if figure.key in position), key=lambda f: position[f.key])
