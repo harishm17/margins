@@ -73,8 +73,14 @@ case "${1:-}" in
     : "${GITHUB_RUN_ID:?only for a CI run}" "${GITHUB_REPOSITORY:?}"
     mkdir -p "$DIR"
     log="$DIR/fetch-manifest.log"
-    until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n e2e-manifest -D "$DIR" 2>"$log"; do
-      ended="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+    ended=""
+    until timeout 60 gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n e2e-manifest -D "$DIR" 2>"$log"; do
+      # Looked for once more after the job had ended, and it is not there.
+      if [ "$ended" = success ] && grep -qE 'no (valid artifacts found|artifact matches)' "$log"; then
+        echo "::error::the e2e-manifest job succeeded, but its list of the tests is gone (it is kept for 7 days): re-run all jobs"
+        exit 1
+      fi
+      ended="$(timeout 60 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
         --jq '.jobs[] | select(.name == "e2e-manifest") | .conclusion // empty' 2>>"$log")" || ended=""
       if [ -n "$ended" ] && [ "$ended" != success ]; then
         echo "::error::there is no list of the tests: the e2e-manifest job ended with $ended"

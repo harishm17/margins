@@ -43,7 +43,10 @@ export class Deadline {
 
 const REQUESTS = new Set<PropertyKey>(['get', 'head', 'post', 'put', 'patch', 'delete', 'fetch'])
 
-/** The same request client, whose every request ends by the deadline. A shorter `timeout` of its own still counts. */
+/** The longest one request may take, when it does not give a `timeout` of its own. */
+const REQUEST_MS = 120_000
+
+/** The same request client, whose every request ends by the deadline, and before it after its own time. */
 export function within(deadline: Deadline, api: APIRequestContext): APIRequestContext {
   return new Proxy(api, {
     get(target, name) {
@@ -51,7 +54,7 @@ export function within(deadline: Deadline, api: APIRequestContext): APIRequestCo
       if (typeof value !== 'function') return value
       if (!REQUESTS.has(name)) return value.bind(target)
       return (url: string, options: { timeout?: number } = {}) =>
-        value.call(target, url, { ...options, signal: deadline.signal, timeout: Math.min(options.timeout ?? Infinity, deadline.left()) })
+        value.call(target, url, { ...options, signal: deadline.signal, timeout: Math.min(options.timeout ?? REQUEST_MS, deadline.left()) })
     },
   })
 }

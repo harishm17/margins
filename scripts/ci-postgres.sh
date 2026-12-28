@@ -27,6 +27,8 @@ done
 docker run -d --name postgres -p 5432:5432 \
   -e POSTGRES_DB="$database" -e POSTGRES_USER="$user" -e POSTGRES_PASSWORD=devpass \
   "$image" -c cluster_name="$name" -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+# The 90 seconds below are for the server to start: the time the image took to arrive does not count.
+SECONDS=0
 
 # Who answers, and the pgvector it can install. Bounded: 2 seconds to connect, 5 for the answer.
 ask() {

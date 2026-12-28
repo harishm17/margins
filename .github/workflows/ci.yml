@@ -297,10 +297,13 @@ jobs:
       # Playwright stops by itself after 25 minutes (playwright.config.ts). The step's limit is for anything else that
       # hangs, and leaves the job time for the uploads.
       - name: Playwright
+        id: playwright
         timeout-minutes: 30
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
+      # No files is an error: when the job is run again, the results of its earlier attempt are still there, and
+      # e2e-verified would read those.
       - name: Upload the results for e2e-verified
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.playwright.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: e2e-results-${{ matrix.shard }}
@@ -308,7 +311,7 @@ jobs:
             e2e-ci/*/lane.json
             e2e-ci/*/results.json
           retention-days: 7
-          if-no-files-found: ignore
+          if-no-files-found: error
           overwrite: true
       - name: Upload the Playwright reports and the service logs
         if: failure()
@@ -340,7 +343,21 @@ jobs:
         with:
           pattern: e2e-results-*
           path: e2e-results
-      - run: scripts/e2e-ci.sh verify e2e-results
+      # Both jobs have to be green as well. A runner that stopped before it sent its results leaves those of an earlier
+      # attempt of this run in place. They are not refused for their age: after "Re-run failed jobs" the runners that
+      # were green are not run again, and their results are from the earlier attempt.
+      - name: Every test was run, and passed
+        env:
+          MANIFEST_JOB: ${{ needs.e2e-manifest.result }}
+          E2E_JOBS: ${{ needs.e2e.result }}
+        run: |
+          failed=0
+          scripts/e2e-ci.sh verify e2e-results || failed=1
+          if [ "$MANIFEST_JOB" != success ] || [ "$E2E_JOBS" != success ]; then
+            echo "::error::e2e-manifest ended with $MANIFEST_JOB and the e2e jobs with $E2E_JOBS: both have to succeed"
+            failed=1
+          fi
+          exit "$failed"
 
   frontend-image:
     runs-on: ubuntu-latest
