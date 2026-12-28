@@ -101,6 +101,32 @@ test.describe('practice: help after an attempt', () => {
     await expect(page.getByText('Missing a step is part of practice.')).toHaveCount(0)
   })
 
+  // The verdict sat under the phone's fixed bar, with nothing on the screen to say the check had landed; Next step left the keyboard on the page.
+  test('on a phone the result of a check is on screen, and Next step goes to the new step', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 664 })
+    await open(page, 'q-phone', [{ ...problem('Squares', 'medium'), problem_statement: 'A square has a side of two. '.repeat(24) }])
+    /** The text stands clear of the bar with this button. */
+    const clearOf = async (text: string, name: string) =>
+      expect
+        .poll(async () => {
+          const [result, bar] = [await visible(page, text).first().boundingBox(), await button(page, name).boundingBox()]
+          return !!result && !!bar && result.y > 0 && result.y + result.height <= bar.y
+        })
+        .toBe(true)
+    await check(page, '5')
+    await clearOf('Not quite', 'Try again')
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await clearOf('Correct', 'Next step')
+    await button(page, 'Next step').click()
+    await expect(visible(page, 'Step 2 of 2')).toBeFocused()
+    await clearOf('Step 2 of 2', 'Check')
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await expect(page.getByRole('heading', { name: 'Problem complete' })).toBeFocused()
+  })
+
   test('a try is a check: after a miss the answer stands until Try again, and only checks are recorded', async ({ page }) => {
     test.setTimeout(180_000)
     // One problem per sequence, so each step's record stands alone.
