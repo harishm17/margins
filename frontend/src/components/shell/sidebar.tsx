@@ -222,7 +222,7 @@ function PhoneTheme() {
  * desktop one can be a rail (`allowRail`).
  */
 export function SidebarContent({ allowRail = false, phone = false }: { allowRail?: boolean; /** The phone's "Courses and account" sheet: switch course, search, theme, account. The course's own places are in the tab bar and its More sheet. */ phone?: boolean }) {
-  const { nav, setPaletteOpen } = useShell()
+  const { nav, overlays } = useShell()
   const pathname = usePathname()
   const params = useParams<{ courseId?: string; topicId?: string }>()
   const collapsed = useSidebarCollapsed()
@@ -283,7 +283,7 @@ export function SidebarContent({ allowRail = false, phone = false }: { allowRail
   const search = (
     <button
       type="button"
-      onClick={() => setPaletteOpen(true)}
+      onClick={() => overlays.set('palette', true)}
       aria-label={rail ? 'Search' : undefined}
       className={cn(
         'flex min-h-[34px] py-1 pointer-coarse:min-h-11 w-full items-center gap-2.5 rounded-control px-2.5 text-body-strong text-fg-2',

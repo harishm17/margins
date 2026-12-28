@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations } from './helpers/axe'
 import { animationsSettled } from './helpers/settle'
-import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
+import { LIVE_DRAFT, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addQuizSet, createCourse, dayIn, reviewItem, seedDueConcept, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 import { addClaim, answeredChips, applyScreenSize, shot, seedConcepts, setProgress, trueFalse, world } from './helpers/v31-sessions'
 import { chooseConfidence } from './helpers/confidence'
@@ -91,7 +91,7 @@ test.describe('S1: quiz drafts, save and finish later, retake rule, I do not kno
     await page.reload()
     await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Resume/ })).toHaveCount(0)
-    await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: w.topics.Graphs } }))).toBe(0)
+    await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: w.topics.Graphs, ...LIVE_DRAFT } }))).toBe(0)
   })
 
   test('idk is a miss with no confidence and a same-day repeat is level 2', async ({ page }) => {

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { Prisma } from '@prisma/client'
 import { NextRequest } from 'next/server'
 
 type Prisma = typeof import('@/lib/db/prisma').prisma
@@ -48,6 +49,10 @@ before(async () => {
   await prisma.studyDraft.create({
     data: { userId, projectId: project.id, topicId: a.id, surface: 'recall', scopeKey: `${a.id}:card`, payload: { text: 'unsent', voice: false }, expiresAt: new Date(Date.now() + 86_400_000) },
   })
+  // The target's own draft for the same card was cleared: that must not cost the source's text.
+  await prisma.studyDraft.create({
+    data: { userId, projectId: project.id, topicId: b.id, surface: 'recall', scopeKey: `${b.id}:card`, payload: Prisma.JsonNull, version: 5, expiresAt: new Date(Date.now() + 86_400_000) },
+  })
   await prisma.tutorState.create({ data: { userId, scope: 'reader', scopeKey: `${a.id}:${chunk.id}` } })
   await prisma.tutorState.create({ data: { userId, scope: 'reader', scopeKey: `${c.id}:${chunk.id}` } })
   await prisma.conceptMemory.create({ data: { userId, projectId: project.id, topicId: a.id, conceptId: concept.id, dueAt: due, lastReviewAt: new Date('2027-01-08T00:00:00Z'), stability: 7 } })
@@ -86,6 +91,7 @@ dbTest('merging a topic keeps notes, recall, practice, drafts and the idea with 
   const draft = await prisma.studyDraft.findFirstOrThrow({ where: { userId } })
   assert.equal(draft.topicId, ids.b)
   assert.equal(draft.scopeKey, `${ids.b}:card`)
+  assert.deepEqual([draft.payload, draft.version], [{ text: 'unsent', voice: false }, 6])
   assert.equal(await prisma.tutorState.count({ where: { userId, scopeKey: `${ids.b}:${ids.chunk}` } }), 1)
 
   // The idea keeps its id, so its memory (the review date) and evidence are still there, under the target.

@@ -1,5 +1,5 @@
 import { expect, type APIResponse } from '@playwright/test'
-import { PrismaClient } from '@prisma/client'
+import { Prisma, PrismaClient } from '@prisma/client'
 import { endStagedOutage, stageOutage } from './outage'
 
 /** The database the stack under test uses. DATABASE_URL must be set: no default, so a spec can never
@@ -9,6 +9,9 @@ export const e2eDatabaseUrl = () => {
   if (!url) throw new Error('Set DATABASE_URL to the database of the stack under test')
   return url
 }
+
+/** Rows of `study_drafts` that hold a draft: a cleared one stays as an empty row (src/lib/drafts/draft-store.ts). */
+export const LIVE_DRAFT = { payload: { not: Prisma.JsonNull } } satisfies Prisma.StudyDraftWhereInput
 
 /**
  * Runs `run` with a Prisma client on the stack's database, and disconnects afterwards. No query may take longer than

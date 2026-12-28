@@ -71,3 +71,13 @@ export const surfaceNamesTopic = (surface: DraftSurface) => KEY_SHAPE[surface].t
 
 /** A stored draft as the API sends it (dates as ISO strings). */
 export type DraftWire<T = unknown> = { payload: T; version: number; updatedAt: string; expiresAt: string }
+
+/** A short stable hash (FNV-1a), to tell texts apart, not to protect them. */
+export function shortHash(text: string): string {
+  let h = 0x811c9dc5
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) as number
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h.toString(36)
+}

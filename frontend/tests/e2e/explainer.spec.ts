@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { withPrisma } from './helpers/db'
+import { LIVE_DRAFT, withPrisma } from './helpers/db'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
 // The explainer (spec §5.4): locked until a recall, opened early only by "I'd rather read an explanation now" once the topic
@@ -255,7 +255,7 @@ test('what is typed in a check block is kept on the server across a reload, and 
   const first = page.locator('.md-check').first()
   await first.getByRole('textbox', { name: 'Your answer' }).fill('Two keys that end up in one bucket.')
   await expect(first.getByText('Saved', { exact: true })).toBeVisible()
-  const drafts = () => withPrisma((prisma) => prisma.studyDraft.findMany({ where: { surface: 'explainer_check', topicId: topicId('Hash tables') }, select: { scopeKey: true, payload: true } }))
+  const drafts = () => withPrisma((prisma) => prisma.studyDraft.findMany({ where: { surface: 'explainer_check', topicId: topicId('Hash tables'), ...LIVE_DRAFT }, select: { scopeKey: true, payload: true } }))
   await expect.poll(async () => (await drafts()).map((row) => row.payload)).toEqual([{ answer: 'Two keys that end up in one bucket.' }])
 
   // The browser's own copy is gone: the text comes back from the server, and only into the block it was typed in.

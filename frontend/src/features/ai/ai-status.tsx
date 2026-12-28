@@ -40,7 +40,9 @@ export function AiStatusProvider({ initial, children }: { initial?: AiStatus; ch
       fetch(statusUrl(fresh), { cache: 'no-store', credentials: 'same-origin' })
         .then((response) => (response.ok ? (response.json() as Promise<AiStatus>) : null))
         .then((next) => {
-          if (next && typeof next.available === 'boolean' && tracker.accepts(ticket)) setStatus(next)
+          // A transition: this context is above every page, and an urgent change would put away the text of a part whose
+          // code is not here yet (the check runs by itself, and again when the tab comes back).
+          if (next && typeof next.available === 'boolean' && tracker.accepts(ticket)) React.startTransition(() => setStatus(next))
         })
         .catch(() => {})
     },
@@ -86,15 +88,17 @@ export function AiStatusProvider({ initial, children }: { initial?: AiStatus; ch
     (code: string | null | undefined) => {
       if (!code) return
       if (isUnavailableCode(code)) {
-        setStatus((current) => ({
-          ...current,
-          available: false,
-          reason: code,
-          since: current.since ?? new Date().toISOString(),
-          blocked: code,
-        }))
+        React.startTransition(() =>
+          setStatus((current) => ({
+            ...current,
+            available: false,
+            reason: code,
+            since: current.since ?? new Date().toISOString(),
+            blocked: code,
+          }))
+        )
       } else if (code === 'LLM_DAILY_BUDGET') {
-        setStatus((current) => ({ ...current, blocked: code }))
+        React.startTransition(() => setStatus((current) => ({ ...current, blocked: code })))
       } else return
       tracker.noteReport()
       // Ask again past the server's cache, so the answer is newer than the failure.

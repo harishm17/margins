@@ -4,6 +4,7 @@ import localFont from 'next/font/local'
 import Script from 'next/script'
 import { Providers } from '@/components/shell/providers'
 import { BRAND_NAME } from '@/config/brand'
+import { EARLY_TYPING_SCRIPT } from '@/config/early-typing'
 import { SIDEBAR_INIT_SCRIPT } from '@/config/sidebar'
 import { BRAND_COLORS, DEFAULT_DESCRIPTION, DEFAULT_TITLE, SITE_URL } from '@/config/site'
 import './globals.css'
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable} ${Print.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: EARLY_TYPING_SCRIPT }} />
       </head>
       <body>
         <Providers>{children}</Providers>

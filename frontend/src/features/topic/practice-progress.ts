@@ -8,6 +8,7 @@ import {
   groupProgress,
   uploadOf,
   replaceProblem,
+  losesWork,
   mergeServerProgress,
   heldWithOldMarks,
   parseProgress,
@@ -130,6 +131,18 @@ function write(topicId: string, progress: PracticeProgress): boolean {
   return true
 }
 
+/**
+ * The topics where a change of the student's was not kept, until they dismiss the notice or open the topic again. It is kept
+ * here because a change dropped on load is known before the practice view is there to say so.
+ */
+const notKept = new Set<string>()
+
+function setNotKept(topicId: string, value: boolean) {
+  if (value) notKept.add(topicId)
+  else notKept.delete(topicId)
+  window.dispatchEvent(new Event(EVENT))
+}
+
 // ---------------------------------------------------------------------------------------
 // Sending to the server
 
@@ -186,10 +199,11 @@ export async function practiceMoved(topicId: string, problemId: string, row: Pro
   else await restoreFromServer(topicId, problemId)
 }
 
-/** The browser takes the server's state of a problem. The view says so when that changes what it shows. */
+/** The browser takes the server's state of a problem. The view says so when that costs the student something (`losesWork`). */
 function takeServerRow(topicId: string, problemId: string, row: ProblemProgress | null) {
   const before = parseProgress(read(topicId))
   const after = replaceProblem(before, problemId, row)
+  const lost = losesWork(before, problemId, row, heldRow(topicId, problemId))
   // A change still waiting to be sent was made on what is taken back here.
   const id = `${topicId}:${problemId}`
   clearTimeout(timers.get(id)?.timer)
@@ -197,6 +211,7 @@ function takeServerRow(topicId: string, problemId: string, row: ProblemProgress 
   writeHeld(topicId, { ...readHeld(topicId), [problemId]: { version: row?.version ?? 0, run: row?.run ?? '', unsaved: false } })
   if (changedProblems(before, after).length === 0) return
   write(topicId, after)
+  if (lost) setNotKept(topicId, true)
   window.dispatchEvent(new Event(REJECTED_EVENT))
 }
 
@@ -211,6 +226,7 @@ async function restoreFromServer(topicId: string, problemId: string) {
   } catch {
     // Offline: the notice still shows, and the next visit loads the server's rows.
   }
+  setNotKept(topicId, true)
   window.dispatchEvent(new Event(REJECTED_EVENT))
 }
 
@@ -245,7 +261,7 @@ function scheduleSync(topicId: string, changed: ProblemRef[]) {
         // Nothing left locally means the problem was started over.
         const answered = await send(topicId, group ? { ...uploadOf(group), ...problemName(problem) } : { ...problemName(problem), solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
         // A change made while this one was on its way has a timer or a request of its own.
-        if (answered && !timers.has(id) && inFlight.get(id) === mine) hold(topicId, problemId, { unsaved: false })
+        if (answered && !timers.has(id) && inFlight.get(id) === mine) hold(topicId, problemId, { unsaved: false, startedOver: false })
       }
       const mine = enqueue(id, task)
     }
@@ -292,15 +308,16 @@ export function usePracticeProgress(topicId: string, problems: readonly ProblemR
     () => ''
   )
   const progress = React.useMemo(() => parseProgress(raw), [raw])
-  /** True after the server refused a change and the browser went back to the server's state. */
-  const [rejected, setRejected] = React.useState(false)
+  /** True after a change of the student's was not kept and the browser went back to the server's state. */
+  const rejected = React.useSyncExternalStore(
+    subscribe,
+    () => notKept.has(topicId),
+    () => false
+  )
   /** How many saves were refused: a view can tell that what it showed before is stale. */
   const [rejections, setRejections] = React.useState(0)
   React.useEffect(() => {
-    const onRejected = () => {
-      setRejected(true)
-      setRejections((count) => count + 1)
-    }
+    const onRejected = () => setRejections((count) => count + 1)
     window.addEventListener(REJECTED_EVENT, onRejected)
     return () => window.removeEventListener(REJECTED_EVENT, onRejected)
   }, [])
@@ -327,7 +344,7 @@ export function usePracticeProgress(topicId: string, problems: readonly ProblemR
       const changed = changedProblems(before, next)
       // Nothing left of a problem: it was started over, and a new run begins.
       const left = groupProgress(next)
-      for (const id of changed) if (!left.some((group) => group.problemId === id)) hold(topicId, id, { run: randomUUID() })
+      for (const id of changed) if (!left.some((group) => group.problemId === id)) hold(topicId, id, { run: randomUUID(), startedOver: true })
       scheduleSync(topicId, problems.filter(({ id }) => changed.includes(id)))
     },
     [topicId, problems]
@@ -407,7 +424,7 @@ export function usePracticeProgress(topicId: string, problems: readonly ProblemR
     [update]
   )
 
-  return { progress, rejected, rejections, dismissRejected: () => setRejected(false), recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear }
+  return { progress, rejected, rejections, dismissRejected: () => setNotKept(topicId, false), recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -429,11 +446,14 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     // Problems that go by their position and were replaced while the page is open are loaded again.
     const loaded = `${topicId}:${positions}`
     if (done.current === loaded || problems.length === 0) return
+    const opened = !done.current?.startsWith(`${topicId}:`)
     done.current = loaded
     const local = parseProgress(read(topicId))
-    const { merged, toUpload, toResend, held } = mergeServerProgress(local, server, problems, readSeen(topicId), heldWithOldMarks(readHeld(topicId), readOldMarks(topicId), server))
+    const { merged, toUpload, toResend, lost, held } = mergeServerProgress(local, server, problems, readSeen(topicId), heldWithOldMarks(readHeld(topicId), readOldMarks(topicId), server))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
     writeHeld(topicId, held)
+    // Opening the topic clears an old notice. Loading replaced problems later does not: a save may have been refused just before.
+    if (opened || lost.length > 0) setNotKept(topicId, lost.length > 0)
 
     let alreadySynced = false
     try {
