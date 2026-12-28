@@ -273,7 +273,7 @@ test.describe('practice progress', () => {
     // Show answer is not offered before an attempt. The help is one button with one hint ladder: the cost is on the next hint
     // before it is clicked, and Connect and Structure wait for an attempt (spec 18.4).
     await expect(reveal).toHaveCount(0)
-    await page.getByRole('button', { name: 'Get help' }).click()
+    await openMoreHelp(page)
     await expect(page.getByRole('button', { name: /Show where to look/ })).toBeEnabled()
     await page.getByRole('button', { name: /Show where to look/ }).click()
     await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
@@ -286,7 +286,7 @@ test.describe('practice progress', () => {
     await page.reload()
     await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
     await expect(reveal).toHaveCount(0)
-    await page.getByRole('button', { name: 'Get help' }).click()
+    await openMoreHelp(page)
     await expect(page.getByRole('button', { name: /Show the first step/ })).toBeDisabled()
 
     // One wrong check is the attempt: now Connect and Structure open, and Show answer.

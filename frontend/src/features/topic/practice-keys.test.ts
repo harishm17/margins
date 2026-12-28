@@ -74,6 +74,11 @@ test('the server wins for problems it has a row for; local-only problems are kep
   const { merged, toUpload } = mergeServerProgress(local, server, problems, problems)
   assert.deepEqual(merged.solved.sort(), [key('0', 0), key('2', 0)].sort())
   assert.deepEqual(toUpload.map((group) => group.problemId), ['2'])
+  // The page was left before the last step's save was stored: the server's row is the older one (2026-12-28).
+  const left = mergeServerProgress(local, server, problems, problems, ['0'])
+  assert.deepEqual([left.merged.solved.sort(), left.toUpload.map((group) => group.problemId), left.toResend], [local.solved, ['2'], ['0']])
+  // Unless the problem it was about has been replaced.
+  assert.deepEqual(mergeServerProgress(local, server, problems, [], ['0']).toResend, [])
 })
 
 test('a problem started over on another device stays started over', () => {

@@ -45,6 +45,27 @@ function readSeen(topicId: string): ProblemRef[] {
   }
 }
 
+/** The problems with a change the server has not answered yet, so a page opened meanwhile keeps the change over the server's older row. */
+const unsavedKey = (topicId: string) => `margins:practice-unsaved:${topicId}`
+
+function readUnsaved(topicId: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(window.localStorage.getItem(unsavedKey(topicId)) ?? '[]')
+    return Array.isArray(ids) ? ids : []
+  } catch {
+    return []
+  }
+}
+
+function markUnsaved(topicId: string, problemId: string, unsaved: boolean) {
+  const others = readUnsaved(topicId).filter((id) => id !== problemId)
+  try {
+    window.localStorage.setItem(unsavedKey(topicId), JSON.stringify(unsaved ? [...others, problemId] : others))
+  } catch {
+    // Without storage there is no local progress to keep either.
+  }
+}
+
 function subscribe(callback: () => void) {
   window.addEventListener(EVENT, callback)
   window.addEventListener('storage', callback)
@@ -76,7 +97,8 @@ function write(topicId: string, progress: PracticeProgress) {
 
 type Payload = ProblemProgress & { problemTitle?: string; migrated?: boolean }
 
-async function send(topicId: string, payload: Payload): Promise<{ completedNow: boolean } | null> {
+/** Whether the server has answered for this state: stored it or refused it. */
+async function send(topicId: string, payload: Payload): Promise<boolean> {
   try {
     const response = await fetch(`/api/topics/${topicId}/practice-progress`, {
       method: 'POST',
@@ -86,18 +108,17 @@ async function send(topicId: string, payload: Payload): Promise<{ completedNow: 
     })
     if (response.status === 400 || (response.status === 409 && (await refusedForNoAttempt(response)))) {
       await restoreFromServer(topicId, payload)
-      return null
+      return true
     }
-    if (!response.ok) return null
-    const body = (await response.json()) as { completedNow?: boolean }
+    if (!response.ok) return response.status === 409
     // Every stored save can move the topic: each checked step writes evidence and a finished problem changes the next step.
     // The page reads them again only now, once the server has them; a refresh sent when the step was checked ran before
     // this request and showed the figure from one step back (production walk 2026-12-03, W12).
     window.dispatchEvent(new Event(SAVED_EVENT))
-    return { completedNow: !!body.completedNow }
+    return true
   } catch {
     // Offline or the server is down: the browser keeps the progress and uploads it on the next visit.
-    return null
+    return false
   }
 }
 
@@ -136,6 +157,7 @@ function enqueue(id: string, task: () => Promise<unknown>) {
   void next.finally(() => {
     if (inFlight.get(id) === next) inFlight.delete(id)
   })
+  return next
 }
 
 /**
@@ -146,15 +168,19 @@ function scheduleSync(topicId: string, changed: ProblemRef[]) {
   for (const problem of changed) {
     const problemId = problem.id
     const id = `${topicId}:${problemId}`
+    markUnsaved(topicId, problemId, true)
     const pending = timers.get(id)
     if (pending) clearTimeout(pending.timer)
     const run = () => {
       timers.delete(id)
-      enqueue(id, () => {
+      const task = async () => {
         const group = groupProgress(parseProgress(read(topicId))).find((item) => item.problemId === problemId)
         // Nothing left locally means the problem was started over.
-        return send(topicId, group ? { ...uploadOf(group), ...problemName(problem) } : { ...problemName(problem), solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
-      })
+        const answered = await send(topicId, group ? { ...uploadOf(group), ...problemName(problem) } : { ...problemName(problem), solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
+        // A change made while this one was on its way has a timer or a request of its own.
+        if (answered && !timers.has(id) && inFlight.get(id) === mine) markUnsaved(topicId, problemId, false)
+      }
+      const mine = enqueue(id, task)
     }
     timers.set(id, { timer: setTimeout(run, 250), run })
   }
@@ -328,7 +354,7 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     if (done.current === loaded || problems.length === 0) return
     done.current = loaded
     const local = parseProgress(read(topicId))
-    const { merged, toUpload } = mergeServerProgress(local, server, problems, readSeen(topicId))
+    const { merged, toUpload, toResend } = mergeServerProgress(local, server, problems, readSeen(topicId), readUnsaved(topicId))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
 
     let alreadySynced = false
@@ -348,9 +374,12 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     try {
       window.localStorage.setItem(syncedKey(topicId), '1')
       window.localStorage.setItem(seenKey(topicId), positions)
+      // A mark left by a problem that was replaced must not hold for the one in its place; the rest are marked again as they are sent.
+      window.localStorage.removeItem(unsavedKey(topicId))
     } catch {
       // See above.
     }
+    scheduleSync(topicId, problems.filter(({ id }) => toResend.includes(id)))
   }, [topicId, server, problems])
 
   React.useEffect(() => {

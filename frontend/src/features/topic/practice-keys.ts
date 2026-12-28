@@ -322,20 +322,25 @@ export function replaceProblem(
  * What a browser holds after loading: the server's rows are authoritative for the problems they cover
  * (another device may have worked on them, or started one over), and local progress is kept for
  * problems of the practice the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
+ * `unsaved` names the problems whose last change the server has not answered: its row is from before that change (the page was
+ * left before the save was stored), so the browser's state stands. `toResend` lists the ones to send again.
  * `seen` is the problems as they were when the browser last loaded: what it holds under a position is kept only for the same title.
  */
 export function mergeServerProgress(
   local: PracticeProgress,
   server: ProblemProgress[],
   problems: readonly ProblemRef[],
-  seen: readonly ProblemRef[]
-): { merged: PracticeProgress; toUpload: ProblemProgress[] } {
+  seen: readonly ProblemRef[],
+  unsaved: readonly string[] = []
+): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[] } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
+  const toResend = problems.filter((problem) => unsaved.includes(problem.id) && !replaced.includes(problem)).map(({ id }) => id)
+  const rows = server.filter((row) => !toResend.includes(row.problemId))
   const keep = groupProgress(renameOldKeys(mine, problems)).filter(
-    (group) => problems.some((problem) => problem.id === group.problemId) && !server.some((row) => row.problemId === group.problemId)
+    (group) => problems.some((problem) => problem.id === group.problemId) && !rows.some((row) => row.problemId === group.problemId)
   )
-  return { merged: progressFromProblems([...server, ...keep]), toUpload: keep.map(uploadOf) }
+  return { merged: progressFromProblems([...rows, ...keep]), toUpload: keep.filter((group) => !toResend.includes(group.problemId)).map(uploadOf), toResend }
 }
 
 /** Score of a finished problem: steps solved without a hint, over all its steps. */
