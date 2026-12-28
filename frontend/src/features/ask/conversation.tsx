@@ -67,18 +67,30 @@ export function Conversation({
   const contentRef = React.useRef<HTMLDivElement>(null)
   const stickRef = React.useRef(true)
   const drawingRef = React.useRef(false)
+  // How far down the messages were when last looked at: by this component, or in the last scroll event.
+  const topRef = React.useRef(0)
   const isSheet = variant === 'sheet'
 
   const empty = messages.length === 0 && !live && !loadingThread && !loadError
   const noMaterials = !hasMaterials && empty
   const liveLength = live?.answer.text.length ?? 0
 
-  // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
+  // Another conversation starts at its own end, wherever the last one was left.
   React.useEffect(() => {
+    if (loadingThread) stickRef.current = true
+  }, [loadingThread])
+
+  // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
+  const toEnd = React.useCallback(() => {
     const el = scrollRef.current
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
+    if (!el || !stickRef.current) return
+    el.scrollTop = el.scrollHeight
+    topRef.current = el.scrollTop
+  }, [])
+  React.useEffect(() => {
+    toEnd()
     drawingRef.current = true
-  }, [messages.length, liveLength, live?.answer.status])
+  }, [toEnd, messages.length, liveLength, live?.answer.status])
 
   // What was added can still grow as it is drawn (the markdown loads on its own), so the end is kept in view until the student
   // presses something in the messages: what opens under their press is theirs, and is not followed.
@@ -86,12 +98,11 @@ export function Conversation({
     const content = contentRef.current
     if (!content) return
     const observer = new ResizeObserver(() => {
-      const el = scrollRef.current
-      if (el && stickRef.current && drawingRef.current) el.scrollTop = el.scrollHeight
+      if (drawingRef.current) toEnd()
     })
     observer.observe(content)
     return () => observer.disconnect()
-  }, [])
+  }, [toEnd])
   const onPress = () => {
     drawingRef.current = false
   }
@@ -106,9 +117,19 @@ export function Conversation({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sending, stop])
 
+  // Only the student moves the messages up, whatever they do it with (wheel, touch, keys, the scroll bar), so a move up is what
+  // stops the following. The distance to the end does not: the event for a scroll made here comes a moment later, and by then
+  // the reply may have grown. Being put back at the end by a box that got taller is not a move up either.
   const onScroll = () => {
     const el = scrollRef.current
-    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
+    if (!el) return
+    const end = el.scrollHeight - el.clientHeight
+    const top = Math.min(el.scrollTop, end)
+    const before = topRef.current
+    topRef.current = top
+    if (end - top <= 1) stickRef.current = true
+    else if (top < before - 1) stickRef.current = false
+    else if (top > before + 1 && end - top < NEAR_BOTTOM) stickRef.current = true
   }
 
   // Set by a question asked here, so a conversation that was only opened moves nothing.
@@ -123,7 +144,7 @@ export function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="relative min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} data-ask-messages="" onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="relative min-h-0 flex-1 overflow-y-auto">
         <div ref={contentRef} className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
           {loadingThread ? (
             <div role="status" aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">
