@@ -96,7 +96,7 @@ export function enableOnDevice(recognition: object, env: OnDeviceEnv, terms: str
     try {
       target.processLocally = false
     } catch {
-      // ignore
+      // It cannot be reset either; returning false already says on-device was refused.
     }
     return false
   }

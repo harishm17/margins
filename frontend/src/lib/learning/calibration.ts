@@ -68,19 +68,6 @@ export type CalibrationResult = {
 /** Answers sharing one stored confidence: how many, the sum of their scores and of their squares. */
 export type ConfidenceGroup = { confidence: number; n: number; sumScore: number; sumSquares: number }
 
-/** Pure; pass level-0 events that carry a confidence. Each event goes to the nearest level. */
-export function calibration(events: { confidence: number; score: number }[]): CalibrationResult {
-  const groups = new Map<number, ConfidenceGroup>()
-  for (const e of events) {
-    const g = groups.get(e.confidence) ?? { confidence: e.confidence, n: 0, sumScore: 0, sumSquares: 0 }
-    g.n += 1
-    g.sumScore += e.score
-    g.sumSquares += e.score ** 2
-    groups.set(e.confidence, g)
-  }
-  return calibrationFromGroups([...groups.values()])
-}
-
 /**
  * `calibration` from totals per stored confidence, for a caller that summed in the database. Each group
  * goes to the nearest level; the Brier sum of (c - s)^2 expands to n*c^2 - 2*c*sum(s) + sum(s^2).

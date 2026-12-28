@@ -28,7 +28,6 @@ from app.services.llm.base import (
 from app.services.llm.factory import LLMFactory
 from app.services.llm.mock_provider import MockProvider
 from app.services.ownership import NotOwnedError
-from tests.db_helpers import seed_project, seed_user
 
 TOOLS = [
     {"name": "get_next_question", "description": "Next question", "input_schema": {"type": "object", "properties": {}}},

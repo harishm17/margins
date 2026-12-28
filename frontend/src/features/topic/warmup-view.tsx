@@ -29,6 +29,7 @@ import { formatAnswer, formatKey } from './quiz-format'
 import { StepActions } from './step-actions'
 import { useActivityInProgress, useAttemptFocus } from './topic-provider'
 import { useFocusWhen } from '@/lib/hooks/use-focus'
+import { pluralize } from '@/lib/format'
 
 /** A finished warm-up also says how many passages the reader marks Focus here. */
 export type WarmupDisplay = WarmupState | (Extract<WarmupState, { status: 'done' }> & { focusCount: number })
@@ -99,7 +100,7 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
             Try a few questions first
           </h2>
           <p className="mt-1.5 max-w-[60ch] text-body text-fg-2">
-            {state.status === 'ready' ? `${plural(state.total, 'question')}, a few minutes, before you read. ` : ''}
+            {state.status === 'ready' ? `${pluralize(state.total, 'question')}, a few minutes, before you read. ` : ''}
             Missing some is fine: it shows what to focus on when you read, and it won&apos;t affect your quiz score. Answers and page pointers come at the end.
           </p>
           {error ? (
@@ -241,8 +242,6 @@ function Question({
   )
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 function ResultRow({ item }: { item: WarmupDoneItem }) {
   const given = formatAnswer(item.question, item.answer)
   const key = formatKey(item.question, item.correctAnswer)
@@ -316,7 +315,7 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
           <p className="mt-1.5 text-body text-fg-2">
             {/* One count only: a count of "ideas to focus on" here counted wrong answers, while the Focus note beside it counts
                 passages for the ideas missed or guessed, and side by side they read as a mismatch (walk 2026-12-03). */}
-            {right === state.items.length ? 'You answered every question right. ' : `You got ${right} of ${plural(state.items.length, 'question')} right. `}
+            {right === state.items.length ? 'You answered every question right. ' : `You got ${right} of ${pluralize(state.items.length, 'question')} right. `}
             Open a question below to see its answer and where to find it.
           </p>
           {/* The way on is at the top: the answers below are for looking things up, not a page to get through first. */}
@@ -331,7 +330,7 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
         </div>
         <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:empty:hidden lg:row-span-2')}>
           {focus > 0 ? (
-            <Note title={`${plural(focus, 'passage')} marked Focus here`}>For the ideas you missed or guessed. Everything is still there to read.</Note>
+            <Note title={`${pluralize(focus, 'passage')} marked Focus here`}>For the ideas you missed or guessed. Everything is still there to read.</Note>
           ) : null}
           {state.testOut ? (
             <div role="status">

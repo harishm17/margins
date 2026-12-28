@@ -3,6 +3,7 @@ import { aiServiceHeaders } from '@/lib/ai-service/headers'
 import { callSignal } from '@/lib/ai-service/client-signal'
 import { readNdjson } from '@/lib/chat/events'
 import type { MissKind } from '@/lib/tutor/state'
+import { readErrorCode } from '@/lib/ai-service/error-code'
 
 /** The body of POST /tutor/practice (ai-service PracticeTutorRequest). */
 export type PracticeTutorRequest = {
@@ -53,15 +54,6 @@ export class TutorUnavailableError extends Error {
 // inside this. Recall grading is one call.
 const TUTOR_TIMEOUT_MS = 60_000
 
-async function errorCode(response: Response): Promise<string | null> {
-  try {
-    const body = (await response.json()) as { error_code?: unknown }
-    return typeof body.error_code === 'string' ? body.error_code : null
-  } catch {
-    return null
-  }
-}
-
 export async function postTutor<T>(path: string, request: unknown): Promise<T> {
   const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000'
   let response: Response
@@ -77,7 +69,7 @@ export async function postTutor<T>(path: string, request: unknown): Promise<T> {
     throw new TutorUnavailableError('AI_UNREACHABLE', 503)
   }
   if (!response.ok) {
-    const code = await errorCode(response)
+    const code = await readErrorCode(response)
     logServerError('Tutor request returned an error', undefined, { status: response.status, code })
     throw new TutorUnavailableError(code, response.status)
   }
@@ -131,7 +123,7 @@ export async function requestPracticeTutor(
     throw new TutorUnavailableError('AI_UNREACHABLE', 503)
   }
   if (!response.ok || !response.body) {
-    const code = await errorCode(response)
+    const code = await readErrorCode(response)
     logServerError('Tutor request returned an error', undefined, { status: response.status, code })
     throw new TutorUnavailableError(code, response.status)
   }

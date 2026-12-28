@@ -28,6 +28,7 @@ import { backfillIfDue } from '@/lib/learning/backfill'
 import { startPrepareConceptsForCourse } from '@/lib/learning/prepare-concepts'
 import { deriveExamStyleState, examProfileTarget, materialIdFromProfileTarget } from '@/lib/exams/style-state'
 import { FILE_ORDER_NEWEST_FIRST } from '@/lib/reader/file-order'
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * Read models for the course pages: overview (setup guide and Today view), materials and
@@ -38,9 +39,6 @@ export const CORE_CONTENT_TYPES = ['section_notes', 'solved_examples', 'interact
 
 const STALE_JOB_WINDOW_MS = 6 * 60 * 1000
 const PENDING_DISPATCH_STALE_MS = 90 * 1000
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** A running job, as the browser needs it to follow it. */
 export type JobRef = {
@@ -386,7 +384,6 @@ export async function getGenerationState(userId: string, course: CourseShell): P
         message: `${blockNoun(failure.contentType)} for ${topicName} couldn't be written. ${failure.message}`,
       }
     })
-
 
   const preparingAll = liveJobs.some(
     (job) => isRecord(job.inputData) && isRecord(job.inputData.preferences) && job.inputData.preferences.prepare_all === true

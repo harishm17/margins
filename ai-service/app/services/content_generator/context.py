@@ -17,14 +17,13 @@ examples, more practice, a new quiz set, a review set) marks the excerpt block c
 (cache_excerpts=True). The structured-output schema is part of the prompt prefix, so only calls
 with the same schema share an entry, which is why different content types never do.
 """
-import json
 import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence
 
 from app.config import settings
-from app.db.connection import execute_one, execute_query
+from app.db.connection import execute_one, execute_query, json_value
 from app.services.concepts.validate import MIN_LINK_CONFIDENCE
 from app.services.embeddings.search import NON_CONTENT_ROLES, hybrid_search_chunks
 from app.services.embeddings.topic_mapping import ensure_topic_mappings
@@ -695,10 +694,6 @@ def resolve_concept_ids(
 _WORKED_EXAMPLE = re.compile(r"(?ims)^##\s+worked example[^\n]*\n(.*?)(?=^##\s|\Z)")
 
 
-def _json_value(value: Any) -> Any:
-    return json.loads(value) if isinstance(value, str) else value
-
-
 def _clip(text: str, limit: int) -> str:
     flat = re.sub(r"\s+", " ", text or "").strip()
     return flat if len(flat) <= limit else flat[: limit - 3].rstrip() + "..."
@@ -716,7 +711,7 @@ async def existing_content_digest(topic_id: str) -> str:
         """,
         topic_id,
     )
-    by_type = {row["content_type"]: _json_value(row["content_data"]) for row in rows}
+    by_type = {row["content_type"]: json_value(row["content_data"]) for row in rows}
 
     notes = by_type.get("section_notes")
     if isinstance(notes, str):
@@ -742,7 +737,7 @@ async def existing_content_digest(topic_id: str) -> str:
     stems = [
         f"- {_clip(str(question.get('question_text') or ''), 200)}"
         for row in quizzes
-        for question in (_json_value(row["questions"]) or [])[:10]
+        for question in (json_value(row["questions"]) or [])[:10]
         if isinstance(question, dict)
     ]
     if stems:

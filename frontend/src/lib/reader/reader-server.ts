@@ -38,6 +38,7 @@ import {
 } from './take'
 import { claimsOnChunk, toNoteView, type MarginNoteView } from './load-reader'
 import { modelText, withoutFigureLines } from '@/lib/markdown/figure-text'
+import { isRecord } from '@/lib/utils/is-record'
 
 const MAX_TAKE_CHARS = 2000
 const MAX_RUNG = 3
@@ -177,8 +178,6 @@ export type AnswerResult =
   /** The question already has its answer. */
   | { status: 'answered' }
   | { status: 'limit' }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * The student's answer to a check question (or "I don't know", the button or typed), as a margin note of kind answer and

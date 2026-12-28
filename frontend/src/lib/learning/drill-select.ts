@@ -13,7 +13,7 @@ import {
   type MissingItems,
   type Mode,
 } from './review-select'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 /** Items on the drilled concept itself; the prerequisite's item is on top of these. */
 export const DRILL_SIZE = 4
@@ -42,11 +42,6 @@ function modeSequence(concept: DueConcept): Mode[] {
 function difficultyAt(concept: DueConcept, position: number): Difficulty {
   const band = BANDS.indexOf(targetDifficulty(concept))
   return BANDS[Math.min(2, band + (position >= 2 ? 1 : 0))]
-}
-
-function localDay(at: Date, timeZone: string): number {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return year * 10000 + month * 100 + day
 }
 
 export function selectDrillItems(input: {

@@ -238,11 +238,6 @@ def figure_storage_path(material_path: str, key: str, token: str, extension: str
     return f"{folder}/figures/{key}-{token}.{extension}"
 
 
-def figures_folder_path(material_path: str) -> str:
-    """The folder (path ending in `/`) that holds every figure of one material."""
-    return f"{material_path.rsplit('/', 1)[0]}/figures/"
-
-
 def _put_stored(storage_path: str, data: bytes, content_type: str) -> None:
     if storage_path.startswith("s3://"):
         parts = storage_path[5:].split("/", 1)

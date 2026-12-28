@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * A place in the student's files: a file and, for formats with pages, a page range. Topic
@@ -11,9 +12,6 @@ export type SourceRef = {
   pageStart: number | null
   pageEnd: number | null
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * `sources` of a generated item as stored (snake_case): [{ material_id, filename, page_start,
@@ -72,15 +70,6 @@ export function formatPageText(pages: string, filename: string): string {
 export function sourceText(source: Pick<SourceRef, 'filename' | 'pageStart' | 'pageEnd'>): string {
   const pages = formatPages(source.pageStart, source.pageEnd, placeUnit(source.filename))
   return pages ? `${source.filename}, ${pages}` : source.filename
-}
-
-/** "From lecture3.pdf, p. 4": the line under a worked example, practice problem or review item. */
-export const fromLabel = (source: Pick<SourceRef, 'filename' | 'pageStart' | 'pageEnd'>): string => `From ${sourceText(source)}`
-
-/** "From lecture3.pdf, p. 4 and notes.pdf, p. 2" for an item with several sources. */
-export function fromLine(sources: readonly SourceRef[]): string {
-  const texts = sources.map(sourceText)
-  return texts.length === 0 ? '' : `From ${texts.join(' and ')}`
 }
 
 /**

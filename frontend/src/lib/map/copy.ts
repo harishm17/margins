@@ -1,7 +1,8 @@
 import { formatScore } from '@/lib/format'
 import type { ConceptLabel } from '@/lib/learning/concept-mastery'
 import { IDEA_RECALL_WORDS } from '@/lib/learning/progress-words'
-import { daysBetween, localDay } from '@/lib/learning/plan'
+import { daysBetween } from '@/lib/learning/plan'
+import { localDay } from '@/lib/learning/study-plan-time'
 import type { PanelLinkKind } from '@/server/queries/map'
 
 /** The words of the knowledge map (spec §9). Every state is words as well as an icon and a colour. */

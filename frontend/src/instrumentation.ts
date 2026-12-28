@@ -8,7 +8,7 @@ import { logServerError } from '@/lib/ops/log'
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { activePromptAreas, checkPromptAreas } = await import('./lib/prompt-revision')
+    const { activePromptAreas, checkPromptAreas, retiredAreasListed } = await import('./lib/prompt-revision')
     const { checkAuthStartup } = await import('./lib/auth/startup')
     try {
       checkPromptAreas()
@@ -21,6 +21,9 @@ export async function register() {
     }
     // Both services log their active prompt areas at start (R9); the voice flag must be the same in both.
     console.log(`prompts_v2 ${activePromptAreas()}`)
+    const retired = retiredAreasListed()
+    // eslint-disable-next-line no-restricted-syntax -- not an error, and it names only the setting's own area names
+    if (retired.length > 0) console.warn(`PROMPTS_V2 names areas that no longer switch anything, ignored: ${retired.join(', ')}`)
     // Accounts made before spend keys get theirs (and the ledger rows they own are stamped). Not needed to serve
     // requests, which compute a missing key on demand, so a failure is logged and the server carries on.
     import('./lib/account/spend-key-backfill')

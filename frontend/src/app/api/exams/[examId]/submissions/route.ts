@@ -1,7 +1,7 @@
 import { logServerError } from '@/lib/ops/log'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
+import { prisma } from '@/lib/db/prisma';
 
 const getOverallScore = (value: unknown): number | null => {
   if (!value || typeof value !== 'object') return null;

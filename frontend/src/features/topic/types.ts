@@ -9,7 +9,6 @@ export const PATH_VIEWS = ['warmup', 'read', 'recall', 'practice', 'quiz'] as co
 export const TOOL_VIEWS = ['examples', 'explainer', 'voice'] as const satisfies readonly ViewId[]
 
 export type PathView = (typeof PATH_VIEWS)[number]
-export type ToolView = (typeof TOOL_VIEWS)[number]
 
 export const VIEW_IDS: ViewId[] = [...PATH_VIEWS, ...TOOL_VIEWS]
 

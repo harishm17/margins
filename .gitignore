@@ -37,6 +37,7 @@ logs/
 .coverage
 htmlcov/
 .pytest_cache/
+test-results/
 
 # Documentation (ignore .md files except README.md and docs/)
 *.md
@@ -70,6 +71,7 @@ evals/results/*/excerpts.json
 evals/tutoring/scenarios/practice.jsonl
 evals/results/*/judge/
 evals/results/*/turns.json
+evals/results/*/grader/
 
 # internal working notes, never committed
 .superpowers/

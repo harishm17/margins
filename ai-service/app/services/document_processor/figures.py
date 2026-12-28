@@ -50,10 +50,6 @@ def key_page(key: str) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
-def has_figures(text: str) -> bool:
-    return "](figure:" in text and FIGURE_LINE.search(text) is not None
-
-
 def _model_line(match: "re.Match[str]") -> str:
     page = key_page(match.group("key"))
     label = f"Figure on page {page}" if page is not None else "Figure"

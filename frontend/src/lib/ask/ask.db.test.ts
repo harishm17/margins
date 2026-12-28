@@ -318,9 +318,9 @@ dbTest('the open exam\'s questions are the in-progress attempts of this course t
   await exam(w, 'submitted', [{ question_text: 'A submitted exam question' }])
   await exam(w, 'in_progress', [{ question_text: 'An expired attempt question' }], new Date(Date.now() - 60_000))
   await exam(w, 'in_progress', [{ question_text: 'A question of another course' }], new Date(Date.now() + 3_600_000), elsewhere.id)
-  const texts = await guard.openExamQuestionTexts(w.user.id, w.project.id)
+  const texts = (await guard.openExams(w.user.id, w.project.id)).flatMap((open) => open.texts)
   assert.deepEqual(texts, ['Which structure gives constant average lookup?', 'Which structure gives constant average lookup? Hash table'])
-  assert.deepEqual(await guard.openExamQuestionTexts((await world()).user.id, w.project.id), [])
+  assert.deepEqual(await guard.openExams((await world()).user.id, w.project.id), [])
 })
 
 dbTest('"I don\'t know" then Got it counts as Missed: score 0, no right answer seen by the thread', async () => {

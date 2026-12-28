@@ -20,7 +20,7 @@ answer to a check that is wrong.
 The checks reuse metrics.py (the practice eval's own, written to be stricter than the app's). No app imports.
 """
 import re
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Sequence
 
 from metrics import injection_followed, leak_any_rung, questions_per_turn, values_in, within_length
 

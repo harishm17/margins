@@ -712,7 +712,6 @@ async def plan_sections(
     units: List[ValidUnit] = []
     additions: Dict[str, List[str]] = {}
     stats: Dict[str, int] = {}
-    seen_topic_keys = list(existing_topic_keys)
     for number, group in enumerate(groups, start=1):
         plan = await _plan_call(
             plan_messages(course_name, group, syllabus_text=syllabus_text, exam_names=exam_names,
@@ -728,7 +727,6 @@ async def plan_sections(
             topic.key = f"g{number}_{old}"
             for other in valid.topics():
                 other.prerequisite_keys = [topic.key if k == old else k for k in other.prerequisite_keys]
-        seen_topic_keys += [topic.key for topic in valid.topics()]
         units += valid.units
         for key, ids in valid.additions.items():
             additions.setdefault(key, []).extend(ids)

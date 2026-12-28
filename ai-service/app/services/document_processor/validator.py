@@ -34,8 +34,6 @@ from app.services.llm.slot import llm_slot
 
 logger = logging.getLogger(__name__)
 
-# More than this share of pages without text means the file is a scan, not a text document.
-SCANNED_PAGE_SHARE = 0.5
 MAX_PAGES_LISTED = 10
 
 
