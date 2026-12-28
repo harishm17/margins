@@ -4,7 +4,7 @@ import * as React from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
 import { useModKey } from '@/lib/hooks/use-is-mac'
-import { useShell } from './shell-provider'
+import { useOverlayOpen, useShell } from './shell-provider'
 
 type Keys = { chord: string[] } | { range: [string, string] }
 type Row = { label: string; keys: Keys[] }
@@ -51,11 +51,12 @@ function sections(mod: string): { title: string; rows: Row[] }[] {
 }
 
 export function ShortcutsDialog() {
-  const { shortcutsOpen, setShortcutsOpen } = useShell()
+  const { overlays } = useShell()
+  const open = useOverlayOpen('shortcuts')
   const mod = useModKey()
 
   return (
-    <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+    <Dialog open={open} onOpenChange={(next) => overlays.set('shortcuts', next)}>
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>

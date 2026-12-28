@@ -174,13 +174,36 @@ dbTest('a save made on a row that has moved since is refused, unless it follows 
   assert.deepEqual([await at(5, 'c', steps()), await at(5, 'c', steps(0)), await at(5, 'c', steps(0, 1))], [6, 7, 8])
   // That "Start over" sent once more takes nothing of it away.
   assert.deepEqual(await at(5, 'c', steps()), [8, [0, 1]])
+  // Started over with no connection and worked on: the first save names the new run on the row as it is. The problem starts over,
+  // the tutor's record of the old run goes, and the steps follow, also when they would fit the old row.
+  for (const [version, run, done] of [[8, 'd', [1]], [11, 'e', [1]]] as const) {
+    await seen(w, 0, { checks: 2, wrongChecks: 2 })
+    assert.equal(await at(version, run, steps(...done)), version + 2)
+    const row = await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })
+    assert.deepEqual([row.run, row.solvedSteps, await prisma.tutorState.count({ where: { userId: w.user.id } })], [run, done, 0])
+    // A step that was done in the run before writes its evidence again.
+    const written = (await events(w)).length
+    await seen(w, 1, { checks: 1, checkedCorrect: true })
+    assert.equal(await at(version + 2, run, steps(...done)), version + 3)
+    assert.equal((await events(w)).length, written + 1)
+  }
   // A page opened before rows had versions still saves, and its "Start over" is a run of its own.
   assert.equal((await save(w, steps())).status, 'saved')
-  assert.deepEqual(await at(8, 'c', steps(0, 1)), [9, []])
+  assert.deepEqual(await at(14, 'e', steps(0, 1)), [15, []])
+  // The browser is not told the run the server made for it: naming none on the current version is not a new run. Nor does a save
+  // without the rung fields begin one, whatever it names.
+  assert.equal(await at(15, '', steps(0)), 16)
+  assert.equal(await at(16, 'f', { solvedSteps: [0, 1], attemptedSteps: undefined }), 17)
+  assert.notEqual((await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })).run, 'f')
   // A problem in the place of another goes on from the version of its row, so what is newer always counts higher; its first save can be lost too.
-  await prisma.topicContent.updateMany({ where: { topicId: w.topic.id }, data: { contentData: [{ title: 'P2', problem_statement: 'x', steps: [step(1), step(2), step(3)] }] } })
+  const replace = (title: string) =>
+    prisma.topicContent.updateMany({ where: { topicId: w.topic.id }, data: { contentData: [{ title, problem_statement: 'x', steps: [step(1), step(2), step(3)] }] } })
+  await replace('P2')
   const next = { ...steps(0), problemTitle: 'P2' }
-  assert.deepEqual([await at(0, '', next), await at(0, '', { ...steps(0, 1), problemTitle: 'P2' })], [10, 11])
+  assert.deepEqual([await at(0, '', next), await at(0, '', { ...steps(0, 1), problemTitle: 'P2' })], [18, 19])
+  // Its first save can also be the one that begins a run.
+  await replace('P3')
+  assert.deepEqual([await at(0, 'g', { ...steps(0), problemTitle: 'P3' }), await at(0, 'g', { ...steps(0, 1), problemTitle: 'P3' })], [21, 22])
 })
 
 dbTest('the evidence level is the server\'s record, not what the browser says', async () => {
@@ -229,4 +252,26 @@ dbTest('two saves of one problem at once keep both steps and write each step\'s 
   assert.equal(rows.length, 2)
   const row = await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })
   assert.deepEqual(row.evidenceSteps.slice().sort(), [0, 1])
+})
+
+dbTest('a save that waits for a merge does not hold the problems the merge still has to move', async () => {
+  // The evidence is written on a second connection. With the content row in the first one's hands the merge and the save waited for
+  // each other until the save timed out, and Postgres cannot see such a pair (found while fixing the review of PR 143).
+  const w = await world()
+  await seen(w, 0, { checks: 1, checkedCorrect: true })
+  let saving: ReturnType<typeof save> | undefined
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM topics WHERE id = ${w.topic.id} FOR NO KEY UPDATE`
+      saving = save(w, { solvedSteps: [0], attemptedSteps: [0], firstTrySteps: [0], maxRungs: {} })
+      for (let waiting = false; !waiting; ) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+      }
+      await tx.$queryRaw`SELECT id FROM topic_content WHERE topic_id = ${w.topic.id} FOR UPDATE NOWAIT`
+    },
+    { timeout: 15_000 }
+  )
+  assert.equal((await saving!).status, 'saved')
+  assert.equal((await events(w)).length, 1)
 })

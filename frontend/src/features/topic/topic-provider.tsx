@@ -212,17 +212,20 @@ export function TopicProvider({
   React.useEffect(() => {
     viewRef.current = view
   })
+  // The state below is in the context value, above a step whose code may still be on its way. An urgent change then makes
+  // React put the step's text away for the placeholder, so everything the page does by itself here (jobs found, polled and
+  // finished, the preparation, the claims of a view) is a transition: until the step's code is here React holds the change
+  // back, and shows it with the step. Only what follows a press is urgent.
   // Every job of the topic that is running or has just finished, by the content type it writes.
   const [jobs, setJobs] = React.useState<Record<string, RunningJob>>({})
   const running = React.useMemo(() => runningByKind(jobs), [jobs])
   const [startError, setStartError] = React.useState<TopicContextValue['startError']>({})
   const [localFailure, setLocalFailure] = React.useState<TopicContextValue['failure']>({})
   const [starting, setStarting] = React.useState<TopicContextValue['starting']>({})
-  const [keysSuspended, setKeysSuspended] = React.useState(false)
+  const [keysSuspended, setKeysSuspendedState] = React.useState(false)
+  const setKeysSuspended = React.useCallback((suspended: boolean) => React.startTransition(() => setKeysSuspendedState(suspended)), [])
   const [claims, setClaims] = React.useState(0)
   const inProgress = claims > 0
-  // A view makes these claims as it mounts, while its text may still wait for the Markdown code. As transitions they leave
-  // the server's text on screen meanwhile; an urgent update would swap it for the placeholder.
   const claimInProgress = React.useCallback(() => {
     React.startTransition(() => setClaims((count) => count + 1))
     let released = false
@@ -248,6 +251,8 @@ export function TopicProvider({
   const [preparingNotes, setPreparingNotes] = React.useState(!notesPresent && !initialFailures.notes)
   const [activeChecked, setActiveChecked] = React.useState(false)
   const autoStarted = React.useRef(false)
+  // A job that prepares the notes has been found or started. Known at once, unlike `jobs`, which waits for the step's code.
+  const notesFollowed = React.useRef(false)
 
   // Failures from the server hold until a new run starts; ones seen here replace them.
   const [dismissed, setDismissed] = React.useState<ContentKind[]>([])
@@ -268,9 +273,14 @@ export function TopicProvider({
       const preparation = PREPARATION_TYPES.includes(contentType)
       const kind = preparation ? 'notes' : KIND_BY_CONTENT_TYPE[contentType]
       if (!kind) return
+      if (kind === 'notes') notesFollowed.current = true
       const update = (change: (entry: RunningJob) => RunningJob) =>
-        setJobs((current) => (current[contentType]?.jobId === jobId ? { ...current, [contentType]: change(current[contentType]) } : current))
-      setJobs((current) => ({ ...current, [contentType]: { jobId, contentType, job: null, since, timedOut: false, done: false } }))
+        React.startTransition(() =>
+          setJobs((current) => (current[contentType]?.jobId === jobId ? { ...current, [contentType]: change(current[contentType]) } : current))
+        )
+      React.startTransition(() =>
+        setJobs((current) => ({ ...current, [contentType]: { jobId, contentType, job: null, since, timedOut: false, done: false } }))
+      )
 
       void pollJob(jobId, (job) => update((entry) => ({ ...entry, job }))).then((result) => {
         if (result.state === 'cancelled') return
@@ -288,12 +298,14 @@ export function TopicProvider({
           return
         }
         // Failed.
-        setJobs((current) => {
-          if (current[contentType]?.jobId !== jobId) return current
-          const next = { ...current }
-          delete next[contentType]
-          return next
-        })
+        React.startTransition(() =>
+          setJobs((current) => {
+            if (current[contentType]?.jobId !== jobId) return current
+            const next = { ...current }
+            delete next[contentType]
+            return next
+          })
+        )
         if (preparation) {
           // Concepts and the warm-up are extras: the AI service goes on to the types that follow them.
           void syncActiveRef.current(true)
@@ -301,7 +313,7 @@ export function TopicProvider({
         }
         report(result.job?.errorCode)
         const notice = result.job ? failureNotice(result.job) : noticeForCode(null)
-        setLocalFailure((current) => ({ ...current, [kind]: notice }))
+        React.startTransition(() => setLocalFailure((current) => ({ ...current, [kind]: notice })))
         // Only for a failure in another view of this topic: this one shows it in place.
         if (viewRef.current !== kind) {
           toast.error(`${KIND_COPY[kind].failed}.${notice.retry ? ' Open it to try again.' : ''}`)
@@ -347,12 +359,14 @@ export function TopicProvider({
   React.useEffect(() => {
     const before = seenVersions.current
     seenVersions.current = contentVersions
-    setJobs((current) => {
-      const kept = Object.entries(current).filter(
-        ([type, entry]) => !((entry.done || entry.timedOut) && contentVersions[type] !== before[type])
-      )
-      return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept)
-    })
+    React.startTransition(() =>
+      setJobs((current) => {
+        const kept = Object.entries(current).filter(
+          ([type, entry]) => !((entry.done || entry.timedOut) && contentVersions[type] !== before[type])
+        )
+        return kept.length === Object.keys(current).length ? current : Object.fromEntries(kept)
+      })
+    )
   }, [contentVersions])
 
   // If the refresh never lands (offline, say), do not stay on "Done" forever.
@@ -365,7 +379,7 @@ export function TopicProvider({
   React.useEffect(() => {
     if (!finishedJobs) return
     const timer = setTimeout(() => {
-      setJobs((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.done)))
+      React.startTransition(() => setJobs((current) => Object.fromEntries(Object.entries(current).filter(([, entry]) => !entry.done))))
     }, 6000)
     return () => clearTimeout(timer)
   }, [finishedJobs])
@@ -390,10 +404,10 @@ export function TopicProvider({
         return true
       } catch (error) {
         if (isApiError(error)) report(error.code)
-        setStartError((current) => ({ ...current, [kind]: toNotice(error) }))
+        React.startTransition(() => setStartError((current) => ({ ...current, [kind]: toNotice(error) })))
         return false
       } finally {
-        setStarting((current) => ({ ...current, [kind]: false }))
+        React.startTransition(() => setStarting((current) => ({ ...current, [kind]: false })))
       }
     },
     [topicId, track, router, report]
@@ -419,10 +433,10 @@ export function TopicProvider({
       return true
     } catch (error) {
       if (isApiError(error)) report(error.code)
-      setStartError((current) => ({ ...current, [kind]: toNotice(error) }))
+      React.startTransition(() => setStartError((current) => ({ ...current, [kind]: toNotice(error) })))
       return false
     } finally {
-      setStarting((current) => ({ ...current, [kind]: false }))
+      React.startTransition(() => setStarting((current) => ({ ...current, [kind]: false })))
     }
   }, [topicId, track, router, report])
 
@@ -435,17 +449,21 @@ export function TopicProvider({
       activeChecked,
       alreadyStarted: autoStarted.current,
       notesPresent,
-      notesRunning,
+      notesRunning: notesRunning || notesFollowed.current,
       aiBlocked: !!blocked,
     })
     if (decision === 'wait') return
     if (decision === 'skip') {
-      setPreparingNotes(false)
+      React.startTransition(() => setPreparingNotes(false))
       return
     }
     autoStarted.current = true
     const request = autoStartRequest()
-    void generate('notes', 'create', request.preferences, request.contentType).finally(() => setPreparingNotes(false))
+    React.startTransition(() => {
+      void generate('notes', 'create', request.preferences, request.contentType).finally(() =>
+        React.startTransition(() => setPreparingNotes(false))
+      )
+    })
   }, [preparingNotes, activeChecked, notesPresent, notesRunning, blocked, generate])
 
   const prefetchNext = React.useCallback(() => {
@@ -480,7 +498,7 @@ export function TopicProvider({
       attempt,
       claimAttempt,
     }),
-    [topicId, courseId, running, startError, failure, starting, preparingNotes, generate, generateReview, dismiss, prefetchNext, keysSuspended, inProgress, claimInProgress, attempt, claimAttempt]
+    [topicId, courseId, running, startError, failure, starting, preparingNotes, generate, generateReview, dismiss, prefetchNext, keysSuspended, setKeysSuspended, inProgress, claimInProgress, attempt, claimAttempt]
   )
 
   // `data-attempt` lets the topic's chrome (header, path, panel spacing) step aside on a phone with plain CSS

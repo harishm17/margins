@@ -605,34 +605,51 @@ class TestActiveCourse:
 
         assert [t["id"] for t in await topics_of(db, course.project_id)] == [mine]
 
-    async def test_a_unit_deleted_while_the_model_works_is_made_again_and_the_plan_is_kept(self, course, monkeypatch):
+    @pytest.mark.parametrize("deleted", [True, False])
+    async def test_new_topics_go_in_the_place_of_their_unit_also_when_it_was_deleted_while_the_model_worked(self, course, monkeypatch, deleted):
         """The plan puts new topics in a unit of the course. If the student deleted it meanwhile, storing the plan failed and what
-        was paid for it was lost (review of PR 133, round 5)."""
+        was paid for it was lost (review of PR 133, round 5). Then it was made again at the end of the course (review of PR 143),
+        and the topics went to the end too, as they did in a unit that was still there when it got more than one."""
         db = course.db
         await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))
         await run_extract(course)
         await db.execute("UPDATE topics SET user_confirmed = TRUE WHERE project_id = $1", course.project_id)
-        await db.execute("UPDATE units SET title = 'Counting', week_label = 'Week 1' WHERE project_id = $1", course.project_id)
+        await db.execute("UPDATE units SET title = 'Counting', week_label = 'Week 1', order_index = 1 WHERE project_id = $1", course.project_id)
+        await db.execute("UPDATE topics SET order_index = 1 WHERE project_id = $1", course.project_id)
+        for title, place in (("Before", 0), ("After", 2)):
+            await db.execute("INSERT INTO units (id, project_id, title, order_index) VALUES ($1, $2, $3, $4)", unit_id := new_id(), course.project_id, title, place)
+            await db.execute(
+                "INSERT INTO topics (id, project_id, name, order_index, unit_id, user_confirmed) VALUES ($1, $2, $3, $4, $5, TRUE)",
+                new_id(), course.project_id, title, place, unit_id,
+            )
         await add_file(db, course.project_id, "week2.pdf", lecture("Bayes", 4))
 
         async def into_the_unit(messages, **_):
             ids = [line.split(" | ")[0] for line in messages[-1].content.splitlines() if line.startswith("S") and " | " in line]
             plan = plan_of([topic("t1", ids[:2])], [topic("t2", ids[2:])], titles=["Joined", "Joined"])
             for unit in plan.units:
-                unit.existing_unit_key = "U1"
+                unit.existing_unit_key = "U2"
             return plan
 
         monkeypatch.setattr(planner, "_plan_call", into_the_unit)
         job = await planner.plan_course(course.project_id)
-        await db.execute("DELETE FROM units WHERE project_id = $1", course.project_id)
+        kept = await db.fetchval("SELECT count(*) FROM topics WHERE project_id = $1 AND order_index = 1", course.project_id)
+        if deleted:
+            # The unit's topics are taken out, it is deleted, and the web app numbers the others again.
+            await db.execute("DELETE FROM units WHERE project_id = $1 AND title = 'Counting'", course.project_id)
+            await db.execute("UPDATE units SET order_index = 1 WHERE project_id = $1 AND title = 'After'", course.project_id)
+            await db.execute("UPDATE topics SET order_index = 3 WHERE project_id = $1 AND unit_id IS NULL", course.project_id)
         await planner.write_plan(job)
 
         rows = await db.fetch(
-            "SELECT t.user_confirmed, u.title, u.week_label FROM topics t LEFT JOIN units u ON u.id = t.unit_id WHERE t.project_id = $1", course.project_id
+            "SELECT u.title, u.week_label, t.user_confirmed FROM topics t LEFT JOIN units u ON u.id = t.unit_id "
+            "WHERE t.project_id = $1 ORDER BY t.order_index", course.project_id
         )
-        assert [tuple(r)[1:] for r in rows if not r["user_confirmed"]] == [("Counting", "Week 1")] * 2
-        assert {tuple(r)[1:] for r in rows if r["user_confirmed"]} == {(None, None)}
-        assert await db.fetchval("SELECT count(*) FROM units WHERE project_id = $1", course.project_id) == 1
+        before, new, after = ("Before", None, True), [("Counting", "Week 1", False)] * 2, ("After", None, True)
+        old = [(None, None, True) if deleted else ("Counting", "Week 1", True)] * kept
+        assert [tuple(row) for row in rows] == ([before, *new, after, *old] if deleted else [before, *old, *new, after])
+        units = await db.fetch("SELECT title FROM units WHERE project_id = $1 ORDER BY order_index", course.project_id)
+        assert [row["title"] for row in units] == ["Before", "Counting", "After"]
 
     async def test_a_plan_takes_the_topics_in_id_order_and_a_deadlock_does_not_pay_for_it_again(self, course, monkeypatch):
         """A plan stored its topics in plan order while a past exam's map took them in id order. When the two overlapped and

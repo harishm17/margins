@@ -3,7 +3,6 @@
 import * as React from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Command } from 'cmdk'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { signOut } from '@/lib/auth/browser'
 import { useTheme } from 'next-themes'
 import {
@@ -19,16 +18,14 @@ import {
   FileText,
   GearSix,
   ListBullets,
-  MagnifyingGlass,
   Microphone,
   Plus,
   SignOut,
   UploadSimple,
-  X,
 } from '@phosphor-icons/react/dist/ssr'
-import { IconButton } from '@/components/ui/icon-button'
 import { Kbd, KeyHint } from '@/components/ui/kbd'
 import { cn } from '@/lib/utils'
+import { PaletteHeader, paletteInput } from './palette-header'
 import { readRecent, rememberId } from './palette-recent'
 import { paletteFilter, paletteItem } from './palette-search'
 import { useShell } from './shell-provider'
@@ -65,12 +62,27 @@ function EntryText({ entry }: { entry: Entry }) {
 const headingClass =
   '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:text-fg-3'
 
-export function PaletteBody() {
-  const { nav, setPaletteOpen } = useShell()
+/** Where the selection starts and ends. */
+export type Caret = [start: number, end: number]
+
+/** `early` is what was typed in the palette's stand-in box before this code was here, and `caretRef` its caret; `early` is null when there was no such box. */
+export function PaletteBody({ early, caretRef }: { early: string | null; caretRef: React.RefObject<Caret> }) {
+  const { nav, overlays } = useShell()
   const router = useRouter()
   const params = useParams<{ courseId?: string }>()
   const { resolvedTheme, setTheme } = useTheme()
-  const [search, setSearch] = React.useState('')
+  const [search, setSearch] = React.useState(early ?? '')
+  // The stand-in box had the focus and is gone now: take it over at once, so no key is lost between the two. Without one the
+  // dialog places the focus itself, and notes where to give it back.
+  const inputRef = React.useRef<HTMLInputElement>(null)
+  React.useLayoutEffect(() => {
+    const input = inputRef.current
+    if (early === null || !input) return
+    input.focus()
+    input.setSelectionRange(...caretRef.current)
+    // Once, as the palette takes over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Commands (new course, theme, settings, sign out) stay out of a blank search: they show for ">" or "Show commands".
   const [showCommands, setShowCommands] = React.useState(false)
   const commandMode = showCommands || search.startsWith('>')
@@ -153,7 +165,7 @@ export function PaletteBody() {
     .filter((entry): entry is Entry => !!entry)
 
   function select(entry: Entry) {
-    setPaletteOpen(false)
+    overlays.set('palette', false)
     if (entry.remember) rememberId(entry.id)
     entry.run({ router })
   }
@@ -178,20 +190,9 @@ export function PaletteBody() {
 
   return (
     <Command loop label="Search and commands" filter={(value, term, keywords) => paletteFilter(value, term.replace(/^>\s*/, ''), keywords)}>
-            <div className="flex h-12 items-center gap-3 border-b border-border px-4">
-              <MagnifyingGlass aria-hidden="true" className="size-[18px] shrink-0 text-fg-3" />
-              <Command.Input
-                value={search}
-                onValueChange={setSearch}
-                placeholder="Search courses, topics and files"
-                className="h-full min-w-0 flex-1 bg-transparent text-[15px] max-sm:text-[16px] text-fg outline-none placeholder:text-fg-3"
-              />
-              <Kbd>Esc</Kbd>
-              {/* No Esc key on a phone: a button closes the search there. */}
-              <DialogPrimitive.Close asChild>
-                <IconButton label="Close search" icon={<X />} noTooltip className="-mr-2 sm:hidden" />
-              </DialogPrimitive.Close>
-            </div>
+            <PaletteHeader>
+              <Command.Input ref={inputRef} value={search} onValueChange={setSearch} {...paletteInput} />
+            </PaletteHeader>
             <Command.List className="max-h-[min(380px,50vh)] overflow-y-auto p-2">
               {search === '' && !commandMode ? null : (
                 <Command.Empty className="px-3 py-8 text-center text-small text-fg-2">

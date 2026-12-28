@@ -12,16 +12,38 @@ type ShellValue = {
   nav: NavCourse[]
   /** The deployment has a sample course and the account has no course yet: the course menu offers to add it. */
   sampleOffered: boolean
-  mobileNavOpen: boolean
-  setMobileNavOpen: (open: boolean) => void
-  paletteOpen: boolean
-  setPaletteOpen: (open: boolean) => void
-  shortcutsOpen: boolean
-  setShortcutsOpen: (open: boolean) => void
+  overlays: Overlays
   /** True while any study attempt (quiz, recall, practice, ...) is open. Phones hide the app bar and course tabs then. */
   attemptActive: boolean
   setAttemptCount: React.Dispatch<React.SetStateAction<number>>
 }
+
+type Overlay = 'nav' | 'palette' | 'shortcuts'
+
+/**
+ * Which of the shell's overlays are open. A store, like the top bar's slots (slots.tsx): they open at once, on a key or a
+ * tap, and a context value that changed then would make React drop the server's text of a study step whose code is not here
+ * yet. `useOverlayOpen` reads one.
+ */
+function createOverlays() {
+  const open: Record<Overlay, boolean> = { nav: false, palette: false, shortcuts: false }
+  const listeners = new Set<() => void>()
+  return {
+    isOpen: (name: Overlay) => open[name],
+    set: (name: Overlay, value: boolean) => {
+      if (open[name] === value) return
+      open[name] = value
+      listeners.forEach((listener) => listener())
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+type Overlays = ReturnType<typeof createOverlays>
 
 const ShellContext = React.createContext<ShellValue | null>(null)
 
@@ -29,6 +51,15 @@ export function useShell(): ShellValue {
   const value = React.useContext(ShellContext)
   if (!value) throw new Error('useShell must be used inside the app shell')
   return value
+}
+
+export function useOverlayOpen(name: Overlay): boolean {
+  const { overlays } = useShell()
+  return React.useSyncExternalStore(
+    overlays.subscribe,
+    () => overlays.isOpen(name),
+    () => false
+  )
 }
 
 /**
@@ -63,9 +94,7 @@ export function ShellProvider({
   sampleOffered?: boolean
   children: React.ReactNode
 }) {
-  const [mobileNavOpen, setMobileNavOpen] = React.useState(false)
-  const [paletteOpen, setPaletteOpen] = React.useState(false)
-  const [shortcutsOpen, setShortcutsOpen] = React.useState(false)
+  const [overlays] = React.useState(createOverlays)
   const [attemptCount, setAttemptCount] = React.useState(0)
   const attemptActive = attemptCount > 0
   const pathname = usePathname()
@@ -77,31 +106,27 @@ export function ShellProvider({
   }, [attemptActive])
 
   // A navigation closes the mobile menu.
-  const [lastPath, setLastPath] = React.useState(pathname)
-  if (lastPath !== pathname) {
-    setLastPath(pathname)
-    setMobileNavOpen(false)
-  }
+  React.useEffect(() => overlays.set('nav', false), [overlays, pathname])
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setPaletteOpen((open) => !open)
+        overlays.set('palette', !overlays.isOpen('palette'))
         return
       }
       if (event.key === '?' && !event.metaKey && !event.ctrlKey && !event.altKey && !isTyping(event.target)) {
         event.preventDefault()
-        setShortcutsOpen(true)
+        overlays.set('shortcuts', true)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [overlays])
 
   const value = React.useMemo(
-    () => ({ user, nav, sampleOffered, mobileNavOpen, setMobileNavOpen, paletteOpen, setPaletteOpen, shortcutsOpen, setShortcutsOpen, attemptActive, setAttemptCount }),
-    [user, nav, sampleOffered, mobileNavOpen, paletteOpen, shortcutsOpen, attemptActive]
+    () => ({ user, nav, sampleOffered, overlays, attemptActive, setAttemptCount }),
+    [user, nav, sampleOffered, overlays, attemptActive]
   )
 
   return (

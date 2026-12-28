@@ -30,7 +30,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(fun
   }, [autoGrow, maxRows])
 
   React.useLayoutEffect(resize, [resize, value])
-  useEarlyTyping(innerRef)
+  useEarlyTyping(innerRef, props.onChange)
 
   return (
     <textarea

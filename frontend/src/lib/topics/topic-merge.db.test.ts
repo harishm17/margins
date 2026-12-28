@@ -6,9 +6,10 @@
  */
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { Prisma } from '@prisma/client'
 import { NextRequest } from 'next/server'
 
 type Prisma = typeof import('@/lib/db/prisma').prisma
@@ -48,6 +49,10 @@ before(async () => {
   await prisma.studyDraft.create({
     data: { userId, projectId: project.id, topicId: a.id, surface: 'recall', scopeKey: `${a.id}:card`, payload: { text: 'unsent', voice: false }, expiresAt: new Date(Date.now() + 86_400_000) },
   })
+  // The target's own draft for the same card was cleared: that must not cost the source's text.
+  await prisma.studyDraft.create({
+    data: { userId, projectId: project.id, topicId: b.id, surface: 'recall', scopeKey: `${b.id}:card`, payload: Prisma.JsonNull, version: 5, expiresAt: new Date(Date.now() + 86_400_000) },
+  })
   await prisma.tutorState.create({ data: { userId, scope: 'reader', scopeKey: `${a.id}:${chunk.id}` } })
   await prisma.tutorState.create({ data: { userId, scope: 'reader', scopeKey: `${c.id}:${chunk.id}` } })
   await prisma.conceptMemory.create({ data: { userId, projectId: project.id, topicId: a.id, conceptId: concept.id, dueAt: due, lastReviewAt: new Date('2027-01-08T00:00:00Z'), stability: 7 } })
@@ -86,6 +91,7 @@ dbTest('merging a topic keeps notes, recall, practice, drafts and the idea with 
   const draft = await prisma.studyDraft.findFirstOrThrow({ where: { userId } })
   assert.equal(draft.topicId, ids.b)
   assert.equal(draft.scopeKey, `${ids.b}:card`)
+  assert.deepEqual([draft.payload, draft.version], [{ text: 'unsent', voice: false }, 6])
   assert.equal(await prisma.tutorState.count({ where: { userId, scopeKey: `${ids.b}:${ids.chunk}` } }), 1)
 
   // The idea keeps its id, so its memory (the review date) and evidence are still there, under the target.
@@ -98,6 +104,52 @@ dbTest('merging a topic keeps notes, recall, practice, drafts and the idea with 
   // The target's schedule is worked out again from the moved idea.
   const schedule = await prisma.reviewSchedule.findFirstOrThrow({ where: { userId, topicId: ids.b } })
   assert.equal(schedule.dueAt.toISOString(), due.toISOString())
+})
+
+// A merge moved the session's list of topics and left the merged topic's id on the questions inside the row, so a review question could
+// never be answered: each try paid for the grade and then failed on the topic that was not there (review of PR 143). A merge now
+// rewrites them, and the migration does the rows that were left before.
+dbTest('the questions of stored sessions name the topic theirs was merged into, for new merges and for old ones', async () => {
+  const { POST } = await import('@/app/api/projects/[projectId]/topics/merge/route')
+  const topic = (name: string, orderIndex: number) => prisma.topic.create({ data: { projectId: ids.project, name, orderIndex, userConfirmed: true } })
+  const [from, into, other] = [await topic('F', 11), await topic('G', 12), await topic('H', 13)]
+  const idea = (topicId: string) => prisma.concept.create({ data: { projectId: ids.project, topicId, name: `Idea of ${topicId}`, summary: 's', kind: 'concept', orderIndex: 0 } })
+  const [moved, own] = [await idea(from.id), await idea(other.id)]
+  const deleted = 'a-deleted-topic'
+  const sessions = (old: string) => ({
+    review: {
+      userId, projectId: ids.project, kind: 'review', topicIds: [other.id, into.id], answers: {},
+      items: [[old, moved.id], [other.id, own.id], [deleted, 'its-idea']].map(([topicId, conceptId], n) => ({ itemKey: `k${n}`, topicId, conceptIds: [conceptId], phase: 'main', question: { question_text: `Not an id: ${old}` } })),
+      results: { graded: {}, pending: [{ jobId: 'j', topicId: old }], scope: { topicId: old, topicIds: [old, other.id] } },
+    },
+    voice: { userId, projectId: ids.project, topicId: into.id, questionSet: [{ question_text: 'q', topic_id: old, concept_ids: [moved.id] }] },
+  })
+  const store = async (old: string) => {
+    const { review, voice } = sessions(old)
+    return { review: (await prisma.itemSession.create({ data: review })).id, voice: (await prisma.voiceDrillSession.create({ data: voice })).id }
+  }
+  const check = async (stored: Awaited<ReturnType<typeof store>>, name: string) => {
+    const review = await prisma.itemSession.findUniqueOrThrow({ where: { id: stored.review } })
+    assert.deepEqual((review.items as { topicId: string }[]).map((item) => item.topicId), [into.id, other.id, deleted], name)
+    assert.deepEqual(review.results, { graded: {}, pending: [{ jobId: 'j', topicId: into.id }], scope: { topicId: into.id, topicIds: [into.id, other.id] } }, name)
+    const voice = await prisma.voiceDrillSession.findUniqueOrThrow({ where: { id: stored.voice } })
+    assert.equal((voice.questionSet as { topic_id: string }[])[0].topic_id, into.id, name)
+  }
+
+  const open = await store(from.id)
+  const response = await POST(
+    new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ sourceTopicId: from.id, targetTopicId: into.id }), headers: { 'content-type': 'application/json' } }),
+    { params: Promise.resolve({ projectId: ids.project }) }
+  )
+  assert.equal(response.status, 200)
+  await check(open, 'merge')
+
+  const before = await store(from.id)
+  const migration = readFileSync(path.join(process.cwd(), 'prisma/migrations/20261228190000_merged_topic_ids/migration.sql'), 'utf8')
+  for (const run of ['migration', 'migration, again']) {
+    await prisma.$executeRawUnsafe(migration)
+    await check(before, run)
+  }
 })
 
 dbTest('merging a topic whose history was not converted yet into a converted one leaves the target to be converted again', async () => {

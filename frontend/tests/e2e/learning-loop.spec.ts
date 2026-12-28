@@ -225,6 +225,8 @@ test.describe('practice progress', () => {
     expect((await page.request.post(api, { data: { problemId, problemTitle: practiceProblem('Squares').title, version, ...none } })).ok()).toBe(true)
     await page.goto(url)
     await solved(0)
+    const notice = page.getByRole('alert').filter({ hasText: 'That change could not be saved.' })
+    await expect(notice).toBeVisible()
 
     await check('4')
     await expect.poll(async () => (await stored()).solvedSteps).toEqual([0])
@@ -271,7 +273,6 @@ test.describe('practice progress', () => {
     const tutor = `**${api.replace('practice-progress', 'practice-tutor')}`
     const refused = (path: string) =>
       page.waitForResponse(async (response) => response.request().method() === 'POST' && response.url().endsWith(path) && response.status() === 409 && (await response.text()).includes('PRACTICE_MOVED'))
-    const notice = page.getByRole('alert').filter({ hasText: 'That change could not be saved.' })
     // First the save alone (the tutor's record of the check never arrives), then the check itself.
     for (const path of ['practice-progress', 'practice-tutor']) {
       if (path === 'practice-progress') await page.route(tutor, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
@@ -283,11 +284,35 @@ test.describe('practice progress', () => {
       expect((await stored()).solvedSteps).toEqual([])
       await page.unroute(tutor)
       await notice.getByRole('button', { name: 'Dismiss' }).click()
-      // The page goes on from there.
-      await check('4')
-      await expect.poll(async () => (await stored()).solvedSteps).toEqual([0])
+      // The page goes on from there. A check made before the save is answered names no run, so the next one waits for that.
+      await Promise.all([page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith(api) && response.ok()), check('4')])
+      expect((await stored()).solvedSteps).toEqual([0])
       await page.getByRole('button', { name: 'Next step' }).click()
     }
+
+    // Finished on another device meanwhile: the page takes that too, and says nothing, because this page had nothing more.
+    const ahead = { ...(await stored()), solvedSteps: [0, 1], attemptedSteps: [0, 1], firstTrySteps: [0, 1], problemTitle: practiceProblem('Squares').title }
+    expect((await page.request.post(api, { data: ahead })).ok()).toBe(true)
+    await Promise.all([refused('practice-progress'), check('5')])
+    await solved(2)
+    await expect(notice).toHaveCount(0)
+
+    // "Start over" on a row that has moved since is refused: the old work comes back, and that is said.
+    expect((await page.request.post(api, { data: { ...ahead, version: (await stored()).version } })).ok()).toBe(true)
+    await Promise.all([refused('practice-progress'), page.getByRole('button', { name: 'Start over' }).click()])
+    await expect(notice).toBeVisible()
+    await solved(2)
+    await notice.getByRole('button', { name: 'Dismiss' }).click()
+
+    // Started over and worked on with no connection: once it is back, the problem starts over and the step is kept.
+    for (const path of [`**${api}`, tutor]) await page.route(path, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
+    await page.getByRole('button', { name: 'Start over' }).click()
+    await Promise.all([page.waitForEvent('requestfailed', (request) => request.method() === 'POST' && request.url().endsWith(api) && !!request.postDataJSON().solvedSteps.length), check('4')])
+    for (const path of [`**${api}`, tutor]) await page.unroute(path)
+    await page.goto(url)
+    await expect.poll(async () => (await stored()).solvedSteps).toEqual([0])
+    await solved(1)
+    await expect(notice).toHaveCount(0)
   })
 
   test('is kept on the server: it follows the student to another browser, scores a finished problem and moves mastery', async ({

@@ -24,7 +24,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
 ) {
   const ref = React.useRef<HTMLInputElement>(null)
   React.useImperativeHandle(forwardedRef, () => ref.current as HTMLInputElement)
-  useEarlyTyping(ref)
+  useEarlyTyping(ref, props.onChange)
 
   return (
     <div

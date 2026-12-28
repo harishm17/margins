@@ -3,10 +3,12 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import asyncpg
 import pytest
 from fastapi import HTTPException
 
 from app.api.routes import jobs
+from app.config import settings
 from app.models.jobs import JobPayload
 from tests.db_helpers import (
     get_job,
@@ -240,6 +242,23 @@ class TestGradeExam:
 
         rows = await db.fetch("SELECT topic_id FROM learning_signals WHERE source = 'exam'")
         assert [row["topic_id"] for row in rows] == [None, None]
+
+    async def test_a_topic_deleted_while_the_signals_are_stored_does_not_cost_the_grading(self, db, world, submission):
+        """The look for the topic and the insert were two moments: a delete between them failed on the topic's foreign key
+        (review of PR 143)."""
+        other = await asyncpg.connect(settings.DATABASE_URL)
+        try:
+            async with other.transaction():
+                await other.execute("DELETE FROM topics WHERE id = $1", world.topic_id)
+                grading = asyncio.create_task(self.grade(db, world, submission))
+                while not await other.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                ):
+                    assert not grading.done(), "the grading did not wait"
+                    await asyncio.sleep(0.02)
+        finally:
+            await other.close()
+        assert (await grading)["overallScore"] == 50
 
     async def test_regrading_one_submission_leaves_other_submissions_signals(self, db, world, submission):
         await db.execute(

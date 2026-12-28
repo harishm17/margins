@@ -30,10 +30,11 @@
  *   - Show `status` as a quiet line: "Saved", "Saving…", "Saved on this device; will sync when you're back online."
  *     (`statusLabel`). For 'error' show nothing alarming unless `error === 'too_large'`: the text is still on this device.
  *   - `value` is for the surface's own state: seed the input from it once `status !== 'loading'`.
+ *   - `set` and `clear` may be called as soon as the surface shows, also from a layout effect (text typed before the page was ready).
  *
  * Behaviour (the engine is lib/drafts/draft-sync.ts)
  *   - Saves 800 ms after the last change (at most 10 s into a burst), one request at a time.
- *   - On `pagehide`, when the tab is hidden and when the component unmounts, unsaved text is sent with `keepalive`.
+ *   - On `pagehide`, when the tab is hidden and when the component unmounts, unsaved text, or a clear the server has not confirmed, is sent with `keepalive`.
  *   - sessionStorage is a write-through cache: every change is written there at once, so typing works offline
  *     and a reload before the save lands loses nothing. At start the cache and the server are compared and
  *     the newer `updatedAt` wins (`mergeDraft`).
@@ -97,11 +98,19 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
   // The engine of a surface that has gone: an answer still being checked then ends its draft through this.
   const goneRef = React.useRef<DraftEngine | null>(null)
   const valueRef = React.useRef<T | null>(null)
+  // The engine starts in an effect, after a field may already have reported its text. What is set or cleared until then waits
+  // here, in order, and is done as soon as the engine has read the cache. Only until then: once a draft has started, or while it
+  // is off, nothing would come for it.
+  const waitingRef = React.useRef<((engine: DraftEngine | null) => void)[]>([])
+  const startedRef = React.useRef<string | null>(null)
 
   React.useEffect(() => {
     engineRef.current = null
     goneRef.current = null
-    if (!slot || !projectId || !key) return
+    const waiting = waitingRef.current
+    waitingRef.current = []
+    if (slot) startedRef.current = slot
+    if (!slot || !projectId || !key) return waiting.forEach((change) => change(null))
     const engine = createDraftEngine({
       timers: realTimers,
       parse: (raw) => (parseRef.current ? parseRef.current(raw) : raw),
@@ -120,6 +129,7 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
     window.addEventListener('online', onOnline)
     document.addEventListener('visibilitychange', onVisibility)
     void engine.start()
+    waiting.forEach((change) => change(engine))
     return () => {
       window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('online', onOnline)
@@ -133,13 +143,16 @@ export function useServerDraft<T>(surface: DraftSurface, key: string | null, opt
   }, [slot, surface, key, projectId, topicId])
 
   const set = React.useCallback((next: T | ((previous: T | null) => T)) => {
-    const engine = engineRef.current
-    if (!engine) return
-    engine.set(typeof next === 'function' ? (next as (previous: T | null) => T)(valueRef.current) : next)
-  }, [])
+    const change = (engine: DraftEngine | null) =>
+      engine?.set(typeof next === 'function' ? (next as (previous: T | null) => T)(valueRef.current) : next)
+    if (engineRef.current) change(engineRef.current)
+    else if (slot && slot !== startedRef.current) waitingRef.current.push(change)
+  }, [slot])
   const clear = React.useCallback(async (options?: { keepNewer?: boolean }) => {
-    await (engineRef.current ?? goneRef.current)?.clear(options)
-  }, [])
+    const engine = engineRef.current ?? goneRef.current
+    if (engine) await engine.clear(options)
+    else if (slot && slot !== startedRef.current) await new Promise<void>((resolve) => waitingRef.current.push((started) => resolve(started?.clear(options))))
+  }, [slot])
   const flush = React.useCallback(async () => {
     await engineRef.current?.flush()
   }, [])

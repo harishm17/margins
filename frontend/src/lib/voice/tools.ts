@@ -13,6 +13,7 @@ import { promptsV2 } from '@/lib/prompt-revision'
 import { asksConfidence } from '@/lib/voice/pre-run'
 import { prisma } from '@/lib/db/prisma'
 import { ownedTopic } from '@/server/owned'
+import { holdTopic } from '@/lib/topics/held-topic'
 import { createRateLimiter } from '@/lib/api/rate-limit'
 import { voiceTurnsPerMinute } from './turn-limit'
 import { gradeAnswers, GradingRejectedError, GradingUnavailableError } from '@/lib/ai-service/grading'
@@ -554,30 +555,35 @@ async function runVoiceTool(
     // Only the first answer to a question is a retrieval: a second one follows the coach's feedback. The
     // insert is the claim (unique on session and question), so two answers arriving together cannot both
     // be first.
-    const created = await prisma.voiceDrillAttempt.createMany({
-      data: [
-        {
-          sessionId,
-          userId,
-          topicId: inferredTopicId,
-          questionIndex,
-          questionType: question.question_type,
-          questionText: question.question_text,
-          expectedAnswer: {
-            key_points: question.key_points || [],
-            sample_answer: question.sample_answer || '',
+    const claim = await prisma.$transaction(async (tx) => {
+      // Grading took a moment: the topic may have been merged into another since, or deleted (the answer stays, on no topic).
+      const topicId = inferredTopicId ? await holdTopic(tx, inferredTopicId, { conceptIds: question.concept_ids }) : null
+      const created = await tx.voiceDrillAttempt.createMany({
+        data: [
+          {
+            sessionId,
+            userId,
+            topicId,
+            questionIndex,
+            questionType: question.question_type,
+            questionText: question.question_text,
+            expectedAnswer: {
+              key_points: question.key_points || [],
+              sample_answer: question.sample_answer || '',
+            },
+            userAnswer,
+            isCorrect: grading.isCorrect,
+            score: grading.score,
+            feedback,
+            timing,
           },
-          userAnswer,
-          isCorrect: grading.isCorrect,
-          score: grading.score,
-          feedback,
-          timing,
-        },
-      ],
-      skipDuplicates: true,
+        ],
+        skipDuplicates: true,
+      })
+      return { topicId, first: created.count === 1 }
     })
-    const firstAnswer = created.count === 1
-    if (!firstAnswer) {
+    const answeredTopicId = claim.topicId
+    if (!claim.first) {
       await prisma.voiceDrillAttempt.update({
         where: { sessionId_questionIndex: { sessionId, questionIndex } },
         data: { userAnswer, isCorrect: grading.isCorrect, score: grading.score, feedback, timing },
@@ -585,22 +591,22 @@ async function runVoiceTool(
     }
 
     // An ungraded answer is not evidence of anything, so it adds no signal.
-    if (inferredTopicId && !grading.ungraded) {
+    if (answeredTopicId && !grading.ungraded) {
       const bookkeeping = async () => {
         await recordLearningSignal({
           userId,
           projectId: session.projectId,
-          topicId: inferredTopicId,
+          topicId: answeredTopicId,
           source: 'voice',
           score: grading.score,
           metadata: { sessionId, questionIndex },
         })
         await applyPendingQuizResults(userId)
-        const mastery = await computeTopicMastery(userId, session.projectId, inferredTopicId)
+        const mastery = await computeTopicMastery(userId, session.projectId, answeredTopicId)
         await upsertReviewSchedule({
           userId,
           projectId: session.projectId,
-          topicId: inferredTopicId,
+          topicId: answeredTopicId,
           mastery: mastery.mastery,
           wasCorrect: grading.isCorrect,
         })
@@ -611,7 +617,7 @@ async function runVoiceTool(
         await recordVoiceEvidence({
           userId,
           projectId: session.projectId,
-          topicId: inferredTopicId,
+          topicId: answeredTopicId,
           sessionId,
           questionIndex,
           question,

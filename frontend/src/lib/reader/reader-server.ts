@@ -18,7 +18,9 @@
  */
 
 import { ownedTopic } from '@/server/owned'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
+import { holdFile, holdTopic } from '@/lib/topics/held-topic'
 import { postTutor, requestReaderTutor, type ReaderTutorAnswer, type ReaderTutorRequest } from '@/lib/ai-service/tutor'
 import { dontKnowEvidence, isDontKnow } from '@/lib/learning/dont-know'
 import { recordEvidence } from '@/lib/learning/evidence'
@@ -75,6 +77,29 @@ async function repliesToday(userId: string, topicId: string, chunkId: string, ti
   return prisma.marginNote.count({ where: { userId, topicId, chunkId, kind: { in: ['question', 'answer'] }, createdAt: { gte: start } } })
 }
 
+/** Every concept of the topic, read before the reply: they say where the topic went if it is merged (`holdTopic`), also for a passage that carries none. */
+const conceptsOf = async (topicId: string) => (await prisma.concept.findMany({ where: { topicId }, select: { id: true } })).map((concept) => concept.id)
+
+/**
+ * Stores an exchange with the tutor. The reply was paid for, so what changed while it was written costs the note its link
+ * and nothing more: a note of a merged topic goes to the topic it was merged into, and one of a deleted topic or file
+ * is kept without it, as deleting them later would have left it. `topicId` is the topic the note is on.
+ */
+async function saveExchange(
+  data: Prisma.MarginNoteUncheckedCreateInput & { topicId: string },
+  topicConcepts: string[]
+): Promise<{ topicId: string | null; note: Parameters<typeof toNoteView>[0] }> {
+  return prisma.$transaction(async (tx) => {
+    const materialId = data.materialId && (await holdFile(tx, data.materialId)) ? data.materialId : null
+    const topicId = await holdTopic(tx, data.topicId, { conceptIds: topicConcepts })
+    const note = await tx.marginNote.create({
+      data: { ...data, materialId, topicId },
+      select: { id: true, chunkId: true, kind: true, text: true, reply: true, createdAt: true },
+    })
+    return { topicId, note }
+  })
+}
+
 export async function explainPassage(
   input: { userId: string; topicId: string; chunkId: string; take: string; cantParse: boolean; timeZone: string },
   ask: (request: ReaderTurnRequest) => Promise<ReaderTutorAnswer> = requestReaderTutor
@@ -92,7 +117,7 @@ export async function explainPassage(
   }
   if ((await repliesToday(userId, topicId, chunkId, input.timeZone)) >= MAX_REPLIES_PER_DAY) return { status: 'limit' }
 
-  const claims = await claimsOnChunk(topic, chunkId)
+  const [claims, topicConcepts] = await Promise.all([claimsOnChunk(topic, chunkId), conceptsOf(topicId)])
   // The rung and the can't-parse count are the passage's tutor state, read before the reply and moved after it.
   const state = await prisma.tutorState.findUnique({ where: stateWhere(userId, topicId, chunkId) })
   const earlier = state?.attempts ?? 0
@@ -116,8 +141,9 @@ export async function explainPassage(
     session_id: chunkId,
   })
 
-  const note = await prisma.marginNote.create({
-    data: {
+  const conceptIds = [...new Set(claims.map((claim) => claim.conceptId))]
+  const { note, topicId: savedOn } = await saveExchange(
+    {
       userId,
       projectId: topic.projectId,
       topicId,
@@ -128,11 +154,12 @@ export async function explainPassage(
       text: take,
       reply: { reply: answer.reply, checkQuestion: answer.check_question, rung },
     },
-    select: { id: true, chunkId: true, kind: true, text: true, reply: true, createdAt: true },
-  })
+    topicConcepts
+  )
+  // The topic is gone: there is no reading to go on with, and nothing to record it on.
+  if (!savedOn) return { status: 'ok', note: toNoteView(note) }
 
   // Level 3: the concepts the passage carries were explained by the AI. A topic without concepts writes none.
-  const conceptIds = [...new Set(claims.map((claim) => claim.conceptId))]
   try {
     if (conceptIds.length > 0) {
       await recordEvidence(
@@ -140,7 +167,7 @@ export async function explainPassage(
           {
             userId,
             projectId: topic.projectId,
-            topicId,
+            topicId: savedOn,
             itemKey: `reader:${chunkId}:explain`,
             conceptIds,
             source: 'reader',
@@ -154,14 +181,18 @@ export async function explainPassage(
         { timeZone: input.timeZone, userId }
       )
       // A restatement is instruction after two failed reads of the passage (spec 18.5): its own event, once a local day.
-      if (restating) await recordInstruction(prisma, { userId, topicId, kind: 'restatement', conceptIds, ref: chunkId, timeZone: input.timeZone })
+      if (restating) await recordInstruction(prisma, { userId, topicId: savedOn, kind: 'restatement', conceptIds, ref: chunkId, timeZone: input.timeZone })
     }
     // The state moves last, so a reply that failed costs the student no rung.
     const data = { attempts: earlier + 1, rung, maxRung: Math.max(state?.maxRung ?? 0, rung), cantParseTurns }
-    await prisma.tutorState.upsert({
-      where: stateWhere(userId, topicId, chunkId),
-      create: { userId, scope: 'reader', scopeKey: `${topicId}:${chunkId}`, conceptIds, ...data },
-      update: { ...data, conceptIds },
+    await prisma.$transaction(async (tx) => {
+      const heldId = await holdTopic(tx, savedOn, { conceptIds: topicConcepts })
+      if (!heldId) return
+      await tx.tutorState.upsert({
+        where: stateWhere(userId, heldId, chunkId),
+        create: { userId, scope: 'reader', scopeKey: `${heldId}:${chunkId}`, conceptIds, ...data },
+        update: { ...data, conceptIds },
+      })
     })
   } catch (error) {
     // No exchange without its evidence: a retry starts clean.
@@ -221,7 +252,7 @@ export async function answerReaderCheck(
   }
   const take = root?.text ?? CANT_PARSE_TEXT
 
-  const claims = await claimsOnChunk(topic, asked.chunkId)
+  const [claims, topicConcepts] = await Promise.all([claimsOnChunk(topic, asked.chunkId), conceptsOf(topicId)])
   const state = await prisma.tutorState.findUnique({ where: stateWhere(userId, topicId, asked.chunkId), select: { rung: true } })
   const result = await ask({
     passage: modelText(chunk.chunkText).slice(0, MAX_PASSAGE_CHARS),
@@ -246,8 +277,9 @@ export async function answerReaderCheck(
   // A verdict the tutor could not make from the answer is not shown as one, and scores nothing.
   const verdict: CheckVerdict | null = result.from_fallback ? null : dontKnow ? 'not_yet' : result.verdict
   const followUp = verdict === 'right' ? '' : result.follow_up_question
-  const note = await prisma.marginNote.create({
-    data: {
+  const conceptIds = [...new Set(claims.map((claim) => claim.conceptId))]
+  const { note } = await saveExchange(
+    {
       userId,
       projectId: topic.projectId,
       topicId,
@@ -258,10 +290,9 @@ export async function answerReaderCheck(
       text: answerText,
       reply: { reply: result.reply, checkQuestion: followUp, verdict, parentNoteId: asked.id },
     },
-    select: { id: true, chunkId: true, kind: true, text: true, reply: true, createdAt: true },
-  })
+    topicConcepts
+  )
 
-  const conceptIds = [...new Set(claims.map((claim) => claim.conceptId))]
   if (verdict && conceptIds.length > 0) {
     const base = { userId, projectId: topic.projectId, topicId, itemKey: `reader:${asked.chunkId}:answer:${asked.id}`, conceptIds, sessionKey: `reader-answer:${note.id}` }
     try {

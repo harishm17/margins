@@ -41,7 +41,8 @@ async def _lock_topic(conn, topic_id: str, claims: List[ExtractedClaim], other_c
         sorted({claim.chunk_id for claim in claims}),
     )
     locked = await conn.fetch(
-        "SELECT id FROM topics WHERE id = $1 OR id IN (SELECT topic_id FROM concepts WHERE id = ANY($2::text[])) "
+        # One array, so the primary key is used: with OR, Postgres reads every topic there is.
+        "SELECT id FROM topics WHERE id = ANY(ARRAY[$1::text] || ARRAY(SELECT topic_id FROM concepts WHERE id = ANY($2::text[]))) "
         "ORDER BY id FOR NO KEY UPDATE",
         topic_id, list(other_concepts),
     )

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { withPrisma } from './helpers/db'
+import { LIVE_DRAFT, withPrisma } from './helpers/db'
 import { ZONE } from './helpers/loop'
 import { ANSWER, CLAIM_PAGES, PROMPT_0, recallWorld } from './helpers/v31-recall'
 
@@ -78,7 +78,7 @@ test.describe('recall: I don\'t remember', () => {
     await card(again).getByRole('button', { name: 'Check', exact: true }).click()
     await expect(card(again).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
     await withPrisma(async (prisma) => {
-      expect(await prisma.studyDraft.count({ where: { topicId, surface: 'recall' } })).toBe(0)
+      expect(await prisma.studyDraft.count({ where: { topicId, surface: 'recall', ...LIVE_DRAFT } })).toBe(0)
     })
     await other.close()
   })

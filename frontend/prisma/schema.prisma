@@ -1330,6 +1330,7 @@ model ItemSession {
 
 // What a student is typing or has answered so far on a surface, kept on the server so a closed tab, a reload
 // or another device loses nothing (spec 18.7). One row per user, surface and scope; the payload is at most 16 KB.
+// A cleared draft keeps its row with a JSON null payload, so its version goes on counting (draft-store.ts).
 model StudyDraft {
   id        String   @id @default(uuid())
   userId    String   @map("user_id")

@@ -53,7 +53,7 @@ const nextConfig = {
       course('/projects/:id/:rest*', '/courses/:id/:rest*'),
     ]
   },
-  // No CSP yet: inline theme and JSON-LD scripts would need nonces. Microphone stays allowed for voice practice.
+  // No CSP yet: the inline scripts (theme, early typing in src/config/early-typing.ts, sidebar, JSON-LD) would need nonces. Microphone stays allowed for voice practice.
   async headers() {
     return [
       {
