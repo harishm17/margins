@@ -124,7 +124,7 @@ def build_pdf_with_figures(path: Path) -> str:
         page.insert_textbox(pymupdf.Rect(72, 120, 540, 200), PDF_BODY, fontsize=11)
         if number == 2:
             page.insert_image(pymupdf.Rect(72, 220, 372, 400), filename=picture)
-            page.insert_textbox(pymupdf.Rect(72, 405, 540, 430), "Figure 1: A sorted array.", fontsize=10)
+            page.insert_text((72, 415), ["Figure 1: A sorted array.", "1. The low half", "2. The high half"], fontsize=10)
             for x in range(0, 5):
                 page.draw_rect(pymupdf.Rect(72 + x * 70, 470, 132 + x * 70, 520), width=1.5)
             page.draw_line((72, 560), (420, 560), width=1.5)
@@ -132,6 +132,7 @@ def build_pdf_with_figures(path: Path) -> str:
             page.draw_circle((140, 540), 14, width=1.5)
             page.draw_line((72, 470), (420, 520), width=1.5)
             page.insert_textbox(pymupdf.Rect(72, 575, 540, 600), "Figure 2: Halving the range.", fontsize=10)
+            page.insert_text((72, 608), "Halving in code", fontsize=18)
             page.insert_textbox(pymupdf.Rect(72, 620, 540, 700), PDF_BODY, fontsize=11)
     document.save(str(path))
     document.close()
