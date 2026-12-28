@@ -11,18 +11,19 @@ The model is its own (config EXAM_GUARD_EMBEDDING_MODEL), not the retrieval embe
 Nothing it produces is stored, so its vector size does not have to match the database.
 """
 import logging
+import math
 import re
 from collections import OrderedDict
 from typing import List, Optional, Sequence
 
 from app.config import settings
-from app.services.embeddings.generator import Embedder, LocalEmbedder
+from app.services.embeddings.generator import Embedder, LocalEmbedder, unit_vector
 
 logger = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 2000
 MAX_EXAM_TEXTS = 200
-# Remembered vectors of exam question texts: the same exam is compared on every message of the sitting.
+# Remembered unit vectors of exam question texts: the same exam is compared on every message of the sitting.
 _CACHE_LIMIT = 512
 
 _embedder: Optional[Embedder] = None
@@ -61,18 +62,12 @@ def candidate_texts(message: str, recent: Sequence[str]) -> List[str]:
     return [text for text in texts if text and not (text in seen or seen.add(text))]
 
 
-def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    norm = (sum(x * x for x in a) ** 0.5) * (sum(y * y for y in b) ** 0.5)
-    return dot / norm if norm else 0.0
-
-
 async def _vectors(texts: Sequence[str]) -> List[List[float]]:
     embedder = get_guard_embedder()
     missing = [text for text in dict.fromkeys(texts) if text not in _cache]
     if missing:
         for text, vector in zip(missing, await embedder.embed_documents(missing)):
-            _cache[text] = vector
+            _cache[text] = unit_vector(vector)
     for text in texts:
         _cache.move_to_end(text)
     while len(_cache) > _CACHE_LIMIT:
@@ -90,7 +85,7 @@ async def semantic_similarity(message: str, recent: Sequence[str], exam_texts: S
     # Both sets in one call so the cache sees the whole of it; the candidates are never cached for long.
     vectors = await _vectors([*candidates, *exams])
     candidate_vectors, exam_vectors = vectors[: len(candidates)], vectors[len(candidates) :]
-    return max(_cosine(c, e) for c in candidate_vectors for e in exam_vectors)
+    return max(math.sumprod(c, e) for c in candidate_vectors for e in exam_vectors)
 
 
 async def semantic_exam_match(message: str, recent: Sequence[str], exam_texts: Sequence[str]) -> bool:

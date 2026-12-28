@@ -199,9 +199,22 @@ export async function startWarmup(input: { userId: string; topicId: string }): P
 
 /** What the warm-up showed about each question the student answered, newest finished warm-up of the topic; null when none finished. */
 export async function latestWarmupResults(userId: string, topicId: string): Promise<WarmupResult[] | null> {
-  const row = await latestSession(userId, topicId, true)
-  if (!row) return null
-  return toResults(readItems(row.items), readMeta(row.results))
+  return (await latestWarmupResultsOf(userId, [topicId])).get(topicId) ?? null
+}
+
+/** `latestWarmupResults` of several topics, in one query. A topic whose warm-up is not finished is not in the map. */
+export async function latestWarmupResultsOf(userId: string, topicIds: string[]): Promise<Map<string, WarmupResult[]>> {
+  const rows = await prisma.itemSession.findMany({
+    where: { userId, kind: 'warmup', topicIds: { hasSome: topicIds }, completedAt: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    select: { topicIds: true, items: true, results: true },
+  })
+  const byTopic = new Map<string, WarmupResult[]>()
+  for (const topicId of topicIds) {
+    const newest = rows.find((row) => row.topicIds.includes(topicId))
+    if (newest) byTopic.set(topicId, toResults(readItems(newest.items), readMeta(newest.results)))
+  }
+  return byTopic
 }
 
 // ------------------------------------------------------------------------------------------ answering

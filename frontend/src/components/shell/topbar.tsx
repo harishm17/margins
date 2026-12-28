@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { buildCrumbs, mobileContext, type MobileContext } from './breadcrumbs'
 import { useShell } from './shell-provider'
 import { setSidebarCollapsed, useSidebarCollapsed, useSidebarForPage } from './sidebar-state'
-import { SlotTarget, useSlots, type Crumb } from './slots'
+import { SlotTarget, usePageCrumbs, type Crumb } from './slots'
 
 function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContext }) {
   if (crumbs.length === 0) return <div className="min-w-0 flex-1" />
@@ -58,7 +58,7 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
  */
 export function Topbar() {
   const { nav, setMobileNavOpen, attemptActive } = useShell()
-  const { crumbs: override } = useSlots()
+  const override = usePageCrumbs()
   const pathname = usePathname()
   useSidebarForPage(pathname)
   const collapsed = useSidebarCollapsed()

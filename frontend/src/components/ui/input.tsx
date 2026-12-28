@@ -1,4 +1,7 @@
+'use client'
+
 import * as React from 'react'
+import { useEarlyTyping } from '@/lib/hooks/use-early-typing'
 import { cn } from '@/lib/utils'
 
 export type InputProps = Omit<React.ComponentProps<'input'>, 'size'> & {
@@ -17,8 +20,12 @@ export type InputProps = Omit<React.ComponentProps<'input'>, 'size'> & {
  */
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
   { className, containerClassName, icon, trailing, invalid, ...props },
-  ref
+  forwardedRef
 ) {
+  const ref = React.useRef<HTMLInputElement>(null)
+  React.useImperativeHandle(forwardedRef, () => ref.current as HTMLInputElement)
+  useEarlyTyping(ref)
+
   return (
     <div
       className={cn(

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dailyMinutesProblem, dailyMinutesSchema } from './plan-settings'
+import { dailyMinutesProblem } from './plan-settings'
+import { dailyMinutesSchema } from './plan-settings-schema'
 
 test('a custom daily time must be a whole number inside the saved range, with the reason in words', () => {
   assert.equal(dailyMinutesProblem(45), null)

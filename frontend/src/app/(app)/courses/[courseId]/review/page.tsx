@@ -30,11 +30,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ courseI
   const { courseId } = await params
   const { timeZone, known } = await getTimeZoneState()
   if (!known) return <ReviewSkeleton />
-  const data = await getReviewPageData(user.id, courseId, timeZone)
+  const [data, tried] = await Promise.all([getReviewPageData(user.id, courseId, timeZone), hasFirstQuizOrRecall(user.id, courseId).catch(() => false)])
   if (!data) notFound()
   // The progress figures are an extra: if they cannot be read the list and the sessions still open.
   // The extras (the 10-minute check, voice practice) are for a student who has something to go over: not before a first quiz or recall.
-  const unlocked = data.hasTopics ? await hasFirstQuizOrRecall(user.id, courseId).catch(() => false) : false
+  const unlocked = data.hasTopics && tried
   const [sprint, progress, active, short] = await Promise.all([
     unlocked ? getSprintTopics(user.id, courseId) : { topics: [], studied: false },
     data.hasTopics

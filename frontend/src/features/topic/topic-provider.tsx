@@ -221,13 +221,15 @@ export function TopicProvider({
   const [keysSuspended, setKeysSuspended] = React.useState(false)
   const [claims, setClaims] = React.useState(0)
   const inProgress = claims > 0
+  // A view makes these claims as it mounts, while its text may still wait for the Markdown code. As transitions they leave
+  // the server's text on screen meanwhile; an urgent update would swap it for the placeholder.
   const claimInProgress = React.useCallback(() => {
-    setClaims((count) => count + 1)
+    React.startTransition(() => setClaims((count) => count + 1))
     let released = false
     return () => {
       if (released) return
       released = true
-      setClaims((count) => count - 1)
+      React.startTransition(() => setClaims((count) => count - 1))
     }
   }, [])
   const [attempts, setAttempts] = React.useState<{ id: number; info: AttemptInfo }[]>([])
@@ -235,8 +237,8 @@ export function TopicProvider({
   const attempt = attempts.length > 0 ? attempts[attempts.length - 1].info : null
   const claimAttempt = React.useCallback((info: AttemptInfo) => {
     const id = ++attemptIds.current
-    setAttempts((current) => [...current, { id, info }])
-    return () => setAttempts((current) => current.filter((item) => item.id !== id))
+    React.startTransition(() => setAttempts((current) => [...current, { id, info }]))
+    return () => React.startTransition(() => setAttempts((current) => current.filter((item) => item.id !== id)))
   }, [])
   // The app's own top bar and course tabs give way while an attempt is open, so the attempt bar is the only chrome on a phone.
   useShellAttempt(attempt !== null)

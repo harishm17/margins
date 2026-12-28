@@ -150,19 +150,24 @@ function readExplainer(explainer: unknown): { ready: boolean; gaps: GapView[]; s
  * was not a recall and is left out, so it neither gets an explainer nor hides the gaps of the attempt before it.
  */
 export async function newestAttempts(userId: string, topicId: string) {
+  return (await newestAttemptsOf(userId, [topicId])).get(topicId) ?? []
+}
+
+/** `newestAttempts` of several topics, in one query. A topic with none is not in the map. */
+export async function newestAttemptsOf(userId: string, topicIds: string[]) {
   const rows = await prisma.recallAttempt.findMany({
-    where: { userId, topicId, kind: 'recall' },
+    where: { userId, topicId: { in: topicIds }, kind: 'recall' },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, objectiveIndex: true, result: true, explainer: true, createdAt: true },
+    select: { id: true, topicId: true, objectiveIndex: true, result: true, explainer: true, createdAt: true },
   })
-  // Newest first, so the first of each card is its newest.
-  const seen = new Set<number | null>()
-  return rows.filter((row) => {
-    if (isRecord(row.result) && row.result.abandoned === true) return false
-    if (seen.has(row.objectiveIndex)) return false
-    seen.add(row.objectiveIndex)
-    return true
-  })
+  const byTopic = new Map<string, typeof rows>()
+  for (const row of rows) {
+    if (isRecord(row.result) && row.result.abandoned === true) continue
+    const kept = byTopic.get(row.topicId) ?? []
+    // Newest first, so the first of each card is its newest.
+    if (!kept.some((other) => other.objectiveIndex === row.objectiveIndex)) byTopic.set(row.topicId, [...kept, row])
+  }
+  return byTopic
 }
 
 /** An attempt answered this recently with no explainer and no job yet: its job is being started, not lost. */

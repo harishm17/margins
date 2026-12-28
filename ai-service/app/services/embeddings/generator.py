@@ -15,9 +15,10 @@ another size fail loudly instead of writing vectors the database would reject.
 """
 import asyncio
 import logging
+import math
 import threading
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 from app.config import settings
 from app.services.document_processor.figures import embedder_text
@@ -32,6 +33,13 @@ LOCAL_BATCH_SIZE = 32
 OPENAI_BATCH_SIZE = 100
 
 
+def unit_vector(values: Sequence[float]) -> List[float]:
+    """The vector scaled to length 1, so that `math.sumprod` of two of them is their cosine similarity. A zero vector
+    stays zero, and is similar to nothing."""
+    norm = math.sqrt(math.sumprod(values, values))
+    return [value / norm for value in values] if norm else list(values)
+
+
 class Embedder(ABC):
     name: str
 
@@ -42,6 +50,9 @@ class Embedder(ABC):
     @abstractmethod
     async def embed_query(self, text: str) -> List[float]:
         """Embedding for a search query."""
+
+    async def warm(self) -> None:
+        """Load whatever the first call would otherwise wait for. Nothing to do for a hosted embedder."""
 
 
 class LocalEmbedder(Embedder):
@@ -75,6 +86,9 @@ class LocalEmbedder(Embedder):
 
     async def embed_query(self, text: str) -> List[float]:
         return await asyncio.to_thread(self._embed_query_sync, text)
+
+    async def warm(self) -> None:
+        await self.embed_query("warm up")
 
 
 class OpenAIEmbedder(Embedder):
