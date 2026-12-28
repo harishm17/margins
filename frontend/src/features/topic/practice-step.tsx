@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { HintLadder } from './hint-ladder'
 import { withOnward } from './onward'
 import { answerText, choicesOf, missNote } from './practice-check'
-import { isPositionId, type PracticeProgress } from './practice-keys'
+import { parseStepDraft, type PracticeProgress, type StepDraft } from './practice-keys'
 import { ConfirmPanel, TalkOffer, TutorActions, TutorThread, useStepTutor, type StepTutorConfig } from './practice-tutor'
 import { StepActions } from './step-actions'
 import { useOptionalTopic } from './topic-provider'
@@ -48,16 +48,6 @@ const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemId: strin
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
-type StepDraft = { answer: string; working: string; title: string }
-
-/** A stored draft of this problem's step. Under a position it is this problem's only when it says so. */
-function parseStepDraft(raw: unknown, problemId: string, title: string): StepDraft | null {
-  if (!raw || typeof raw !== 'object') return null
-  const { answer, working, title: stored } = raw as Record<string, unknown>
-  if (isPositionId(problemId) && stored !== title) return null
-  return typeof answer === 'string' && typeof working === 'string' ? { answer, working, title } : null
-}
 
 /**
  * The question, the answer control for the step's type, the verdict right under it, Check and "I don't know" on the left, what to read

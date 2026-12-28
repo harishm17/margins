@@ -257,7 +257,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={data.exampleConceptIds} passageConceptIds={[...(await conceptPassages(user.id, [topicId]))].flatMap(([id, passage]) => (passage.chunkId ? [id] : []))} startAt={first(problem)} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} examplesState={data.examplesState} passageConceptIds={[...(await conceptPassages(user.id, [topicId]))].flatMap(([id, passage]) => (passage.chunkId ? [id] : []))} startAt={first(problem)} /> : null}
         </ContentGate>
       )
     case 'quiz':

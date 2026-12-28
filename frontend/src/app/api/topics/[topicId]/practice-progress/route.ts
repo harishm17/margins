@@ -34,6 +34,8 @@ const steps = z.array(z.number().int().min(0).max(200)).max(200)
 const saveSchema = z.object({
   // Empty from a page opened before problems had ids: it is answered as a problem that is gone, and works again once reloaded.
   problemId: z.string().max(100).default(''),
+  // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
+  problemTitle: z.string().max(2000).optional(),
   solvedSteps: steps,
   revealedSteps: steps,
   hintedSteps: steps,

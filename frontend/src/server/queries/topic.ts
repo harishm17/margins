@@ -25,6 +25,7 @@ import {
 } from '@/features/topic/types'
 import { topicBand, type Band } from '@/lib/learning/level'
 import type { NextActivity } from '@/lib/learning/next-activity'
+import type { ExamplesState } from '@/lib/learning/example-offer'
 import { loadTopicLearningState, resolveTopicActivity } from '@/lib/learning/next-activity-server'
 import { loadRecallProgress } from '@/lib/learning/recall-server'
 import { findActiveConceptsJob, preparationInFlight } from '@/lib/learning/topic-preparation'
@@ -115,8 +116,8 @@ export type TopicPageData = {
     practice: PracticeContent | null
     quiz: { sets: QuizSetData[]; updatedAt: string } | null
   }
-  /** The concepts the worked examples work through; null when none are written (`TopicLearningState.exampleConceptIds`). */
-  exampleConceptIds: string[] | null
+  /** What decides whether practice offers a worked example (`exampleOffer`). */
+  examplesState: ExamplesState
   /** Which content kinds exist, for the tabs. */
   present: Record<ContentKind, boolean>
   /** By content type, changes whenever that content is rewritten, so a client can tell its refresh has landed. */
@@ -374,7 +375,11 @@ export const getTopicPage = cache(async function getTopicPage(
     previous: position > 0 ? neighbour(visible[position - 1]) : null,
     next: position < visible.length - 1 ? neighbour(visible[position + 1]) : null,
     content,
-    exampleConceptIds: learningState.exampleConceptIds,
+    examplesState: {
+      exampleConceptIds: learningState.exampleConceptIds,
+      examplesFailedAt: learningState.examplesFailedAt,
+      concepts: learningState.concepts.map(({ id, lastFailAt }) => ({ id, lastFailAt })),
+    },
     present,
     contentVersions,
     attempts,

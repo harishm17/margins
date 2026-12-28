@@ -10,6 +10,7 @@ import type { OwnedTopic } from '@/server/owned'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { checkPracticeAnswer } from '@/features/topic/practice-check'
+import { namedProblem } from '@/features/topic/practice-keys'
 import type { PracticeProblem, PracticeStep } from '@/features/topic/types'
 import { requestPracticeTutor, type PracticeTutorAnswer, type PracticeTutorRequest } from '@/lib/ai-service/tutor'
 import { recordEvidence } from '@/lib/learning/evidence'
@@ -76,10 +77,10 @@ async function helpFor(userId: string, topicId: string, step: PracticeStep): Pro
 export async function readPracticeTutorState(
   userId: string,
   topic: OwnedTopic,
-  at: { problemId: string; stepIndex: number }
+  at: { problemId: string; problemTitle?: string; stepIndex: number }
 ): Promise<(PracticeTutorState & { contentId: string; help?: HelpAfterMiss }) | null> {
   const practice = await currentPractice(topic)
-  const problem = practice?.problems.find((item) => item.id === at.problemId)
+  const problem = practice && namedProblem(practice.problems, at)
   if (!practice || !problem || !problem.steps[at.stepIndex]) return null
   const state = await getTutorState(userId, 'practice', practiceScopeKey(practice.contentId, problem.id, at.stepIndex))
   const missed = state.wrongChecks >= 1 && !state.checkedCorrect
@@ -168,14 +169,14 @@ export async function runPracticeTutor(
 
 async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTutorBody, options: RunOptions, deps: PracticeTutorDeps): Promise<PracticeTutorResult> {
   const practice = await currentPractice(topic)
-  const problem = practice?.problems.find((item) => item.id === body.problemId)
+  const problem = practice && namedProblem(practice.problems, body)
   const step = problem?.steps[body.stepIndex]
   if (!practice || !problem || !step) return { status: 'stale' }
 
   const scopeKey = practiceScopeKey(practice.contentId, problem.id, body.stepIndex)
   // Every write below is about this problem, and a reply can take long enough for the practice to be replaced under it.
   const guard = async (tx: Prisma.TransactionClient) => {
-    if (!(await practiceProblemStands(tx, practice.contentId, problem.id))) throw new ProblemReplaced()
+    if (!(await practiceProblemStands(tx, practice.contentId, problem))) throw new ProblemReplaced()
   }
   const attempts = cleanAttempts(body.attempts)
   const working = (body.working ?? '').trim()

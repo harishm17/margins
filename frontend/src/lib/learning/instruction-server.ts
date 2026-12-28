@@ -9,6 +9,7 @@ import { studentTimeZone } from './student-time-zone'
 import type { InstructionKind } from './evidence-types'
 import { newestAttempts, writtenGapConcepts } from './explainer-server'
 import { recordEvidence } from './evidence'
+import { exampleOffer } from './example-offer'
 import { instructionInput } from './instruction'
 import { stateFromMemoryRow, type Db } from './mastery'
 import { loadTopicLearningState, recallGapConcepts } from './next-activity-server'
@@ -90,7 +91,9 @@ export async function helpAfterMiss(
     .sort((a, b) => a.mastery - b.mastery)[0]
   let easierStep: HelpAfterMiss['easierStep'] = null
   if (needy) {
-    const drillable = needy.prerequisiteWeak && (needy.prerequisiteDrillOnHand || !blockedCode(await getAiStatus(input.userId)))
+    const aiUp = !blockedCode(await getAiStatus(input.userId))
+    const drillable = needy.prerequisiteWeak && (needy.prerequisiteDrillOnHand || aiUp)
+    const example = exampleOffer(state, needy.id, aiUp)
     const prerequisiteId = drillable ? (needy.weakestPrerequisiteId ?? needy.prerequisiteIds[0]) : null
     if (prerequisiteId) {
       const prerequisite = await db.concept.findFirst({ where: { id: prerequisiteId, projectId: topic.projectId }, select: { name: true } })
@@ -101,13 +104,12 @@ export async function helpAfterMiss(
       }
     } else if (input.surface === 'practice') {
       easierStep = { kind: 'easier_problem', href: `${topicBase(topic.projectId, input.topicId)}?view=practice`, label: 'Try an easier problem' }
-    } else if (state.exampleConceptIds === null || state.exampleConceptIds.includes(needy.id)) {
-      // With examples written and none on this idea there is none to offer: the pointers above lead to its pages. With none
-      // to read yet, the link opens the page that writes them, and says so.
+    } else if (example) {
+      // With none to offer, the pointers above lead to the idea's pages.
       easierStep = {
         kind: 'examples',
         href: `${topicBase(topic.projectId, input.topicId)}?view=examples&focus=${encodeURIComponent(needy.id)}&fade=full`,
-        label: state.exampleConceptIds === null ? 'Have a worked example written first' : 'See one worked through first',
+        label: example === 'write' ? 'Have a worked example written first' : 'See one worked through first',
       }
     }
   }

@@ -323,7 +323,7 @@ export async function loadTopicLearningState(input: { userId: string; topicId: s
   return (await loadTopicLearningStates({ ...rest, topicIds: [topicId] })).get(topicId)!
 }
 
-/** The learning state of each of these topics. The number of queries does not grow with the topics, but for those with an idea that failed (`conceptPassages`). */
+/** The learning state of each of these topics. The number of queries is the same for one topic and for a whole course. */
 export async function loadTopicLearningStates(input: { userId: string; topicIds: string[] } & LoadOptions): Promise<Map<string, TopicLearningState>> {
   const { userId } = input
   const topicIds = [...new Set(input.topicIds)]

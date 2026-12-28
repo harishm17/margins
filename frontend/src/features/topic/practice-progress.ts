@@ -13,6 +13,7 @@ import {
   type ProblemProgress,
   type ProblemRef,
   isPositionId,
+  problemName,
 } from './practice-keys'
 
 /**
@@ -73,7 +74,7 @@ function write(topicId: string, progress: PracticeProgress) {
 // ---------------------------------------------------------------------------------------
 // Sending to the server
 
-type Payload = ProblemProgress & { migrated?: boolean }
+type Payload = ProblemProgress & { problemTitle?: string; migrated?: boolean }
 
 async function send(topicId: string, payload: Payload): Promise<{ completedNow: boolean } | null> {
   try {
@@ -137,9 +138,13 @@ function enqueue(id: string, task: () => Promise<unknown>) {
   })
 }
 
-/** Sends the problems whose progress changed, a moment after the last change. The latest state is read when it is sent. */
-function scheduleSync(topicId: string, problemIds: string[]) {
-  for (const problemId of problemIds) {
+/**
+ * Sends the problems whose progress changed, a moment after the last change. The latest state is read when it is sent; the
+ * problem is named as the page showed it when it changed, so the server refuses the save once another has taken its place.
+ */
+function scheduleSync(topicId: string, changed: ProblemRef[]) {
+  for (const problem of changed) {
+    const problemId = problem.id
     const id = `${topicId}:${problemId}`
     const pending = timers.get(id)
     if (pending) clearTimeout(pending.timer)
@@ -148,7 +153,7 @@ function scheduleSync(topicId: string, problemIds: string[]) {
       enqueue(id, () => {
         const group = groupProgress(parseProgress(read(topicId))).find((item) => item.problemId === problemId)
         // Nothing left locally means the problem was started over.
-        return send(topicId, group ? uploadOf(group) : { problemId, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
+        return send(topicId, group ? { ...uploadOf(group), ...problemName(problem) } : { ...problemName(problem), solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
       })
     }
     timers.set(id, { timer: setTimeout(run, 250), run })
@@ -184,8 +189,10 @@ function changedProblems(before: PracticeProgress, after: PracticeProgress) {
 // ---------------------------------------------------------------------------------------
 // The hook the views use
 
-/** The raw stored string is the snapshot (a primitive, so React can compare it). */
-export function usePracticeProgress(topicId: string) {
+const NO_PROBLEMS: readonly ProblemRef[] = []
+
+/** The raw stored string is the snapshot (a primitive, so React can compare it). `problems` is what the page shows; a view that only reads needs none. */
+export function usePracticeProgress(topicId: string, problems: readonly ProblemRef[] = NO_PROBLEMS) {
   const raw = React.useSyncExternalStore(
     subscribe,
     () => read(topicId),
@@ -207,12 +214,20 @@ export function usePracticeProgress(topicId: string) {
 
   const update = React.useCallback(
     (change: (current: PracticeProgress) => PracticeProgress) => {
+      // Another tab has loaded a practice whose problems took these positions: what is stored is about those, so this page
+      // changes nothing and loads them too.
+      const seen = readSeen(topicId)
+      if (problems.some(({ id, title }) => isPositionId(id) && seen.some((other) => other.id === id && other.title !== title))) {
+        window.dispatchEvent(new Event(SAVED_EVENT))
+        return
+      }
       const before = parseProgress(read(topicId))
       const next = change(before)
       write(topicId, next)
-      scheduleSync(topicId, changedProblems(before, next))
+      const changed = changedProblems(before, next)
+      scheduleSync(topicId, problems.filter(({ id }) => changed.includes(id)))
     },
-    [topicId]
+    [topicId, problems]
   )
 
   /**
@@ -322,7 +337,10 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     } catch {
       // Without storage the upload simply repeats; the server joins it with what it has.
     }
-    for (const problem of toUpload) void send(topicId, { ...problem, migrated: !alreadySynced })
+    for (const progress of toUpload) {
+      const problem = problems.find(({ id }) => id === progress.problemId)
+      if (problem) void send(topicId, { ...progress, ...problemName(problem), migrated: !alreadySynced })
+    }
     // A step left with a miss on an earlier day is settled as a failed first try when the progress is read (spec 18.4).
     if (server.some((problem) => (problem.attemptedSteps ?? []).some((step) => !problem.solvedSteps.includes(step) && !problem.revealedSteps.includes(step)))) {
       void fetch(`/api/topics/${topicId}/practice-progress`).catch(() => undefined)

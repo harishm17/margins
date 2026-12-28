@@ -85,8 +85,8 @@ dbTest('recordInstruction is idempotent per day', async () => {
 dbTest('a re-read link after a miss opens a passage the reader shows, else names the page, else is left out', async () => {
   const w = await world()
   await prisma.material.update({ where: { id: w.material.id }, data: { validationStatus: 'valid' } })
-  const [moved, outside, unplaced, dead] = [await w.mk('Moved', 0), await w.mk('Outside', 1), await w.mk('Unplaced', 2), await w.mk('Dead', 3)]
-  const chunk = (chunkIndex: number) => prisma.materialChunk.create({ data: { materialId: w.material.id, chunkText: `Passage number ${chunkIndex}.`, chunkIndex } })
+  const [moved, outside, unplaced, dead, elsewhere] = [await w.mk('Moved', 0), await w.mk('Outside', 1), await w.mk('Unplaced', 2), await w.mk('Dead', 3), await w.mk('Elsewhere', 4)]
+  const chunk = (chunkIndex: number) => prisma.materialChunk.create({ data: { materialId: w.material.id, chunkText: `Passage number ${chunkIndex}.`, chunkIndex, pageStart: 10 + chunkIndex, pageEnd: 12 + chunkIndex } })
   const [shown, unmapped] = [await chunk(0), await chunk(5)]
   await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: w.material.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
   const claim = (conceptId: string, orderIndex: number, chunkId: string | null) =>
@@ -98,7 +98,9 @@ dbTest('a re-read link after a miss opens a passage the reader shows, else names
   await claim(outside.id, 1, unmapped.id)
   await claim(unplaced.id, 2, null)
   await claim(dead.id, 0, 'gone')
-  const { pointers } = await server.helpAfterMiss(prisma, { userId: w.user.id, topicId: w.topic.id, conceptIds: [moved.id, outside.id, unplaced.id, dead.id], surface: 'practice' })
+  // Page 15 stands in the file, but the topic's reader stops at 12.
+  await claim(elsewhere.id, 5, unmapped.id)
+  const { pointers } = await server.helpAfterMiss(prisma, { userId: w.user.id, topicId: w.topic.id, conceptIds: [moved.id, outside.id, unplaced.id, dead.id, elsewhere.id], surface: 'practice' })
   assert.deepEqual(pointers.map((p) => [p.conceptId, p.page, p.href.split('?')[1]]), [
     [moved.id, 11, `view=read&focus=${moved.id}#chunk-${shown.id}`],
     [outside.id, 11, 'view=read'],

@@ -89,7 +89,7 @@ function fakes(answer: typeof reply | Error = reply) {
   }
 }
 
-const base = { problemId: '0', stepIndex: 1 }
+const base = { problemId: '0', problemTitle: 'P1', stepIndex: 1 }
 const run = async (w: World, body: Record<string, unknown>, deps = fakes().deps) =>
   mod.runPracticeTutor(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { ...base, ...body } as never, { timeZone: 'UTC' }, deps)
 const stateOf = async (w: World) => (await prisma.tutorState.findFirst({ where: { userId: w.user.id } }))!
@@ -224,6 +224,13 @@ dbTest('a rewritten practice is stale', async () => {
   const w = await world()
   const stale = await run(w, { event: 'check', answer: '1', problemId: 'gone' })
   assert.equal(stale.status, 'stale')
+  // The problem at this position is not the one the page shows: neither the tutor nor a save takes it for that one.
+  const old = { ...base, problemTitle: 'The one before' }
+  assert.equal((await run(w, { ...old, event: 'check', answer: '1' })).status, 'stale')
+  const topic = (await ownedTopic(w.user.id, w.topic.id))!
+  assert.equal(await mod.readPracticeTutorState(w.user.id, topic, old), null)
+  const { savePracticeProgress } = await import('@/lib/learning/practice-server')
+  assert.equal((await savePracticeProgress(w.user.id, topic, { ...old, solvedSteps: [], revealedSteps: [], hintedSteps: [] })).status, 'stale')
 })
 
 dbTest('practice rewritten while the tutor was answering: nothing of the old problem is stored on the new one', async () => {
@@ -301,10 +308,10 @@ dbTest('the server keeps the check counts, so a reload loses nothing', async () 
   const w = await world()
   await run(w, { event: 'check', answer: '1' })
   await run(w, { event: 'check', answer: '2' })
-  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 })
+  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, base)
   assert.deepEqual([read?.checks, read?.wrongChecks, read?.checkedCorrect, read?.workedAllowed], [2, 2, false, true])
   await run(w, { event: 'check', answer: '30' })
-  assert.equal((await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 }))?.checkedCorrect, true)
+  assert.equal((await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, base))?.checkedCorrect, true)
   assert.equal(await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: 'gone', stepIndex: 1 }), null)
 })
 
@@ -443,7 +450,7 @@ dbTest('a miss and an I do not know send back what to read: the pointer for the 
   assert.equal(idk.status === 'ok' && idk.body.help?.pointers.length, 1)
   const right = await run(w, { event: 'check', answer: '30' })
   assert.equal(right.status === 'ok' && right.body.help, undefined)
-  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 })
+  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, base)
   assert.match(read?.contentId ?? '', /^[0-9a-f-]{36}$/)
 })
 

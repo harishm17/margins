@@ -6,7 +6,7 @@
 import { prisma } from '@/lib/db/prisma'
 import { ownedTopic, ownedTopics } from '@/server/owned'
 import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
-import { loadTopicChunkRefs, resolveMergedChunks } from './load-reader'
+import { loadChunkRefsOf, loadTopicChunkRefs, resolveMergedChunks, resolveMergedChunksOf } from './load-reader'
 
 /** `chunkId` is the passage the reader shows; null when only the page is known, so nothing there can be marked or opened at. */
 export type ConceptPassage = { page: number | null; unit: PlaceUnit; chunkId: string | null }
@@ -21,13 +21,13 @@ export async function conceptPassages(userId: string, topicIds: string[], concep
   const out = new Map<string, ConceptPassage>()
   const topics = conceptIds?.length === 0 ? [] : await ownedTopics(userId, topicIds)
   if (topics.length === 0) return out
-  const [claims, ...refs] = await Promise.all([
+  const [claims, refs] = await Promise.all([
     prisma.conceptClaim.findMany({
       where: { concept: { topicId: { in: topics.map((topic) => topic.id) }, status: 'active' }, ...(conceptIds ? { conceptId: { in: conceptIds } } : {}) },
       orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
       select: { conceptId: true, chunkId: true, pageStart: true, materialId: true, material: { select: { filename: true } }, concept: { select: { topicId: true } } },
     }),
-    ...topics.map((topic) => loadTopicChunkRefs(topic)),
+    loadChunkRefsOf(topics),
   ])
   const refsOf = new Map(topics.map((topic, index) => [topic.id, refs[index]]))
   const shown = new Map(topics.map((topic, index) => [topic.id, new Set(refs[index].map((ref) => ref.id))]))
@@ -36,13 +36,9 @@ export async function conceptPassages(userId: string, topicIds: string[], concep
   }
   // A chunk that only repeats the end of the one before it is on the page inside that one.
   const topicOf = new Map(claims.map((claim) => [claim.conceptId, claim.concept.topicId]))
-  await Promise.all(
-    topics.map(async ({ id }) => {
-      const found = [...out].flatMap(([conceptId, passage]) => (topicOf.get(conceptId) === id ? [passage] : []))
-      const merged = await resolveMergedChunks(refsOf.get(id)!, found.map((passage) => passage.chunkId!))
-      for (const passage of found) passage.chunkId = merged.get(passage.chunkId!) ?? passage.chunkId
-    })
-  )
+  const found = topics.map(({ id }) => [...out].flatMap(([conceptId, passage]) => (topicOf.get(conceptId) === id ? [passage] : [])))
+  const merged = await resolveMergedChunksOf(topics.map((_, index) => ({ refs: refs[index], wanted: found[index].map((passage) => passage.chunkId!) })))
+  found.forEach((passages, index) => passages.forEach((passage) => (passage.chunkId = merged[index].get(passage.chunkId!) ?? passage.chunkId)))
 
   const paged = claims.filter(
     ({ conceptId, pageStart: page, materialId, concept }) =>

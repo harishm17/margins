@@ -201,7 +201,7 @@ test.describe('the practice tutor', () => {
     const { topicId } = await open(page, 'tutor-rate', undefined, { own: true })
     await expectMinuteLimit(topicId, 'practice-tutor', 20, () =>
       page.request.post(`/api/topics/${topicId}/practice-tutor`, {
-        data: { problemId: '0', stepIndex: 0, event: 'clarify' },
+        data: { problemId: '0', problemTitle: 'Squares', stepIndex: 0, event: 'clarify' },
       })
     )
   })
@@ -306,7 +306,7 @@ test.describe('the practice tutor', () => {
     // Nothing is recorded beyond the step (these steps have no concept, so no evidence at all).
     expect(await withPrisma((prisma) => prisma.evidenceEvent.count({ where: { topicId } }))).toBe(0)
     // The server's record: the right answer was given, so a reply may confirm it (final_allowed).
-    const state = await (await page.request.get(`/api/topics/${topicId}/practice-tutor?problemId=0&stepIndex=1`)).json()
+    const state = await (await page.request.get(`/api/topics/${topicId}/practice-tutor?problemId=0&problemTitle=Squares&stepIndex=1`)).json()
     expect(state.state).toMatchObject({ checks: 1, wrongChecks: 0, checkedCorrect: true })
   })
 

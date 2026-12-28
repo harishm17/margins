@@ -19,6 +19,8 @@ export type PracticeTutorEvent = 'check' | 'hint' | 'ask' | 'clarify' | 'show_wo
 
 export type PracticeTutorBody = {
   problemId: string
+  /** The problem's title, sent when it goes by its position (`problemName`). */
+  problemTitle?: string
   stepIndex: number
   event: PracticeTutorEvent
   /** check: the answer the student gave. */

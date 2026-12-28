@@ -52,7 +52,7 @@ async function world(stepExtra: Record<string, unknown> = {}) {
   return { user, project, topic, concept }
 }
 
-const base = { problemId: '0', hintedSteps: [] as number[], timeZone: 'UTC' }
+const base = { problemId: '0', problemTitle: 'P1', hintedSteps: [] as number[], timeZone: 'UTC' }
 const save = async (w: Awaited<ReturnType<typeof world>>, input: Record<string, unknown>) =>
   mod.savePracticeProgress(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { ...base, solvedSteps: [], revealedSteps: [], ...input })
 

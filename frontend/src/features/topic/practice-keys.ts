@@ -35,6 +35,23 @@ export function practiceKeys(problems: PracticeProblem[] | undefined): string[] 
 /** A problem stored without an id goes by its position, which the problem that replaces it may have too: only the title tells them apart. */
 export const isPositionId = (problemId: string): boolean => /^\d+$/.test(problemId)
 
+/** The problem of the current practice that a request, or a state stored with an id, names. A position names it only together with its title. */
+export const namedProblem = <T extends { id: string; title: string }>(problems: readonly T[], name: { problemId: string; problemTitle?: string }): T | undefined =>
+  problems.find((problem) => problem.id === name.problemId && (!isPositionId(problem.id) || problem.title === name.problemTitle))
+
+/** How a request names a problem, so that `namedProblem` finds it. */
+export const problemName = ({ id, title }: ProblemRef): { problemId: string; problemTitle?: string } => ({ problemId: id, ...(isPositionId(id) ? { problemTitle: title } : {}) })
+
+export type StepDraft = { answer: string; working: string; title: string }
+
+/** A stored draft of this problem's step. Under a position it is this problem's only when it says so. */
+export function parseStepDraft(raw: unknown, problemId: string, title: string): StepDraft | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { answer, working, title: stored } = raw as Record<string, unknown>
+  if (isPositionId(problemId) && stored !== title) return null
+  return typeof answer === 'string' && typeof working === 'string' ? { answer, working, title } : null
+}
+
 /**
  * The problem of the current practice a stored progress row is about, or undefined when it has been replaced. A row from
  * before problems had ids names a position and a title: it is about the problem there only if that one is as old.
@@ -43,7 +60,7 @@ export function problemOfRow<T extends { id: string; title: string }>(
   row: { problemId: string | null; problemIndex: number; problemTitle: string },
   problems: readonly T[]
 ): T | undefined {
-  if (row.problemId !== null) return problems.find((problem) => problem.id === row.problemId && (!isPositionId(problem.id) || problem.title === row.problemTitle))
+  if (row.problemId !== null) return namedProblem(problems, { problemId: row.problemId, problemTitle: row.problemTitle })
   const there = problems[row.problemIndex]
   return there?.id === String(row.problemIndex) && there.title === row.problemTitle ? there : undefined
 }

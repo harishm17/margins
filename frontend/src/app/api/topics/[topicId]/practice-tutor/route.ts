@@ -45,6 +45,8 @@ const tutorLimiter = createRateLimiter({ name: 'practice-tutor', limit: 20, wind
 const bodySchema = z.object({
   // Empty from a page opened before problems had ids: it is answered as a problem that is gone, and works again once reloaded.
   problemId: z.string().max(100).default(''),
+  // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
+  problemTitle: z.string().max(2000).optional(),
   stepIndex: z.number().int().min(0).max(200),
   event: z.enum(['check', 'hint', 'ask', 'clarify', 'show_worked', 'dont_know', 'reveal']),
   answer: z.string().max(2000).optional(),
@@ -140,6 +142,8 @@ function failureResponse(error: unknown): NextResponse {
 
 const stateQuery = z.object({
   problemId: z.string().max(100).default(''),
+  // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
+  problemTitle: z.string().max(2000).optional(),
   stepIndex: z.coerce.number().int().min(0).max(200),
 })
 

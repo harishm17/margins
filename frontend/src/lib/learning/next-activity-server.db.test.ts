@@ -165,8 +165,14 @@ dbTest('a failing concept drills its weakest prerequisite, found across topics',
   // A request for worked examples that failed is known, so the rule does not offer to write them again.
   const examplesFailedAt = async () => (await server.loadTopicLearningState({ userId: w.user.id, topicId: w.topic.id })).examplesFailedAt
   assert.equal(await examplesFailedAt(), null)
-  const job = await prisma.processingJob.create({ data: { userId: w.user.id, projectId: w.project.id, jobType: 'generate_content', targetKey: `content:${w.topic.id}:solved_examples`, status: 'failed' } })
-  assert.deepEqual(await examplesFailedAt(), job.createdAt)
+  const job = (status: string, minutes: number, completedAt?: Date) =>
+    prisma.processingJob.create({ data: { userId: w.user.id, projectId: w.project.id, jobType: 'generate_content', targetKey: `content:${w.topic.id}:solved_examples`, status, createdAt: new Date(now.getTime() + minutes * 60_000), completedAt } })
+  // It counts from when it failed, not from when it was asked for; a newer request that did not fail takes its place.
+  const failed = new Date(now.getTime() + 5 * 60_000)
+  await job('failed', 0, failed)
+  assert.deepEqual(await examplesFailedAt(), failed)
+  await job('completed', 1)
+  assert.equal(await examplesFailedAt(), null)
 })
 
 dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a hard set on hand, the next review and first claims', async () => {

@@ -13,6 +13,8 @@ import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { asTitle } from '@/lib/format'
+import { useAiStatus } from '@/features/ai/ai-status'
+import { exampleOffer, type ExamplesState } from '@/lib/learning/example-offer'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { difficultyRank, nextPracticeProblem, type PracticeProblemState } from '@/lib/learning/practice-next'
 import { cn } from '@/lib/utils'
@@ -21,6 +23,7 @@ import { GenerateOptions } from './generation-ui'
 import { answerText, checkPracticeAnswer } from './practice-check'
 import { practiceStart, withOnward, type Onward } from './onward'
 import { NextToday } from '@/features/learning/next-today'
+import { problemName } from './practice-keys'
 import { usePracticeProgress } from './practice-progress'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
 import type { PracticeContent, PracticeProblem, PracticeStep } from './types'
@@ -37,21 +40,20 @@ import { lastProblemOf, problemDone, problemStates, stepKeys, stepStatus, type F
 export function PracticeView({
   topicId,
   practice,
-  exampleConceptIds,
+  examplesState,
   passageConceptIds,
   startAt,
 }: {
   topicId: string
   practice: PracticeContent
-  /** The concepts the written worked examples cover (`exampleConcepts`), or null when none are written yet. */
-  exampleConceptIds: string[] | null
+  examplesState: ExamplesState
   /** The concepts with a passage in the reader to go back to (`conceptPassages`). */
   passageConceptIds: string[]
   /** `?problem=`: what a detour out of practice leads back to (`practiceStart`). */
   startAt?: string
 }) {
   const problems = practice.items
-  const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId)
+  const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId, problems)
   const courseId = useOptionalTopic()?.courseId ?? null
   // What to read after a miss, by step (spec 18.3): the closing line of a problem with nothing solved points to it.
   const [helps, setHelps] = React.useState<Record<string, HelpAfterMiss>>({})
@@ -214,7 +216,7 @@ export function PracticeView({
             )
           }
           return (
-            <li key={key} aria-current="step" className={cn(index > 0 && 'pt-6')}>
+            <li key={`${key}|${problem.title}`} aria-current="step" className={cn(index > 0 && 'pt-6')}>
               <ActiveStep
                 step={step}
                 feedback={feedback?.key === key ? feedback.kind : null}
@@ -266,7 +268,7 @@ export function PracticeView({
               helps={helps}
               last={lastProblemOf(progress, problem, problemIndex)}
               states={problemStates(progress, problems)}
-              exampleConceptIds={exampleConceptIds}
+              examplesState={examplesState}
               passageConceptIds={passageConceptIds}
               onStartOver={() => clear(keys, problem.id)}
               onGo={select}
@@ -318,7 +320,7 @@ function ProblemComplete({
   helps,
   last,
   states,
-  exampleConceptIds,
+  examplesState,
   passageConceptIds,
   onStartOver,
   onGo,
@@ -333,7 +335,7 @@ function ProblemComplete({
   helps: Record<string, HelpAfterMiss>
   last: ReturnType<typeof lastProblemOf>
   states: PracticeProblemState[]
-  exampleConceptIds: string[] | null
+  examplesState: ExamplesState
   passageConceptIds: string[]
   onStartOver: () => void
   onGo: (index: number) => void
@@ -353,14 +355,14 @@ function ProblemComplete({
   const chooses = next.index === null && !finishedAll
   const quizHref = courseId ? `${base}?view=quiz` : null
   const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problemId: target?.id ?? null }
-  // A written example on the idea, else its pages when the reader shows any, else the page that writes examples when there are none.
-  const covered = exampleConceptIds !== null && (focus === null || exampleConceptIds.includes(focus))
+  // A written example on the idea, else its pages when the reader shows any, else the page that writes examples when it can.
+  const example = exampleOffer(examplesState, focus, !useAiStatus().blocked)
   const reread = focus !== null && passageConceptIds.includes(focus)
-  const support = covered
+  const support = example === 'read'
     ? { query: 'view=examples&fade=full', label: 'See one worked through first', words: finishedAll ? 'A worked example first will help' : 'One worked through first will help' }
     : reread
       ? { query: 'view=read', label: 'Read that part again first', words: 'Reading that part again first will help' }
-      : exampleConceptIds === null
+      : example === 'write'
         ? { query: 'view=examples&fade=full', label: 'Have an example written first', words: 'You can have a worked example written first' }
         : null
   const focusQuery = focus ? `&focus=${encodeURIComponent(focus)}` : ''
@@ -416,7 +418,7 @@ function NoneSolved({ topicId, problem, helps, onward }: { topicId: string; prob
     // After a reload no step holds what it said: the server still knows, so ask it for the first step with concepts.
     if (known.length > 0 || stepIndex < 0) return
     let live = true
-    const query = new URLSearchParams({ problemId: problem.id, stepIndex: String(stepIndex) })
+    const query = new URLSearchParams({ ...problemName(problem), stepIndex: String(stepIndex) })
     void fetch(`/api/topics/${topicId}/practice-tutor?${query}`)
       .then((response) => (response.ok ? (response.json() as Promise<{ help?: HelpAfterMiss }>) : null))
       .then((body) => live && body?.help && setRead(body.help))
@@ -424,8 +426,10 @@ function NoneSolved({ topicId, problem, helps, onward }: { topicId: string; prob
     return () => {
       live = false
     }
-  }, [known.length, stepIndex, topicId, problem.id])
-  const pointer = [...known, ...(read?.pointers ?? [])][0]
+  }, [known.length, stepIndex, topicId, problem])
+  // One that opens at the passage before one that only names a page.
+  const pointers = [...known, ...(read?.pointers ?? [])]
+  const pointer = pointers.find((item) => item.chunkId) ?? pointers[0]
   return (
     <div className="mt-1 flex flex-col gap-1 text-small text-fg-2">
       <ExpectedMiss surface="practice_none_solved" page={pointer?.page ?? null} />

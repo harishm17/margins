@@ -6,11 +6,13 @@ import {
   cleanRungs,
   cleanStepList,
   cleanSteps,
+  namedProblem,
   problemFinished,
   problemOfRow,
   problemScore,
   unionSteps,
   type ProblemProgress,
+  type ProblemRef,
 } from '@/features/topic/practice-keys'
 import { recordEvidence } from './evidence'
 import { computeTopicMastery, recordLearningSignal, upsertReviewSchedule, type Db } from './mastery'
@@ -33,6 +35,8 @@ export const PRACTICE_PASS_SCORE = 0.5
 
 export type PracticeSaveInput = {
   problemId: string
+  /** The problem's title on the page the save comes from. A problem that goes by its position is found only with it (`namedProblem`). */
+  problemTitle?: string
   solvedSteps: number[]
   revealedSteps: number[]
   hintedSteps: number[]
@@ -77,9 +81,9 @@ export async function currentPractice(topic: OwnedTopic) {
  * write is in, so a write about a replaced problem is either refused here or cleaned up there. Take it before the tutor
  * state's own lock: the replacement takes them in that order.
  */
-export async function practiceProblemStands(tx: Db, contentId: string, problemId: string): Promise<boolean> {
+export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef): Promise<boolean> {
   const [row] = await tx.$queryRaw<{ content_data: unknown }[]>`SELECT content_data FROM topic_content WHERE id = ${contentId} FOR SHARE`
-  return !!row && !!parsePracticeProblems(row.content_data, '')?.items.some((problem) => problem.id === problemId)
+  return !!row && !!namedProblem(parsePracticeProblems(row.content_data, '')?.items ?? [], { problemId: id, problemTitle: title })
 }
 
 /**
@@ -101,9 +105,9 @@ export async function savePracticeProgress(
   input: PracticeSaveInput
 ): Promise<PracticeSaveResult> {
   const practice = await currentPractice(topic)
-  const problemIndex = practice?.problems.findIndex((problem) => problem.id === input.problemId) ?? -1
-  if (!practice || problemIndex < 0) return { status: 'stale' }
-  return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, practice.problems, problemIndex, input), { maxWait: 15_000, timeout: 30_000 })
+  const problem = practice && namedProblem(practice.problems, input)
+  if (!practice || !problem) return { status: 'stale' }
+  return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, practice.problems, practice.problems.indexOf(problem), input), { maxWait: 15_000, timeout: 30_000 })
 }
 
 type PracticeProblemContent = NonNullable<Awaited<ReturnType<typeof currentPractice>>>['problems'][number]
@@ -119,7 +123,7 @@ async function saveLocked(
 ): Promise<PracticeSaveResult> {
   const problem = problems[problemIndex]
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${problemIndex}`}, 0))`
-  if (!(await practiceProblemStands(tx, contentId, problem.id))) return { status: 'stale' }
+  if (!(await practiceProblemStands(tx, contentId, problem))) return { status: 'stale' }
   const stepsTotal = problem.steps.length
   const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
   const existing = await tx.practiceProgress.findUnique({ where })
@@ -455,7 +459,7 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
       settled += await prisma.$transaction(
         async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${practice.contentId}:${problemIndex}`}, 0))`
-          if (!(await practiceProblemStands(tx, practice.contentId, problem.id))) return 0
+          if (!(await practiceProblemStands(tx, practice.contentId, problem))) return 0
           const progress = await tx.practiceProgress.findUnique({ where: { userId_contentId_problemIndex: { userId, contentId: practice.contentId, problemIndex } } })
           // A step the student finished is the save's to write; a problem the browser has not saved yet has nowhere to say what is written.
           if (!progress || problemOfRow(progress, practice.problems) !== problem || progress.evidenceSteps.includes(step)) return 0

@@ -4,6 +4,7 @@ import {
   groupProgress,
   mergeServerProgress,
   parseProgress,
+  parseStepDraft,
   parseStepKey,
   practiceStepKey,
   problemOfRow,
@@ -99,6 +100,10 @@ test('a problem that goes by its position never takes over the work on the one i
   assert.equal(problemOfRow(row('0', 'Old'), now), undefined)
   assert.equal(problemOfRow(row('0', 'New'), now), now[0])
   assert.equal(problemOfRow(row('9f2c', 'Before'), now), now[1])
+  // Nor the answer typed to it, which a draft from before drafts named their problem cannot tell either.
+  const typed = { answer: '4', working: 'w' }
+  const draft = (id: string, title?: string) => parseStepDraft({ ...typed, title }, id, 'New')
+  assert.deepEqual([draft('0', 'Old'), draft('0'), draft('0', 'New'), draft('9f2c')], [null, null, { ...typed, title: 'New' }, { ...typed, title: 'New' }])
   const local = { ...none, solved: [key('0', 0), key('9f2c', 0)], revealed: [], hinted: [], trippedUp: { '0': 'the sign' } }
   const solved = (seen: typeof now) => mergeServerProgress(local, [], now, seen).toUpload.map((group) => group.problemId)
   assert.deepEqual(solved([{ id: '0', title: 'Old' }]), ['9f2c'])

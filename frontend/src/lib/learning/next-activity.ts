@@ -1,6 +1,7 @@
 import { asTitle } from '@/lib/format'
 import { formatPages, type PlaceUnit } from '@/lib/topics/sources'
 import type { ConceptLabel } from './concept-mastery'
+import { exampleOffer } from './example-offer'
 import type { Band } from './level'
 import { reviewSessionHref } from './review-links'
 import { unitTopicIds } from './unit-topics'
@@ -85,7 +86,7 @@ export type TopicLearningState = {
   practiceWritten: boolean
   /** The concepts the written worked examples work through (none when what is stored cannot be read), or null when none are written yet (opening them writes them). */
   exampleConceptIds: string[] | null
-  /** When the newest request to write worked examples that failed was made, or null. */
+  /** When the newest request to write worked examples failed; null when it did not, or there is none. */
   examplesFailedAt: Date | null
   /** The warm-up bank exists. */
   warmupReady: boolean
@@ -273,12 +274,11 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
         reason: 'You have missed this more than once. A drill on what it builds on may help.',
       })
     }
-    if (s.exampleConceptIds?.includes(c.id)) {
+    const example = exampleOffer(s, c.id, aiUp)
+    if (example === 'read') {
       return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. See one worked through, then try again.' })
     }
-    // None to read yet: the page writes them, which needs the AI. When that failed since the concept's last fail it is not offered again.
-    const couldNotWrite = s.examplesFailedAt !== null && c.lastFailAt !== null && s.examplesFailedAt > c.lastFailAt
-    if (s.exampleConceptIds === null && aiUp && !couldNotWrite) {
+    if (example === 'write') {
       return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. Have an example written out, then try again.' })
     }
     if (c.firstClaim && !c.rereadSinceFail) {

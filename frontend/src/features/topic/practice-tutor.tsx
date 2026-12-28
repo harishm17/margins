@@ -12,6 +12,7 @@ import { fillResetTime } from '@/lib/budget/copy'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from '@/lib/tutor/practice-api'
 import type { MissKind } from '@/lib/tutor/state'
+import { isPositionId, problemName } from './practice-keys'
 import { HINT_COST_COPY } from './practice-state'
 import { readPracticeStream } from './practice-tutor-client'
 
@@ -109,9 +110,9 @@ async function post(topicId: string, body: PracticeTutorBody, onSentence?: (text
 
 type StepRead = { state: PracticeTutorState; contentId: string; help?: HelpAfterMiss }
 
-async function readState(config: Omit<StepTutorConfig, 'problemTitle'>): Promise<StepRead | null> {
+async function readState(config: Omit<StepTutorConfig, 'stepKey'>): Promise<StepRead | null> {
   try {
-    const query = new URLSearchParams({ problemId: config.problemId, stepIndex: String(config.stepIndex) })
+    const query = new URLSearchParams({ ...problemName({ id: config.problemId, title: config.problemTitle }), stepIndex: String(config.stepIndex) })
     const response = await fetch(`/api/topics/${config.topicId}/practice-tutor?${query}`)
     return response.ok ? ((await response.json()) as StepRead) : null
   } catch {
@@ -150,15 +151,17 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
     queue.current = run.catch(() => undefined)
     return run
   }, [])
-  const { topicId, problemId, stepIndex, stepKey } = config
+  const { topicId, problemId, problemTitle, stepIndex, stepKey } = config
 
-  const base = React.useMemo(() => ({ problemId, stepIndex }), [problemId, stepIndex])
+  const base = React.useMemo(() => ({ ...problemName({ id: problemId, title: problemTitle }), stepIndex }), [problemId, problemTitle, stepIndex])
   const attempts = checks.map((check) => check.answer)
+  // Under a position the title tells this problem's offer from that of the one it replaced.
+  const offered = isPositionId(problemId) ? `${stepKey}|${problemTitle}` : stepKey
 
   // Where the conversation stood when the page opened: the server's count of checks, not the browser's.
   React.useEffect(() => {
     let live = true
-    void readState({ topicId, problemId, stepIndex, stepKey }).then((read) => {
+    void readState({ topicId, problemId, problemTitle, stepIndex }).then((read) => {
       if (!live || !read) return
       setServer((current) => current ?? read.state)
       setContentId(read.contentId)
@@ -167,7 +170,7 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
     return () => {
       live = false
     }
-  }, [topicId, problemId, stepIndex, stepKey])
+  }, [topicId, problemId, problemTitle, stepIndex])
 
   const addTurn = React.useCallback((who: Turn['who'], text: string) => {
     setTurns((current) => [...current, { id: nextId.current++, who, text }])
@@ -294,9 +297,9 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
   const wrongChecks = Math.max(server?.wrongChecks ?? 0, checks.filter((check) => !check.correct).length)
   const checked = Math.max(server?.checks ?? 0, checks.length) >= 1 || idkPressed
   const workedAllowed = (server?.workedAllowed ?? false) || wrongChecks >= 1 || idkPressed
-  const offerVisible = wrongChecks >= 2 && !blocked && !answered && turns.length === 0 && !offerAnswered(stepKey)
+  const offerVisible = wrongChecks >= 2 && !blocked && !answered && turns.length === 0 && !offerAnswered(offered)
   const answerOffer = () => {
-    rememberOffer(stepKey)
+    rememberOffer(offered)
     setAnswered(true)
   }
 
