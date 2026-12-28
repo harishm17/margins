@@ -32,5 +32,5 @@ from app.services.llm.base import (
         (RuntimeError("authentication service timed out"), ("JOB_FAILED", True, 500)),
     ],
 )
-def testclassify_failure(error, expected):
+def test_classify_failure(error, expected):
     assert classify_failure(error, "JOB_FAILED") == expected
