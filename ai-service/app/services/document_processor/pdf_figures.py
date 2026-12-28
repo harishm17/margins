@@ -33,6 +33,7 @@ from app.services.document_processor.figures import (
     clean_caption,
     figure_line,
 )
+from app.services.document_processor.headings import pdf_headings
 from app.services.document_processor.parse_types import ExtractedFigure
 
 FIGURE_DPI = 110
@@ -133,7 +134,7 @@ class PdfFigureReader:
                 dpi=FIGURE_DPI,
                 image_size_limit=MIN_FIGURE_SHARE,
             )
-            return self._place_figures(raw, page, index + 1)
+            return self._place_figures(pdf_headings(raw), page, index + 1)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 

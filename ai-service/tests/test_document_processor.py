@@ -19,6 +19,7 @@ from app.services.document_processor.chunker import (
 )
 from app.config import settings
 from app.main import app
+from app.services.concepts.validate import normalize_for_match, quote_in
 from app.services.document_processor.parse_types import (
     ExtractedPage,
     ParseRefused,
@@ -36,9 +37,11 @@ from tests.figure_fixtures import (
     omml,
 )
 from tests.document_fixtures import (
+    HASH_LINE,
     PdfBuilder,
     build_docx,
     build_pptx,
+    build_with_hash_lines,
     inflate_xml_part,
     many_page_pdf,
     sentences,
@@ -323,6 +326,21 @@ class TestPptx:
         assert "Text inside a grouped shape" in second
 
 
+@pytest.mark.parametrize("kind", ["docx", "pptx", "pdf"])
+async def test_only_real_headings_start_a_section_found_2026_12_28(tmp_path, kind):
+    """Text that starts "# " became a heading in every format, and in a PDF a heading right after code was left inside the
+    code block and started no section (seven headings of a Python textbook chapter)."""
+    path = build_with_hash_lines(tmp_path / f"notes.{kind}")
+
+    chunks = await chunk_document(path, f"notes.{kind}")
+
+    assert [c.section_hierarchy for c in chunks] == ["Hashing", "Chaining"]
+    assert f"\n\\{HASH_LINE}" in chunks[0].chunk_text
+    assert quote_in(HASH_LINE, normalize_for_match(chunks[0].chunk_text))
+    if kind == "pdf":
+        assert "```\n# add one\nsize = size + 1\n```" in chunks[0].chunk_text
+
+
 def _catdoc_on_path(monkeypatch, tmp_path, script: str = ""):
     """A PATH holding only a fake catdoc running `script` (no catdoc at all when empty)."""
     bin_dir = tmp_path / "bin"
@@ -346,13 +364,13 @@ async def test_doc_without_catdoc_fails_with_clear_message(monkeypatch, tmp_path
 
 async def test_doc_is_read_as_plain_text_through_catdoc(monkeypatch, tmp_path):
     path = _catdoc_on_path(
-        monkeypatch, tmp_path, "printf 'Hash tables\\n\\nChaining keeps a list per bucket.\\n'"
+        monkeypatch, tmp_path, "printf 'Hash tables\\n\\nChaining keeps a list per bucket.\\n# of buckets\\n'"
     )
 
     extracted = await extract_document(str(path), "old.doc")
 
     assert extracted.extension == ".doc"
-    assert "Chaining keeps a list per bucket." in extracted.text
+    assert "Chaining keeps a list per bucket.\n\\# of buckets" in extracted.text
     assert extracted.pages[0].number is None
 
 

@@ -38,9 +38,9 @@ class PdfBuilder:
         self.y += size * 2
         return self
 
-    def line(self, text: str, size: int = BODY_SIZE) -> "PdfBuilder":
+    def line(self, text: str, size: int = BODY_SIZE, font: str = "helv") -> "PdfBuilder":
         self._room(size * 1.6)
-        self.page.insert_text((LEFT, self.y + size), text, fontsize=size, fontname="helv")
+        self.page.insert_text((LEFT, self.y + size), text, fontsize=size, fontname=font)
         self.y += size * 1.6
         return self
 
@@ -101,6 +101,37 @@ class PdfBuilder:
 def sentences(count: int, prefix: str = "Sentence") -> List[str]:
     """Distinct, numbered sentences, so tests can tell exactly which text a chunk holds."""
     return [f"{prefix} number {i:04d} explains one idea about hash tables." for i in range(count)]
+
+
+HASH_LINE = "# of buckets is fixed when the table is made."
+
+
+def build_with_hash_lines(path: Path) -> str:
+    """Two headings, "Hashing" and "Chaining", and between them text that starts with "# ". In the PDF the second heading
+    comes right after code."""
+    if path.suffix == ".docx":
+        document = Document()
+        document.add_heading("Hashing", level=1)
+        document.add_paragraph(HASH_LINE)
+        document.add_paragraph(f"Two lines in one paragraph:\n{HASH_LINE}")
+        document.add_heading("Chaining", level=1)
+        document.add_paragraph("Each bucket holds a list.")
+        document.save(str(path))
+    elif path.suffix == ".pptx":
+        presentation = Presentation()
+        for title, body in (("Hashing", HASH_LINE), ("Chaining", "Each bucket holds a list.")):
+            slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+            slide.shapes.title.text = title
+            slide.shapes.add_textbox(Inches(1), Inches(3), Inches(6), Inches(1)).text_frame.text = body
+            slide.notes_slide.notes_text_frame.text = f"Say this:\n{HASH_LINE}"
+        presentation.save(str(path))
+    else:
+        pdf = PdfBuilder()
+        pdf.heading("Hashing", 22).line(HASH_LINE).paragraph("The body text goes on for one more line.")
+        pdf.line("# add one", font="cour").line("size = size + 1", font="cour")
+        pdf.heading("Chaining", 22).paragraph("Each bucket holds a list of the keys that share a hash.")
+        pdf.save(path)
+    return str(path)
 
 
 def build_docx(path: Path) -> str:
