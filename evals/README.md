@@ -16,7 +16,7 @@ The harness answers: for a topic whose answer we know the location of, how many 
 
 Setup, in order:
 
-1. **Corpus.** Chapters from three OpenStax textbooks (CS, science, social science), about 300 chunks, ingested through the app's real parser and chunker (`parse_document`, `chunk_pages`) and real embedder (local `BAAI/bge-small-en-v1.5`). One synthetic user and project, one material per document.
+1. **Corpus.** Chapters from three OpenStax textbooks (CS, science, social science), about 330 chunks, ingested through the app's real parser and chunker (`parse_document`, `chunk_pages`) and real embedder (local `BAAI/bge-small-en-v1.5`). One synthetic user and project, one material per document.
 2. **Topics.** 38 topics in `retrieval/topics.jsonl`, each with a name, a 1-2 sentence description and keywords, shaped like what the topic extractor produces.
 3. **Ground truth.** Each topic lists the section (or chunk range) whose chunks count as relevant.
 4. **Retrieval.** For every topic the harness calls the app's retrieval the way `jobs.py` does, with the same arguments and the same K.
@@ -100,7 +100,7 @@ Options:
 - `--out-dir DIR` writes results somewhere else (use this for scratch runs you do not want to commit).
 - `EVAL_DATABASE_URL` can replace `--db`.
 
-Timing on the box (CPU embeddings): about 35 s for a cold run with `--rebuild` (about 32 s is chunking and embedding the 306 chunks), about 5 s when the chunks are already stored. The eval database needs all of the app's migrations, including the HNSW and full-text indexes.
+Timing on the box (CPU embeddings): about 35 s for a cold run with `--rebuild` (about 32 s is chunking and embedding the 306 chunks the corpus had in October), about 5 s when the chunks are already stored. The eval database needs all of the app's migrations, including the HNSW and full-text indexes.
 
 Run the unit tests:
 
@@ -172,6 +172,10 @@ The floor does not change these metrics because chunks under it seldom reach the
 
 Chunks that explain a topic score 0.67 and up against a full query and 0.54 and up against a bare name. Half of the other chunks score under 0.55, but made-up topics ("Medieval French cuisine", "Quantum chromodynamics") still reach 0.6 to 0.7 against this corpus. bge-small compresses its scores, so a floor drops clearly unrelated chunks; it cannot reject an off-topic name outright. 0.55 is the highest value that costs almost nothing on bare names.
 
+## Answer key check (2026-12-28)
+
+The parser has changed since the October runs, so the answer key was compared with today's chunks and the eval was run again: `results/2026-12-28-parser-and-key.md` has the tables and `results/2026-12-28-parser-and-key-notes.md` says what changed and why. recall@24 is 0.977, MRR 0.974, nDCG@24 0.931 and hit@5 1.000 on 331 chunks.
+
 ## Comparing runs
 
 Result files are plain JSON, so the workflow for a retrieval change is:
@@ -199,9 +203,9 @@ Everything that touches app retrieval is in one function, `app_retrieval` in `re
 
 | Document id | Book | Chapters (PDF pages of the source) | Chunks |
 |---|---|---|---|
-| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 74 |
-| `biology-cellular-respiration` | Biology 2e (OpenStax) | Ch. 7 Cellular Respiration (207-230) | 70 |
-| `psychology-learning-memory` | Psychology 2e (OpenStax) | Ch. 6 Learning, Ch. 8 Memory (193-218, 259-284) | 162 |
+| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 102 |
+| `biology-cellular-respiration` | Biology 2e (OpenStax) | Ch. 7 Cellular Respiration (207-230) | 68 |
+| `psychology-learning-memory` | Psychology 2e (OpenStax) | Ch. 6 Learning, Ch. 8 Memory (193-218, 259-284) | 161 |
 
 Each chapter is cut off before its Key Terms or chapter summary, so end-of-chapter review material is not part of the corpus.
 
