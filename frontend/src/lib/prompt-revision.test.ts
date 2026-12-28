@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkPromptAreas, promptsV2 } from './prompt-revision'
+import { checkPromptAreas, promptsV2, retiredAreasListed } from './prompt-revision'
 
 describe('promptsV2', () => {
   it('is off when the variable is empty or missing', () => {
@@ -29,5 +29,13 @@ describe('promptsV2', () => {
     assert.throws(() => checkPromptAreas('ingest, voise'), /voise/)
     assert.doesNotThrow(() => checkPromptAreas(' Ingest, ALL ,'))
     assert.doesNotThrow(() => checkPromptAreas(undefined))
+  })
+
+  it('a retired area in the variable still starts the server and changes nothing', () => {
+    // A deployment set up while `tutor` was switchable must not fail at start; the name is reported, not obeyed.
+    assert.doesNotThrow(() => checkPromptAreas('voice, Tutor'))
+    assert.equal(promptsV2('voice', 'voice, Tutor'), true)
+    assert.equal(promptsV2('ingest', 'voice, Tutor'), false)
+    assert.deepEqual(retiredAreasListed('voice, Tutor'), ['tutor'])
   })
 })

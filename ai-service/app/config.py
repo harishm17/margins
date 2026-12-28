@@ -9,6 +9,9 @@ ENVIRONMENTS = ("development", "test", "production")
 # The areas PROMPTS_V2 may list (app/prompt_revision.py reads the setting). Kept here so the setting can be checked
 # when it is read: the web app has the same list in frontend/src/lib/prompt-revision.ts.
 PROMPT_AREAS = ("ingest", "voice")
+# Areas whose switch is gone: each has one prompt (app/prompt_revision.py). A setting written before that still starts the
+# service: these names are accepted, change nothing and are logged as a warning at start (app/main.py).
+RETIRED_PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask")
 
 
 class Settings(BaseSettings):
@@ -318,7 +321,7 @@ class Settings(BaseSettings):
     def _known_prompt_areas(cls, value: str) -> str:
         # A misspelt area ("voise") used to be ignored: the area stayed on its earlier prompts and nothing said so.
         listed = [part.strip().lower() for part in (value or "").split(",") if part.strip()]
-        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS})
+        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS + RETIRED_PROMPT_AREAS})
         if unknown:
             raise ValueError(f"PROMPTS_V2 names unknown areas: {', '.join(unknown)}. Known: all, {', '.join(PROMPT_AREAS)}")
         return value

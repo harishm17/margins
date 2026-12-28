@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings, settings
-from app.prompt_revision import PROMPT_AREAS, prompts_v2
+from app.prompt_revision import PROMPT_AREAS, prompts_v2, retired_areas_listed
 
 
 def test_every_area_is_off_by_default(monkeypatch):
@@ -34,3 +34,10 @@ def test_a_misspelt_area_in_the_setting_stops_the_service_at_start():
     with pytest.raises(ValidationError, match="voise"):
         Settings(ENVIRONMENT="development", PROMPTS_V2="ingest, voise")
     assert Settings(ENVIRONMENT="development", PROMPTS_V2=" Ingest, ALL ,").PROMPTS_V2
+
+
+def test_a_retired_area_in_the_setting_still_starts_the_service_and_changes_nothing(monkeypatch):
+    """A deployment set up while `tutor` was switchable must not fail at start; the name is reported, not obeyed."""
+    monkeypatch.setattr(settings, "PROMPTS_V2", Settings(ENVIRONMENT="development", PROMPTS_V2="voice, Tutor").PROMPTS_V2)
+    assert prompts_v2("voice") and not prompts_v2("ingest")
+    assert retired_areas_listed() == ["tutor"]
