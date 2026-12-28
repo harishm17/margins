@@ -38,15 +38,6 @@ export type ExplainerAccess = {
 }
 
 /**
- * Whether the student can do a recall on this topic. The Recall step is offered only once the topic's history is
- * converted to evidence (`evidenceBackfilledAt`, the switch the path and mastery use) and it has a card, which needs an
- * active concept with a claim to grade against. Anything less and "Start recall" would lead nowhere, so the explainer is open.
- */
-export async function hasRecallPath(topicId: string): Promise<boolean> {
-  return (await prisma.conceptClaim.count({ where: { concept: { topicId, status: 'active', topic: { evidenceBackfilledAt: { not: null } } } } })) > 0
-}
-
-/**
  * Whether the topic has a claim to recall against at all, whether or not its history has been converted yet. The
  * explainer's gate reads this one: a conversion that is slow (or has not run) must not open a lesson that recall is
  * meant to come before. Recall is simply not offered until the conversion is done.
@@ -438,4 +429,3 @@ export async function recordGapsShown(input: { userId: string; topicId: string; 
   }
   return stamped
 }
-

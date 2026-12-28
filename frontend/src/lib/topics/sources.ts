@@ -74,15 +74,6 @@ export function sourceText(source: Pick<SourceRef, 'filename' | 'pageStart' | 'p
   return pages ? `${source.filename}, ${pages}` : source.filename
 }
 
-/** "From lecture3.pdf, p. 4": the line under a worked example, practice problem or review item. */
-export const fromLabel = (source: Pick<SourceRef, 'filename' | 'pageStart' | 'pageEnd'>): string => `From ${sourceText(source)}`
-
-/** "From lecture3.pdf, p. 4 and notes.pdf, p. 2" for an item with several sources. */
-export function fromLine(sources: readonly SourceRef[]): string {
-  const texts = sources.map(sourceText)
-  return texts.length === 0 ? '' : `From ${texts.join(' and ')}`
-}
-
 /**
  * One entry per file with its pages merged: ranges that touch or overlap become one, the rest
  * stay apart, in page order. Files keep the order they first appear in.

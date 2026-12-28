@@ -20,11 +20,3 @@ export function formatKey(question: PublicQuizQuestion, key: string): string {
   if (question.question_type === 'multiple_choice') return formatAnswer(question, key)
   return key
 }
-
-export type ReviewState = 'correct' | 'partial' | 'wrong'
-
-/** Full marks is correct, some marks is partial, none is wrong. */
-export function reviewState(item: { isCorrect: boolean; pointsEarned: number }): ReviewState {
-  if (item.isCorrect) return 'correct'
-  return item.pointsEarned > 0 ? 'partial' : 'wrong'
-}

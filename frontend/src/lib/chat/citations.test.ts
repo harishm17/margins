@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   insertCitationMarkers,
-  markerFromHref,
   parseStoredCitations,
   quoteForDisplay,
   sourceLabel,
@@ -59,16 +58,6 @@ describe('quoteForDisplay', () => {
       'Hash Tables\n\nCollisions happen when two keys map to one bucket.'
     )
     assert.equal(quoteForDisplay('Use # for comments #1'), 'Use # for comments #1')
-  })
-})
-
-describe('markerFromHref', () => {
-  it('reads citation links and nothing else', () => {
-    assert.equal(markerFromHref('#cite-3'), 3)
-    assert.equal(markerFromHref('#cite-0'), null)
-    assert.equal(markerFromHref('#cite-x'), null)
-    assert.equal(markerFromHref('https://example.com'), null)
-    assert.equal(markerFromHref(undefined), null)
   })
 })
 

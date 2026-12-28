@@ -37,6 +37,7 @@ logs/
 .coverage
 htmlcov/
 .pytest_cache/
+test-results/
 
 # Documentation (ignore .md files except README.md and docs/)
 *.md

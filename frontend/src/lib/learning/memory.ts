@@ -72,8 +72,7 @@ export function withoutDiscrimination(mode: Mode, rising: boolean): Mode {
 }
 
 /**
- * The mode reached after one level-0 answer (spec §7.4); the replay and review selection's `nextMode`
- * share it. A success in the mode reached moves on one; a failure in a mode already reached drops to
+ * The mode reached after one level-0 answer (spec §7.4); the replay uses it. A success in the mode reached moves on one; a failure in a mode already reached drops to
  * the layer below the failed one; a failure in the first mode stays.
  */
 export function advanceMode(

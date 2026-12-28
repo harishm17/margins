@@ -46,17 +46,6 @@ export const formatDateTime = (value: DateInput, now: DateInput = new Date()): s
 
 const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' })
 
-/** "just now", "5m ago", "2h ago", "3d ago", then the date. For things in the past. */
-export function formatAgo(value: DateInput, now: DateInput = new Date()): string {
-  const date = toDate(value)
-  const diff = toDate(now).getTime() - date.getTime()
-  if (diff < 45_000) return 'just now'
-  if (diff < HOUR) return `${Math.max(1, Math.round(diff / MINUTE))}m ago`
-  if (diff < DAY) return `${Math.round(diff / HOUR)}h ago`
-  if (diff < 7 * DAY) return `${Math.round(diff / DAY)}d ago`
-  return formatDate(date, now)
-}
-
 /** "tomorrow", "in 4 days", "yesterday", "2 hours ago". Works in both directions. */
 export function formatRelative(value: DateInput, now: DateInput = new Date()): string {
   const diff = toDate(value).getTime() - toDate(now).getTime()

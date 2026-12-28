@@ -180,8 +180,6 @@ export async function loadWarmupState(userId: string, topicId: string): Promise<
   return bank.length > 0 ? { status: 'ready', total: Math.min(WARMUP_LENGTH, bank.length) } : { status: 'none' }
 }
 
-export type StartResult = { status: 'ok'; state: WarmupState } | { status: 'not_found' }
-
 /**
  * Starts the warm-up: the first question is medium. A warm-up already begun is picked up where it was, and a
  * finished one is shown as it is (the pretest is taken once: it measures what the student knew before reading).

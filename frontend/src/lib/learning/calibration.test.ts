@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { calibration, CONFIDENCE_LEVELS, CONFIDENCE_WORDS, QUIZ_RATING, } from './calibration'
+import { calibrationFromGroups, CONFIDENCE_LEVELS, CONFIDENCE_WORDS, QUIZ_RATING } from './calibration'
+
+/** One group per answer; the database groups them by confidence first, which gives the same sums. */
+const calibration = (events: { confidence: number; score: number }[]) =>
+  calibrationFromGroups(events.map((e) => ({ confidence: e.confidence, n: 1, sumScore: e.score, sumSquares: e.score ** 2 })))
 
 test('not ready under 30', () => {
   const e = (n: number) => Array.from({ length: n }, () => ({ confidence: 0.5, score: 1 }))
