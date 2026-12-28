@@ -188,13 +188,27 @@ def _round_robin(lists: Sequence[Sequence[str]], limit: int) -> List[str]:
     return merged[:limit]
 
 
+def _readable_profiles(stored: Sequence[Any]) -> List[Dict[str, Any]]:
+    """The profiles that can be read: one that cannot is left out, so it does not cost the course the others."""
+    readable: List[Dict[str, Any]] = []
+    for value in stored:
+        try:
+            profile = json_value(value)
+        except ValueError:
+            logger.warning("Left out a stored exam style profile that is not valid JSON")
+            continue
+        if isinstance(profile, dict):
+            readable.append(profile)
+    return readable
+
+
 def merge_profiles(profiles: Sequence[Any]) -> Optional[Dict[str, Any]]:
     """One profile for a course from the profiles of its past exams (None when there are none).
 
     Counts add up, shares are averaged by question count, lists are interleaved so every exam
     is represented, and a convention that any exam has (labelled parts) counts.
     """
-    usable = [p for p in (json_value(p) for p in profiles) if isinstance(p, dict)]
+    usable = _readable_profiles(profiles)
     if not usable:
         return None
     if len(usable) == 1:
