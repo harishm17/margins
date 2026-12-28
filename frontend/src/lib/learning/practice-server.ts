@@ -49,6 +49,8 @@ export type PracticeSaveInput = {
   maxRungs?: Record<string, number>
   missRungs?: Record<string, number>
   trippedUp?: string
+  /** The version of the row this state was made on (0: no row yet). Absent from a page opened before rows had versions. */
+  version?: number
   /** The student's zone, for the local day in the evidence session key. */
   timeZone?: string
   /** Local progress uploaded for the first time: joined with what the server has, and no signal is recorded. */
@@ -60,7 +62,9 @@ export type PracticeSaveResult =
   | { status: 'invalid'; reason: string }
   /** Connect or deeper help, or a shown answer, with no attempt on the step (spec 18.4): nothing was stored; the route answers 409 ATTEMPT_FIRST. */
   | { status: 'attempt_first' }
-  | { status: 'saved'; completed: boolean; completedNow: boolean; score: number | null }
+  /** The row has moved since the version this state was made on: nothing was stored. `row` is what is stored now. */
+  | { status: 'moved'; row: ProblemProgress | null }
+  | { status: 'saved'; version: number; completed: boolean; completedNow: boolean; score: number | null }
   /** There is no such problem now (the practice was rewritten or has no content): nothing was stored. */
   | { status: 'stale' }
 
@@ -98,6 +102,12 @@ export async function practiceProblemStands(tx: Db, contentId: string, { id, tit
  * (the tutor state: the checks it graded, the help it gave), never from the browser's word, and is written in
  * the same transaction as the row; a step whose evidence could not be written stays unmarked and the next save
  * writes it.
+ *
+ * A save names the version of the row it was made on, and is refused with the current row when that has moved: another
+ * device worked on the problem, or started it over. One exception: the answer to a save can be lost on its way back, and
+ * the browser then goes on from a row one save behind. Such a state is accepted when it still holds everything the row does and
+ * the row was not started over, so nothing is undone. A save without a version comes from a page opened before versions:
+ * only the older rules (nothing done can be taken back) hold for it.
  */
 export async function savePracticeProgress(
   userId: string,
@@ -130,6 +140,12 @@ async function saveLocked(
   // The row of a replaced problem is not what this save continues.
   const sameRow = existing && problemOfRow(existing, problems) === problem ? existing : null
   const before = withHintFloor(stateOfRow(sameRow, stepsTotal), sameRow?.hintedSteps ?? [])
+  const version = sameRow?.version ?? 0
+  const behind = input.version !== undefined && input.version !== version
+  const moved = async (): Promise<PracticeSaveResult> => ({
+    status: 'moved',
+    row: sameRow && practiceRowProgress(sameRow, problem, (await loadDontKnowSteps(userId, contentId, tx)).get(problem.id)),
+  })
 
   let steps = cleanSteps(input, stepsTotal)
   if (input.migrated && sameRow) {
@@ -156,12 +172,13 @@ async function saveLocked(
     // "Start over" sends nothing at all. A step checked wrong and not yet solved sends its attempt: that is progress, and the
     // server's record of the checks it was built from (the tutor state) must survive it.
     reset = noStepsDone && next.attemptedSteps.length === 0 && next.firstTrySteps.length === 0 && Object.keys(next.maxRungs).length === 0 && Object.keys(next.missRungs).length === 0
+    if (behind && (reset || input.version !== version - 1 || isEmptyState(before))) return moved()
     if (input.migrated && sameRow) next = unionState(before, next)
     // The hint gate (spec 18.4): Connect and deeper, and Show answer, need one attempt on the step.
     if (helpWithoutAttempt(before, next)) return { status: 'attempt_first' }
     // A first upload of local progress is held to the same rules as any other save.
     const check = validatePracticeProgress(sameRow ? before : null, next)
-    if (!check.ok) return { status: 'invalid', reason: check.reason }
+    if (!check.ok) return behind ? moved() : { status: 'invalid', reason: check.reason }
   }
   if (legacy) next = withHintFloor(next, steps.hintedSteps)
 
@@ -189,6 +206,8 @@ async function saveLocked(
     missRungs: next.missRungs,
     trippedUp,
     completedAt,
+    // The row of a replaced problem is taken over and goes on counting.
+    version: (existing?.version ?? 0) + 1,
   }
   const writeRow = (db: Db, evidenceSteps: number[]) =>
     db.practiceProgress.upsert({
@@ -241,7 +260,7 @@ async function saveLocked(
       db: tx,
     })
   }
-  return { status: 'saved', completed: finished, completedNow, score }
+  return { status: 'saved', version: data.version, completed: finished, completedNow, score }
 }
 
 /** Whether this state holds help the gate holds back (Connect or deeper, a shown answer) on a step with no attempt. */
@@ -258,6 +277,10 @@ function helpWithoutAttempt(before: PracticeState, next: PracticeState): boolean
 const GATED_RUNG = 3
 
 const emptyState = (): PracticeState => ({ solvedSteps: [], revealedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {}, missRungs: {} })
+
+/** Nothing done: a problem not begun, or one started over. */
+const isEmptyState = (state: PracticeState): boolean =>
+  state.solvedSteps.length + state.revealedSteps.length + state.attemptedSteps.length + Object.keys(state.maxRungs).length === 0
 
 const numberKeys = (rungs: Record<string, number>): Record<number, number> =>
   Object.fromEntries(Object.entries(rungs).map(([step, rung]) => [Number(step), rung]))
@@ -521,8 +544,8 @@ export function practiceRowsProgress(
 }
 
 /** The steps of a practice where the student pressed "I don't know", by problem, from the tutor state ("Start over" deletes it). */
-export async function loadDontKnowSteps(userId: string, contentId: string): Promise<Map<string, number[]>> {
-  const rows = await prisma.tutorState.findMany({
+export async function loadDontKnowSteps(userId: string, contentId: string, db: Db = prisma): Promise<Map<string, number[]>> {
+  const rows = await db.tutorState.findMany({
     where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:` }, dontKnowAt: { not: null } },
     select: { scopeKey: true },
   })
@@ -545,12 +568,14 @@ export function practiceRowProgress(
     maxRungs: unknown
     missRungs: unknown
     trippedUp: string | null
+    version: number
   },
   problem: { id: string; steps: readonly unknown[] },
   dontKnowSteps: number[] = []
 ): ProblemProgress {
   return {
     problemId: problem.id,
+    version: row.version,
     solvedSteps: row.solvedSteps,
     revealedSteps: row.revealedSteps,
     hintedSteps: row.hintedSteps,

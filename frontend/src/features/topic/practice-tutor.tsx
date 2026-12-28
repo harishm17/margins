@@ -14,6 +14,7 @@ import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } fro
 import type { MissKind } from '@/lib/tutor/state'
 import { isPositionId, problemName } from './practice-keys'
 import { HINT_COST_COPY } from './practice-state'
+import { practiceReplaced } from './practice-progress'
 import { readPracticeStream } from './practice-tutor-client'
 
 /**
@@ -35,7 +36,7 @@ export type StepTutorConfig = {
 type Turn = { id: number; who: 'you' | 'tutor' | 'worked'; text: string }
 type Pending = 'ask' | 'clarify' | 'show_worked' | null
 /** Why a request failed, by the code the server sent (never by the words). */
-type FailureKind = 'not_allowed' | 'stale' | 'busy' | 'other'
+type FailureKind = 'not_allowed' | 'busy' | 'other'
 type Failure = { message: AiMessage; kind: FailureKind }
 
 const MAX_WORKING_CHARS = 4000
@@ -62,10 +63,14 @@ const neutral = (title: string, text: string): AiMessage => ({ title, text, tone
 /**
  * What the student reads when the tutor did not answer, chosen by the code and the status. Only a server
  * failure or a limit means "the AI is busy" (and tells the shared AI status); a request the server did
- * not accept is a plain message. Nothing the service wrote is shown.
+ * not accept is a plain message. Nothing the service wrote is shown. A problem that was replaced has the one notice every
+ * refused request about it shows, whatever the request was.
  */
-function failureOf(status: number, code: string | null): { failure: Failure; reportCode: string | null } {
-  if (code === 'STALE_PRACTICE') return { failure: { kind: 'stale', message: neutral('This practice changed', 'This practice was updated. Reload the page to continue.') }, reportCode: null }
+function failureOf(status: number, code: string | null): { failure: Failure | null; reportCode: string | null } {
+  if (code === 'STALE_PRACTICE') {
+    practiceReplaced()
+    return { failure: null, reportCode: null }
+  }
   if (code === 'NOT_ALLOWED' || code === 'ATTEMPT_FIRST') return { failure: { kind: 'not_allowed', message: neutral('Not yet', "Check an answer first, or say you don't know, then try again.") }, reportCode: null }
   if (code === 'RATE_LIMITED' || (status === 429 && !isKnownAiCode(code))) {
     return {
@@ -81,7 +86,7 @@ function failureOf(status: number, code: string | null): { failure: Failure; rep
   return { failure: { kind: 'other', message: neutral('The tutor could not take that', 'The tutor could not take that request. The hints and the checks still work.') }, reportCode: null }
 }
 
-type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure: Failure; reportCode: string | null }
+type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure: Failure | null; reportCode: string | null }
 
 /**
  * One submission. A tutor reply comes back as a stream (each sentence goes to `onSentence` once the server has checked it); every
@@ -272,7 +277,7 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
       setFailure(outcome.failure)
       setTurns((current) => current.filter((turn) => turn.id !== liveId && turn.id !== youId))
       // The server's record is the truth about what is allowed: read it again.
-      if (outcome.failure.kind === 'not_allowed') void readState(config).then((read) => read && setServer(read.state))
+      if (outcome.failure?.kind === 'not_allowed') void readState(config).then((read) => read && setServer(read.state))
       return false
     }
     const { reply, state, surrendered } = outcome.body

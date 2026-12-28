@@ -148,6 +148,34 @@ dbTest('rungs cannot go down and solved steps cannot un-solve, but Start over is
   assert.deepEqual(await dontKnows(), [[]])
 })
 
+dbTest('a save made on a row that has moved since is refused with the row as it is', async () => {
+  const w = await world()
+  const steps = (...done: number[]) => ({ solvedSteps: done, attemptedSteps: done, firstTrySteps: done, maxRungs: {} })
+  const versions: unknown[] = []
+  for (const [version, done] of [[0, [0]], [1, [0, 1]]] as const) {
+    const saved = await save(w, { ...steps(...done), version })
+    versions.push(saved.status === 'saved' && saved.version)
+  }
+  assert.deepEqual(versions, [1, 2])
+  // The answer to the second save was lost: the browser goes on from version 1, and what it sends holds all the row does.
+  assert.equal((await save(w, { ...steps(0, 1, 2), version: 1 })).status, 'saved')
+  // A state that lacks some of it is another device's.
+  const behind = await save(w, { ...steps(0), version: 2 })
+  assert.ok(behind.status === 'moved' && behind.row)
+  assert.deepEqual([behind.row.version, behind.row.solvedSteps], [3, [0, 1, 2]])
+  // Started over on another device: the finished state does not come back, nor does an old "Start over" undo what followed.
+  const signals = () => prisma.learningSignal.count({ where: { userId: w.user.id, source: 'practice' } })
+  assert.equal((await save(w, { ...steps(), version: 3 })).status, 'saved')
+  assert.equal((await save(w, { ...steps(0, 1, 2), version: 3 })).status, 'moved')
+  assert.equal(await signals(), 1)
+  await save(w, { ...steps(0), version: 4 })
+  await seen(w, 0, { checks: 1, checkedCorrect: true })
+  assert.equal((await save(w, { ...steps(), version: 4 })).status, 'moved')
+  assert.equal(await prisma.tutorState.count({ where: { userId: w.user.id } }), 1)
+  // A page opened before rows had versions still saves.
+  assert.equal((await save(w, steps(0, 1))).status, 'saved')
+})
+
 dbTest('the evidence level is the server\'s record, not what the browser says', async () => {
   const w = await world()
   // The browser says: first try, no help. The server saw a wrong check, then the right one, after two hints.

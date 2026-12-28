@@ -65,7 +65,7 @@ export function PracticeView({
 
   const firstOpenProblem = problems.findIndex((problem) => !problemDone(progress, problem))
   // Read on each render: the progress that says a problem is finished arrives after the first one. Once the student has picked, the address is spent.
-  const start = picked === null ? practiceStart(startAt, problems.map((item) => ({ id: item.id, done: problemDone(progress, item) }))) : null
+  const start = picked === null ? practiceStart(startAt, problems.map((item) => ({ id: item.id, title: item.title, done: problemDone(progress, item) }))) : null
   // No problem was fit to recommend, or the one to come back to is gone or finished: the student picks from the list before any opens.
   const [choose, setChoose] = React.useState(false)
   const choosing = (choose || start === 'choose') && firstOpenProblem >= 0
@@ -354,7 +354,7 @@ function ProblemComplete({
   // Problems are left, but only harder ones or a third try at the same idea: the student chooses, nothing is promised.
   const chooses = next.index === null && !finishedAll
   const quizHref = courseId ? `${base}?view=quiz` : null
-  const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problemId: target?.id ?? null }
+  const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problem: target }
   // A written example on the idea, else its pages when the reader shows any, else the page that writes examples when it can.
   const example = exampleOffer(examplesState, focus, !useAiStatus().blocked)
   const reread = focus !== null && passageConceptIds.includes(focus)

@@ -173,7 +173,15 @@ export type ProblemProgress = {
   trippedUp?: string
   /** Steps where "I don't know" was pressed, from the server's tutor state. The browser never sends it (`uploadOf`). */
   dontKnowSteps?: number[]
+  /** The version of the server's row: it goes up with every save. */
+  version?: number
 }
+
+/**
+ * What the browser knows of the server's row of a problem: the newest version it has seen, which its own state is made on
+ * (0: no row yet), and whether it holds a change the server has not answered.
+ */
+export type HeldRow = { version: number; unsaved: boolean }
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 
@@ -240,7 +248,7 @@ export function groupProgress(progress: PracticeProgress): ProblemProgress[] {
   }))
 }
 
-/** A problem's progress as it is sent and compared: without the I don't knows, which are the server's own record. */
+/** A problem's progress as it is sent and compared: without the I don't knows, which are the server's own record. (A group of local progress has no version.) */
 export function uploadOf(problem: ProblemProgress): ProblemProgress {
   const { dontKnowSteps: _, ...rest } = problem
   return rest
@@ -322,8 +330,10 @@ export function replaceProblem(
  * What a browser holds after loading: the server's rows are authoritative for the problems they cover
  * (another device may have worked on them, or started one over), and local progress is kept for
  * problems of the practice the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
- * `unsaved` names the problems whose last change the server has not answered: its row is from before that change (the page was
- * left before the save was stored), so the browser's state stands. `toResend` lists the ones to send again.
+ * `held` is what the browser knows of the rows (`HeldRow`). Its own state of a problem stands in two cases: the row given is older
+ * than one it has seen (a page the router kept from before a save), or it is the one an unanswered change was made on (the
+ * page was left before the save was stored). `toResend` lists those unanswered changes. A row that has moved since wins, and
+ * the change is dropped. The `held` returned goes with `merged`.
  * `seen` is the problems as they were when the browser last loaded: what it holds under a position is kept only for the same title.
  */
 export function mergeServerProgress(
@@ -331,16 +341,27 @@ export function mergeServerProgress(
   server: ProblemProgress[],
   problems: readonly ProblemRef[],
   seen: readonly ProblemRef[],
-  unsaved: readonly string[] = []
-): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[] } {
+  held: Readonly<Record<string, HeldRow>> = {}
+): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; held: Record<string, HeldRow> } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
-  const toResend = problems.filter((problem) => unsaved.includes(problem.id) && !replaced.includes(problem)).map(({ id }) => id)
-  const rows = server.filter((row) => !toResend.includes(row.problemId))
+  const versionOf = (id: string) => server.find((row) => row.problemId === id)?.version ?? 0
+  const standing = Object.fromEntries(
+    problems.flatMap((problem) => {
+      const mine = replaced.includes(problem) ? undefined : held[problem.id]
+      return mine && (mine.version > versionOf(problem.id) || (mine.unsaved && mine.version === versionOf(problem.id))) ? [[problem.id, mine]] : []
+    })
+  )
+  const rows = server.filter((row) => !standing[row.problemId])
   const keep = groupProgress(renameOldKeys(mine, problems)).filter(
     (group) => problems.some((problem) => problem.id === group.problemId) && !rows.some((row) => row.problemId === group.problemId)
   )
-  return { merged: progressFromProblems([...rows, ...keep]), toUpload: keep.filter((group) => !toResend.includes(group.problemId)).map(uploadOf), toResend }
+  return {
+    merged: progressFromProblems([...rows, ...keep]),
+    toUpload: keep.filter((group) => !standing[group.problemId]).map(uploadOf),
+    toResend: Object.keys(standing).filter((id) => standing[id].unsaved),
+    held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { version: versionOf(row.problemId), unsaved: false }])) },
+  }
 }
 
 /** Score of a finished problem: steps solved without a hint, over all its steps. */

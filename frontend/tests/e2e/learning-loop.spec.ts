@@ -186,6 +186,61 @@ test.describe('practice progress', () => {
     await expect.poll(async () => (await progress()).problems[0]?.solvedSteps).toEqual([0])
   })
 
+  test('a change the server never answered is kept and sent again, unless the problem was started over elsewhere', async ({ page }) => {
+    await signUpAndIn(page, 'practice-unsent')
+    const course = await createCourse(page, 'Practice unsent', [{ name: 'Squares' }])
+    await addContent(course.topics.Squares, { interactive_examples: [practiceProblem('Squares')] })
+    const url = `/courses/${course.courseId}/topics/${course.topics.Squares}?view=practice`
+    const api = `/api/topics/${course.topics.Squares}/practice-progress`
+    const stored = async () => (await (await page.request.get(api)).json()).problems[0]
+    const solved = (count: number) => expect(page.getByText(`${count} of 2 steps solved`).locator('visible=true')).toBeVisible()
+    const check = async (value: string) => {
+      await answer(page).fill(value)
+      await page.getByRole('button', { name: 'Check', exact: true }).click()
+    }
+    /** Checks the last step with every save lost on its way, then opens the page again. */
+    const lose = async () => {
+      await page.route(`**${api}`, (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
+      const lost = page.waitForEvent('requestfailed', (request) => request.url().endsWith(api))
+      await check('9')
+      await lost
+      await page.goto(url)
+      await solved(2)
+      expect((await stored()).solvedSteps).toEqual([0])
+      await page.unroute(`**${api}`)
+    }
+    await page.goto(url)
+    await check('4')
+    await expect.poll(async () => (await stored())?.solvedSteps).toEqual([0])
+    await page.getByRole('button', { name: 'Next step' }).click()
+
+    await lose()
+    // Started over on another device meanwhile: that is what the page shows, and the old change is not sent.
+    const { problemId, version } = await stored()
+    const none = { solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} }
+    expect((await page.request.post(api, { data: { problemId, problemTitle: practiceProblem('Squares').title, version, ...none } })).ok()).toBe(true)
+    await page.goto(url)
+    await solved(0)
+
+    await check('4')
+    await expect.poll(async () => (await stored()).solvedSteps).toEqual([0])
+    await page.getByRole('button', { name: 'Next step' }).click()
+    await lose()
+    await page.goto(url)
+    await expect.poll(async () => (await stored()).solvedSteps).toEqual([0, 1])
+
+    // Back to a page the router kept from before the save: the step stays solved.
+    await page.getByRole('button', { name: 'Start over' }).click()
+    await expect.poll(async () => (await stored()).solvedSteps).toEqual([])
+    await page.goto(url)
+    await check('4')
+    await page.getByRole('link', { name: 'Practice unsent' }).locator('visible=true').first().click()
+    await expect(page).toHaveURL(new RegExp(`/courses/${course.courseId}$`))
+    await expect.poll(async () => (await stored()).solvedSteps).toEqual([0])
+    await page.goBack()
+    await solved(1)
+  })
+
   test('is kept on the server: it follows the student to another browser, scores a finished problem and moves mastery', async ({
     page,
     browser,
