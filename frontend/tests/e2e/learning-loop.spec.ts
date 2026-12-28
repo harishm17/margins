@@ -195,8 +195,13 @@ test.describe('practice progress', () => {
     const stored = async () => (await (await page.request.get(api)).json()).problems[0]
     const solved = (count: number) => expect(page.getByText(`${count} of 2 steps solved`).locator('visible=true')).toBeVisible()
     const check = async (value: string) => {
-      await answer(page).fill(value)
-      await page.getByRole('button', { name: 'Check', exact: true }).click()
+      const button = page.getByRole('button', { name: 'Check', exact: true })
+      // Text typed before the page's code has loaded is lost: the button is enabled once it was read.
+      await expect(async () => {
+        await answer(page).fill(value)
+        await expect(button).toBeEnabled({ timeout: 500 })
+      }).toPass({ timeout: 15_000 })
+      await button.click()
     }
     /** Checks the last step with every save lost on its way, then opens the page again, whose own try is lost too. */
     const lose = async () => {
