@@ -232,6 +232,15 @@ class TestGradeExam:
         rows = await db.fetch("SELECT score FROM learning_signals WHERE source = 'exam'")
         assert [r["score"] for r in rows] == [1.0]
 
+    async def test_an_exam_on_a_topic_deleted_since_is_graded(self, db, world, submission):
+        """The exam keeps the topic's id, and storing the signal failed on it after the grading was paid for, on every try."""
+        await db.execute("DELETE FROM topics WHERE id = $1", world.topic_id)
+
+        assert (await self.grade(db, world, submission))["overallScore"] == 50
+
+        rows = await db.fetch("SELECT topic_id FROM learning_signals WHERE source = 'exam'")
+        assert [row["topic_id"] for row in rows] == [None, None]
+
     async def test_regrading_one_submission_leaves_other_submissions_signals(self, db, world, submission):
         await db.execute(
             "INSERT INTO learning_signals (id, user_id, project_id, source, score, metadata) "

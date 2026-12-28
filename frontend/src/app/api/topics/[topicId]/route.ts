@@ -23,6 +23,7 @@ import { id, list, record } from '@/lib/api/fields'
 import { moveInOrder } from '@/lib/topics/ordering'
 import { ownedTopic } from '@/server/owned'
 import { lockCourseTopics } from '@/lib/topics/lock-topics'
+import { withTransactionRetry } from '@/lib/learning/transaction-retry'
 import { normalizeTopicOrder } from '@/lib/topics/normalize-order'
 import { cleanPrerequisites, reachesPrerequisite } from '@/lib/topics/units'
 
@@ -172,12 +173,14 @@ export async function DELETE(
     // Delete the topic and stop listing it as a prerequisite. The student's margin notes stay (the schema clears their
     // topic and keeps the course and the quote: "Notes from removed topics"); every other table follows its rule in
     // lib/topics/topic-references.ts, which also clears the tutor states that were keyed to the topic.
-    await prisma.$transaction(async (tx) => {
-      await lockCourseTopics(tx, topic.projectId)
-      await tx.$executeRaw`UPDATE topics SET prerequisite_ids = array_remove(prerequisite_ids, ${topicId}) WHERE project_id = ${topic.projectId} AND ${topicId} = ANY(prerequisite_ids)`
-      await deleteTopicReferences(tx, session.user.id, topicId)
-      await tx.topic.delete({ where: { id: topicId } })
-    })
+    await withTransactionRetry(() =>
+      prisma.$transaction(async (tx) => {
+        await lockCourseTopics(tx, topic.projectId)
+        await tx.$executeRaw`UPDATE topics SET prerequisite_ids = array_remove(prerequisite_ids, ${topicId}) WHERE project_id = ${topic.projectId} AND ${topicId} = ANY(prerequisite_ids)`
+        await deleteTopicReferences(tx, session.user.id, topicId)
+        await tx.topic.delete({ where: { id: topicId } })
+      })
+    )
 
     return NextResponse.json({ success: true })
   } catch (error) {

@@ -20,6 +20,8 @@ export async function lockCourseUnits(tx: Pick<Prisma.TransactionClient, '$execu
  * For deleting whole courses, whose cascade takes the rows in no set order: everything another write of a course locks, in the
  * order those writes use. Job rows come before the files, because a job that finishes marks itself done and then, in the same
  * transaction, removes the files it replaced (job_runner.py, _complete). The course's own row, and the account's, come last.
+ * A trigger, `materials_touch_project_files_changed_at`, writes the course's row whenever a file is added, deleted or given
+ * another status, so a transaction that does one of these takes its topics, units and job rows before it.
  */
 export async function lockCourses(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, projectIds: string[]): Promise<void> {
   await tx.$executeRaw`SELECT id FROM processing_jobs WHERE project_id = ANY(${projectIds}) ORDER BY id FOR NO KEY UPDATE`
