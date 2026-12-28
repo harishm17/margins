@@ -1,0 +1,20 @@
+[
+  {"why": "case counts in code", "a": "Is `X` bound after this line?", "b": "Is `x` bound after this line?", "same": false},
+  {"why": "case counts in maths", "a": "Find $P(X)$.", "b": "Find $P(x)$.", "same": false},
+  {"why": "indentation counts in fenced code", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\n    print(n)\n```", "same": false},
+  {"why": "spacing counts in inline code", "a": "What does `'a  b'.split(' ')` return?", "b": "What does `'a b'.split(' ')` return?", "same": false},
+  {"why": "spacing around a code block does not count", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "  What does this print?\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```\n", "same": true},
+  {"why": "spacing in prose does not count; an escaped dollar opens no maths", "a": "With \\$5 to spend,  what is $x$?", "b": "With \\$5 to\nspend, what is $x$? ", "same": true},
+  {"why": "Windows line ends are line ends", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```\n\nAnd  why?", "b": "What does this print?\r\n\r\n```python\r\nfor i in range(2):\r\n    n += i\r\nprint(n)\r\n```\r\n\r\nAnd why?", "same": true},
+  {"why": "indentation still counts with Windows line ends", "a": "What does this print?\r\n\r\n```python\r\nfor i in range(2):\r\n    n += i\r\nprint(n)\r\n```", "b": "What does this print?\r\n\r\n```python\r\nfor i in range(2):\r\n    n += i\r\n    print(n)\r\n```", "same": false},
+  {"why": "old Mac line ends are line ends", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "What does this print?\r\r```python\rfor i in range(2):\r    n += i\rprint(n)\r```", "same": true},
+  {"why": "a line separator is a line end", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "What does this print?\u2028\u2028```python\u2028for i in range(2):\u2028    n += i\u2028print(n)\u2028```", "same": true},
+  {"why": "a paragraph separator is a line end", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "What does this print?\u2029\u2029```python\u2029for i in range(2):\u2029    n += i\u2029print(n)\u2029```", "same": true},
+  {"why": "a next-line character is a line end", "a": "What does this print?\n\n```python\nfor i in range(2):\n    n += i\nprint(n)\n```", "b": "What does this print?\u0085\u0085```python\u0085for i in range(2):\u0085    n += i\u0085print(n)\u0085```", "same": true},
+  {"why": "information separators are spacing", "a": "What is a stable sort?", "b": "What\u001cis\u001da\u001estable\u001fsort?", "same": true},
+  {"why": "a byte order mark is nothing", "a": "What is a stable sort?", "b": "\ufeffWhat is a \ufeffstable sort?", "same": true},
+  {"why": "LaTeX ignores spacing in maths", "a": "Simplify $x+y$ and $$a = \\frac{b}{c}$$", "b": "Simplify $x + y$ and $$\na=\\frac{b} {c}\n$$", "same": true},
+  {"why": "spacing in words inside maths is seen", "a": "Let $f(x) = 1 \\text{ if on}$.", "b": "Let $f(x) = 1 \\text{ ifon}$.", "same": false},
+  {"why": "a forced space in maths is seen", "a": "Read $a\\ b$.", "b": "Read $ab$.", "same": false},
+  {"why": "the space that ends a command is part of it", "a": "Find $\\in t$.", "b": "Find $\\int$.", "same": false}
+]
