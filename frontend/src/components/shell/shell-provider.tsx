@@ -34,14 +34,15 @@ export function useShell(): ShellValue {
 /**
  * Tells the shell that an attempt is open while `active` is true. A counter, so two attempts that overlap for a render
  * (one unmounting as the next mounts) never leave the bar hidden or show it early. Phones then hide the app bar and the
- * course tabs; desktop keeps the sidebar.
+ * course tabs; desktop keeps the sidebar. A transition, so blocks of the page that still wait for their code keep the text
+ * the server sent.
  */
 export function useShellAttempt(active: boolean) {
   const { setAttemptCount } = useShell()
   React.useEffect(() => {
     if (!active) return
-    setAttemptCount((count) => count + 1)
-    return () => setAttemptCount((count) => Math.max(0, count - 1))
+    React.startTransition(() => setAttemptCount((count) => count + 1))
+    return () => React.startTransition(() => setAttemptCount((count) => Math.max(0, count - 1)))
   }, [active, setAttemptCount])
 }
 
