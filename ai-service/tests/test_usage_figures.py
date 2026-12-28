@@ -38,8 +38,16 @@ def test_ledger_figures_count_cache_tokens_as_input_and_give_them_apart():
         # Haiku 5.5 costs more for a prompt over 100,000 tokens, cache reads and writes included.
         (HAIKU, dict(fresh=40_000, read=40_000, write=20_000, out=10_000), 0.004 + 0.0004 + 0.0025 + 0.005),
         (HAIKU, dict(fresh=40_001, read=40_000, write=20_000, out=10_000), 0.0200005 + 0.002 + 0.0125 + 0.025),
-        # A declined request answered by the fallback model costs that model's price, which is above Opus 5.5's.
-        ("claude-opus-4-8", dict(fresh=1_000_000, out=1_000_000), 5 + 25),
+        # The models that answer when Opus 5.5 or Sonnet 5.5 declines, each kind of token on its own.
+        *[
+            (model, {kind: 1_000_000}, usd)
+            for model, prices in {
+                "claude-opus-5": dict(fresh=5, out=25, read=0.50, write=6.25),
+                "claude-opus-4-8": dict(fresh=5, out=25, read=0.50, write=6.25),
+                "claude-sonnet-5": dict(fresh=2, out=10, read=0.20, write=2.50),
+            }.items()
+            for kind, usd in prices.items()
+        ],
     ],
 )
 def test_a_call_costs_what_the_pricing_page_says(model, usage, usd):

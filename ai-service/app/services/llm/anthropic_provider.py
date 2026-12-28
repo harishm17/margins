@@ -376,16 +376,9 @@ class AnthropicProvider(LLMProvider):
         except anthropic.APIError as exc:
             raise _translate_api_error(exc) from exc
 
-        usage = LLMUsage(
-            model=response.model or model,
-            purpose=purpose,
-            input_tokens=response.usage.input_tokens or 0,
-            output_tokens=response.usage.output_tokens or 0,
-            cache_read_input_tokens=response.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=response.usage.cache_creation_input_tokens or 0,
-        )
+        usage = _call_usage(response, model, purpose)
         record_usage(usage)
-        cost = estimate_cost_usd(usage)
+        cost = sum(estimate_cost_usd(attempt) for attempt in usage.attempts())
         logger.info(
             "llm call purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s cost_usd=%s "
             "request_id=%s",
@@ -527,16 +520,9 @@ class AnthropicProvider(LLMProvider):
         except anthropic.APIError as exc:
             raise _translate_api_error(exc) from exc
 
-        usage = LLMUsage(
-            model=final.model or model,
-            purpose=purpose,
-            input_tokens=final.usage.input_tokens or 0,
-            output_tokens=final.usage.output_tokens or 0,
-            cache_read_input_tokens=final.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=final.usage.cache_creation_input_tokens or 0,
-        )
+        usage = _call_usage(final, model, purpose)
         record_usage(usage)
-        cost = estimate_cost_usd(usage)
+        cost = sum(estimate_cost_usd(attempt) for attempt in usage.attempts())
         logger.info(
             "llm stream purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s "
             "excerpts=%s citations=%s cost_usd=%s request_id=%s",
@@ -623,16 +609,9 @@ class AnthropicProvider(LLMProvider):
         except anthropic.APIError as exc:
             raise _translate_api_error(exc) from exc
 
-        usage = LLMUsage(
-            model=final.model or model,
-            purpose=purpose,
-            input_tokens=final.usage.input_tokens or 0,
-            output_tokens=final.usage.output_tokens or 0,
-            cache_read_input_tokens=final.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=final.usage.cache_creation_input_tokens or 0,
-        )
+        usage = _call_usage(final, model, purpose)
         record_usage(usage)
-        cost = estimate_cost_usd(usage)
+        cost = sum(estimate_cost_usd(attempt) for attempt in usage.attempts())
         logger.info(
             "llm turn purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s "
             "tools=%s cost_usd=%s request_id=%s",
@@ -680,6 +659,48 @@ class AnthropicProvider(LLMProvider):
         for block in tool_uses:
             yield TurnToolUse(id=block["id"], name=block["name"], input=block["input"] or {})
         yield TurnDone(stop_reason=stop_reason, content=content, usage=usage)
+
+
+# A refusal before any output is not billed in these categories (None: no named category). One not listed here counts as
+# billed. https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing (checked 2026-12-28)
+_UNBILLED_BEFORE_OUTPUT = frozenset({None, "cyber", "cryptanalysis", "general_harms"})
+
+
+def _attempt_usage(counts: Any, model: str, purpose: str, *, refused: bool, category: Optional[str]) -> LLMUsage:
+    """What one attempt is billed for. A refusal reports its tokens whether or not it is billed."""
+    if refused and not counts.output_tokens and category in _UNBILLED_BEFORE_OUTPUT:
+        return LLMUsage(model=model, purpose=purpose)
+    return LLMUsage(
+        model=model,
+        purpose=purpose,
+        input_tokens=counts.input_tokens or 0,
+        output_tokens=counts.output_tokens or 0,
+        cache_read_input_tokens=counts.cache_read_input_tokens or 0,
+        cache_creation_input_tokens=counts.cache_creation_input_tokens or 0,
+    )
+
+
+def _call_usage(message: Any, model: str, purpose: str) -> LLMUsage:
+    """The billed usage of a finished call, with the attempts that declined before it (`LLMUsage.declined`).
+
+    The top-level counts cover only the attempt that produced the message; `usage.iterations` has one entry per attempt
+    (the app sends no server tools, which would add more), in order, that one last. Each model that handed over left a
+    `fallback` block with its refusal's category. The model comes from the last entry: when a model declines part way
+    through a stream, `message.model` still names the one that declined."""
+    iterations = getattr(message.usage, "iterations", None) or []
+    handovers = [block for block in getattr(message, "content", None) or [] if getattr(block, "type", None) == "fallback"]
+    declined = [
+        _attempt_usage(
+            attempt, attempt.model or model, purpose, refused=True,
+            category=handovers[index].trigger.category if index < len(handovers) else "unknown",
+        )
+        for index, attempt in enumerate(iterations[:-1])
+    ]
+    usage = _attempt_usage(
+        message.usage, (iterations[-1].model if iterations else None) or message.model or model, purpose,
+        refused=message.stop_reason == "refusal", category=getattr(message.stop_details, "category", None),
+    )
+    return usage.model_copy(update={"declined": declined})
 
 
 def _partial_usage(event: Any, seen: Optional[LLMUsage], model: str, purpose: str) -> Optional[LLMUsage]:

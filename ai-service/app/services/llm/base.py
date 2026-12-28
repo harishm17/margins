@@ -52,6 +52,12 @@ class LLMUsage(BaseModel):
     output_tokens: int = 0
     cache_read_input_tokens: int = 0
     cache_creation_input_tokens: int = 0
+    # The attempts of other models that declined this call before the model above ran. Each is billed at its own prices.
+    declined: List["LLMUsage"] = []
+
+    def attempts(self) -> List["LLMUsage"]:
+        """Every attempt of the call on its own, the one that produced the reply last."""
+        return [*self.declined, self.model_copy(update={"declined": []})]
 
 
 class LLMResponse(BaseModel):

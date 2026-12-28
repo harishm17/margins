@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import anthropic
 import httpx2
 import pytest
+from anthropic.types.beta import BetaMessage
 from pydantic import BaseModel
 
 from app.services.llm.anthropic_provider import AnthropicProvider
@@ -194,6 +195,45 @@ class TestResponses:
         assert summary["input_tokens"] == 200
         # 200 input at $4/M + 40 output at $20/M
         assert summary["estimated_cost_usd"] == pytest.approx(0.0016)
+
+    # Opus 5.5 declines 1M input tokens ($4, output $20 per million) and Opus 4.8 answers them in 100,000 ($5 + $2.50).
+    @pytest.mark.parametrize(
+        "category, declined_output, answered, usd",
+        [
+            # The bug: only the attempt that answered was counted, so a declined one that was billed cost the student nothing.
+            ("cyber", 50_000, True, 4 + 1 + 7.50),
+            ("bio", 0, True, 4 + 7.50),
+            # A refusal reports its tokens even when it is not billed.
+            ("cyber", 0, True, 7.50),
+            (None, 0, True, 7.50),
+            ("general_harms", 0, False, 0),
+            ("reasoning_extraction", 0, False, 4),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_declined_attempt_costs_what_it_was_billed(self, category, declined_output, answered, usd):
+        def counts(output, input_tokens=1_000_000):
+            return dict(input_tokens=input_tokens, output_tokens=output, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+
+        iterations = [dict(type="message", model="claude-opus-5-5", **counts(declined_output))]
+        reply = dict(id="msg_1", type="message", role="assistant", stop_sequence=None)
+        if answered:
+            iterations.append(dict(type="fallback_message", model="claude-opus-4-8", **counts(100_000)))
+            handover = {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-4-8"},
+                        "trigger": {"type": "refusal", "category": category}}
+            reply |= dict(model="claude-opus-4-8", content=[handover, {"type": "text", "text": "hi"}], stop_reason="end_turn",
+                          usage=dict(**counts(100_000), iterations=iterations))
+        else:
+            reply |= dict(model="claude-opus-5-5", content=[], stop_reason="refusal",
+                          stop_details={"type": "refusal", "category": category},
+                          usage=dict(**counts(declined_output), iterations=iterations))
+        provider, _ = _provider(BetaMessage.model_validate(reply))
+        with track_llm_usage() as usages:
+            try:
+                await provider.generate_text(MESSAGES, purpose="section_notes")
+            except LLMRefusalError:
+                assert not answered
+        assert summarize_usage(usages)["estimated_cost_usd"] == pytest.approx(usd)
 
 
 def _status_error(cls, status, message="error"):

@@ -641,6 +641,8 @@ def usage_payload(usage: Optional[LLMUsage]) -> Dict[str, Any]:
     """Token counts and cost, as stored on the assistant message (the ledger row is written by the billing scope)."""
     if usage is None:
         return {"model": None, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0}
+    if usage.declined:
+        return usage_total(usage.attempts())
     cost = estimate_cost_usd(usage)
     return {
         "model": usage.model,

@@ -21,6 +21,7 @@ from anthropic.types.beta import (
     BetaTextDelta,
 )
 
+from app.services.chat import usage_payload
 from app.services.llm.anthropic_provider import AnthropicProvider, split_excerpt_blocks
 from app.services.llm.base import (
     AnswerCitation,
@@ -32,6 +33,7 @@ from app.services.llm.base import (
     LLMRefusalError,
     LLMUnavailableError,
 )
+from app.services.llm.usage import ledger_figures, track_llm_usage
 
 EXCERPTS = [
     Excerpt(ref="chunk:aaa", title="notes.pdf, p. 3", text="Hashing maps keys to buckets.\n\nCollisions are resolved by chaining."),
@@ -288,6 +290,29 @@ class TestEvents:
         done = out[-1]
         assert done.text == "Real answer"
         assert [(c.ref, c.offset) for c in done.citations] == [("chunk:bbb", len("Real answer"))]
+
+    @pytest.mark.asyncio
+    async def test_a_stream_one_model_declined_part_way_is_priced_at_both_models(self):
+        # The bug: after a refusal part way the message still names the model that declined, so the fallback model's
+        # tokens were priced at the wrong model and the declined attempt was not counted at all.
+        def attempt(kind, model, output):
+            return SimpleNamespace(
+                type=kind, model=model, input_tokens=1_000_000, output_tokens=output,
+                cache_read_input_tokens=0, cache_creation_input_tokens=0,
+            )
+
+        declined, served = attempt("message", "claude-opus-5-5", 50_000), attempt("fallback_message", "claude-opus-4-8", 100_000)
+        final = final_message(model="claude-opus-5-5")
+        final.content = [SimpleNamespace(type="fallback", trigger=SimpleNamespace(category="cyber"))]
+        final.usage = SimpleNamespace(**{**vars(served), "iterations": [declined, served]})
+        provider, _ = provider_with([text_start(), text_delta("Real answer")], final)
+        with track_llm_usage() as usages:
+            done = (await collect(provider))[-1]
+        cost = (4 + 1) + (5 + 2.50)
+        assert ledger_figures(usages)["cost_usd"] == pytest.approx(cost)
+        # What the chat message stores agrees with the ledger.
+        stored = usage_payload(done.usage)
+        assert (stored["model"], stored["cost_usd"]) == ("claude-opus-4-8", pytest.approx(cost))
 
 
 class TestErrors:

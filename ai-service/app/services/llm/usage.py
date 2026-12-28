@@ -43,7 +43,7 @@ _PRICES: Dict[str, Prices] = {
     "claude-sonnet-5-5": Prices(2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": Prices(0.10, 0.50, 0.01, 0.125),
     # The models that may answer when Opus 5.5 or Sonnet 5.5 declines (the server-side fallback in
-    # anthropic_provider.py). The reply names the model that ran, and it is billed at that model's prices.
+    # anthropic_provider.py). Each attempt is billed at the prices of the model that ran it.
     "claude-opus-5": Prices(5.00, 25.00, 0.50, 6.25),
     "claude-opus-4-8": Prices(5.00, 25.00, 0.50, 6.25),
     "claude-sonnet-5": Prices(2.00, 10.00, 0.20, 2.50),
@@ -59,14 +59,16 @@ _LONG_PROMPT_PRICES: Dict[str, Prices] = {
 
 def record_usage(usage: LLMUsage, *, bill: bool = True) -> None:
     """Providers call this the moment a call's usage is known (also when the call then fails). The job's collector
-    keeps it for the job row; the billing scope writes it to the ledger. `bill=False` is for a provider that repeats
+    keeps it for the job row; the billing scope writes it to the ledger. A call that a model declined before another
+    answered is recorded as its attempts, each priced at its own model. `bill=False` is for a provider that repeats
     usage an inner provider already reported (the replay provider recording a real call)."""
     collector = _collector.get()
-    if collector is not None:
-        collector.append(usage)
     sink = _billing_sink.get()
-    if bill and sink is not None:
-        sink.add(usage)
+    for attempt in usage.attempts():
+        if collector is not None:
+            collector.append(attempt)
+        if bill and sink is not None:
+            sink.add(attempt)
 
 
 def current_sink() -> Optional[UsageSink]:
@@ -123,8 +125,8 @@ def has_price(model: str) -> bool:
 
 
 def estimate_cost_usd(usage: LLMUsage) -> float:
-    """What one call cost. Give it one call's usage, not a sum of several: the price can depend on how long each prompt
-    is. A model with no price is billed at the most expensive known price, never $0, and logged once (the start-up
+    """What one attempt cost (`LLMUsage.attempts`). Never give it a sum of several: the price can depend on how long
+    each prompt is. A model with no price is billed at the most expensive known price, never $0, and logged once (the start-up
     check in app/config.py keeps every configured model priced, so this is a stray response.model)."""
     prices = _PRICES.get(usage.model)
     if prices is None:
