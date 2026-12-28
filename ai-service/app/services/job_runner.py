@@ -44,7 +44,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 
 from app.config import settings
-from app.db.connection import UTC_NOW, execute_one
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_one
 from app.errors import describe_exception, public_message
 from app.models.jobs import JobPayload
 from app.services import ai_status, ops
@@ -179,12 +179,16 @@ class JobOutcome:
     """What a handler hands back.
 
     `result` is stored as the job's result_data. `response` is merged into the HTTP body.
+    `on_complete` runs in the transaction that marks the job completed, with its connection, for a write that must
+    stand or fall with the job being done. It does not run when the job lost its claim, and an error in it leaves the
+    job unfinished, to be run again once its lease is over.
     `after` runs once the job is marked completed (follow-up jobs); its errors are logged and
     never fail the finished job.
     """
 
     result: Dict[str, Any] = field(default_factory=dict)
     response: Dict[str, Any] = field(default_factory=dict)
+    on_complete: Optional[Callable[[Any], Awaitable[None]]] = None
     after: Optional[Callable[[], Awaitable[None]]] = None
 
 
@@ -479,7 +483,7 @@ async def _complete(job: JobContext, outcome: JobOutcome, usages) -> None:
     result = dict(outcome.result)
     if usages:
         result["usage"] = summary
-    row = await execute_one(
+    statement = (
         f"""
         UPDATE processing_jobs
         SET status = 'completed',
@@ -503,6 +507,14 @@ async def _complete(job: JobContext, outcome: JobOutcome, usages) -> None:
         output_tokens,
         cost,
     )
+
+    async def complete(conn):
+        done = await conn.fetchrow(*statement)
+        if done is not None and outcome.on_complete is not None:
+            await outcome.on_complete(conn)
+        return done
+
+    row = await execute_in_transaction(complete)
     if row is None:
         logger.warning("Job %s finished but no longer holds the claim; result not recorded", job.id)
 

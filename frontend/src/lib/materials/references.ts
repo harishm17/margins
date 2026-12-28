@@ -17,9 +17,10 @@
  * Course delete and account delete remove everything the student owns, so their rule is always `remove`; what differs is
  * the mechanism (`how`), because a pointer with no foreign key is not cleared by the database.
  *
- * Replace today is "upload the new file, then delete the old one" (F2 replaces it in PR 3, keeping the material id and
- * the ids of chunks whose text is unchanged). Until then the delete rules are what a Replace does, so the student's notes
- * survive it by the same rule.
+ * Replace today is "upload the new file, then delete the old one once the new one has been read" (F2 replaces it in PR 3,
+ * keeping the material id and the ids of chunks whose text is unchanged). Until then the delete rules are what a Replace does,
+ * so the student's notes survive it by the same rule. That delete runs in the AI service, where the new file becomes ready
+ * (ai-service app/services/material_replace.py): a change to `removeMaterialReferences` or `deleteMaterial` belongs there too.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -86,6 +87,18 @@ export const REFERENCES: readonly Reference[] = [
     onAccountDelete: 'remove',
     how: 'fk-cascade',
     note: 'The image reader’s answers, kept only while the chunk job runs so a wait does not pay twice; dropped when the chunks are stored. Keyed by a hash of the page image, so a new file never reuses one.',
+  },
+  {
+    id: 'replaced-files',
+    columns: ['Material.replacesIds'],
+    shape: 'array of material ids of the same course',
+    holds: 'material',
+    onDelete: 'keep-and-mark',
+    onReplace: 'keep-and-mark',
+    onCourseDelete: 'remove',
+    onAccountDelete: 'remove',
+    how: 'left-in-place',
+    note: 'The earlier copies a new file was uploaded to replace. The readers look the ids up among the course’s files, so one whose file is gone finds nothing.',
   },
   {
     id: 'topic-sources',

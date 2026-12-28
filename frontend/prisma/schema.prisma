@@ -151,6 +151,9 @@ model Material {
   // summary (a paraphrase of at most 12 words), topic_ids}]}. Written with topics.exam_relevant by
   // ai-service app/services/exam_relevance.py; topic_ids can name topics deleted since. Null otherwise.
   examTopicMap     Json?     @map("exam_topic_map")
+  // The files this one was uploaded to replace. They are deleted when this file has been read, in the transaction that completes
+  // its chunk job (ai-service material_replace.py); until then, and if reading fails, they stay. Ids whose file is gone find nothing.
+  replacesIds      String[]  @default([]) @map("replaces_ids")
 
   // Relations
   project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
