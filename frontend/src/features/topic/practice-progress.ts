@@ -446,12 +446,14 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     // Problems that go by their position and were replaced while the page is open are loaded again.
     const loaded = `${topicId}:${positions}`
     if (done.current === loaded || problems.length === 0) return
+    const opened = !done.current?.startsWith(`${topicId}:`)
     done.current = loaded
     const local = parseProgress(read(topicId))
     const { merged, toUpload, toResend, lost, held } = mergeServerProgress(local, server, problems, readSeen(topicId), heldWithOldMarks(readHeld(topicId), readOldMarks(topicId), server))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
     writeHeld(topicId, held)
-    setNotKept(topicId, lost.length > 0)
+    // Opening the topic clears an old notice. Loading replaced problems later does not: a save may have been refused just before.
+    if (opened || lost.length > 0) setNotKept(topicId, lost.length > 0)
 
     let alreadySynced = false
     try {

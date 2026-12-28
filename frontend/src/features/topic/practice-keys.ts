@@ -384,17 +384,19 @@ export function mergeServerProgress(
   held: Readonly<Record<string, HeldRow>> = {}
 ): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; lost: string[]; held: Record<string, HeldRow> } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
+  // What is held under a position is about the problem that was there.
+  const heldOf = (id: string): HeldRow | undefined => (replaced.some((problem) => problem.id === id) ? undefined : held[id])
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
   const standing = Object.fromEntries(
     problems.flatMap((problem) => {
-      const mine = replaced.includes(problem) ? undefined : held[problem.id]
+      const mine = heldOf(problem.id)
       const row = rowAt(server, problem.id)
       return mine && (mine.version > row.version || (mine.unsaved && (mine.version === row.version || mine.run === row.run))) ? [[problem.id, mine]] : []
     })
   )
   const rows = server.filter((row) => !standing[row.problemId])
   const named = renameOldKeys(mine, problems)
-  const lost = rows.filter((row) => held[row.problemId]?.unsaved && losesWork(named, row.problemId, row, held[row.problemId])).map((row) => row.problemId)
+  const lost = rows.filter((row) => heldOf(row.problemId)?.unsaved && losesWork(named, row.problemId, row, heldOf(row.problemId))).map((row) => row.problemId)
   const keep = groupProgress(named).filter(
     (group) => problems.some((problem) => problem.id === group.problemId) && !rows.some((row) => row.problemId === group.problemId)
   )

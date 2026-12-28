@@ -89,12 +89,13 @@ export async function currentPractice(topic: OwnedTopic) {
  * write is in, so a write about a replaced problem is either refused here or cleaned up there. Take it before the tutor
  * state's own lock: the replacement takes them in that order.
  *
- * A write that goes on to record evidence passes `beforeEvidence`, its course. The evidence is written on another connection
+ * A write that goes on to record evidence passes its course, `projectId`. The evidence is written on another connection
  * and shares the course's topics; a merge that held them and waited here for the content row would keep both waiting, and Postgres
- * cannot see it. Sharing the topics first keeps the merge out until this transaction ends.
+ * cannot see it. Sharing the topics first keeps the merge out until this transaction ends. `beginRun` passes it too: a merge or
+ * a delete takes the tutor and progress rows before the content row, so without it the two could end in a deadlock.
  */
-export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef, beforeEvidence?: string): Promise<boolean> {
-  if (beforeEvidence) await shareCourseTopics(tx, beforeEvidence)
+export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef, projectId?: string): Promise<boolean> {
+  if (projectId) await shareCourseTopics(tx, projectId)
   const [row] = await tx.$queryRaw<{ content_data: unknown }[]>`SELECT content_data FROM topic_content WHERE id = ${contentId} FOR SHARE`
   return !!row && !!namedProblem(parsePracticeProblems(row.content_data, '')?.items ?? [], { problemId: id, problemTitle: title })
 }
@@ -128,7 +129,7 @@ export async function savePracticeProgress(
   const practice = await currentPractice(topic)
   const problem = practice && namedProblem(practice.problems, input)
   if (!practice || !problem) return { status: 'stale' }
-  if (input.attemptedSteps !== undefined) await beginRun(userId, practice, problem, input)
+  if (input.attemptedSteps !== undefined) await beginRun(userId, topic, practice, problem, input)
   return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, practice.problems, practice.problems.indexOf(problem), input), { maxWait: 15_000, timeout: 30_000 })
 }
 
@@ -174,11 +175,13 @@ export async function refuseOtherRun(
 /**
  * Starts the problem over when a request names a new run on the row as it is: the browser's "Start over" was never stored, or is
  * still waiting to be sent. The first such request, a save or a tutor event, empties the row and deletes the tutor's record, which
- * is all about the old run; whatever is recorded afterwards belongs to the new one, so nothing has to be sorted later. It
+ * is all about the old run; whatever is recorded afterwards belongs to the new one, so nothing has to be sorted later. With no row
+ * of the problem yet (its checks arrived, their save did not) the empty row is made, so the run is known from then on. It
  * commits on its own, because a save writes the row again in the transaction of its evidence. Any other request changes nothing.
  */
 export async function beginRun(
   userId: string,
+  topic: { id: string; projectId: string },
   { contentId, problems }: NonNullable<Awaited<ReturnType<typeof currentPractice>>>,
   problem: PracticeProblemContent,
   at: { version?: number; run?: string }
@@ -186,34 +189,39 @@ export async function beginRun(
   const problemIndex = problems.indexOf(problem)
   const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
   const begins = async (db: Db) => {
-    const row = await db.practiceProgress.findUnique({ where })
-    return !!row && problemOfRow(row, problems) === problem && !!at.run && at.version === row.version && at.run !== row.run
+    const stored = await db.practiceProgress.findUnique({ where })
+    const row = stored && problemOfRow(stored, problems) === problem ? stored : null
+    return !!at.run && at.run !== row?.run && (row ? at.version === row.version : !at.version)
   }
   if (!(await begins(prisma))) return
   await prisma.$transaction(
     async (tx) => {
       await lockProblem(tx, userId, contentId, problemIndex)
-      if (!(await practiceProblemStands(tx, contentId, problem)) || !(await begins(tx))) return
+      if (!(await practiceProblemStands(tx, contentId, problem, topic.projectId)) || !(await begins(tx))) return
       await deleteTutorRecord(tx, userId, contentId, problem.id)
       const none: number[] = []
-      await tx.practiceProgress.update({
+      const data = {
+        problemId: problem.id,
+        problemTitle: problem.title,
+        stepsTotal: problem.steps.length,
+        stepsSolved: 0,
+        hintsUsed: 0,
+        solvedSteps: none,
+        revealedSteps: none,
+        hintedSteps: none,
+        attemptedSteps: none,
+        firstTrySteps: none,
+        evidenceSteps: none,
+        maxRungs: {},
+        missRungs: {},
+        trippedUp: null,
+        completedAt: null,
+        run: at.run,
+      }
+      await tx.practiceProgress.upsert({
         where,
-        data: {
-          stepsSolved: 0,
-          hintsUsed: 0,
-          solvedSteps: none,
-          revealedSteps: none,
-          hintedSteps: none,
-          attemptedSteps: none,
-          firstTrySteps: none,
-          evidenceSteps: none,
-          maxRungs: {},
-          missRungs: {},
-          trippedUp: null,
-          completedAt: null,
-          version: { increment: 1 },
-          run: at.run,
-        },
+        create: { userId, topicId: topic.id, contentId, problemIndex, ...data, version: 1 },
+        update: { ...data, version: { increment: 1 } },
       })
     },
     { maxWait: 15_000, timeout: 30_000 }
@@ -315,8 +323,9 @@ async function saveLocked(
     completedAt,
     // The row of a replaced problem is taken over and goes on counting.
     version: (existing?.version ?? 0) + 1,
-    // Starting over always ends the run, also from an older page, which does not name the new one.
-    run: reset && (!input.run || input.run === sameRow?.run) ? randomUUID() : input.run || (sameRow?.run ?? ''),
+    // The run changes only with a reset, here or in `beginRun`. Starting over always ends it, also from an older page, which does
+    // not name the new one.
+    run: !reset ? (sameRow?.run ?? '') : input.run && input.run !== sameRow?.run ? input.run : randomUUID(),
   }
   const writeRow = (db: Db, evidenceSteps: number[]) =>
     db.practiceProgress.upsert({

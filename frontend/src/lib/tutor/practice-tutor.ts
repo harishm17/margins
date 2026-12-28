@@ -178,7 +178,7 @@ async function runOnProblem(userId: string, topic: OwnedTopic, body: PracticeTut
 
   const scopeKey = practiceScopeKey(practice.contentId, problem.id, body.stepIndex)
   // A check goes out before the save of the "Start over" it follows: it starts the new run itself, on an empty record.
-  await beginRun(userId, practice, problem, body)
+  await beginRun(userId, topic, practice, problem, body)
   await refuseOtherRun(prisma, userId, practice, problem, body)
   // Every write below is about this problem and this run of it, and a reply can take long enough for either to be over.
   const stands = async (tx: Prisma.TransactionClient, options?: { lock: boolean }) => {

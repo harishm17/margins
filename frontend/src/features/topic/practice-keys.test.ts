@@ -108,6 +108,9 @@ test('a problem started over on another device stays started over', () => {
   // That drop is worth a notice; without an unanswered change there is nothing to tell.
   const answered = mergeServerProgress(local, [{ ...server[0], version: 3, run: 'theirs' }], problems, problems, { '0': { version: 2, run: '', unsaved: false } })
   assert.deepEqual([stale.lost, answered.lost], [['0'], []])
+  // Nor when the unsent "Start over" was of a problem that has been replaced since.
+  const replaced = mergeServerProgress(EMPTY, [{ ...server[0], solvedSteps: [0], version: 3, run: 'theirs' }], problems, [], { '0': { version: 2, run: 'mine', unsaved: true, startedOver: true } })
+  assert.deepEqual(replaced.lost, [])
 })
 
 test('taking the server\'s row costs the student something only when the row lacks it', () => {
