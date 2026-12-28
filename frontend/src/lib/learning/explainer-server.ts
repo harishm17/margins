@@ -22,8 +22,8 @@ import { getAiStatus } from '@/server/ai-status'
 import { recordEvidence } from './evidence'
 import { recordInstruction } from './instruction-server'
 import { inferStages } from './stage-inference'
+import { isRecord } from '@/lib/utils/is-record'
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 // ------------------------------------------------------------------------------------------ the gate
@@ -35,15 +35,6 @@ export type ExplainerAccess = {
   why: 'recalled' | 'unlocked' | 'no_recall' | null
   /** "I'd rather read an explanation now" is offered: the topic has been read. */
   canUnlock: boolean
-}
-
-/**
- * Whether the student can do a recall on this topic. The Recall step is offered only once the topic's history is
- * converted to evidence (`evidenceBackfilledAt`, the switch the path and mastery use) and it has a card, which needs an
- * active concept with a claim to grade against. Anything less and "Start recall" would lead nowhere, so the explainer is open.
- */
-export async function hasRecallPath(topicId: string): Promise<boolean> {
-  return (await prisma.conceptClaim.count({ where: { concept: { topicId, status: 'active', topic: { evidenceBackfilledAt: { not: null } } } } })) > 0
 }
 
 /**
@@ -438,4 +429,3 @@ export async function recordGapsShown(input: { userId: string; topicId: string; 
   }
   return stamped
 }
-

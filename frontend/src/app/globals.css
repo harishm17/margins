@@ -192,10 +192,6 @@
 
   /* Type scale. */
   --text-*: initial;
-  --text-display-xl: 52px;
-  --text-display-xl--line-height: 56px;
-  --text-display-xl--letter-spacing: -0.025em;
-  --text-display-xl--font-weight: 600;
   --text-hero: 76px;
   --text-hero--line-height: 76px;
   --text-hero--letter-spacing: -0.035em;
@@ -245,10 +241,6 @@
   --text-reading-h2--line-height: 31px;
   --text-reading-h2--letter-spacing: -0.012em;
   --text-reading-h2--font-weight: 600;
-  --text-reading-h3: 19px;
-  --text-reading-h3--line-height: 28px;
-  --text-reading-h3--letter-spacing: -0.005em;
-  --text-reading-h3--font-weight: 600;
   /* The student's pages (with `font-print`), and their own checked answer: open lines, so a mark fits under each one. */
   --text-print: 19px;
   --text-print--line-height: 31px;
@@ -473,24 +465,6 @@
 /* Numbers that update or are compared. */
 @utility tabular {
   font-variant-numeric: tabular-nums;
-}
-
-/*
-  Phone type floor. The scale stays 14 / 13 / 12 (muted text and control outlines keep their contrast), but copy a student has to
-  act on is never set under 14px on a phone: button labels, error and blocker messages, and the one line of instruction above a
-  control use `phone-body` (14px below 640px, whatever size they have above it). The 12px caption is for metadata only. Long
-  explanations use `phone-reading`, the 17/29 reading style of the topic reader.
-*/
-@utility phone-body {
-  @media (max-width: 639px) {
-    font-size: 14px;
-    line-height: 22px;
-  }
-}
-
-@utility phone-reading {
-  font-size: var(--text-reading);
-  line-height: var(--text-reading--line-height);
 }
 
 @layer base {

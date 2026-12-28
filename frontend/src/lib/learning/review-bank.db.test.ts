@@ -54,3 +54,25 @@ dbTest('ideas that tie for a review come in course order, whatever order their m
     ['Compare two keys', 'Merge two runs', 'Hash a key', 'Resolve a collision']
   )
 })
+
+dbTest('questions that differ only in case or indentation are two items; a respaced copy is one', async () => {
+  // Found in the second review of PR #132: the bank took these pairs for one question and never served the second.
+  const user = await prisma.user.create({ data: { email: `twins-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com` } })
+  const project = await prisma.project.create({ data: { userId: user.id, name: 'P' } })
+  const topic = await prisma.topic.create({ data: { projectId: project.id, name: 'Loops', orderIndex: 0, userConfirmed: true } })
+  const loop = (indent: string, gap = '\n\n') =>
+    ['What does this print?' + gap + '```python', 'for i in range(2):', '    n += i', indent + 'print(n)', '```'].join('\n')
+  const texts = ['Is `X` bound here?', 'Is `x` bound here?', loop(''), loop('    '), 'What is  a loop?']
+  const addSet = (kind: string, questions: string[], createdAt: Date) =>
+    prisma.topicQuiz.create({
+      data: { topicId: topic.id, kind, createdAt, questions: questions.map((text) => ({ question_text: text, concept_ids: ['idea'] })) },
+    })
+  await addSet('standard', texts, new Date(Date.now() - 1000))
+  await addSet('retry', ['What is a\nloop? ', loop('', '\n')], new Date())
+
+  const { stored } = await bank.loadBank(user.id, [topic.id], new Set(['idea']))
+  assert.deepEqual(
+    [...stored.values()].map((item) => item.question.question_text),
+    texts
+  )
+})

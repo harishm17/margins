@@ -34,18 +34,17 @@ test('a long detail is cut to 500 characters', async () => {
   assert.equal(events[0][1]?.length, 500)
 })
 
-test('a stored file that cannot be deleted is recorded for the watchdog', async () => {
+test('a folder that cannot be deleted is recorded for the watchdog', async () => {
   const events = await capture()
   process.env.S3_BUCKET = 'materials'
   const { setS3ClientForTests } = await import('../storage/s3')
-  const { deleteFilesBestEffort } = await import('../storage/files')
+  const { deleteProjectFolder } = await import('../storage/files')
   setS3ClientForTests({ send: async () => Promise.reject(new Error('bucket down')) } as never)
-  const failed = await deleteFilesBestEffort(['s3://materials/u1/p1/materials/m1/a.pdf'])
-  assert.deepEqual(failed, ['s3://materials/u1/p1/materials/m1/a.pdf'])
+  assert.equal(await deleteProjectFolder('u1', 'p1'), false)
   assert.equal(events.length, 1)
   assert.equal(events[0][0], 'storage_delete_failed')
-  // The path and the error's class, never its message (storage errors can carry student text).
-  assert.equal(events[0][1], 's3://materials/u1/p1/materials/m1/a.pdf: Error')
+  // The folder and the error's class, never its message (storage errors can carry student text).
+  assert.equal(events[0][1], 'folder u1/p1/: Error')
   setS3ClientForTests(null)
   delete process.env.S3_BUCKET
 })

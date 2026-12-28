@@ -10,6 +10,7 @@
  */
 
 import { fillResetTime } from '@/lib/budget/copy'
+import { isRecord } from '@/lib/utils/is-record'
 
 export type ApiErrorInit = {
   status: number
@@ -41,9 +42,6 @@ export class ApiError extends Error {
 }
 
 export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const nonEmptyString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value : null

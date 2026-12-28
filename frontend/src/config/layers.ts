@@ -14,5 +14,3 @@ export const LAYERS = {
   popper: 65,
   toast: 70,
 } as const
-
-export type Layer = keyof typeof LAYERS

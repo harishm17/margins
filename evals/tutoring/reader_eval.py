@@ -22,7 +22,6 @@ the app's mock provider. --resume DIR continues a folder. The model judge of the
 import asyncio
 import datetime
 import json
-import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path

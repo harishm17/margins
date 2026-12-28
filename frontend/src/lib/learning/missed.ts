@@ -1,3 +1,4 @@
+import { questionKey } from './question-key'
 import { buildReview } from './quiz-review'
 import { localDateParts, zonedTimeToUtc } from './study-plan-time'
 
@@ -10,12 +11,6 @@ export type MissedQuestion = { question: RawQuestion; key: string }
 
 /** How many questions a retry quiz holds at most. */
 export const RETRY_LIMIT = 10
-
-/** The same question in two sets is the same question: compare by its text, ignoring case and spacing. */
-export function questionKey(question: RawQuestion): string {
-  const text = typeof question.question_text === 'string' ? question.question_text : ''
-  return text.replace(/\s+/g, ' ').trim().toLowerCase()
-}
 
 /**
  * The questions to retry: those the student got wrong in their last two attempts. `attempts` is

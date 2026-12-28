@@ -8,25 +8,6 @@ import { parseView, PATH_VIEWS, type PathView, type ViewId } from './types'
  */
 export { activityHref }
 
-export const ACTIVITY_KINDS: ActivityKind[] = [
-  'start',
-  'instruct',
-  'fix_misconception',
-  'warmup',
-  'read',
-  'recall',
-  'explainer',
-  'examples',
-  'review',
-  'prerequisite_drill',
-  'done_for_now',
-  'quiz',
-  'practice',
-  'teach_back',
-  'transfer_quiz',
-  'mock_exam',
-]
-
 const VERBS: Record<ActivityKind, string> = {
   start: 'Start warm-up',
   instruct: 'Read that part again',
@@ -45,9 +26,6 @@ const VERBS: Record<ActivityKind, string> = {
   transfer_quiz: 'Take a harder quiz',
   mock_exam: 'Create a mock exam',
 }
-
-/** The button label for an activity. */
-export const activityVerb = (kind: ActivityKind): string => VERBS[kind]
 
 /** Whether a read-again pointer opens the explanation of the student's gaps rather than the reading. */
 export const opensExplainer = (activity: { kind: ActivityKind; href: string }): boolean =>

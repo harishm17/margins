@@ -24,7 +24,7 @@ from typing import Optional
 
 from app.errors import describe_exception
 from app.config import settings
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_one
+from app.db.connection import UTC_NOW, as_utc, execute_in_transaction, execute_one
 from app.services import ops
 from app.services.llm.base import (
     LLMAuthError,
@@ -83,13 +83,6 @@ class AiStatus:
         return error
 
 
-def _utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Rows hold UTC wall time without a zone (Prisma's DateTime)."""
-    if value is None:
-        return None
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
-
-
 async def get_status() -> AiStatus:
     """The shared status. A database error reads as available: this check must never be the
     thing that stops the app (the call itself will find out)."""
@@ -105,13 +98,13 @@ async def get_status() -> AiStatus:
         return AiStatus(True)
     if row is None or row["state"] != UNAVAILABLE:
         _local["state"] = AVAILABLE
-        return AiStatus(True, since=_utc(row["since"]) if row else None)
+        return AiStatus(True, since=as_utc(row["since"]) if row else None)
     _local["state"] = UNAVAILABLE
-    checked_at = _utc(row["checked_at"])
+    checked_at = as_utc(row["checked_at"])
     if checked_at and datetime.now(timezone.utc) - checked_at > timedelta(seconds=settings.AI_STATUS_TTL_S):
         # Stale: let the next real call find out. It refreshes the row if it fails the same way.
         return AiStatus(True)
-    return AiStatus(False, row["reason"], _utc(row["since"]), checked_at)
+    return AiStatus(False, row["reason"], as_utc(row["since"]), checked_at)
 
 
 async def record_failure(exc: LLMError) -> None:
@@ -158,7 +151,7 @@ async def record_success() -> None:
         return
     _local["state"] = AVAILABLE
     if row is not None:
-        down_since, up_since = _utc(row["down_since"]), _utc(row["up_since"])
+        down_since, up_since = as_utc(row["down_since"]), as_utc(row["up_since"])
         down_for = format_duration((up_since - down_since).total_seconds()) if down_since and up_since else "unknown"
         logger.warning(
             "AI status: available again reason_was=%s down_since=%s down_for=%s",
@@ -205,7 +198,7 @@ async def _mark_unavailable(reason: str, detail: str) -> None:
             detail[:2000],
             changed,
         )
-        return changed, _utc(row["since"])
+        return changed, as_utc(row["since"])
 
     changed, since = await execute_in_transaction(write)
     _local["state"] = UNAVAILABLE

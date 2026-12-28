@@ -4,7 +4,7 @@ import { assertQuota, quota, quotaErrorResponse, quotaResponse } from '@/lib/api
 import { readJson } from '@/lib/api/read-json'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
+import { prisma } from '@/lib/db/prisma';
 import { z } from 'zod';
 import { dailyMinutesSchema, examDateColumn, examDateSchema } from '@/lib/learning/plan-settings';
 

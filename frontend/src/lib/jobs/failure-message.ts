@@ -16,8 +16,6 @@ export const CONTENT_TYPE_LABELS: Record<string, string> = {
 export const contentTypeLabel = (contentType: string): string =>
   CONTENT_TYPE_LABELS[contentType] ?? 'Content'
 
-export const FALLBACK_FAILURE_MESSAGE = FALLBACK_MESSAGE.text
-
 /** The full message (title, text, tone, retry) for a failed job. */
 export function jobFailureMessage(errorCode: string | null | undefined, jobType?: string | null): AiMessage {
   return aiMessage(errorCode, jobType)

@@ -62,10 +62,6 @@ export default defineRailway(() => {
       ENVIRONMENT: "production",
       LLM_PROVIDER: "anthropic",
       PROMPTS_V2,
-      // On since the workflow suite's real-model run of 2026-11-10 (docs/design/DECISIONS.md, "Checkpoint 1").
-      // scripts/workflows.sh runs the suite with the same values. Remove a line to switch that behaviour off.
-      SUPPORT_REFILL: "true",
-      LEAK_WORD_FORMS_TO_JUDGE: "true",
       ANTHROPIC_API_KEY: preserve(),
       AI_INTERNAL_TOKEN: preserve(),
       // Watchdog alerts (app/services/watchdog.py) go to the ntfy topic on Harish's phone; docs/deployment/RAILWAY.md
@@ -103,9 +99,6 @@ export default defineRailway(() => {
       SPEND_KEY_SECRET: preserve(),
       NEXTAUTH_URL: SITE_URL,
       PROMPTS_V2,
-      // Voice teach-back: the app says the reply it builds from the grader's result, the grader's own questions
-      // included, with no coach-model call for that turn (docs/design/DECISIONS.md, "Redesign step 1"). Remove the line to go back to the coach model wording every turn.
-      VOICE_GRADER_LED: "true",
       // Google sign-in (OAuth client "Margins web" in the Google Cloud project "studybuddy").
       GOOGLE_OAUTH_CLIENT_ID: preserve(),
       GOOGLE_OAUTH_CLIENT_SECRET: preserve(),

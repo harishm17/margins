@@ -102,7 +102,7 @@ export function getVoicePrefs(): VoicePrefs {
   try {
     raw = store.getItem(PREFS_KEY)
   } catch {
-    // ignore
+    // Storage refused the read: parsePrefs(null) gives the defaults.
   }
   current = parsePrefs(raw)
   return current

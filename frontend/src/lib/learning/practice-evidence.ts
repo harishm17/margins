@@ -6,7 +6,7 @@
  */
 
 import type { Assistance, ItemAnswerInput } from './evidence-types'
-import { SECOND_CHECK_SCORE, firstTryRecord } from './help-policy'
+import { firstTryRecord } from './help-policy'
 import { itemKey } from './item-key'
 
 /** The tutor ladder (spec §6.2): 0 orient, 1 locate, 2 narrow, 3 name, 4 structure, 5 worked analogue. */
@@ -14,17 +14,6 @@ export type Rung = 0 | 1 | 2 | 3 | 4 | 5
 
 /** The rungs of the three authored hints: locate, connect, structure. The tutor tasks import this. */
 export const AUTHORED_HINT_RUNG: readonly [1, 3, 4] = [1, 3, 4]
-
-/**
- * What a success is recorded as after help up to this rung, and the most the score can then be (spec 18.4): no help
- * is a first-try success, the locate hint (rung 1) caps it at 0.6, and anything above it is a failed first try
- * (level 1, score 0). The cost labels read this; the record itself is `firstTryRecord`.
- */
-export function assistanceFromRung(maxRung: Rung): { assistance: 0 | 1; scoreCap: number } {
-  if (maxRung <= 0) return { assistance: 0, scoreCap: 1 }
-  if (maxRung === 1) return { assistance: 0, scoreCap: SECOND_CHECK_SCORE }
-  return { assistance: 1, scoreCap: 0 }
-}
 
 /** The worked analogue: only the student's "Show me a worked example" button reaches it, and a delivered one surrenders the item. */
 export const WORKED_RUNG: Rung = 5

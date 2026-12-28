@@ -18,7 +18,6 @@ service sent as its fixed fallback after two leaks.
 
 No app imports; the checks reuse metrics.py and teach_metrics.py (the claim-run test).
 """
-import re
 from typing import Any, Dict, List, Sequence
 
 from metrics import questions_per_turn

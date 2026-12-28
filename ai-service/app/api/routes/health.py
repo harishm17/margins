@@ -59,7 +59,7 @@ async def dependency_health_check():
         for key in ("watchdog_last_run", "backup_last_success", "voice_retention_last_run", "embedding_model"):
             value = await ops.get_state(key)
             checks.append(_check(key, bool(value), value or "", "not recorded"))
-    except Exception as exc:
+    except Exception:
         checks.append(_check("database", False, "", "Database check failed", "fail"))
 
     checks.append(_check("llm_key", settings.llm_configured, f"LLM provider {settings.LLM_PROVIDER} configured",

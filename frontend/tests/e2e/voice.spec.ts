@@ -133,16 +133,19 @@ test('teach it back: the idea is on the board, the explanation is assessed again
   await screenshotIfAsked(page, 'g1-teach-back-idea-1440x900')
 
   // The explanation goes to the recall grader (the mock covers the first claim and misses the second): one probe, no lecture.
+  // The app says it, from the grader's question; the scripted coach is not asked.
   await page.getByLabel('Your answer').fill('Two keys that land in the same bucket are a collision and the table has to cope with it somehow')
   await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByTestId('voice-transcript').getByText(/Mock probe 1: what exactly do you mean/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('voice-transcript').getByText('You have part of it. What does the reading say about this idea?', { exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Mock probe/)).toHaveCount(0)
   await expectNoAxeViolations(page, 'teach-back session after a probe')
 
   // The first explanation of the idea is level 0 teach_back evidence, written once.
   const rows = await sessionEvidence('teach_back')
   expect(rows.map((row) => row.assistance)).toEqual([0])
 
-  // A second answer is assessed with the first but is not scored again as an explanation.
+  // A second answer is assessed with the first but is not scored again as an explanation. The mock grader writes the same
+  // question again, which the app does not ask twice, so the coach words the second probe.
   await page.getByLabel('Your answer').fill('The second claim is about lists in each bucket maybe')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByTestId('voice-transcript').getByText(/Mock probe 2: what exactly do you mean/)).toBeVisible({ timeout: 30_000 })
@@ -388,8 +391,10 @@ test("teach it back: an I-don't-know is explained at once, with no probe, and is
   await expect(page.getByTestId('voice-board')).toHaveAttribute('data-kind', 'concept', { timeout: 30_000 })
   await page.getByLabel('Your answer').fill("I don't know")
   await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByTestId('voice-transcript').getByText(/Mock explain first: here is the idea from your pages/)).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText(/Mock probe/)).toHaveCount(0)
+  await expect(page.getByTestId('voice-transcript').getByText(/Here is what your notes say on page 4: Two keys that share a bucket collide\. .*in your own words\?$/)).toBeVisible({ timeout: 30_000 })
+  // The app says it: neither the scripted coach's explanation nor a probe of any kind.
+  await expect(page.getByText(/Mock (probe|explain)/)).toHaveCount(0)
+  await expect(page.getByText(/You have part of it|What does the reading say/)).toHaveCount(0)
   await page.setViewportSize({ width: 1440, height: 900 })
   await screenshotIfAsked(page, 'voice-explain-first-1440x900')
   await expectNoAxeViolations(page, 'teach-back session after an explain-first')

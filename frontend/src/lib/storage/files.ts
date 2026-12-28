@@ -227,29 +227,9 @@ export async function recordStoredFile<T>(
 }
 
 /**
- * Delete files after their database rows are already gone. A failure is logged with the
- * path (so it can be cleaned up by hand) and never thrown: the user's delete has already
- * succeeded and must not turn into an error because storage hiccuped.
- * Returns the paths that could not be deleted.
- */
-export async function deleteFilesBestEffort(storagePaths: string[]): Promise<string[]> {
-  const failed: string[] = []
-  for (const storagePath of storagePaths) {
-    if (!storagePath) continue
-    try {
-      await deleteFile(storagePath)
-    } catch (error) {
-      failed.push(storagePath)
-      logServerError('Storage: could not delete a file; remove it by hand', error)
-      await recordOpsEvent('storage_delete_failed', `${storagePath}: ${describeErrorForOps(error)}`)
-    }
-  }
-  return failed
-}
-
-/**
  * Delete everything stored for a project (user/project/...), including files whose
- * database rows were already removed. Best effort, like deleteFilesBestEffort.
+ * database rows were already removed. A failure is recorded for the
+ * watchdog and never thrown: the user's delete has already succeeded.
  */
 export async function deleteProjectFolder(userId: string, projectId: string): Promise<boolean> {
   const folder = `${userId}/${projectId}/`

@@ -1,7 +1,7 @@
 import { logServerError } from '@/lib/ops/log'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server'
-import prisma from '@/lib/prisma'
+import { prisma } from '@/lib/db/prisma'
 import { fileDeleteImpact } from '@/lib/materials/delete-impact'
 
 export const dynamic = 'force-dynamic'

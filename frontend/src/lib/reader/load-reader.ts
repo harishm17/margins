@@ -20,6 +20,7 @@ import { compareFiles } from './file-order'
 import { stripOverlap } from './strip-overlap'
 import { toDetachedNoteView, type DetachedNoteView } from './detached-notes'
 import { VERDICT_LABELS, type CheckVerdict } from './take'
+import { isRecord } from '@/lib/utils/is-record'
 
 /** The reader shows at most this many passages (a topic's sources are a few dozen in practice). */
 const MAX_PASSAGES = 400
@@ -247,8 +248,6 @@ async function loadClaims(topic: OwnedTopic): Promise<ReaderClaimRef[]> {
   })
   return rows.map((row) => ({ id: row.id, conceptId: row.conceptId, conceptName: row.concept.name, text: row.text, quote: row.quote, chunkId: row.chunkId, pageStart: row.pageStart }))
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 async function loadFocusQuestions(topic: OwnedTopic): Promise<ReaderFocusQuestion[]> {
   const topicId = topic.id

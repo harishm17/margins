@@ -780,7 +780,7 @@ def hint_leak(problem: str, steps: Sequence[Dict[str, Any]]) -> Optional[str]:
     other accepted forms, a number within tolerance of them, the text of the right option, an option
     letter. Numbers and phrases the problem statement or the questions up to that step give do not count.
 
-    With LEAK_WORD_FORMS_TO_JUDGE a hint that matches only as a number word ("add the two numbers" for 2) is not a
+    A hint that matches only as a number word ("add the two numbers" for 2) is not a
     leak here; `word_form_hints` lists it for the generator to put to the leak judge (finding 99).
     """
     from app.services.tutor.leak import blocks_alone
@@ -792,13 +792,9 @@ def hint_leak(problem: str, steps: Sequence[Dict[str, Any]]) -> Optional[str]:
 
 
 def word_form_hints(problem: str, steps: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
-    """The hints `hint_leak` let through only because they match as a number word: what the leak judge is asked about.
-    Empty with LEAK_WORD_FORMS_TO_JUDGE off (such a hint is then a leak)."""
-    from app.config import settings
+    """The hints `hint_leak` let through only because they match as a number word: what the leak judge is asked about."""
     from app.services.tutor.leak import WORD_FORM_LEAK
 
-    if not settings.LEAK_WORD_FORMS_TO_JUDGE:
-        return []
     return [
         {
             "hint": hint,

@@ -36,9 +36,7 @@ nothing. --mock uses the app's mock provider (whose scripted coach follows the s
 import asyncio
 import datetime
 import json
-import os
 import re
-import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path
@@ -136,10 +134,10 @@ class Session:
         from teach_state import empty_state, ideas_of
 
         self.scenario = scenario
-        # --grader-led (the app's VOICE_GRADER_LED): a graded step also builds the reply where it can (teach_state.assembled).
+        # --grader-led: a graded step also builds the reply where it can (teach_state.assembled).
         self.grader_led = grader_led
-        # --live-questions: the app's grader writes the question to ask aloud for each claim left open, as it does in the app
-        # under VOICE_GRADER_LED. The verdicts stay the script's, so the plan is the same run to run; only the questions are live.
+        # --live-questions: the app's grader writes the question to ask aloud for each claim left open, as it does in the app.
+        # The verdicts stay the script's, so the plan is the same run to run; only the questions are live.
         self.live_questions = grader_led and live_questions
         self.spoken: Optional[str] = None  # the reply the step of this turn built, if it built one
         self.probes: Dict[str, str] = {}  # the grader's question per claim for the step of this turn
@@ -263,7 +261,7 @@ class Session:
         return {"name": "assess_explanation", "input": {} if held else {"concept_id": concept_id}}
 
     async def write_questions(self) -> None:
-        """--live-questions: ask the app's grader as teach-tools.ts assessExplanation asks it under VOICE_GRADER_LED, before
+        """--live-questions: ask the app's grader as teach-tools.ts assessExplanation asks it, before
         the step of this turn runs: the first explanation of an idea alone, a later answer with everything said on the idea
         before it (a line each), marked spoken, with the questions already put for each claim. Its questions are kept for the step; a
         first "I don't know" is not graded, as in the app. A failed call leaves no questions (the coach model words the turn)."""
@@ -361,6 +359,7 @@ class Session:
                 said_dont_know or told,
                 int(self.scenario.get("band", 1)),
                 told,
+                one_thing=self.grader_led,
             )
             facts = {"prerequisite": prerequisite, "dont_know": said_dont_know, "told": told, "look_again": output.get("look_again"), "confirmed": confirmed_probe(before, claims, plan)}
         else:
@@ -556,7 +555,7 @@ async def play(
     scenario: Dict[str, Any], provider, prompts: Dict[str, Any], stop: Dict[str, str], grader_led: bool = False, live_questions: bool = False
 ) -> List[Dict[str, Any]]:
     """One scripted conversation: the start of the session, then each student message in turn. One record per coach turn.
-    `grader_led`: a turn whose step built the reply itself is said as built, with no model call (the app's VOICE_GRADER_LED).
+    `grader_led`: a turn whose step built the reply itself is said as built, with no model call, as in the app. Without it the coach model words every turn.
     `live_questions`: with it, the app's grader writes the questions those replies ask (Session.write_questions)."""
     from spend import SpendLimitReached
 
@@ -761,7 +760,8 @@ def grader_agreement(items: List[Dict[str, Any]], graded: Dict[str, Dict[str, An
 
 async def grade_script(provider, items: List[Dict[str, Any]], grader_dir: Path, concurrency: int, log) -> Dict[str, Dict[str, Any]]:
     """Each item through the app's `grade_recall` (its quote checks and abstaining included), with the app's provider
-    for the purpose pointed at the metered one. A finished item is kept in grader_dir and not graded again."""
+    for the purpose pointed at the metered one. A finished item is kept in grader_dir and not graded again; an item
+    with no file there is a paid call (evals/README.md, "Resuming the 2026-11-10 runs with --grader")."""
     from spend import SpendLimitReached
 
     from app.services.llm.factory import LLMFactory
@@ -962,9 +962,6 @@ async def run(args, host) -> int:
     log(f"Playing {len(scenarios)} teach_back scenarios")
     started = time.perf_counter()
     grader_led = bool(getattr(args, "grader_led", False))
-    if grader_led:
-        # The tool results read the app's flag themselves (teach_state.plan_output), as they do in the app.
-        os.environ["VOICE_GRADER_LED"] = "true"
     live_questions = grader_led and bool(getattr(args, "live_questions", False))
     questions_provider = None
     if live_questions:

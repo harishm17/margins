@@ -12,7 +12,7 @@ import { stateOfRow } from './practice-server'
 import { normalizeAnswers } from './quiz-answers'
 import { buildQuizEvidence } from './quiz-evidence'
 import { loadAllQuizQuestionSets } from './quiz-sets'
-
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * Turns a project's history into learner-model evidence (spec §12). Idempotent and safe to re-run: each
@@ -36,9 +36,6 @@ import { loadAllQuizQuestionSets } from './quiz-sets'
  */
 
 type RawQuestion = Record<string, unknown>
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** Most answers written in one transaction; whole source rows only. */
 const CHUNK_INPUTS = 300

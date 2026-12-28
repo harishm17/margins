@@ -45,6 +45,12 @@ export function localDateParts(instant: Date, timeZone: string): LocalParts {
   return { year: get('year'), month: get('month'), day: get('day') }
 }
 
+/** The calendar date it is at `instant` in `timeZone`, as YYYY-MM-DD (so dates compare as strings). */
+export function localDay(instant: Date, timeZone: string): string {
+  const { year, month, day } = localDateParts(instant, timeZone)
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 /** How far `timeZone` is ahead of UTC at `instant`, in milliseconds. */
 function zoneOffsetMs(instant: number, timeZone: string): number {
   const parts = dateFormatter(timeZone, 'clock').formatToParts(new Date(instant))

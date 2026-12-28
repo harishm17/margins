@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { subscribeNever } from '@/lib/utils/subscribe-never'
 
 /**
  * The class for a question that has just changed, from where the student was to where they are:
@@ -27,8 +28,6 @@ export function nextSeenQuestion(seen: SeenQuestion, current: number, live: bool
   return { index: current, live, motion: moved && seen.live ? questionMotion(seen.index, current) : moved ? '' : seen.motion }
 }
 
-const noSubscribe = () => () => {}
-
 /**
  * questionMotion for a component that re-renders as the student types: the class is worked out once
  * per change of question and then kept, so an answer being picked does not cut the slide short.
@@ -36,7 +35,7 @@ const noSubscribe = () => () => {}
  * value read from the browser after that (a resumed exam) is not a step.
  */
 export function useQuestionMotion(current: number): string {
-  const live = React.useSyncExternalStore(noSubscribe, () => true, () => false)
+  const live = React.useSyncExternalStore(subscribeNever, () => true, () => false)
   const [seen, setSeen] = React.useState<SeenQuestion>({ index: current, live, motion: '' })
   const next = nextSeenQuestion(seen, current, live)
   if (next !== seen) setSeen(next)

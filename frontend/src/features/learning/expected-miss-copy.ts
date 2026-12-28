@@ -26,7 +26,3 @@ export function expectedMissText(surface: ExpectedMissSurface, fill: { page?: nu
 
 /** The explainer gate's secondary action; it replaces "The pages don't explain this well: open the explainer anyway". */
 export const EXPLAINER_ESCAPE_LABEL = "I'd rather read an explanation now"
-
-/** An instruction for the voice coach, not text shown to the student: the voice teach-back when nothing was covered. */
-export const VOICE_NOTHING_COVERED_INSTRUCTION =
-  'Say in a few words that it is fine not to have it yet, then explain.'

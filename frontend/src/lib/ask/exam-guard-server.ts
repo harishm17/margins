@@ -59,11 +59,6 @@ export async function guardingExam(
   return undefined
 }
 
-/** Every question text of the exams in progress. */
-export async function openExamQuestionTexts(userId: string, projectId: string, now: Date = new Date()): Promise<string[]> {
-  return (await openExams(userId, projectId, now)).flatMap((exam) => exam.texts)
-}
-
 /** Where the exam is taken: the decline links back to it. */
 export const examTakeHref = (projectId: string, examId: string) => `/courses/${projectId}/exams/${examId}/take`
 

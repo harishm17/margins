@@ -4,7 +4,7 @@ import { readJson } from '@/lib/api/read-json'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
-import prisma from '@/lib/prisma';
+import { prisma } from '@/lib/db/prisma';
 import { z } from 'zod';
 import { deleteQueuedFilesNow } from '@/lib/storage/pending-deletions';
 import { deleteMaterial } from '@/lib/materials/references';

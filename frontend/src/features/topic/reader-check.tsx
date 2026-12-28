@@ -18,14 +18,13 @@ import type { ReaderCheckView } from '@/lib/reader/load-reader'
 import { parseSettled, type Settled } from './reader-settled'
 import { useOptionalTopic } from './topic-provider'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
+import { subscribeNever } from '@/lib/utils/subscribe-never'
 
 const storageKey = (claimId: string) => `reader-check:${claimId}`
 
-const noSubscribe = () => () => {}
-
 function useStoredSettled(claimId: string): Settled | null {
   const raw = React.useSyncExternalStore(
-    noSubscribe,
+    subscribeNever,
     () => {
       try {
         return window.sessionStorage.getItem(storageKey(claimId))
