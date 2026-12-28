@@ -4,7 +4,7 @@ import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
 from itertools import groupby
-from typing import Dict, Generator, List, Optional, Protocol, Sequence, TypedDict
+from typing import Dict, Generator, List, NamedTuple, Optional, Protocol, Sequence, TypedDict
 
 from app.services.llm.base import LLMUsage
 
@@ -26,12 +26,34 @@ class UsageSink(Protocol):
 # Set by the billing provider around each call it makes.
 _billing_sink: ContextVar[Optional[UsageSink]] = ContextVar("llm_billing_sink", default=None)
 
-# USD per million tokens: (input, output, cache read, cache write).
-# Cache writes use the 5-minute TTL rate (1.25x input).
-_PRICES: Dict[str, tuple[float, float, float, float]] = {
-    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
-    "claude-sonnet-5-5": (2.00, 10.00, 0.20, 2.50),
-    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+
+class Prices(NamedTuple):
+    """USD per million tokens. Cache writes are at the 5-minute rate, the only cache lifetime the app asks for."""
+
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+
+# https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-28). Cache reads are not one share of the
+# input price: 0.05x on Opus 5.5 and Sonnet 5.5, 0.1x on the others here.
+_PRICES: Dict[str, Prices] = {
+    "claude-opus-5-5": Prices(4.00, 20.00, 0.20, 5.00),
+    "claude-sonnet-5-5": Prices(2.00, 10.00, 0.10, 2.50),
+    "claude-haiku-5-5": Prices(0.10, 0.50, 0.01, 0.125),
+    # The models that may answer when Opus 5.5 or Sonnet 5.5 declines (the server-side fallback in
+    # anthropic_provider.py). The reply names the model that ran, and it is billed at that model's prices.
+    "claude-opus-5": Prices(5.00, 25.00, 0.50, 6.25),
+    "claude-opus-4-8": Prices(5.00, 25.00, 0.50, 6.25),
+    "claude-sonnet-5": Prices(2.00, 10.00, 0.20, 2.50),
+}
+
+# A request whose prompt is over this many tokens, cache reads and writes included, pays these prices for all of it.
+# The other models above have one price at any length.
+_LONG_PROMPT_TOKENS = 100_000
+_LONG_PROMPT_PRICES: Dict[str, Prices] = {
+    "claude-haiku-5-5": Prices(0.50, 2.50, 0.05, 0.625),
 }
 
 
@@ -92,7 +114,7 @@ def track_llm_usage() -> Generator[List[LLMUsage]]:
         _collector.reset(token)
 
 
-_priciest = tuple(max(prices[i] for prices in _PRICES.values()) for i in range(4))
+_priciest = Prices(*map(max, zip(*_PRICES.values(), *_LONG_PROMPT_PRICES.values())))
 _unpriced_logged: set[str] = set()
 
 
@@ -101,20 +123,23 @@ def has_price(model: str) -> bool:
 
 
 def estimate_cost_usd(usage: LLMUsage) -> float:
-    """What the call cost. A model with no price is billed at the most expensive known price, never $0, and logged
-    once (the start-up check in app/config.py keeps every configured model priced, so this is a stray response.model)."""
+    """What one call cost. Give it one call's usage, not a sum of several: the price can depend on how long each prompt
+    is. A model with no price is billed at the most expensive known price, never $0, and logged once (the start-up
+    check in app/config.py keeps every configured model priced, so this is a stray response.model)."""
     prices = _PRICES.get(usage.model)
     if prices is None:
         if usage.model not in _unpriced_logged:
             _unpriced_logged.add(usage.model)
             logger.error("No price for model %r: billing its calls at the most expensive known price", usage.model)
         prices = _priciest
-    input_price, output_price, cache_read_price, cache_write_price = prices
+    prompt_tokens = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+    if prompt_tokens > _LONG_PROMPT_TOKENS:
+        prices = _LONG_PROMPT_PRICES.get(usage.model, prices)
     total = (
-        usage.input_tokens * input_price
-        + usage.output_tokens * output_price
-        + usage.cache_read_input_tokens * cache_read_price
-        + usage.cache_creation_input_tokens * cache_write_price
+        usage.input_tokens * prices.input
+        + usage.output_tokens * prices.output
+        + usage.cache_read_input_tokens * prices.cache_read
+        + usage.cache_creation_input_tokens * prices.cache_write
     )
     return total / 1_000_000
 
