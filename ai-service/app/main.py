@@ -73,14 +73,17 @@ async def _run_shutdown() -> None:
     logger.info("Margins AI service shutting down")
 
 
-async def _warm_exam_guard() -> None:
-    """Load the exam guard's model before the first sitting needs it, so its first check is not the slow one."""
-    from app.services import exam_guard
+async def _warm_embedders() -> None:
+    """Load the search model and the exam guard's model in the background, so that the first question after a start
+    does not wait for them. The search model goes first: every question asked of the files needs it."""
+    from app.services.embeddings.generator import get_embedder
+    from app.services.exam_guard import get_guard_embedder
 
-    try:
-        await exam_guard.get_guard_embedder().embed_documents(["warm up"])
-    except Exception as exc:
-        logger.warning("Could not warm the exam guard model: %s", exc)
+    for name, embedder in (("search", get_embedder), ("exam guard", get_guard_embedder)):
+        try:
+            await embedder().warm()
+        except Exception as exc:
+            logger.warning("Could not warm the %s model: %s", name, exc)
 
 
 @asynccontextmanager
@@ -92,7 +95,7 @@ async def lifespan(_: FastAPI):
     from app.services.job_runner import drain_jobs, start_accepting
 
     start_accepting()
-    warm = asyncio.create_task(_warm_exam_guard())
+    warm = asyncio.create_task(_warm_embedders())
     reaper = None
     if settings.JOB_REAPER_INTERVAL_SECONDS > 0:
         from app.services.job_reaper import reaper_loop
