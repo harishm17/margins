@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createFetchTransport, createSessionCache } from '@/lib/drafts/draft-client'
+import { MAX_DRAFT_BYTES } from '@/lib/drafts/draft-contract'
 import {
   createDraftEngine,
   mergeDraft,
@@ -292,11 +293,12 @@ function world() {
     return () => {
       const page = {
         shows: null as unknown,
+        status: '',
         engine: createDraftEngine({
           timers: clock.timers,
           transport: createFetchTransport({ surface: 'recall', key: 't:all', projectId: 'p' }, server),
           cache: createSessionCache('recall', 't:all', storage),
-          onChange: (s) => void (page.shows = s.value),
+          onChange: (s) => void Object.assign(page, { shows: s.value, status: s.status }),
         }),
         async write(text: string) {
           page.engine.set({ text })
@@ -311,7 +313,7 @@ function world() {
       return page
     }
   }
-  return Object.assign(w, { tab: device(), phone: device(), advance: clock.advance })
+  return Object.assign(w, { tab: device(), phone: device(), advance: clock.advance, now: clock.timers.now })
 }
 /** Replies are read through real Response bodies, which take more than microtasks. */
 const flushed = async () => {
@@ -391,6 +393,106 @@ test('an answer graded after the page was left is not saved again by the next pa
     await flushed()
     assert.deepEqual([w.draft(), next.shows], [null, null], at)
   }
+
+  // The new page's save has landed and its answer is on the way when the grade arrives. The left page cannot finish the clear: its
+  // delete fails, or finds that save too late. The student may also switch to another tab, which sends what is unsaved again.
+  for (const how of ['the delete fails', 'hidden, the delete late', 'another device saved'] as const) {
+    const w = world()
+    const left = w.tab()
+    w.slowGet = new Promise(() => {})
+    void left.engine.start()
+    left.engine.set(SENT)
+    left.leave()
+    await flushed()
+    w.slowGet = null
+    let answered = () => {}
+    let arrive = () => {}
+    const slow = new Promise<void>((resolve) => (answered = resolve))
+    if (how === 'another device saved') w.held.PUT = slow
+    else w.slowReply.PUT = slow
+    const next = w.tab()
+    void next.engine.start()
+    await flushed()
+    if (how === 'the delete fails') w.deleteFails = true
+    else w.held.DELETE = new Promise((resolve) => (arrive = resolve))
+    void left.engine.clear()
+    await flushed()
+    w.deleteFails = false
+    if (how === 'hidden, the delete late') next.engine.flushKeepalive()
+    if (how === 'another device saved') w.row = { payload: NEWER, version: 1, updatedAt: new Date(w.now()).toISOString() }
+    await flushed()
+    answered()
+    await flushed()
+    arrive()
+    await flushed()
+    await w.advance(60_000)
+    await flushed()
+    const back = w.tab()
+    await back.engine.start()
+    await flushed()
+    const kept = how === 'another device saved' ? NEWER : null
+    assert.deepEqual([w.draft()?.payload ?? null, next.shows, next.status, back.shows], [kept, null, 'saved', kept], how)
+  }
+
+  // The tab is reloaded while the left page still waits for the answer to its own save.
+  const reloaded = world()
+  const gone = reloaded.tab()
+  await gone.engine.start()
+  reloaded.slowReply.PUT = new Promise(() => {})
+  gone.engine.set(SENT)
+  gone.leave()
+  await flushed()
+  const open = reloaded.tab()
+  await open.engine.start()
+  void gone.engine.clear()
+  open.leave()
+  await flushed()
+  const after = reloaded.tab()
+  await after.engine.start()
+  await flushed()
+  assert.deepEqual([reloaded.draft(), after.shows], [null, null], 'reloaded')
+
+  // The same words typed again right after that clear are a new draft, also when the new page's load still brings the old one.
+  const again = world()
+  const first = again.tab()
+  await first.engine.start()
+  first.engine.set(SENT)
+  first.leave()
+  await flushed()
+  let load = () => {}
+  again.slowGet = new Promise((resolve) => (load = resolve))
+  const second = again.tab()
+  void second.engine.start()
+  await flushed()
+  again.slowGet = null
+  await first.engine.clear()
+  second.engine.set(SENT)
+  load()
+  await flushed()
+  await again.advance(800)
+  await flushed()
+  assert.deepEqual([again.draft()?.payload ?? null, second.shows], [SENT, SENT], 'typed again')
+
+  // The new page shows what another device saved since: that is not the graded text and stays on the screen.
+  const other = world()
+  const before = other.tab()
+  await before.engine.start()
+  before.engine.set(SENT)
+  before.leave()
+  await flushed()
+  await other.advance(50)
+  const phone = other.phone()
+  await phone.engine.start()
+  await phone.write(NEWER.text)
+  const showing = other.tab()
+  await showing.engine.start()
+  other.held.DELETE = new Promise(() => {})
+  void before.engine.clear()
+  showing.engine.flushKeepalive()
+  showing.engine.set(showing.shows)
+  await other.advance(800)
+  await flushed()
+  assert.deepEqual([other.draft()?.payload ?? null, showing.shows], [NEWER, NEWER], 'another device')
 
   // What the student has typed there since is saved, also when the clock was set back and the cache takes the clear for the later one.
   const w = world()
@@ -807,4 +909,11 @@ test('a rejected save (too large, invalid) is an error, not retried, and the nex
   await h.clock.advance(800)
   assert.equal(h.log.puts.length, 2)
   assert.equal(h.last().status, 'saved')
+  // Too large is found here, with no request.
+  h.engine.set({ text: 'x'.repeat(MAX_DRAFT_BYTES) })
+  await h.clock.advance(800)
+  assert.deepEqual([h.last().error, h.log.puts.length], ['too_large', 2])
+  h.engine.set({ text: 'shorter' })
+  await h.clock.advance(800)
+  assert.deepEqual([h.last().status, h.log.puts.length], ['saved', 3])
 })
