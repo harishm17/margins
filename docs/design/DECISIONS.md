@@ -576,7 +576,7 @@ A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844
 - The place belongs to one version of the reading. When the notes are written again the offer goes, even if a passage keeps its id.
 - It goes when "I've read it" has been saved, not when the button is pressed, so a save that fails loses nothing. Like every draft it lasts 14 days after the last write.
 
-**A late result moves only a student who is still there.** The reply in Ask, the check card after it and the grade of an answer take seconds to arrive. They scroll or take the keyboard only for the action the student just took, and not if the student has scrolled, typed or tapped since (`studentStays` in `lib/hooks/use-focus.ts`). Opening an old conversation does not scroll to its last unanswered card.
+**A late result moves only a student who is still there.** The reply in Ask, the check card after it and the grade of an answer take seconds to arrive. They scroll or take the keyboard only for the action the student just took, and not if the student has scrolled, typed or tapped since (`studentStays` in `lib/hooks/use-focus.ts`). An old conversation opens at its end, which stays in view while the replies are still being drawn, and not at an unanswered card further up.
 
 **One announcement for each change.** Where the keyboard moves to a new heading or result, a screen reader reads it because of that move. Such text is no longer a live region as well, because it was read twice ("Problem complete", the saved grade).
 
