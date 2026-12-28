@@ -178,32 +178,10 @@ jobs:
       NEXTAUTH_URL: http://localhost:3000
       EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/models
       TIKTOKEN_CACHE_DIR: ${{ github.workspace }}/.cache/tiktoken
-    # Everything before the specs overlaps: the web app's build takes longest, so it starts as soon as its packages are
-    # there, and the rest is fetched and set up beside it.
+    # Everything before the specs overlaps. The web app's build takes longest, so its packages are restored first and on
+    # their own (beside the other downloads that took three times as long); the rest is fetched and set up beside it.
     steps:
       - uses: actions/checkout@v4
-      - name: Postgres
-        id: postgres
-        background: true
-        run: scripts/ci-postgres.sh
-      - name: Restore the embedding model, the tokenizer and the browser
-        id: assets
-        background: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            .cache/models
-            .cache/tiktoken
-            ~/.cache/ms-playwright
-          key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
-      - name: Install uv
-        id: uv
-        background: true
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
-        with:
-          version: '0.12.23'
-          enable-cache: true
-          cache-dependency-glob: ai-service/uv.lock
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -229,6 +207,28 @@ jobs:
         run: |
           npx prisma generate
           E2E_BUILD_WITHOUT_TYPES=1 npm run build
+      - name: Postgres
+        id: postgres
+        background: true
+        run: scripts/ci-postgres.sh
+      - name: Restore the embedding model, the tokenizer and the browser
+        id: assets
+        background: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/models
+            .cache/tiktoken
+            ~/.cache/ms-playwright
+          key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
+      - name: Install uv
+        id: uv
+        background: true
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+        with:
+          version: '0.12.23'
+          enable-cache: true
+          cache-dependency-glob: ai-service/uv.lock
       - name: Postgres, the browser, the models and uv are here
         wait: [postgres, assets, uv]
       - name: Migrate the databases
