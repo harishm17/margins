@@ -49,7 +49,7 @@ const putSchema = z.object({
   through: z.number().int().min(0).max(999_999_999).optional(),
 })
 
-const versionParam = z.string().regex(/^\d{1,9}$/).transform(Number).optional()
+const versionParam = z.string().max(9).regex(/^\d{1,9}$/).transform(Number).optional()
 const deleteSchema = z.object({
   version: versionParam,
   through: versionParam,
