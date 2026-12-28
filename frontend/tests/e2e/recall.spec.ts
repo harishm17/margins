@@ -317,6 +317,24 @@ test('an answer being checked survives going to another idea, and is sent once',
   }
 })
 
+test('an answer typed before the page is ready is kept', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  const { email, topicUrl, topicId } = await world(page, 'rc-early')
+  await seedConcepts(email, topicId('Hash tables'))
+  // On a slow connection the box is on screen before its code: hold the code back until the answer is in.
+  let release = () => {}
+  const typed = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await typed
+    await route.continue()
+  })
+  await page.goto(`${topicUrl('Hash tables')}?view=recall`, { waitUntil: 'commit' })
+  await box(page).fill(ANSWER)
+  release()
+  await card(page).getByRole('button', { name: 'Check', exact: true }).click()
+  await expect(card(page).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
+})
+
 test('recall is shown finished only when every prompt has an answer', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize(DESKTOP)

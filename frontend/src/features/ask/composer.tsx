@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Select, type SelectOption } from '@/components/ui/select'
 import { MAX_QUESTION_CHARS } from '@/lib/ask/explain'
+import { useEarlyTyping } from '@/lib/hooks/use-early-typing'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api/client'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
@@ -122,6 +123,7 @@ export function Composer({
     })
   }, [subscribeAccepted, clearDraft])
   const ref = React.useRef<HTMLTextAreaElement>(null)
+  useEarlyTyping(ref)
 
   // After a reload with a send marker in the draft: did the server get that question? If it did, open its conversation and drop the
   // draft; if not, and the send is old enough to be lost, give the text back as unsent. Until then the box says it is checking.
