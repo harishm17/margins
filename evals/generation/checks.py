@@ -503,9 +503,9 @@ _QUOTE_MARKS = str.maketrans(
 
 
 def normalize_quote(text: str) -> str:
-    """Whitespace collapsed and curly quotes and dashes made ASCII, the way the app matches a quote
-    to its chunk (concepts/validate.py `normalize`)."""
-    return re.sub(r"\s+", " ", (text or "").translate(_QUOTE_MARKS)).strip()
+    """Whitespace collapsed, curly quotes and dashes made ASCII and "\\#" read as "#", the way the app matches a quote
+    to its chunk (concepts/validate.py)."""
+    return re.sub(r"\s+", " ", (text or "").replace("\\#", "#").translate(_QUOTE_MARKS)).strip()
 
 
 def claim_quote_substring_rate(claims: List[dict], chunk_texts: Dict[str, str]) -> Dict[str, object]:

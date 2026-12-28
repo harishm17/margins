@@ -82,6 +82,32 @@ dbTest('recordInstruction is idempotent per day', async () => {
   assert.equal((await prisma.evidenceEvent.count({ where: { userId: w.user.id, itemKey: 'instruction:pointer:race' } })), 2)
 })
 
+dbTest('a re-read link after a miss opens a passage the reader shows, else names the page, else is left out', async () => {
+  const w = await world()
+  await prisma.material.update({ where: { id: w.material.id }, data: { validationStatus: 'valid' } })
+  const [moved, outside, unplaced, dead, elsewhere] = [await w.mk('Moved', 0), await w.mk('Outside', 1), await w.mk('Unplaced', 2), await w.mk('Dead', 3), await w.mk('Elsewhere', 4)]
+  const chunk = (chunkIndex: number) => prisma.materialChunk.create({ data: { materialId: w.material.id, chunkText: `Passage number ${chunkIndex}.`, chunkIndex, pageStart: 10 + chunkIndex, pageEnd: 12 + chunkIndex } })
+  const [shown, unmapped] = [await chunk(0), await chunk(5)]
+  await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: w.material.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
+  const claim = (conceptId: string, orderIndex: number, chunkId: string | null) =>
+    prisma.conceptClaim.create({ data: { conceptId, text: 'c', quote: 'q', materialId: w.material.id, chunkId, pageStart: 10 + orderIndex, orderIndex } })
+  // The first claim of each is on a chunk that is gone, or that is not part of the topic.
+  await claim(moved.id, 0, 'gone')
+  await claim(moved.id, 1, shown.id)
+  await claim(outside.id, 0, 'gone')
+  await claim(outside.id, 1, unmapped.id)
+  await claim(unplaced.id, 2, null)
+  await claim(dead.id, 0, 'gone')
+  // Page 15 stands in the file, but the topic's reader stops at 12.
+  await claim(elsewhere.id, 5, unmapped.id)
+  const { pointers } = await server.helpAfterMiss(prisma, { userId: w.user.id, topicId: w.topic.id, conceptIds: [moved.id, outside.id, unplaced.id, dead.id, elsewhere.id], surface: 'practice' })
+  assert.deepEqual(pointers.map((p) => [p.conceptId, p.page, p.href.split('?')[1]]), [
+    [moved.id, 11, `view=read&focus=${moved.id}#chunk-${shown.id}`],
+    [outside.id, 11, 'view=read'],
+    [unplaced.id, 12, 'view=read'],
+  ])
+})
+
 dbTest('recordInstruction refuses a topic or concepts that are not the student\'s', async () => {
   const w = await world()
   const a = await w.mk('A', 0)
@@ -100,8 +126,11 @@ dbTest('recordInstruction refuses a topic or concepts that are not the student\'
 dbTest('an instruction after a fail clears needsInstruction and sends the student to fresh retrieval', async () => {
   const w = await world()
   const a = await w.mk('A', 0)
-  // The idea has a claim to reread; one with none is not sent to a reread (see next-activity.test.ts).
-  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'c', quote: 'q', materialId: w.material.id, orderIndex: 0 } })
+  // The idea has a claim on a passage the reader shows; one with none is not sent to a reread (see next-activity.test.ts).
+  await prisma.material.update({ where: { id: w.material.id }, data: { validationStatus: 'valid' } })
+  const chunk = await prisma.materialChunk.create({ data: { materialId: w.material.id, chunkText: 'c', chunkIndex: 0 } })
+  await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: w.material.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
+  await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'c', quote: 'q', materialId: w.material.id, chunkId: chunk.id, orderIndex: 0 } })
   await prisma.topicProgress.create({ data: { userId: w.user.id, topicId: w.topic.id, readAt: new Date(), recallAt: new Date() } })
   const failedAt = new Date(Date.now() - 3600_000)
   await evidence.recordEvidence([miss(w, a.id, 0, { at: failedAt })], { timeZone: 'UTC' })
@@ -121,4 +150,14 @@ dbTest('an instruction after a fail clears needsInstruction and sends the studen
   assert.equal(memory.nAssisted, 0)
   assert.equal(memory.nUnassisted, 1) // the failed quiz itself
   assert.equal(memory.mastery, 0)
+
+  // Failing it again the same day asks for the pages again, and opening them again counts though they were opened that day.
+  await evidence.recordEvidence([miss(w, a.id, 1)], { timeZone: 'UTC' })
+  assert.equal((await load()).concepts[0].needsInstruction, true)
+  const open = () => server.recordInstruction(prisma, { userId: w.user.id, topicId: w.topic.id, kind: 'pointer', conceptIds: [a.id], ref: a.id, timeZone: 'UTC' })
+  assert.deepEqual(await open(), { status: 'recorded' })
+  assert.deepEqual(await open(), { status: 'present' })
+  state = await load()
+  assert.equal(state.concepts[0].needsInstruction, false)
+  assert.equal(state.concepts[0].rereadSinceFail, true)
 })

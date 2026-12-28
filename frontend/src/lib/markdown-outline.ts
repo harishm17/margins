@@ -4,6 +4,8 @@
  * page" list calls `extractOutline` on the same source and gets matching ids.
  */
 
+import { codeLines } from '@/lib/markdown/code-fences'
+
 export function slugifyHeading(text: string): string {
   return (
     text
@@ -43,16 +45,10 @@ const plainHeadingText = (raw: string): string =>
 export function extractOutline(markdown: string, maxLevel = 2): OutlineItem[] {
   const slug = createSlugger()
   const items: OutlineItem[] = []
-  let fence: string | null = null
+  const isCode = codeLines()
 
   for (const line of markdown.split('\n')) {
-    const fenceMatch = /^\s*(```+|~~~+)/.exec(line)
-    if (fenceMatch) {
-      if (!fence) fence = fenceMatch[1][0]
-      else if (fenceMatch[1][0] === fence) fence = null
-      continue
-    }
-    if (fence) continue
+    if (isCode(line)) continue
     const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(line)
     if (!heading) continue
     const text = plainHeadingText(heading[2])

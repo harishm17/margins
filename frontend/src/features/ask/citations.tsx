@@ -100,7 +100,7 @@ export function CitationPill({ source, marker }: { source: ChatSource | undefine
           <p className="text-caption text-fg-3">{pages ?? source.section ?? 'Your materials'}</p>
           {source.citedText ? (
             <blockquote className="mt-3 border-l-2 border-border-strong pl-3 text-small text-fg-2">
-              {quoteForDisplay(source.citedText)}
+              {quoteForDisplay(source.citedText).replace(/\\#/g, '#')}
             </blockquote>
           ) : null}
           <div className="mt-3">

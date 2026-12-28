@@ -3,7 +3,8 @@
  * POST /api/projects/[projectId]/review-sessions
  *   {}                      today's review: up to 12 items from the due concepts of the course
  *   { topicId }             the same, filtered to that topic's due concepts plus up to two others
- *   { conceptId }           a drill on one concept (and its weakest prerequisite)
+ *   { conceptId }           a drill on one concept (and its weakest prerequisite); with forConceptId, the failing concept a
+ *                           prerequisite's drill is for
  *   { examSubmissionId }    new questions on the concepts the missed questions of that graded mock-exam attempt were about
  *                           (their topics' concepts when the questions name none), one per concept, no closing retests
  * -> { status: 'created', sessionId } | { status: 'empty' }. Concepts with no fresh item are written
@@ -37,6 +38,7 @@ const bodySchema = z
   .object({
     topicId: z.string().min(1).max(64).optional(),
     conceptId: z.string().min(1).max(64).optional(),
+    forConceptId: z.string().min(1).max(64).optional(),
     // Practice on what this graded mock-exam attempt's missed questions were about.
     examSubmissionId: z.string().min(1).max(64).optional(),
   })
@@ -85,6 +87,7 @@ async function handlePOST(request: NextRequest, { params }: { params: Promise<{ 
       kind: parsed.data.conceptId ? 'drill' : 'review',
       topicId: parsed.data.topicId,
       conceptId: parsed.data.conceptId,
+      forConceptId: parsed.data.forConceptId,
       timeZone: await getTimeZone(),
       ...fromExam,
     })

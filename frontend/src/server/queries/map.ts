@@ -107,7 +107,7 @@ export async function getUnitMap(userId: string, projectId: string, unitId: stri
     const row = memoryOf.get(concept.id)
     return row ? needsInstruction(stateFromMemoryRow(row)) : false
   })
-  const pointerOf = new Map<string, MapPointer>((await conceptPointers(prisma, projectId, waiting)).map((pointer) => [pointer.conceptId, pointer]))
+  const pointerOf = new Map<string, MapPointer>((await conceptPointers(userId, projectId, waiting)).map((pointer) => [pointer.conceptId, pointer]))
   const waitingIds = new Set(waiting.map((concept) => concept.id))
 
   const nodes: MapNode[] = concepts.map((concept) => {

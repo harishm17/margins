@@ -1,10 +1,13 @@
+import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { ChatsCircle, Hourglass } from '@phosphor-icons/react/dist/ssr'
+import { Button } from '@/components/ui/button'
 import { bareTopicRedirect } from '@/features/topic/activity-copy'
 import { EntryPreparing } from '@/features/topic/entry-preparing'
 import { ContentGate } from '@/features/topic/generation-ui'
 import { ExplainerGate } from '@/features/topic/explainer-gate'
 import { ExamplesView, ExplainerView, NotesView, PracticeView, QuizView, ReaderView, RecallView, RemovedFileNotes, VoiceView, WarmupView } from '@/features/topic/lazy-views'
+import { onwardLink } from '@/features/topic/onward'
 import { RecallAbandonOnOpen } from '@/features/topic/recall-abandon'
 import { StepPlaceholder } from '@/features/topic/step-placeholder'
 import { parseView } from '@/features/topic/types'
@@ -16,6 +19,7 @@ import { InstructionSeen } from '@/features/topic/instruction-seen'
 import { teachBackClaims } from '@/lib/voice/topic-claims'
 import { loadRecallState } from '@/lib/learning/recall-server'
 import { latestWarmupResults, loadWarmupState } from '@/lib/learning/warmup-session'
+import { conceptPassages } from '@/lib/reader/concept-passages'
 import { withFocusCount } from '@/lib/reader/focus'
 import { loadReader } from '@/lib/reader/load-reader'
 import { getTopicPage } from '@/server/queries/topic'
@@ -34,6 +38,9 @@ type SearchParams = Promise<{
   focus?: string | string[]
   /** The examples' starting level when the next activity asks for it (`full` after two fails). */
   fade?: string | string[]
+  /** Where a detour out of practice leads back to (features/topic/onward.ts); `problem` also opens Practice on that problem. */
+  then?: string | string[]
+  problem?: string | string[]
   /** `1` on the address a topic nobody has started opens on: the preparation screen, which moves on to the warm-up when it is written. */
   entry?: string | string[]
 }>
@@ -60,7 +67,7 @@ const FADE_LEVELS: FadeLevel[] = ['full', 'partial', 'problem_first']
 export default async function TopicPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const user = await requireUser()
   const { courseId, topicId } = await params
-  const { view: requested, set: requestedSet, start, difficulty, mode, concept, style, focus, fade, entry } = await searchParams
+  const { view: requested, set: requestedSet, start, difficulty, mode, concept, style, focus, fade, then, problem, entry } = await searchParams
   const focusConceptId = first(focus) ?? null
   const data = await getTopicPage(user.id, courseId, topicId)
   if (!data) notFound()
@@ -71,10 +78,23 @@ export default async function TopicPage({ params, searchParams }: { params: Para
   if (!wanted) redirect(bareTopicRedirect(base, null, data.nextActivity, data.preparingEntry) ?? base)
 
   const { content, topic } = data
-  // After the notes: recall when the path has it, else practice (a topic without concepts is Read, Practice, Quiz).
-  const afterNotes = data.pathSteps.includes('recall')
-    ? { href: `${base}?view=recall`, label: 'Next: Recall' }
-    : { href: `${base}?view=practice`, label: 'Next: Practice' }
+  // After the examples or the explainer: back to where practice sent the student from, else practice.
+  const onward = onwardLink(base, first(then), first(problem))
+  const afterHelp = onward ?? { href: `${base}?view=practice`, label: 'Next: Practice' }
+  // After the notes: the same way back, else recall when the path has it, else practice (a topic without concepts is Read, Practice, Quiz).
+  const afterReading = !onward && data.pathSteps.includes('recall') ? { href: `${base}?view=recall`, label: 'Next: Recall' } : afterHelp
+
+  // The view's own next button comes with its content. While there is none (being written, failed, the AI blocked, locked),
+  // a detour out of practice still has its way back, under whatever the screen says instead.
+  const wayBack = onward ? (
+    <div className="mt-8 border-t border-border pt-6">
+      <Button asChild variant="secondary">
+        <Link href={onward.href} scroll={false} data-testid="way-back">
+          {onward.label}
+        </Link>
+      </Button>
+    </div>
+  ) : null
 
   // The notes are the reading for a topic with no text to read from: opening them abandons an open recall card.
   const notesView = () => (
@@ -86,11 +106,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             topicId={topicId}
             notes={content.notes}
             completed={topic.progress.notes || data.pathDone.read}
-            nextHref={afterNotes.href}
-            nextLabel={afterNotes.label}
+            nextHref={afterReading.href}
+            nextLabel={afterReading.label}
           />
         ) : null}
       </ContentGate>
+      {content.notes ? null : wayBack}
     </>
   )
 
@@ -150,16 +171,13 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     case 'read': {
       // The student's own pages as text (spec §5.2). A topic with no text to read from shows its notes instead.
       const reader = await loadReader(user.id, topicId)
-      // Opening a pointer (the reader at a concept) is an instruction event (spec 18.5), posted once the reading is on screen.
-      const pointerSeen = focusConceptId ? <InstructionSeen topicId={topicId} kind="pointer" conceptId={focusConceptId} /> : null
       if (reader && reader.files.length > 0) {
         // Whether the student closed the "About this reading" row before, on any device.
         const noteDismissed = (await prisma.user.findUnique({ where: { id: user.id }, select: { seenReaderNoteAt: true } }))?.seenReaderNoteAt != null
         return (
           <>
             <RecallAbandonOnOpen topicId={topicId} />
-            {pointerSeen}
-            <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterNotes.href} nextLabel={afterNotes.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
+            <ReaderView topicId={topicId} reader={reader} completed={topic.progress.notes || data.pathDone.read} nextHref={afterReading.href} nextLabel={afterReading.label} focusConceptId={focusConceptId} noteDismissed={noteDismissed} />
           </>
         )
       }
@@ -167,39 +185,45 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       if (reader && reader.detachedNotes.length > 0) {
         return (
           <>
-            {pointerSeen}
             {notesView()}
             <RemovedFileNotes topicId={topicId} notes={reader.detachedNotes} />
           </>
         )
       }
-      return (
-        <>
-          {pointerSeen}
-          {notesView()}
-        </>
-      )
+      return notesView()
     }
     // The explainer (spec §5.4): locked until a recall or the thin-source unlock, and the server refuses its text until then.
     case 'explainer': {
       const access = await explainerAccess(user.id, topicId)
-      if (!access?.open) return <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
+      if (!access?.open) {
+        return (
+          <>
+            <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
+            {wayBack}
+          </>
+        )
+      }
       const gaps = await loadGapExplainer(user.id, topicId)
       // The explainer opened for a concept (from the next activity, a pointer list or the map) is instruction on it
-      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen.
+      // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen, and only when
+      // it is written.
+      const explained = gaps.status === 'none' ? !!content.notes : gaps.gaps.some((gap) => gap.conceptId === focusConceptId)
       return (
         <>
-          {focusConceptId ? <InstructionSeen topicId={topicId} kind={gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'} conceptId={focusConceptId} /> : null}
+          {focusConceptId && explained ? <InstructionSeen topicId={topicId} kind={gaps.status === 'none' ? 'full_explainer' : 'gap_explainer'} conceptId={focusConceptId} /> : null}
           <ExplainerView
             topicId={topicId}
             gaps={gaps}
-            nextHref={`${base}?view=practice`}
-            nextLabel="Next: Practice"
+            nextHref={afterHelp.href}
+            nextLabel={afterHelp.label}
             focusConceptId={focusConceptId}
             full={
-              <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
-                {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={`${base}?view=practice`} nextLabel="Next: Practice" form="explainer" /> : null}
-              </ContentGate>
+              <>
+                <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
+                  {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={afterHelp.href} nextLabel={afterHelp.label} form="explainer" /> : null}
+                </ContentGate>
+                {content.notes ? null : wayBack}
+              </>
             }
           />
         </>
@@ -211,25 +235,29 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       const asked = FADE_LEVELS.find((candidate) => candidate === first(fade))
       const level = asked ?? fadeStart(data.topicBand)
       return (
-        <ContentGate kind="examples" topicName={topic.name} present={!!content.examples}>
-          {content.examples ? (
-            <ExamplesView
-              topicId={topicId}
-              courseId={courseId}
-              examples={content.examples}
-              completed={topic.progress.examples}
-              nextHref={`${base}?view=practice`}
-              level={level}
-              focusConceptId={focusConceptId}
-            />
-          ) : null}
-        </ContentGate>
+        <>
+          <ContentGate kind="examples" topicName={topic.name} present={!!content.examples}>
+            {content.examples ? (
+              <ExamplesView
+                topicId={topicId}
+                courseId={courseId}
+                examples={content.examples}
+                completed={topic.progress.examples}
+                nextHref={afterHelp.href}
+                nextLabel={afterHelp.label}
+                level={level}
+                focusConceptId={focusConceptId}
+              />
+            ) : null}
+          </ContentGate>
+          {content.examples ? null : wayBack}
+        </>
       )
     }
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} examplesState={data.examplesState} passageConceptIds={[...(await conceptPassages(user.id, [topicId]))].flatMap(([id, passage]) => (passage.chunkId ? [id] : []))} startAt={first(problem)} /> : null}
         </ContentGate>
       )
     case 'quiz':

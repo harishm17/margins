@@ -14,20 +14,23 @@ import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { asTitle } from '@/lib/format'
+import { useAiStatus } from '@/features/ai/ai-status'
+import { exampleOffer, type ExamplesState } from '@/lib/learning/example-offer'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
-import { difficultyRank, nextPracticeProblem } from '@/lib/learning/practice-next'
+import { difficultyRank, nextPracticeProblem, type PracticeProblemState } from '@/lib/learning/practice-next'
 import { cn } from '@/lib/utils'
 import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
 import { answerText, checkPracticeAnswer } from './practice-check'
-import { problemKey } from './practice-keys'
+import { practiceStart, withOnward, type Onward } from './onward'
 import { NextToday } from '@/features/learning/next-today'
+import { problemName } from './practice-keys'
 import { usePracticeProgress } from './practice-progress'
 import { useActivityInProgress, useAttemptFocus, useOptionalTopic } from './topic-provider'
 import type { PracticeContent, PracticeProblem, PracticeStep } from './types'
 import { ActiveStep, DoneStep, ProblemList, TrippedUp } from './practice-step'
 import { StepActions } from './step-actions'
-import { lastProblemOf, problemDone, stepKeys, stepStatus, type Feedback } from './practice-state'
+import { lastProblemOf, problemDone, problemStates, stepKeys, stepStatus, type Feedback } from './practice-state'
 
 /**
  * Practice: one problem at a time, worked a step at a time. The step on screen is the only open one: those before it are a line
@@ -35,9 +38,23 @@ import { lastProblemOf, problemDone, stepKeys, stepStatus, type Feedback } from 
  * browser. Solved steps, answers shown and hints used are remembered in the browser and stored on the
  * server (see practice-progress.ts), so they follow the student across devices.
  */
-export function PracticeView({ topicId, practice }: { topicId: string; practice: PracticeContent }) {
+export function PracticeView({
+  topicId,
+  practice,
+  examplesState,
+  passageConceptIds,
+  startAt,
+}: {
+  topicId: string
+  practice: PracticeContent
+  examplesState: ExamplesState
+  /** The concepts with a passage in the reader to go back to (`conceptPassages`). */
+  passageConceptIds: string[]
+  /** `?problem=`: what a detour out of practice leads back to (`practiceStart`). */
+  startAt?: string
+}) {
   const problems = practice.items
-  const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId)
+  const { progress, rejected, rejections, dismissRejected, recordCheck, markDontKnow, markRevealed, markHinted, setTrippedUp, clear } = usePracticeProgress(topicId, problems)
   const courseId = useOptionalTopic()?.courseId ?? null
   // What to read after a miss, by step (spec 18.3): the closing line of a problem with nothing solved points to it.
   const [helps, setHelps] = React.useState<Record<string, HelpAfterMiss>>({})
@@ -47,11 +64,16 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   const feedback = shown && shown.rejections === rejections ? shown : null
   const setFeedback = (next: Feedback | null) => setShown(next && { ...next, rejections })
 
-  const firstOpenProblem = problems.findIndex((problem, index) => !problemDone(progress, problem, index))
-  // Until the student picks one, start where they left off.
-  const problemIndex = Math.min(picked ?? Math.max(0, firstOpenProblem), problems.length - 1)
+  const firstOpenProblem = problems.findIndex((problem) => !problemDone(progress, problem))
+  // Read on each render: the progress that says a problem is finished arrives after the first one. Once the student has picked, the address is spent.
+  const start = picked === null ? practiceStart(startAt, problems.map((item) => ({ id: item.id, done: problemDone(progress, item) }))) : null
+  // No problem was fit to recommend, or the one to come back to is gone or finished: the student picks from the list before any opens.
+  const [choose, setChoose] = React.useState(false)
+  const choosing = (choose || start === 'choose') && firstOpenProblem >= 0
+  // Until the student picks one, start at the problem the address asks for, else where they left off.
+  const problemIndex = Math.min(picked ?? (start && start !== 'choose' ? start.index : null) ?? Math.max(0, firstOpenProblem), problems.length - 1)
   const problem = problems[problemIndex]
-  const keys = stepKeys(problem, problemIndex)
+  const keys = stepKeys(problem)
   const statuses = keys.map((key) => stepStatus(progress, key))
 
   const feedbackIndex = feedback ? keys.indexOf(feedback.key) : -1
@@ -60,7 +82,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   const complete = activeIndex >= problem.steps.length
   const stepsAhead = Math.max(0, problem.steps.length - activeIndex - 1)
 
-  const allKeys = problems.flatMap((item, index) => stepKeys(item, index))
+  const allKeys = problems.flatMap((item) => stepKeys(item))
   const solvedTotal = allKeys.filter((key) => progress.solved.includes(key)).length
   // The header's progress and the next-activity card are read again after each save reaches the server
   // (PracticeProgressSync), not here: a refresh at the check ran before the save and showed the figure from a step back.
@@ -69,11 +91,11 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   // away until every problem is done; it used to come back at the start of each problem and leave again at the first check.
   const [begun, setBegun] = React.useState(false)
   if (underWay && !begun) setBegun(true)
-  const allDone = problems.every((item, index) => problemDone(progress, item, index))
+  const allDone = problems.every((item) => problemDone(progress, item))
   useActivityInProgress(begun && !allDone)
   // A problem with a step still to do is an attempt: on a phone the topic's header and path give way to a small bar with Exit.
   // The closing line of a problem (Problem complete) is a result, and keeps the whole path.
-  useAttemptFocus(!complete, { status: problem.steps.length > 1 ? `Practice, ${Math.min(activeIndex, problem.steps.length - 1) + 1} of ${problem.steps.length}` : 'Practice' })
+  useAttemptFocus(!complete && !choosing, { status: problem.steps.length > 1 ? `Practice, ${Math.min(activeIndex, problem.steps.length - 1) + 1} of ${problem.steps.length}` : 'Practice' })
   const [aboutOpen, setAboutOpen] = React.useState(false)
   const aboutId = React.useId()
 
@@ -85,6 +107,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
   const focus = useFocusRequest()
 
   function select(index: number) {
+    setChoose(false)
     setPicked(Math.max(0, Math.min(problems.length - 1, index)))
     setFeedback(null)
     focus.request('problem')
@@ -102,6 +125,19 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
     recordCheck(key, correct)
     setFeedback({ key, kind: correct ? 'correct' : 'incorrect' })
     return correct
+  }
+
+  if (choosing) {
+    return (
+      <div data-sheet="" className={topicSheet}>
+        <div className={sheet.step.row}>
+          <div className={cn(sheet.step.print, 'pb-16')}>
+            <h2 ref={focus.register('choose')} className="mb-4 text-title text-fg outline-none">Choose a problem</h2>
+            <ProblemList problems={problems} progress={progress} current={null} onSelect={select} />
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -185,7 +221,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
             )
           }
           return (
-            <li key={key} aria-current="step" className={cn(index > 0 && 'pt-6')}>
+            <li key={`${key}|${problem.title}`} aria-current="step" className={cn(index > 0 && 'pt-6')}>
               <ActiveStep
                 step={step}
                 feedback={feedback?.key === key ? feedback.kind : null}
@@ -207,7 +243,7 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
                   pin()
                   markHinted(key, rung)
                 }}
-                tutorConfig={{ topicId, problemIndex, problemTitle: problem.title, stepIndex: index, stepKey: key }}
+                tutorConfig={{ topicId, problemId: problem.id, problemTitle: problem.title, stepIndex: index, stepKey: key }}
                 onReveal={() => {
                   pin()
                   markRevealed(key)
@@ -241,19 +277,25 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               solved={statuses.filter((status) => status === 'solved').length}
               helps={helps}
               last={lastProblemOf(progress, problem, problemIndex)}
-              finished={problems.map((item, index) => problemDone(progress, item, index))}
+              states={problemStates(progress, problems)}
+              examplesState={examplesState}
+              passageConceptIds={passageConceptIds}
               onStartOver={() => {
-                clear(keys, problemKey(problemIndex, problem.title))
+                clear(keys, problem.id)
                 focus.request('problem')
               }}
               onGo={select}
+              onChoose={() => {
+                setChoose(true)
+                focus.request('choose')
+              }}
             />
           ) : null}
           {complete && keys.some((key) => progress.missRungs[key] !== undefined) ? (
             <TrippedUp
-              key={problemKey(problemIndex, problem.title)}
-              saved={progress.trippedUp[problemKey(problemIndex, problem.title)] ?? ''}
-              onSave={(answer) => setTrippedUp(problemKey(problemIndex, problem.title), answer)}
+              key={problem.id}
+              saved={progress.trippedUp[problem.id] ?? ''}
+              onSave={(answer) => setTrippedUp(problem.id, answer)}
             />
           ) : null}
           {complete && courseId && allDone ? <NextToday courseId={courseId} quiet className="mt-10" /> : null}
@@ -278,9 +320,11 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
 }
 
 /**
- * The closing line of a problem (spec 18.6): what comes next follows how it went. After help, an I don't know or a shown
- * answer, an easier problem, or one worked through first; after a clean sweep, a harder one. A problem with nothing solved
- * says that is common, with a pointer to the pages.
+ * The closing line of a problem (spec 18.6): what comes next follows how it went (`nextPracticeProblem`). After help, an I
+ * don't know or a shown answer, a problem on the same idea (easier first), else an easier one; when none left is fit to
+ * recommend, the list. When support is recommended first it is the primary action, if there is any: a worked example that
+ * covers the idea, else its pages, else having an example written; its link carries the problem (or the quiz) to go on to. After a clean sweep, a harder one. A problem with nothing solved says that is
+ * common, with a pointer to the pages.
  */
 function ProblemComplete({
   headingRef,
@@ -292,9 +336,12 @@ function ProblemComplete({
   solved,
   helps,
   last,
-  finished,
+  states,
+  examplesState,
+  passageConceptIds,
   onStartOver,
   onGo,
+  onChoose,
 }: {
   headingRef: React.Ref<HTMLHeadingElement>
   topicId: string
@@ -305,46 +352,68 @@ function ProblemComplete({
   solved: number
   helps: Record<string, HelpAfterMiss>
   last: ReturnType<typeof lastProblemOf>
-  finished: boolean[]
+  states: PracticeProblemState[]
+  examplesState: ExamplesState
+  passageConceptIds: string[]
   onStartOver: () => void
   onGo: (index: number) => void
+  onChoose: () => void
 }) {
-  const next = nextPracticeProblem(
-    problems.map((item, index) => ({ difficulty: item.difficulty, finished: finished[index] })),
-    last
-  )
+  const next = nextPracticeProblem(states, last)
   const target = next.index !== null ? problems[next.index] : null
-  const harder = target !== null && !next.offerExample && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
-  const easier = target !== null && !next.offerExample && (last.anyRung3 || last.idk || last.surrendered)
-  const focus = problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
-  const exampleHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=examples&fade=full${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : null
+  const harder = target !== null && !next.supportFirst && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
+  const easier = target !== null && difficultyRank(target.difficulty) < difficultyRank(problem.difficulty) && (last.anyRung3 || last.idk || last.surrendered)
+  // The support is about the idea that went badly (the one the next problem shares), when one did.
+  const focus = next.focusConceptId ?? problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
+  const base = `/courses/${courseId}/topics/${topicId}`
   // Nothing is left to practice: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
-  // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
-  const finishedAll = next.index === null
-  const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
-  const exampleFirst = finishedAll && next.offerExample && exampleHref !== null
+  // When support is recommended first, that is said and offered, and the quiz stays as the plain way on.
+  const finishedAll = states.every((state) => state.finished)
+  // Problems are left, but only harder ones or a third try at the same idea: the student chooses, nothing is promised.
+  const chooses = next.index === null && !finishedAll
+  const quizHref = courseId ? `${base}?view=quiz` : null
+  const onward: Onward = finishedAll ? { view: 'quiz' } : { view: 'practice', problemId: target?.id ?? null }
+  // A written example on the idea, else its pages when the reader shows any, else the page that writes examples when it can.
+  const example = exampleOffer(examplesState, focus, !useAiStatus().blocked)
+  const reread = focus !== null && passageConceptIds.includes(focus)
+  const support = example === 'read'
+    ? { query: 'view=examples&fade=full', label: 'See one worked through first', words: finishedAll ? 'A worked example first will help' : 'One worked through first will help' }
+    : reread
+      ? { query: 'view=read', label: 'Read that part again first', words: 'Reading that part again first will help' }
+      : example === 'write'
+        ? { query: 'view=examples&fade=full', label: 'Have an example written first', words: 'You can have a worked example written first' }
+        : null
+  const focusQuery = focus ? `&focus=${encodeURIComponent(focus)}` : ''
+  const supportHref = next.supportFirst && support && courseId ? withOnward(`${base}?${support.query}${focusQuery}`, topicId, onward) : null
   return (
     <div data-focus-block="" data-testid="problem-complete" className="border-t border-border pt-7">
       <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
-        {easier ? ' The next problem is an easier one.' : ''}
-        {exampleFirst ? ' A worked example first will help, then the quiz.' : ''}
-        {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
+        {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
+        {chooses ? ' The problems left are harder, or try the same idea at this level again.' : ''}
+        {supportHref && support ? ` ${support.words}${finishedAll ? ', then the quiz.' : '.'}` : ''}
+        {finishedAll && !supportHref ? ' That is all the practice for this topic.' : ''}
       </p>
-      {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} /> : null}
+      {solved === 0 ? <NoneSolved topicId={topicId} problem={problem} helps={helps} onward={onward} /> : null}
       <StepActions className="mt-6">
+        {supportHref && support ? (
+          <Button asChild size="lg" variant="primary">
+            <a href={supportHref}>{support.label}</a>
+          </Button>
+        ) : null}
         {next.index !== null ? (
-          <Button size="lg" variant="primary" onClick={() => onGo(next.index as number)}>
+          <Button size="lg" variant={supportHref ? 'ghost' : 'primary'} onClick={() => onGo(next.index as number)}>
             {harder ? 'A harder one' : 'Next problem'}
           </Button>
-        ) : exampleFirst ? (
-          <Button asChild size="lg" variant="primary">
-            <a href={exampleHref ?? undefined}>See one worked through first</a>
+        ) : null}
+        {chooses ? (
+          <Button size="lg" variant={supportHref ? 'ghost' : 'primary'} onClick={onChoose}>
+            Choose a problem
           </Button>
         ) : null}
         {finishedAll && quizHref ? (
-          <Button asChild size="lg" variant={exampleFirst ? 'ghost' : 'primary'}>
+          <Button asChild size="lg" variant={supportHref ? 'ghost' : 'primary'}>
             <Link href={quizHref} scroll={false} data-testid="practice-to-quiz">
               Continue to Quiz
             </Link>
@@ -353,18 +422,13 @@ function ProblemComplete({
         <Button size="lg" variant="ghost" onClick={onStartOver}>
           Start over
         </Button>
-        {!finishedAll && next.offerExample && exampleHref ? (
-          <a href={exampleHref} className="inline-flex min-h-10 items-center rounded-chip px-1 text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11">
-            See one worked through first
-          </a>
-        ) : null}
       </StepActions>
     </div>
   )
 }
 
 /** "None of these came easily": the expected-miss line with the page where the first missed concept is covered, and a link to it. */
-function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string; problemIndex: number; problem: PracticeProblem; helps: Record<string, HelpAfterMiss> }) {
+function NoneSolved({ topicId, problem, helps, onward }: { topicId: string; problem: PracticeProblem; helps: Record<string, HelpAfterMiss>; onward: Onward }) {
   const [read, setRead] = React.useState<HelpAfterMiss | null>(null)
   const known = Object.values(helps).flatMap((help) => help.pointers)
   const stepIndex = problem.steps.findIndex((step) => step.conceptIds.length > 0)
@@ -372,7 +436,7 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
     // After a reload no step holds what it said: the server still knows, so ask it for the first step with concepts.
     if (known.length > 0 || stepIndex < 0) return
     let live = true
-    const query = new URLSearchParams({ problemIndex: String(problemIndex), problemTitle: problem.title, stepIndex: String(stepIndex) })
+    const query = new URLSearchParams({ ...problemName(problem), stepIndex: String(stepIndex) })
     void fetch(`/api/topics/${topicId}/practice-tutor?${query}`)
       .then((response) => (response.ok ? (response.json() as Promise<{ help?: HelpAfterMiss }>) : null))
       .then((body) => live && body?.help && setRead(body.help))
@@ -380,13 +444,15 @@ function NoneSolved({ topicId, problemIndex, problem, helps }: { topicId: string
     return () => {
       live = false
     }
-  }, [known.length, stepIndex, topicId, problemIndex, problem.title])
-  const pointer = [...known, ...(read?.pointers ?? [])][0]
+  }, [known.length, stepIndex, topicId, problem])
+  // One that opens at the passage before one that only names a page.
+  const pointers = [...known, ...(read?.pointers ?? [])]
+  const pointer = pointers.find((item) => item.chunkId) ?? pointers[0]
   return (
     <div className="mt-1 flex flex-col gap-1 text-small text-fg-2">
       <ExpectedMiss surface="practice_none_solved" page={pointer?.page ?? null} />
       {pointer ? (
-        <a href={pointer.href} className="self-start text-accent underline underline-offset-2 hover:text-accent-hover">
+        <a href={withOnward(pointer.href, topicId, onward)} className="self-start text-accent underline underline-offset-2 hover:text-accent-hover">
           Re-read {asTitle(pointer.conceptName)}
           {pointer.page !== null ? `, ${formatPages(pointer.page, null, pointer.unit)}` : ''}
         </a>

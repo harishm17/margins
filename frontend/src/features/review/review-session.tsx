@@ -39,6 +39,8 @@ type Props = {
   topicId?: string
   /** A drill on this concept. */
   conceptId?: string
+  /** The failing concept that drill is for, when it is on its prerequisite. */
+  forConceptId?: string
   /** A session already started (the address holds it, so a reload goes on where the student was). */
   sessionId?: string
 }
@@ -84,7 +86,7 @@ type Loading = { state: 'starting' } | { state: 'empty'; legacyReview: boolean }
  * pause after a miss is theirs to think in (spec §7.4). When every question is answered a review serves a
  * fresh question for each miss before the summary.
  */
-export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props) {
+export function ReviewSession({ courseId, topicId, conceptId, forConceptId, sessionId }: Props) {
   const [loading, setLoading] = React.useState<Loading>({ state: 'starting' })
   const [cursor, setCursor] = React.useState<number | null>(null)
   // A right answer goes straight on to the next question (one tap, not two); the note says it was right and keeps the feedback a tap away.
@@ -124,7 +126,7 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
       if (!id) {
         const created = await apiFetch<{ status: 'created' | 'empty'; sessionId?: string; legacyReview?: boolean }>(`/api/projects/${courseId}/review-sessions`, {
           method: 'POST',
-          body: JSON.stringify(conceptId ? { conceptId } : topicId ? { topicId } : {}),
+          body: JSON.stringify(conceptId ? { conceptId, forConceptId } : topicId ? { topicId } : {}),
         })
         if (created.status === 'empty' || !created.sessionId) return setLoading({ state: 'empty', legacyReview: created.legacyReview === true })
         id = created.sessionId
@@ -139,7 +141,7 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
       const gone = isApiError(error) && !!sessionId && (error.status === 404 || error.status === 403)
       setLoading({ state: 'error', gone, message: isApiError(error) ? error.message : 'Could not start the review. Try again.' })
     }
-  }, [adopt, conceptId, courseId, sessionId, topicId])
+  }, [adopt, conceptId, courseId, forConceptId, sessionId, topicId])
 
   React.useEffect(() => {
     if (startedRef.current) return
@@ -248,7 +250,7 @@ export function ReviewSession({ courseId, topicId, conceptId, sessionId }: Props
   const position = cursor ?? session.items.length
   const item = session.items[position]
   if (!item) {
-    if (session.status === 'complete' && session.summary) return <Summary courseId={courseId} session={session} summary={session.summary} conceptId={conceptId} />
+    if (session.status === 'complete' && session.summary) return <Summary courseId={courseId} session={session} summary={session.summary} conceptId={conceptId} forConceptId={forConceptId} />
     return (
       <Status
         title={session.items.some((_i, index) => session.answered[String(index)]) ? 'Writing a fresh question on what you missed' : 'Writing your questions'}
@@ -652,7 +654,7 @@ function missedTopic(session: SessionView): { id: string; name: string } | null 
  * The end of a review or drill (spec 7.4). Misses are listed with where to read about them and the help for them is a row of
  * links; the one main button is the next thing on today's plan. A drill that went 0 of N still shows what to read.
  */
-function Summary({ courseId, session, summary, conceptId }: { courseId: string; session: SessionView; summary: SessionSummary; conceptId?: string }) {
+function Summary({ courseId, session, summary, conceptId, forConceptId }: { courseId: string; session: SessionView; summary: SessionSummary; conceptId?: string; forConceptId?: string }) {
   const headingRef = React.useRef<HTMLHeadingElement>(null)
   useFocusWhen(true, headingRef)
   const list = (names: string[]) => names.join(', ')
@@ -745,7 +747,7 @@ function Summary({ courseId, session, summary, conceptId }: { courseId: string; 
               {session.kind === 'drill' && conceptId ? (
                 <Button asChild variant="secondary">
                   {/* A full page load: the session in the address is this one, and a client move to the same page would keep it. */}
-                  <a href={reviewSessionHref(courseId, { conceptId })}>Drill this again</a>
+                  <a href={reviewSessionHref(courseId, { conceptId, forConceptId })}>Drill this again</a>
                 </Button>
               ) : null}
             </div>

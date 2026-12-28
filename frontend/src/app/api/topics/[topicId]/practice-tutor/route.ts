@@ -1,6 +1,6 @@
 /**
  * "Ask about my working" on a practice step (spec §5.6, §6.1, §6.2).
- * GET  /api/topics/[topicId]/practice-tutor?problemIndex&problemTitle&stepIndex - where the step's conversation stands.
+ * GET  /api/topics/[topicId]/practice-tutor?problemId&stepIndex - where the step's conversation stands.
  * POST /api/topics/[topicId]/practice-tutor - one submission, one event on the step's hint ladder:
  *   a checked answer, "I don't know", an opened hint, a question about the student's working, "What is this
  *   asking?", "Show me a worked example" or "Show answer". Only the worked example and the two questions call the AI
@@ -43,8 +43,10 @@ export const dynamic = 'force-dynamic'
 const tutorLimiter = createRateLimiter({ name: 'practice-tutor', limit: 20, windowMs: 60_000 })
 
 const bodySchema = z.object({
-  problemIndex: z.number().int().min(0).max(200),
-  problemTitle: z.string().max(500),
+  // Empty from a page opened before problems had ids: it is answered as a problem that is gone, and works again once reloaded.
+  problemId: z.string().max(100).default(''),
+  // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
+  problemTitle: z.string().max(2000).optional(),
   stepIndex: z.number().int().min(0).max(200),
   event: z.enum(['check', 'hint', 'ask', 'clarify', 'show_worked', 'dont_know', 'reveal']),
   answer: z.string().max(2000).optional(),
@@ -139,8 +141,9 @@ function failureResponse(error: unknown): NextResponse {
 }
 
 const stateQuery = z.object({
-  problemIndex: z.coerce.number().int().min(0).max(200),
-  problemTitle: z.string().max(500),
+  problemId: z.string().max(100).default(''),
+  // Needed when the id is a position: the problem there may have been replaced (`namedProblem`).
+  problemTitle: z.string().max(2000).optional(),
   stepIndex: z.coerce.number().int().min(0).max(200),
 })
 

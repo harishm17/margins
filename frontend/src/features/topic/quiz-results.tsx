@@ -248,14 +248,9 @@ export function QuizResults({
   )
   // The help for a miss: its first idea, in the student's own pages (or its explanation). New questions, a harder set and voice
   // practice are the quieter choices beside it. The one main button on the screen is the next thing on today's plan, below them.
-  const repair =
-    missed.length > 0 && !(allRightAndSure && onHarderSet)
-      ? help?.pointers[0]
-        ? { href: help.pointers[0].href, label: 'Review the first missed idea' }
-        : help?.explainer
-          ? { href: help.explainer.href, label: 'Review the first missed idea' }
-          : null
-      : null
+  // A link that opens at the passage comes first, then an explanation already written, then one that only names a page.
+  const repairLink = help?.pointers.find((pointer) => pointer.chunkId) ?? (help?.explainer?.ready ? help.explainer : null) ?? help?.pointers[0] ?? help?.explainer
+  const repair = missed.length > 0 && !(allRightAndSure && onHarderSet) && repairLink ? { href: repairLink.href, label: 'Review the first missed idea' } : null
   // New questions lead only when nothing else does: no repair link, no harder set.
   const newQuestionsFirst = !repair && !(allRightAndSure && onHarderSet)
   const score = formatScore(result.score)

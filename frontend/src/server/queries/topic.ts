@@ -11,7 +11,7 @@ import { getTimeZone } from '@/server/timezone'
 import { convertTopicIfDue } from '@/lib/learning/backfill'
 import { getLastAttemptAt, getMissedQuestions } from '@/lib/learning/review-server'
 import { getWaitingQuizzes, type WaitingQuiz } from '@/lib/learning/quiz-submissions'
-import { practiceRowProgress } from '@/lib/learning/practice-server'
+import { loadDontKnowSteps, practiceRowsProgress } from '@/lib/learning/practice-server'
 import { mergeSources, type SourceRef } from '@/lib/topics/sources'
 import { parseNotes, parsePracticeProblems, parseSolvedExamples } from '@/features/topic/content'
 import type { ProblemProgress } from '@/features/topic/practice-keys'
@@ -25,6 +25,7 @@ import {
 } from '@/features/topic/types'
 import { topicBand, type Band } from '@/lib/learning/level'
 import type { NextActivity } from '@/lib/learning/next-activity'
+import type { ExamplesState } from '@/lib/learning/example-offer'
 import { loadTopicLearningState, resolveTopicActivity } from '@/lib/learning/next-activity-server'
 import { loadRecallProgress } from '@/lib/learning/recall-server'
 import { findActiveConceptsJob, preparationInFlight } from '@/lib/learning/topic-preparation'
@@ -115,6 +116,8 @@ export type TopicPageData = {
     practice: PracticeContent | null
     quiz: { sets: QuizSetData[]; updatedAt: string } | null
   }
+  /** What decides whether practice offers a worked example (`exampleOffer`). */
+  examplesState: ExamplesState
   /** Which content kinds exist, for the tabs. */
   present: Record<ContentKind, boolean>
   /** By content type, changes whenever that content is rewritten, so a client can tell its refresh has landed. */
@@ -245,6 +248,7 @@ export const getTopicPage = cache(async function getTopicPage(
   const examplesRow = byType.get(CONTENT_TYPE_BY_KIND.examples)
   const practiceRow = byType.get(CONTENT_TYPE_BY_KIND.practice)
   const quizRow = byType.get(CONTENT_TYPE_BY_KIND.quiz)
+  const dontKnow = practiceRow && practiceRows.length > 0 ? await loadDontKnowSteps(userId, practiceRow.id) : new Map<string, number[]>()
 
   // Quiz sets, newest first. Without any set rows the legacy copy in topic_content is the quiz.
   const storedSets = quizRows
@@ -371,14 +375,21 @@ export const getTopicPage = cache(async function getTopicPage(
     previous: position > 0 ? neighbour(visible[position - 1]) : null,
     next: position < visible.length - 1 ? neighbour(visible[position + 1]) : null,
     content,
+    examplesState: {
+      exampleConceptIds: learningState.exampleConceptIds,
+      examplesFailedAt: learningState.examplesFailedAt,
+      concepts: learningState.concepts.map(({ id, lastFailAt }) => ({ id, lastFailAt })),
+    },
     present,
     contentVersions,
     attempts,
     waitingQuizzes,
     review,
-    practiceProgress: practiceRows
-      .filter((row) => row.contentId === practiceRow?.id && content.practice?.items[row.problemIndex]?.title === row.problemTitle)
-      .map((row) => practiceRowProgress(row, content.practice?.items[row.problemIndex]?.steps.length ?? 0)),
+    practiceProgress: practiceRowsProgress(
+      practiceRows.filter((row) => row.contentId === practiceRow?.id),
+      content.practice?.items ?? [],
+      dontKnow
+    ),
     failures,
     nextActivity: nextWithHref,
     pathSteps: pathSteps({ hasConcepts, warmupReady: learningState.warmupReady, warmupDone: learningState.warmupAt !== null, readDone: learningState.readAt !== null, preparingConcepts, preparingEntry }),

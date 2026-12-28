@@ -4,13 +4,16 @@ import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import {
   groupProgress,
+  uploadOf,
   replaceProblem,
   mergeServerProgress,
   parseProgress,
   progressFromProblems,
-  sameProblem,
   type PracticeProgress,
   type ProblemProgress,
+  type ProblemRef,
+  isPositionId,
+  problemName,
 } from './practice-keys'
 
 /**
@@ -21,8 +24,8 @@ import {
  * rows into the cache, and uploads whatever the browser has that the server does not (the first
  * time, that is everything the browser stored before the server did).
  *
- * A step is named by its problem's position and title and its own position, so adding problems to
- * the end keeps earlier progress, while a rewrite with new titles starts clean.
+ * A step is named by its problem's id and its own position, so adding problems keeps earlier
+ * progress, while new problems in place of the old ones start clean.
  */
 
 const EVENT = 'margins:practice-progress'
@@ -30,6 +33,38 @@ const SAVED_EVENT = 'margins:practice-saved'
 const REJECTED_EVENT = 'margins:practice-rejected'
 const storageKey = (topicId: string) => `margins:practice:${topicId}`
 const syncedKey = (topicId: string) => `margins:practice-synced:${topicId}`
+/** The titles of the problems that go by their position, as last loaded (`mergeServerProgress`). */
+const seenKey = (topicId: string) => `margins:practice-seen:${topicId}`
+
+function readSeen(topicId: string): ProblemRef[] {
+  try {
+    const seen: unknown = JSON.parse(window.localStorage.getItem(seenKey(topicId)) ?? '[]')
+    return Array.isArray(seen) ? seen : []
+  } catch {
+    return []
+  }
+}
+
+/** The problems with a change the server has not answered yet, so a page opened meanwhile keeps the change over the server's older row. */
+const unsavedKey = (topicId: string) => `margins:practice-unsaved:${topicId}`
+
+function readUnsaved(topicId: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(window.localStorage.getItem(unsavedKey(topicId)) ?? '[]')
+    return Array.isArray(ids) ? ids : []
+  } catch {
+    return []
+  }
+}
+
+function markUnsaved(topicId: string, problemId: string, unsaved: boolean) {
+  const others = readUnsaved(topicId).filter((id) => id !== problemId)
+  try {
+    window.localStorage.setItem(unsavedKey(topicId), JSON.stringify(unsaved ? [...others, problemId] : others))
+  } catch {
+    // Without storage there is no local progress to keep either.
+  }
+}
 
 function subscribe(callback: () => void) {
   window.addEventListener(EVENT, callback)
@@ -60,9 +95,10 @@ function write(topicId: string, progress: PracticeProgress) {
 // ---------------------------------------------------------------------------------------
 // Sending to the server
 
-type Payload = ProblemProgress & { migrated?: boolean }
+type Payload = ProblemProgress & { problemTitle?: string; migrated?: boolean }
 
-async function send(topicId: string, payload: Payload): Promise<{ completedNow: boolean } | null> {
+/** Whether the server has answered for this state: stored it or refused it. */
+async function send(topicId: string, payload: Payload): Promise<boolean> {
   try {
     const response = await fetch(`/api/topics/${topicId}/practice-progress`, {
       method: 'POST',
@@ -72,18 +108,17 @@ async function send(topicId: string, payload: Payload): Promise<{ completedNow: 
     })
     if (response.status === 400 || (response.status === 409 && (await refusedForNoAttempt(response)))) {
       await restoreFromServer(topicId, payload)
-      return null
+      return true
     }
-    if (!response.ok) return null
-    const body = (await response.json()) as { completedNow?: boolean }
+    if (!response.ok) return response.status === 409
     // Every stored save can move the topic: each checked step writes evidence and a finished problem changes the next step.
     // The page reads them again only now, once the server has them; a refresh sent when the step was checked ran before
     // this request and showed the figure from one step back (production walk 2026-12-03, W12).
     window.dispatchEvent(new Event(SAVED_EVENT))
-    return { completedNow: !!body.completedNow }
+    return true
   } catch {
     // Offline or the server is down: the browser keeps the progress and uploads it on the next visit.
-    return null
+    return false
   }
 }
 
@@ -103,8 +138,8 @@ async function restoreFromServer(topicId: string, payload: Payload) {
     const response = await fetch(`/api/topics/${topicId}/practice-progress`)
     if (response.ok) {
       const { problems } = (await response.json()) as { problems: ProblemProgress[] }
-      const row = problems.find((item) => item.problemIndex === payload.problemIndex && item.problemTitle === payload.problemTitle)
-      write(topicId, replaceProblem(parseProgress(read(topicId)), payload.problemIndex, payload.problemTitle, row ?? null))
+      const row = problems.find((item) => item.problemId === payload.problemId)
+      write(topicId, replaceProblem(parseProgress(read(topicId)), payload.problemId, row ?? null))
     }
   } catch {
     // Offline: the notice still shows, and the next visit loads the server's rows.
@@ -122,23 +157,30 @@ function enqueue(id: string, task: () => Promise<unknown>) {
   void next.finally(() => {
     if (inFlight.get(id) === next) inFlight.delete(id)
   })
+  return next
 }
 
-/** Sends the problems whose progress changed, a moment after the last change. The latest state is read when it is sent. */
-function scheduleSync(topicId: string, problemKeys: { problemIndex: number; problemTitle: string }[]) {
-  for (const { problemIndex, problemTitle } of problemKeys) {
-    const id = `${topicId}:${problemIndex}:${problemTitle}`
+/**
+ * Sends the problems whose progress changed, a moment after the last change. The latest state is read when it is sent; the
+ * problem is named as the page showed it when it changed, so the server refuses the save once another has taken its place.
+ */
+function scheduleSync(topicId: string, changed: ProblemRef[]) {
+  for (const problem of changed) {
+    const problemId = problem.id
+    const id = `${topicId}:${problemId}`
+    markUnsaved(topicId, problemId, true)
     const pending = timers.get(id)
     if (pending) clearTimeout(pending.timer)
     const run = () => {
       timers.delete(id)
-      enqueue(id, () => {
-        const group = groupProgress(parseProgress(read(topicId))).find(
-          (item) => item.problemIndex === problemIndex && item.problemTitle === problemTitle
-        )
+      const task = async () => {
+        const group = groupProgress(parseProgress(read(topicId))).find((item) => item.problemId === problemId)
         // Nothing left locally means the problem was started over.
-        return send(topicId, group ?? { problemIndex, problemTitle, solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
-      })
+        const answered = await send(topicId, group ? { ...uploadOf(group), ...problemName(problem) } : { ...problemName(problem), solvedSteps: [], revealedSteps: [], hintedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {} })
+        // A change made while this one was on its way has a timer or a request of its own.
+        if (answered && !timers.has(id) && inFlight.get(id) === mine) markUnsaved(topicId, problemId, false)
+      }
+      const mine = enqueue(id, task)
     }
     timers.set(id, { timer: setTimeout(run, 250), run })
   }
@@ -161,20 +203,22 @@ if (typeof window !== 'undefined') {
 
 /** The problems whose steps differ between two states, including problems that became empty. */
 function changedProblems(before: PracticeProgress, after: PracticeProgress) {
-  const a = groupProgress(before)
-  const b = groupProgress(after)
+  const a = groupProgress(before).map(uploadOf)
+  const b = groupProgress(after).map(uploadOf)
   const same = (x: ProblemProgress, y: ProblemProgress) => JSON.stringify(x) === JSON.stringify(y)
-  const changed: { problemIndex: number; problemTitle: string }[] = []
-  for (const group of b) if (!a.some((other) => same(other, group))) changed.push(group)
-  for (const group of a) if (!b.some((other) => sameProblem(other, group))) changed.push(group)
+  const changed: string[] = []
+  for (const group of b) if (!a.some((other) => same(other, group))) changed.push(group.problemId)
+  for (const group of a) if (!b.some((other) => other.problemId === group.problemId)) changed.push(group.problemId)
   return changed
 }
 
 // ---------------------------------------------------------------------------------------
 // The hook the views use
 
-/** The raw stored string is the snapshot (a primitive, so React can compare it). */
-export function usePracticeProgress(topicId: string) {
+const NO_PROBLEMS: readonly ProblemRef[] = []
+
+/** The raw stored string is the snapshot (a primitive, so React can compare it). `problems` is what the page shows; a view that only reads needs none. */
+export function usePracticeProgress(topicId: string, problems: readonly ProblemRef[] = NO_PROBLEMS) {
   const raw = React.useSyncExternalStore(
     subscribe,
     () => read(topicId),
@@ -196,12 +240,20 @@ export function usePracticeProgress(topicId: string) {
 
   const update = React.useCallback(
     (change: (current: PracticeProgress) => PracticeProgress) => {
+      // Another tab has loaded a practice whose problems took these positions: what is stored is about those, so this page
+      // changes nothing and loads them too.
+      const seen = readSeen(topicId)
+      if (problems.some(({ id, title }) => isPositionId(id) && seen.some((other) => other.id === id && other.title !== title))) {
+        window.dispatchEvent(new Event(SAVED_EVENT))
+        return
+      }
       const before = parseProgress(read(topicId))
       const next = change(before)
       write(topicId, next)
-      scheduleSync(topicId, changedProblems(before, next))
+      const changed = changedProblems(before, next)
+      scheduleSync(topicId, problems.filter(({ id }) => changed.includes(id)))
     },
-    [topicId]
+    [topicId, problems]
   )
 
   /**
@@ -242,7 +294,7 @@ export function usePracticeProgress(topicId: string) {
         ...current,
         missRungs: current.missRungs[key] === undefined ? { ...current.missRungs, [key]: current.rungs[key] ?? 0 } : current.missRungs,
         attempted: current.attempted.includes(key) ? current.attempted : [...current.attempted, key],
-        idk: (current.idk ?? []).includes(key) ? current.idk : [...(current.idk ?? []), key],
+        idk: current.idk.includes(key) ? current.idk : [...current.idk, key],
       })),
     [update]
   )
@@ -256,7 +308,7 @@ export function usePracticeProgress(topicId: string) {
       })),
     [update]
   )
-  /** The one-line answer to "What tripped you up?" for a problem (see problemKey). */
+  /** The one-line answer to "What tripped you up?" for a problem, by its id. */
   const setTrippedUp = React.useCallback(
     (problem: string, answer: string) => update((current) => ({ ...current, trippedUp: { ...current.trippedUp, [problem]: answer } })),
     [update]
@@ -272,7 +324,7 @@ export function usePracticeProgress(topicId: string) {
         firstTry: current.firstTry.filter((item) => !keys.includes(item)),
         rungs: Object.fromEntries(Object.entries(current.rungs).filter(([item]) => !keys.includes(item))),
         missRungs: Object.fromEntries(Object.entries(current.missRungs).filter(([item]) => !keys.includes(item))),
-        idk: (current.idk ?? []).filter((item) => !keys.includes(item)),
+        idk: current.idk.filter((item) => !keys.includes(item)),
         trippedUp: Object.fromEntries(Object.entries(current.trippedUp).filter(([item]) => item !== problem)),
       })),
     [update]
@@ -290,15 +342,19 @@ export function usePracticeProgress(topicId: string) {
  * progress kept before the server stored any, without scoring it), and refreshes the page after
  * each save the server stored, since each can move the topic's progress and next step. Renders nothing.
  */
-export function PracticeProgressSync({ topicId, server }: { topicId: string; server: ProblemProgress[] }) {
+export function PracticeProgressSync({ topicId, server, problems }: { topicId: string; server: ProblemProgress[]; problems: ProblemRef[] }) {
   const router = useRouter()
   const done = React.useRef<string | null>(null)
 
   React.useEffect(() => {
-    if (done.current === topicId) return
-    done.current = topicId
+    // With no practice on the page there is nothing to compare with: what the browser holds waits.
+    const positions = JSON.stringify(problems.filter(({ id }) => isPositionId(id)).map(({ id, title }) => ({ id, title })))
+    // Problems that go by their position and were replaced while the page is open are loaded again.
+    const loaded = `${topicId}:${positions}`
+    if (done.current === loaded || problems.length === 0) return
+    done.current = loaded
     const local = parseProgress(read(topicId))
-    const { merged, toUpload } = mergeServerProgress(local, server)
+    const { merged, toUpload, toResend } = mergeServerProgress(local, server, problems, readSeen(topicId), readUnsaved(topicId))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
 
     let alreadySynced = false
@@ -307,17 +363,24 @@ export function PracticeProgressSync({ topicId, server }: { topicId: string; ser
     } catch {
       // Without storage the upload simply repeats; the server joins it with what it has.
     }
-    for (const problem of toUpload) void send(topicId, { ...problem, migrated: !alreadySynced })
+    for (const progress of toUpload) {
+      const problem = problems.find(({ id }) => id === progress.problemId)
+      if (problem) void send(topicId, { ...progress, ...problemName(problem), migrated: !alreadySynced })
+    }
     // A step left with a miss on an earlier day is settled as a failed first try when the progress is read (spec 18.4).
     if (server.some((problem) => (problem.attemptedSteps ?? []).some((step) => !problem.solvedSteps.includes(step) && !problem.revealedSteps.includes(step)))) {
       void fetch(`/api/topics/${topicId}/practice-progress`).catch(() => undefined)
     }
     try {
       window.localStorage.setItem(syncedKey(topicId), '1')
+      window.localStorage.setItem(seenKey(topicId), positions)
+      // A mark left by a problem that was replaced must not hold for the one in its place; the rest are marked again as they are sent.
+      window.localStorage.removeItem(unsavedKey(topicId))
     } catch {
       // See above.
     }
-  }, [topicId, server])
+    scheduleSync(topicId, problems.filter(({ id }) => toResend.includes(id)))
+  }, [topicId, server, problems])
 
   React.useEffect(() => {
     const onSaved = () => React.startTransition(() => router.refresh())

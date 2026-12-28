@@ -174,7 +174,7 @@ Chunks that explain a topic score 0.67 and up against a full query and 0.54 and 
 
 ## Answer key check (2026-12-28)
 
-The parser has changed since the October runs, so the answer key was compared with today's chunks and the eval was run again: `results/2026-12-28-parser-and-key.md` has the tables and `results/2026-12-28-parser-and-key-notes.md` says what changed and why. recall@24 is 0.981, MRR 0.974, nDCG@24 0.932 and hit@5 1.000 on 323 chunks.
+The parser has changed since the October runs, so the answer key was compared with today's chunks and the eval was run again: `results/2026-12-28-parser-and-key.md` has the tables and `results/2026-12-28-parser-and-key-notes.md` says what changed and why. recall@24 is 0.978, MRR 0.974, nDCG@24 0.929 and hit@5 1.000 on 326 chunks.
 
 ## Comparing runs
 
@@ -203,7 +203,7 @@ Everything that touches app retrieval is in one function, `app_retrieval` in `re
 
 | Document id | Book | Chapters (PDF pages of the source) | Chunks |
 |---|---|---|---|
-| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 94 |
+| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 97 |
 | `biology-cellular-respiration` | Biology 2e (OpenStax) | Ch. 7 Cellular Respiration (207-230) | 68 |
 | `psychology-learning-memory` | Psychology 2e (OpenStax) | Ch. 6 Learning, Ch. 8 Memory (193-218, 259-284) | 161 |
 
