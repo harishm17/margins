@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { ASSEMBLED_REPLY_FIXTURE, TEACH_SCENARIOS, TEACH_STATE_FIXTURE, TEACH_STATE_FIXTURE_V2, UTTERANCE_FIXTURE, assembledReplyFixture, ideasOf, loadTeachScenarios, teachParityFixture, utteranceFixture } from './eval-parity-files'
+import {
+  ASSEMBLED_REPLY_FIXTURE,
+  TEACH_PROMPT_FIXTURE,
+  TEACH_PROMPT_FIXTURE_V2,
+  TEACH_SCENARIOS,
+  TEACH_STATE_FIXTURE,
+  TEACH_STATE_FIXTURE_V2,
+  UTTERANCE_FIXTURE,
+  assembledReplyFixture,
+  ideasOf,
+  loadTeachScenarios,
+  teachParityFixture,
+  teachPromptFixture,
+  utteranceFixture,
+} from './eval-parity-files'
 
 // The teach-back eval (evals/tutoring) mirrors this logic in Python and sends the coach this prompt. The fixtures are what
 // the real code does over the eval's scenarios; evals/tutoring/test_teach_state.py asserts the mirror reproduces them.
@@ -28,6 +42,13 @@ test('with the audited voice prompts on, the same replay equals the v2 parity fi
   } finally {
     if (before === undefined) delete process.env.PROMPTS_V2
     else process.env.PROMPTS_V2 = before
+  }
+})
+
+test('the coach prompt and tools the eval sends equal the committed fixture, v1 and v2', () => {
+  const scenarios = loadTeachScenarios(TEACH_SCENARIOS)
+  for (const [v2, file] of [[false, TEACH_PROMPT_FIXTURE], [true, TEACH_PROMPT_FIXTURE_V2]] as const) {
+    assert.deepEqual(JSON.parse(JSON.stringify(teachPromptFixture(scenarios, v2))), JSON.parse(fs.readFileSync(file, 'utf8')), `v2: ${v2}`)
   }
 })
 

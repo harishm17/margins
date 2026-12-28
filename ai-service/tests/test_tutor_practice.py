@@ -21,6 +21,7 @@ from app.services.llm.schemas import (
     TutorMistake,
 )
 from app.services.tutor.practice import (
+    AUTHORED_SOLUTION_LABEL,
     MAX_REPLY_WORDS,
     authored_closing,
     authored_fallback,
@@ -173,6 +174,7 @@ async def test_answer_only_in_authored_solution_block():
     outside = prompt.replace(block, "")
     for answer in ("0.1071", "3/28", "eight"):
         assert answer not in outside, answer
+    assert AUTHORED_SOLUTION_LABEL in prompt[: prompt.index(block)]  # the rule sits outside the data tag
     # The student's own words sit in their own block.
     assert re.search(r"<student_working>[^<]*second one is 2/7[^<]*</student_working>", prompt)
 

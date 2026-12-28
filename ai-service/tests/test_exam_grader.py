@@ -141,7 +141,7 @@ class TestShortAnswerGuards:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize('reported,expected', [
-        (999, 10), (-5, 0), (float('nan'), 0), (7, 7),
+        (999, 10), (-5, 0), ('abc', 0), (None, 0), (float('nan'), 0), (7, 7),
     ])
     async def test_points_are_clamped_to_the_question(self, reported, expected):
         result, _ = await _grade_with_llm_reply(

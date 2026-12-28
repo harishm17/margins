@@ -186,6 +186,3 @@ test('slots that cannot be placed are deferred and adjacency stays intact', () =
   assert.deepEqual(items.map((i) => i.itemKey), ['ax'])
   assert.deepEqual(deferred.map((i) => i.itemKey), ['cx'])
 })
-
-// Item keys carry random ids (a quiz set's id), so a tie broken by key falls differently on every new course.
-// Bank order is the order the questions were written in, the same each time.

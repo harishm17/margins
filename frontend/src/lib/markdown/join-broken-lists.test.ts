@@ -35,6 +35,7 @@ describe('joinBrokenLists', () => {
   // Each row: the input and what comes out. Text that already renders as written must come out unchanged; the review of
   // the first version (2026-12-05) found it joining a blank-line paragraph, a divider and a setext underline into the item.
   const cases: { name: string; text: string; expected?: string }[] = [
+    { name: 'the numbering does not go on after a block', text: '1. One.\n2. Two.\n```text\ncode\n```\nAfter the list.' },
     { name: 'another list starts at 5', text: '1. One.\n2. Two.\n```text\ncode\n```\n5. Another list.' },
     { name: 'a block already indented into the item', text: '1. One.\n2. Two:\n\n   ```text\n   code\n   ```\n3. Three.' },
     { name: 'a paragraph line then the item, no block', text: '1. One.\n2. Two.\n\nA paragraph.\n3. Three.' },
@@ -46,6 +47,11 @@ describe('joinBrokenLists', () => {
       name: 'a one-line maths block with a full stop after it does not hide a later broken list',
       text: '$$x^2$$.\n\n1. One.\n2. Two.\n```text\ncode\n```\nIs it?\n3. Three.',
       expected: '$$x^2$$.\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
+    },
+    {
+      name: 'a one-line maths block earlier does not hide a later broken list',
+      text: '$$x^2$$\n\n1. One.\n2. Two.\n```text\ncode\n```\nIs it?\n3. Three.',
+      expected: '$$x^2$$\n\n1. One.\n2. Two.\n   ```text\n   code\n   ```\n   Is it?\n3. Three.',
     },
   ]
   for (const { name, text, expected } of cases) {

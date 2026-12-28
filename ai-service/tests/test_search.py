@@ -141,6 +141,7 @@ class TestCoverage:
         [
             (0.72, 0, True),   # a real topic with no full-text match (eval minimum 0.725)
             (0.68, 3, True),   # a bare custom name that also matches in full text
+            (0.676, 0, False),  # gibberish and off-topic names top out here
         ],
     )
     def test_thresholds(self, best, text_hits, covered):

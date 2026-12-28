@@ -31,6 +31,12 @@ describe('markdown images', () => {
     assert.match(out, /Image/)
   })
 
+  it('also covers reference-style images', () => {
+    const out = html('![chart][c]\n\n[c]: https://tracker.example/c.png')
+    assert.doesNotMatch(out, /<img/i)
+    assert.match(out, /https:\/\/tracker\.example\/c\.png/)
+  })
+
   it('are what the shared renderer uses', () => {
     // markdown.tsx imports stylesheets, which this runner cannot load, so check that the renderer spreads these in.
     const source = readFileSync(path.resolve(__dirname, '../../components/ui/markdown.tsx'), 'utf8')

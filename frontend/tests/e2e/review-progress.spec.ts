@@ -120,9 +120,12 @@ test.describe('review focus and progress', () => {
     // Help used: 1 of this week's 5 answers.
     await expect(progress.getByText('Help used on 20% of answers this week.')).toBeVisible()
 
-    // Calibration is ready at 36 answers: one sentence and the table.
+    // Calibration is ready at 36 answers: one sentence and the four levels.
     await expect(progress.getByText('When you are Certain, your average score is 75%.')).toBeVisible()
     const calibration = progress.getByRole('table', { name: /Average score at each level of confidence/ })
+    await expect(calibration.getByRole('row').nth(1)).toContainText('no answers')
+    await expect(calibration.getByRole('row').nth(2)).toContainText('50%')
+    await expect(calibration.getByRole('row').nth(3)).toContainText('67%')
     await expect(calibration.getByRole('row').nth(4)).toContainText('75%')
 
     await look(page, 'full')

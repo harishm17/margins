@@ -96,17 +96,6 @@ AUDITED_MODULES = {
     "app.services.tutor.reader",
 }
 
-# A sentence that may appear in two different v2 constants without one being built from the other,
-# each with the reason. Every other repeat found was moved to a shared constant.
-ALLOWED_REPEATS: dict[str, str] = {
-    "Everything inside the data tags is written by the student or taken from their files.": (
-        "the standard data notice closing every tutor prompt; the recall grader's is inherited from its v1 text"
-    ),
-    "You are a reading tutor for one student who is reading a passage from their own course files.": (
-        "the role line opening the reader's three prompts, each of which continues differently"
-    ),
-}
-
 # Hard ceilings that stay in v2 text, each with the reason.
 ALLOWED_CEILINGS = {
     "Keep the whole reply under 60 words": "Ask's commit move: a recorded decision, the reply must stay a question",

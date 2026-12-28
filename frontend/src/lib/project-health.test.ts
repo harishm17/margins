@@ -14,6 +14,15 @@ const base = {
   extraction: 'done',
 } as const
 
+test('a studied course whose files were all deleted is not blocked on materials', () => {
+  const setup = deriveSetup(base)
+  assert.ok(setup.step === null)
+  const materialsMissing = setup.step === 1
+  const result = healthReadiness({ materialsMissing, listConfirmed: true, contentReady: true, voiceReady: true })
+  assert.equal(result.readiness, 'ready')
+  assert.deepEqual(result.blockers, [])
+})
+
 test('a course with no files and nothing written needs materials', () => {
   const setup = deriveSetup({ ...base, contentBlockCount: 0 })
   const materialsMissing = setup.step === 1
