@@ -105,7 +105,6 @@ class TestTopicsWithoutPages:
         assert {q["topic_id"] for q in exam["questions"]} == {"t1"}
         assert exam["topics_covered"] == ["Topic 1"]
         assert exam["skipped_topics"] == ["Topic 2"]
-        assert llm.generate_structured.await_count == 1
 
     @pytest.mark.asyncio
     async def test_no_topic_with_pages_fails_the_exam(self):

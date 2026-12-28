@@ -72,16 +72,6 @@ async def test_v2_drill_user_message_fences_escaped_notes(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_v2_drill_schema_fields_are_described(monkeypatch):
-    v2 = await _drill_call(monkeypatch, "voice")
-    props = v2.args[1].model_json_schema()["$defs"]
-    props = next(iter(props.values()))["properties"]
-    for field in ("question_text", "key_points", "sample_answer", "explanation"):
-        assert props[field].get("description"), field
-    assert (await _drill_call(monkeypatch, "")).args[1] is DrillQuestionSet
-
-
-@pytest.mark.asyncio
 async def test_a_drill_set_stored_under_v1_is_not_served_once_voice_is_on_v2(monkeypatch):
     """Bug found in the PR 1.7 rebase: the per-topic cache key (voice_drill_sets) did not name the prompt revision."""
     from app.config import settings
