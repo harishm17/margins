@@ -299,6 +299,8 @@ jobs:
       - name: Playwright
         timeout-minutes: 30
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
+        env:
+          E2E_SEED_FAULTS: ${{ matrix.shard == 1 && 'quiz chat' || matrix.shard == 4 && 'no-quiz exam' || '' }}
       - name: Upload the results for e2e-verified
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
