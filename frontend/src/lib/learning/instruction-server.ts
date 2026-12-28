@@ -9,17 +9,24 @@ import { studentTimeZone } from './student-time-zone'
 import type { InstructionKind } from './evidence-types'
 import { newestAttempts, writtenGapConcepts } from './explainer-server'
 import { recordEvidence } from './evidence'
+import { exampleOffer } from './example-offer'
 import { instructionInput } from './instruction'
-import type { Db } from './mastery'
+import { stateFromMemoryRow, type Db } from './mastery'
 import { loadTopicLearningState, recallGapConcepts } from './next-activity-server'
 import { reviewSessionHref } from './review-links'
-import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
+import type { PlaceUnit } from '@/lib/topics/sources'
+import { conceptPassages } from '@/lib/reader/concept-passages'
+import { blockedCode } from '@/lib/ai/status'
+import { getAiStatus } from '@/server/ai-status'
 
 /** Where a surface shows the help: the practice step shows an easier problem; the others a worked example. */
 export type HelpSurface = 'practice' | 'recall' | 'quiz' | 'review' | 'drill' | 'voice' | 'map' | 'warmup' | 'exam'
 
 export type HelpAfterMiss = {
-  /** One per concept: its first claim, as a link that opens the reader there (and records a `pointer` instruction event). */
+  /**
+   * One per concept with somewhere to read (`conceptPassages`): a link that opens the reader at the passage (and records a
+   * `pointer` instruction event), or, with no `chunkId`, names the page and opens the reader.
+   */
   pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string | null; href: string }[]
   /** The gap explainer covering these concepts, when one exists or can be made. */
   explainer: { href: string; ready: boolean } | null
@@ -30,35 +37,17 @@ export type HelpAfterMiss = {
 const topicBase = (projectId: string, topicId: string) => `/courses/${projectId}/topics/${topicId}`
 
 /**
- * Where to read about each of these concepts of one course, in the order given: its first claim. An idea with no claim left
- * (its file was deleted) has no page to point at: it is skipped, not pointed at nothing. One query however many concepts.
+ * Where to read about each of these concepts of one course, in the order given (`conceptPassages`). An idea with nothing
+ * left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
  */
-export async function conceptPointers(
-  db: Db | typeof prisma,
-  projectId: string,
-  concepts: { id: string; name: string; topicId: string }[]
-): Promise<HelpAfterMiss['pointers']> {
-  if (concepts.length === 0) return []
-  const claims = await db.conceptClaim.findMany({
-    where: { conceptId: { in: concepts.map((concept) => concept.id) } },
-    distinct: ['conceptId'],
-    orderBy: [{ conceptId: 'asc' }, { orderIndex: 'asc' }],
-    select: { conceptId: true, chunkId: true, pageStart: true, material: { select: { filename: true } } },
-  })
-  const first = new Map(claims.map((claim) => [claim.conceptId, claim]))
+export async function conceptPointers(userId: string, projectId: string, concepts: { id: string; name: string; topicId: string }[]): Promise<HelpAfterMiss['pointers']> {
+  const passages = await conceptPassages(userId, [...new Set(concepts.map((concept) => concept.topicId))], concepts.map((concept) => concept.id))
   return concepts.flatMap((concept) => {
-    const claim = first.get(concept.id)
-    if (!claim) return []
-    return [
-      {
-        conceptId: concept.id,
-        conceptName: concept.name,
-        page: claim.pageStart,
-        unit: placeUnit(claim.material.filename),
-        chunkId: claim.chunkId,
-        href: `${topicBase(projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(concept.id)}${claim.chunkId ? `#chunk-${claim.chunkId}` : ''}`,
-      },
-    ]
+    const passage = passages.get(concept.id)
+    if (!passage) return []
+    const reader = `${topicBase(projectId, concept.topicId)}?view=read`
+    const href = passage.chunkId ? `${reader}&focus=${encodeURIComponent(concept.id)}#chunk-${passage.chunkId}` : reader
+    return [{ conceptId: concept.id, conceptName: concept.name, ...passage, href }]
   })
 }
 
@@ -85,7 +74,7 @@ export async function helpAfterMiss(
   const known = ids.filter((id) => byId.has(id))
   if (known.length === 0) return empty
 
-  const pointers = await conceptPointers(db, topic.projectId, known.map((id) => byId.get(id)!))
+  const pointers = await conceptPointers(input.userId, topic.projectId, known.map((id) => byId.get(id)!))
 
   // The explainer: written for one of these concepts (ready), or a recall left a gap on one (it can be written).
   const attempts = await newestAttempts(input.userId, input.topicId)
@@ -102,21 +91,25 @@ export async function helpAfterMiss(
     .sort((a, b) => a.mastery - b.mastery)[0]
   let easierStep: HelpAfterMiss['easierStep'] = null
   if (needy) {
-    const prerequisiteId = needy.prerequisiteWeak ? (needy.weakestPrerequisiteId ?? needy.prerequisiteIds[0]) : null
+    const aiUp = !blockedCode(await getAiStatus(input.userId))
+    const drillable = needy.prerequisiteWeak && (needy.prerequisiteDrillOnHand || aiUp)
+    const example = exampleOffer(state, needy.id, aiUp)
+    const prerequisiteId = drillable ? (needy.weakestPrerequisiteId ?? needy.prerequisiteIds[0]) : null
     if (prerequisiteId) {
       const prerequisite = await db.concept.findFirst({ where: { id: prerequisiteId, projectId: topic.projectId }, select: { name: true } })
       easierStep = {
         kind: 'prerequisite',
-        href: reviewSessionHref(topic.projectId, { conceptId: prerequisiteId, topicId: input.topicId }),
+        href: reviewSessionHref(topic.projectId, { conceptId: prerequisiteId, forConceptId: needy.id }),
         label: prerequisite?.name ? `Practice ${asTitle(prerequisite.name)} first` : 'Practice what it builds on first',
       }
     } else if (input.surface === 'practice') {
       easierStep = { kind: 'easier_problem', href: `${topicBase(topic.projectId, input.topicId)}?view=practice`, label: 'Try an easier problem' }
-    } else {
+    } else if (example) {
+      // With none to offer, the pointers above lead to the idea's pages.
       easierStep = {
         kind: 'examples',
         href: `${topicBase(topic.projectId, input.topicId)}?view=examples&focus=${encodeURIComponent(needy.id)}&fade=full`,
-        label: 'See one worked through first',
+        label: example === 'write' ? 'Have a worked example written first' : 'See one worked through first',
       }
     }
   }
@@ -126,8 +119,8 @@ export async function helpAfterMiss(
 export type RecordInstructionResult = { status: 'recorded' } | { status: 'present' } | { status: 'invalid' }
 
 /**
- * Writes an instruction event on these concepts (spec 18.5), idempotent per (user, item key, local day): the same
- * instruction shown twice in a day is one event. The concepts must be active concepts of the student's own course; those
+ * Writes an instruction event on these concepts (spec 18.5), idempotent per (user, item key, local day, latest fail of the
+ * concepts that day): the same instruction shown twice in a day is one event, unless one of them failed in between. The concepts must be active concepts of the student's own course; those
  * that are not are dropped, and with none left nothing is written. The item key is `instruction:<kind>:<ref>`.
  */
 export async function recordInstruction(
@@ -142,14 +135,18 @@ export async function recordInstruction(
   })
   if (concepts.length === 0) return { status: 'invalid' }
   const timeZone = input.timeZone ?? (await studentTimeZone())
+  const at = input.at ?? new Date()
+  const memories = await db.conceptMemory.findMany({ where: { userId: input.userId, conceptId: { in: concepts.map((c) => c.id) } } })
+  const fails = memories.flatMap((memory) => stateFromMemoryRow(memory).lastFailAt ?? []).filter((fail) => fail <= at)
   const event = instructionInput(input.kind, {
     userId: input.userId,
     projectId: topic.projectId,
     topicId: topic.id,
     conceptIds: concepts.map((c) => c.id),
     ref: input.ref,
-    at: input.at ?? new Date(),
+    at,
     timeZone,
+    lastFailAt: fails.sort((a, b) => b.getTime() - a.getTime())[0] ?? null,
   })
   const present = await db.evidenceEvent.count({ where: { userId: input.userId, itemKey: event.itemKey, sessionKey: event.sessionKey } })
   if (present > 0) return { status: 'present' }

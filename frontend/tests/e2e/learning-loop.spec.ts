@@ -273,7 +273,7 @@ test.describe('practice progress', () => {
     // Show answer is not offered before an attempt. The help is one button with one hint ladder: the cost is on the next hint
     // before it is clicked, and Connect and Structure wait for an attempt (spec 18.4).
     await expect(reveal).toHaveCount(0)
-    await page.getByRole('button', { name: 'Get help' }).click()
+    await openMoreHelp(page)
     await expect(page.getByRole('button', { name: /Show where to look/ })).toBeEnabled()
     await page.getByRole('button', { name: /Show where to look/ }).click()
     await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
@@ -286,7 +286,7 @@ test.describe('practice progress', () => {
     await page.reload()
     await expect(page.getByText('Look at the number.').locator('visible=true')).toBeVisible()
     await expect(reveal).toHaveCount(0)
-    await page.getByRole('button', { name: 'Get help' }).click()
+    await openMoreHelp(page)
     await expect(page.getByRole('button', { name: /Show the first step/ })).toBeDisabled()
 
     // One wrong check is the attempt: now Connect and Structure open, and Show answer.
@@ -313,7 +313,7 @@ test.describe('practice progress', () => {
     // A refused state: the API will not store a shown answer on a step with no attempt (409 ATTEMPT_FIRST, spec 18.4).
     const refused = await page.request.post(`/api/topics/${course.topics.Squares}/practice-progress`, {
       data: {
-        problemIndex: 0,
+        problemId: '0',
         problemTitle: 'Squares',
         solvedSteps: [0],
         revealedSteps: [1],
@@ -327,7 +327,7 @@ test.describe('practice progress', () => {
     expect((await refused.json()).code).toBe('ATTEMPT_FIRST')
     // And the API will not store Connect (rung 3) or more on a step with no attempt either.
     const noAttempt = await page.request.post(`/api/topics/${course.topics.Squares}/practice-progress`, {
-      data: { problemIndex: 0, problemTitle: 'Squares', solvedSteps: [], revealedSteps: [], hintedSteps: [1], attemptedSteps: [], firstTrySteps: [], maxRungs: { '1': 3 } },
+      data: { problemId: '0', problemTitle: 'Squares', solvedSteps: [], revealedSteps: [], hintedSteps: [1], attemptedSteps: [], firstTrySteps: [], maxRungs: { '1': 3 } },
     })
     expect(noAttempt.status()).toBe(409)
   })

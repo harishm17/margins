@@ -4,8 +4,10 @@ import {
   groupProgress,
   mergeServerProgress,
   parseProgress,
+  parseStepDraft,
   parseStepKey,
   practiceStepKey,
+  problemOfRow,
   problemScore,
   progressFromProblems,
   type ProblemProgress,
@@ -13,17 +15,13 @@ import {
 
 const key = practiceStepKey
 
-test('a step key is read back, even when the title has bars in it', () => {
-  assert.deepEqual(parseStepKey(key(2, 'Bayes rule', 1)), { problemIndex: 2, title: 'Bayes rule', stepIndex: 1 })
-  assert.deepEqual(parseStepKey(key(0, 'A | B', 3)), { problemIndex: 0, title: 'A | B', stepIndex: 3 })
-  assert.deepEqual(parseStepKey(key(0, '', 0)), { problemIndex: 0, title: '', stepIndex: 0 })
-  assert.equal(parseStepKey('nonsense'), null)
-  assert.equal(parseStepKey('x|title|1'), null)
-  assert.equal(parseStepKey('1|title|y'), null)
-  assert.equal(parseStepKey('-1|title|1'), null)
+test('a step key is read back; anything else is no key', () => {
+  assert.deepEqual(parseStepKey(key('9f2c', 1)), { problemId: '9f2c', stepIndex: 1 })
+  for (const other of ['nonsense', '|1', '9f2c|y', '1|title|1']) assert.equal(parseStepKey(other), null)
 })
 
-const none = { attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {} }
+const problems = [{ id: '0', title: 'A' }, { id: '1', title: 'B' }, { id: '2', title: 'C' }]
+const none = { attempted: [], firstTry: [], rungs: {}, missRungs: {}, trippedUp: {}, idk: [] }
 
 test('stored progress parses with and without hints, and survives garbage', () => {
   assert.deepEqual(parseProgress(JSON.stringify({ solved: ['a'], revealed: ['b'] })), {
@@ -40,8 +38,7 @@ test('stored progress parses with and without hints, and survives garbage', () =
 test('server rows turn back into the keys the views use', () => {
   const rows: ProblemProgress[] = [
     {
-      problemIndex: 1,
-      problemTitle: 'B',
+      problemId: '1',
       solvedSteps: [0, 2],
       revealedSteps: [1],
       hintedSteps: [2],
@@ -49,17 +46,19 @@ test('server rows turn back into the keys the views use', () => {
       firstTrySteps: [0],
       maxRungs: { '2': 1 },
       missRungs: { '1': 0 },
+      dontKnowSteps: [1],
     },
   ]
   assert.deepEqual(progressFromProblems(rows), {
-    solved: [key(1, 'B', 0), key(1, 'B', 2)],
-    revealed: [key(1, 'B', 1)],
-    hinted: [key(1, 'B', 2)],
-    attempted: [key(1, 'B', 0), key(1, 'B', 1), key(1, 'B', 2)],
-    firstTry: [key(1, 'B', 0)],
-    rungs: { [key(1, 'B', 2)]: 1 },
-    missRungs: { [key(1, 'B', 1)]: 0 },
+    solved: [key('1', 0), key('1', 2)],
+    revealed: [key('1', 1)],
+    hinted: [key('1', 2)],
+    attempted: [key('1', 0), key('1', 1), key('1', 2)],
+    firstTry: [key('1', 0)],
+    rungs: { [key('1', 2)]: 1 },
+    missRungs: { [key('1', 1)]: 0 },
     trippedUp: {},
+    idk: [key('1', 1)],
   })
   assert.deepEqual(groupProgress(progressFromProblems(rows)), rows)
 })
@@ -67,30 +66,60 @@ test('server rows turn back into the keys the views use', () => {
 test('the server wins for problems it has a row for; local-only problems are kept and uploaded', () => {
   const local = {
     ...none,
-    solved: [key(0, 'A', 0), key(0, 'A', 1), key(2, 'C', 0)],
+    solved: [key('0', 0), key('0', 1), key('2', 0)],
     revealed: [],
     hinted: [],
   }
-  const server: ProblemProgress[] = [{ problemIndex: 0, problemTitle: 'A', solvedSteps: [0], revealedSteps: [], hintedSteps: [] }]
-  const { merged, toUpload } = mergeServerProgress(local, server)
-  assert.deepEqual(merged.solved.sort(), [key(0, 'A', 0), key(2, 'C', 0)].sort())
-  assert.deepEqual(toUpload.map((group) => group.problemIndex), [2])
+  const server: ProblemProgress[] = [{ problemId: '0', solvedSteps: [0], revealedSteps: [], hintedSteps: [] }]
+  const { merged, toUpload } = mergeServerProgress(local, server, problems, problems)
+  assert.deepEqual(merged.solved.sort(), [key('0', 0), key('2', 0)].sort())
+  assert.deepEqual(toUpload.map((group) => group.problemId), ['2'])
+  // The page was left before the last step's save was stored: the server's row is the older one (2026-12-28).
+  const left = mergeServerProgress(local, server, problems, problems, ['0'])
+  assert.deepEqual([left.merged.solved.sort(), left.toUpload.map((group) => group.problemId), left.toResend], [local.solved, ['2'], ['0']])
+  // Unless the problem it was about has been replaced.
+  assert.deepEqual(mergeServerProgress(local, server, problems, [], ['0']).toResend, [])
 })
 
 test('a problem started over on another device stays started over', () => {
-  const local = { ...none, solved: [key(0, 'A', 0), key(0, 'A', 1)], revealed: [], hinted: [] }
-  const server: ProblemProgress[] = [{ problemIndex: 0, problemTitle: 'A', solvedSteps: [], revealedSteps: [], hintedSteps: [] }]
-  const { merged, toUpload } = mergeServerProgress(local, server)
+  const local = { ...none, solved: [key('0', 0), key('0', 1)], revealed: [], hinted: [] }
+  const server: ProblemProgress[] = [{ problemId: '0', solvedSteps: [], revealedSteps: [], hintedSteps: [] }]
+  const { merged, toUpload } = mergeServerProgress(local, server, problems, problems)
   assert.deepEqual(merged, { solved: [], revealed: [], hinted: [], ...none })
   assert.deepEqual(toUpload, [])
 })
 
-test('progress for a problem that was rewritten (same place, new title) is not carried over', () => {
-  const local = { ...none, solved: [key(0, 'Old title', 0)], revealed: [], hinted: [] }
-  const server: ProblemProgress[] = [{ problemIndex: 0, problemTitle: 'New title', solvedSteps: [1], revealedSteps: [], hintedSteps: [] }]
-  const { merged, toUpload } = mergeServerProgress(local, server)
-  assert.deepEqual(merged.solved, [key(0, 'New title', 1)])
-  assert.deepEqual(toUpload, [])
+test('progress kept before problems had ids is carried to them, and what is about a replaced problem goes', () => {
+  // By position and title, as the browser kept it. A title may have bars in it.
+  const old = { ...none, solved: ['0|A | B|1', '1|Gone|0'], revealed: [], hinted: [], rungs: { '0|A | B|1': 2 }, trippedUp: { '0|A | B': 'the sign' } }
+  const kept = mergeServerProgress(old, [], [{ id: '0', title: 'A | B' }, { id: '1', title: 'New' }], [])
+  assert.deepEqual([kept.merged.solved, kept.merged.rungs, kept.merged.trippedUp], [[key('0', 1)], { [key('0', 1)]: 2 }, { '0': 'the sign' }])
+  // Practice written since has generated ids: the same position and title is another problem.
+  const replaced = mergeServerProgress(old, [], [{ id: '9f2c', title: 'A | B' }], [])
+  assert.deepEqual([replaced.merged.solved, replaced.toUpload], [[], []])
+})
+
+test('a problem that goes by its position never takes over the work on the one it replaced', () => {
+  const now = [{ id: '0', title: 'New' }, { id: '9f2c', title: 'Renamed' }]
+  const row = (problemId: string, problemTitle: string) => ({ problemId, problemIndex: 0, problemTitle })
+  assert.equal(problemOfRow(row('0', 'Old'), now), undefined)
+  assert.equal(problemOfRow(row('0', 'New'), now), now[0])
+  assert.equal(problemOfRow(row('9f2c', 'Before'), now), now[1])
+  // Nor the answer typed to it, which a draft from before drafts named their problem cannot tell either.
+  const typed = { answer: '4', working: 'w' }
+  const draft = (id: string, title?: string) => parseStepDraft({ ...typed, title }, id, 'New')
+  assert.deepEqual([draft('0', 'Old'), draft('0'), draft('0', 'New'), draft('9f2c')], [null, null, { ...typed, title: 'New' }, { ...typed, title: 'New' }])
+  const local = { ...none, solved: [key('0', 0), key('9f2c', 0)], revealed: [], hinted: [], trippedUp: { '0': 'the sign' } }
+  const solved = (seen: typeof now) => mergeServerProgress(local, [], now, seen).toUpload.map((group) => group.problemId)
+  assert.deepEqual(solved([{ id: '0', title: 'Old' }]), ['9f2c'])
+  assert.deepEqual(solved([{ id: '0', title: 'New' }]), ['0', '9f2c'])
+})
+
+test('an I don\'t know is never uploaded, and alone it is no problem to save', () => {
+  const local = { ...none, revealed: [], hinted: [], solved: [key('0', 0)], attempted: [key('0', 0)], idk: [key('0', 0), key('1', 0)] }
+  const { merged, toUpload } = mergeServerProgress(local, [], problems, problems)
+  assert.deepEqual(toUpload.map((group) => [group.problemId, 'dontKnowSteps' in group]), [['0', false]])
+  assert.deepEqual(merged.idk, [key('0', 0)])
 })
 
 test('the score is the steps solved without a hint over all steps', () => {

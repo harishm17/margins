@@ -10,7 +10,8 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 
 /**
  * A review session or concept drill on a screen of its own (spec §7.4): ?topic= filters today's review to
- * a topic, ?concept= drills one concept (the map and "what comes next" link here), ?session= goes on with
+ * a topic, ?concept= drills one concept (the map and "what comes next" link here; ?for= names the failing concept a
+ * prerequisite's drill is for), ?session= goes on with
  * one already started. With none of them it is today's review.
  */
 export default async function ReviewSessionPage({
@@ -31,6 +32,7 @@ export default async function ReviewSessionPage({
       courseName={course.name}
       topicId={first(query.topic)}
       conceptId={first(query.concept)}
+      forConceptId={first(query.for)}
       sessionId={first(query.session)}
     />
   )

@@ -93,6 +93,14 @@ export function parseSolvedExamples(contentData: unknown, updatedAt: string): Ex
 
 const ANSWER_TYPES = ['numeric', 'text', 'multiple_choice'] as const
 
+/**
+ * The concepts the written worked examples work through, or null when none are written yet (opening the examples then
+ * writes them). By step: a step without its own concepts carries the example's, so a tag on the example that no step
+ * works with does not count.
+ */
+export const exampleConcepts = (row: { contentData: unknown } | null | undefined): string[] | null =>
+  row ? [...new Set((parseSolvedExamples(row.contentData, '')?.items ?? []).flatMap((example) => example.steps.flatMap((step) => step.conceptIds)))] : null
+
 /** Locate, connect, structure. Content from before hint rungs has one `hint`, which is the connect hint. */
 function stepHints(step: Record<string, unknown>): [string, string, string] {
   const hints = strings(step.hints).map((hint) => hint.trim())
@@ -100,6 +108,14 @@ function stepHints(step: Record<string, unknown>): [string, string, string] {
   return ['', text(step.hint).trim(), '']
 }
 
+/** An id goes into keys split on ":" and "|", so it has neither. */
+const PROBLEM_ID = /^[A-Za-z0-9_-]{1,100}$/
+
+/**
+ * The practice problems that can be shown. A problem generated before problems had ids is named by its position, which is
+ * what the work on it was already kept under. Practice only grows at the end, and whatever replaces it has generated ids,
+ * so such an id never comes to name another problem.
+ */
 export function parsePracticeProblems(contentData: unknown, updatedAt: string): PracticeContent | null {
   const items: PracticeProblem[] = []
   for (const raw of list(contentData)) {
@@ -128,6 +144,7 @@ export function parsePracticeProblems(contentData: unknown, updatedAt: string): 
       .filter((step) => step.question && step.correctAnswer)
     if (steps.length === 0) continue
     items.push({
+      id: PROBLEM_ID.test(text(raw.id)) ? text(raw.id) : String(items.length),
       title: text(raw.title).trim() || `Problem ${items.length + 1}`,
       problem: text(raw.problem_statement).trim(),
       steps,

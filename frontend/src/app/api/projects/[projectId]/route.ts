@@ -14,6 +14,7 @@ import { requireAuth } from '@/lib/auth/get-session'
 import { z } from 'zod'
 import { deleteQueuedFilesNow } from '@/lib/storage/pending-deletions'
 import { deleteCourse } from '@/lib/materials/references'
+import { withTransactionRetry } from '@/lib/learning/transaction-retry'
 import { examDateColumn } from '@/lib/learning/plan-settings'
 import { dailyMinutesSchema, examDateSchema } from '@/lib/learning/plan-settings-schema'
 
@@ -155,7 +156,7 @@ export async function DELETE(
 
     // The course, its files' rows and the queue of their stored files go in one transaction (lib/materials/references.ts),
     // so the database is either fully deleted with the files promised for removal, or untouched.
-    const queued = await prisma.$transaction((tx) => deleteCourse(tx, { id: projectId, userId: session.user.id }))
+    const queued = await withTransactionRetry(() => prisma.$transaction((tx) => deleteCourse(tx, { id: projectId, userId: session.user.id })))
 
     // Then try the files right away; whatever fails stays queued for the AI service's reaper to retry.
     try {

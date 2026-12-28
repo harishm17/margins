@@ -74,9 +74,9 @@ async function findCourse() {
     ORDER BY p.created_at DESC, t.order_index
     LIMIT 1`
   if (!rows[0]) throw new Error(`no course of ${EMAIL} has a topic with notes and practice problems`)
-  // The title the tutor checks the request against, read with the page's own parser.
+  // The problem the tutor checks the request against, read with the page's own parser.
   const problems = parsePracticeProblems(rows[0].practice, new Date().toISOString())?.items ?? []
-  return { projectId: rows[0].project_id, topicId: rows[0].topic_id, problemTitle: problems[0]?.title ?? '' }
+  return { projectId: rows[0].project_id, topicId: rows[0].topic_id, problemId: problems[0]?.id ?? '0' }
 }
 
 /** A kept-alive connection the server closed while Lighthouse ran fails at once; the request is sent again, and timed again. */
@@ -169,12 +169,12 @@ async function askTiming(projectId: string, topicId: string, cookie: string, que
   return firstWordsMs(started, events)
 }
 
-async function tutorEvent(topicId: string, problemTitle: string, cookie: string, event: Record<string, unknown>): Promise<number> {
+async function tutorEvent(topicId: string, problemId: string, cookie: string, event: Record<string, unknown>): Promise<number> {
   const started = performance.now()
   const response = await fetch(`${BASE}/api/topics/${topicId}/practice-tutor`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ problemIndex: 0, problemTitle, stepIndex: 0, ...event }),
+    body: JSON.stringify({ problemId, stepIndex: 0, ...event }),
   })
   const body = (await response.json().catch(() => null)) as { error?: { details?: { code?: string } } } | null
   if (!response.ok) throw new Error(`the practice tutor answered ${response.status} ${body?.error?.details?.code ?? ''}`)
@@ -184,7 +184,7 @@ async function tutorEvent(topicId: string, problemTitle: string, cookie: string,
 async function main() {
   if (!EMAIL) throw new Error('--email is required (the student whose course is measured)')
   const cookie = await signIn()
-  const { projectId, topicId, problemTitle } = await findCourse()
+  const { projectId, topicId, problemId } = await findCourse()
   const course = `/courses/${projectId}`
   const pages: { name: string; path: string; signedIn: boolean }[] = [
     { name: 'Landing', path: '/', signedIn: false },
@@ -208,9 +208,9 @@ async function main() {
     const questions = ['What is the main idea of this topic?', 'Can you walk me through the key step with a small example?', 'What mistake do students often make here?']
     for (const [n, question] of questions.entries()) live.push({ name: `Ask, question ${n + 1}`, ...(await askTiming(projectId, topicId, cookie, question)) })
     // A question about the working needs a checked answer on the step first (no model call), as a student would have.
-    await tutorEvent(topicId, problemTitle, cookie, { event: 'check', answer: 'not sure yet' })
+    await tutorEvent(topicId, problemId, cookie, { event: 'check', answer: 'not sure yet' })
     for (const [n, message] of ['Where do I start on this step?', 'What should I look at first?'].entries()) {
-      const ms = await tutorEvent(topicId, problemTitle, cookie, { event: 'ask', message })
+      const ms = await tutorEvent(topicId, problemId, cookie, { event: 'ask', message })
       live.push({ name: `Practice tutor, ask ${n + 1} (not streamed: the whole reply)`, firstWordsMs: ms, doneMs: ms })
     }
   }

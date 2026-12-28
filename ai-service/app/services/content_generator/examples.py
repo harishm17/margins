@@ -6,6 +6,7 @@ Creates solved and interactive examples from material chunks.
 from typing import Any, List, Dict, Optional
 from datetime import UTC, datetime
 from enum import Enum
+from uuid import uuid4
 
 from app.services.content_generator.context import (
     NoSourceMaterialError,
@@ -246,6 +247,8 @@ Difficulty: {difficulty_level}. {guidance}
         if not examples:
             raise LLMOutputError("No usable practice problems were generated")
         for example in examples:
+            # What a student's work on the problem is kept under: a position or a title is used again when practice is replaced.
+            example["id"] = uuid4().hex
             example["difficulty"] = difficulty_level  # the code knows it; the model is not asked
             example["estimated_time_minutes"] = max(5, MINUTES_PER_STEP * len(example["steps"]))
         return examples[:count]

@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { ArrowRight, CaretDown, ListBullets } from '@phosphor-icons/react/dist/ssr'
 import { SourceIcon } from '@/components/learning/source-link'
+import { jumpTo } from '@/lib/hooks/use-focus'
 import { Button } from '@/components/ui/button'
 import { CheckGradeContext, ExplainerDraftContext } from '@/components/ui/check-context'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -113,14 +114,6 @@ function useScrollSpy(ids: string[], root: React.RefObject<HTMLElement | null>):
   }, [key, root])
 
   return active
-}
-
-function jumpTo(id: string) {
-  const element = document.getElementById(id)
-  if (!element) return
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  element.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
-  history.replaceState(null, '', `#${id}`)
 }
 
 type NotesViewProps = {

@@ -15,11 +15,14 @@ function weakLines(focus: Progress['focus']): { lead: string; mixUp: string | nu
   })
 }
 
-/** Up to three weak ideas, each a row that opens a drill on it. The same list on Today and on the Review page. */
+/**
+ * Up to three weak ideas, each a row that opens a drill on it. The same list on Today and on the Review page. With none it holds its
+ * place in the margin of a wide screen; where the margin is under the work, an empty list would only push the rest of the page down.
+ */
 export function WorthAnotherTry({ courseId, focus }: { courseId: string; focus: Progress['focus'] }) {
   const lines = weakLines(focus)
   return (
-    <section aria-labelledby="weak-heading">
+    <section aria-labelledby="weak-heading" className={focus.length === 0 ? 'max-[1179px]:hidden' : undefined}>
       <h2 id="weak-heading" className="text-heading text-fg">
         Worth another try
       </h2>

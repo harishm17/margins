@@ -33,6 +33,7 @@ import { mergeKeywordLists } from '@/lib/topics/ordering'
 import { moveTopicReferences } from '@/lib/topics/topic-references'
 import { recomputeTopicFromConcepts } from '@/lib/learning/mastery'
 import { ownedTopics } from '@/server/owned'
+import { lockCourseTopics } from '@/lib/topics/lock-topics'
 import { normalizeTopicOrder } from '@/lib/topics/normalize-order'
 import { reachesPrerequisite } from '@/lib/topics/units'
 import {
@@ -78,6 +79,7 @@ export async function POST(
     }
 
     const merged = await prisma.$transaction(async (tx) => {
+      await lockCourseTopics(tx, projectId)
       const movedConceptIds = (await tx.concept.findMany({ where: { topicId: source.id }, select: { id: true } })).map((concept) => concept.id)
 
       // Chunk mappings.

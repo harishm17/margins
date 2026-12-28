@@ -15,21 +15,26 @@ import { QuestionRenderer } from '@/components/ui/question-renderer'
 import { Textarea } from '@/components/ui/textarea'
 import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
+import { bringIntoView } from '@/lib/hooks/use-focus'
 import { outcomeLabel, withoutVerdict } from '@/lib/learning/outcome-words'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AUTHORED_HINT_RUNG, availableHints } from '@/lib/learning/practice-evidence'
 import { cn } from '@/lib/utils'
 import { HintLadder } from './hint-ladder'
+import { withOnward } from './onward'
 import { answerText, choicesOf, missNote } from './practice-check'
-import { type PracticeProgress } from './practice-keys'
+import { parseStepDraft, type PracticeProgress, type StepDraft } from './practice-keys'
 import { ConfirmPanel, TalkOffer, TutorActions, TutorThread, useStepTutor, type StepTutorConfig } from './practice-tutor'
 import { StepActions } from './step-actions'
 import { useOptionalTopic } from './topic-provider'
 import type { PracticeProblem, PracticeStep } from './types'
 import { problemDone, problemSolved, stepFailedFirstTry, stepKeys, stepStatus, type Feedback } from './practice-state'
 
-/** What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no model. */
-const helpLinks = (help: HelpAfterMiss | null): { key: string; href: string; label: string }[] => {
+/**
+ * What a miss points to (spec 18.3): the pages where the concepts are covered, the short explanation, an easier step. Needs no
+ * model. Each leads back to this problem.
+ */
+const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemId: string): { key: string; href: string; label: string }[] => {
   if (!help) return []
   const { pointers, explainer, easierStep } = help
   return [
@@ -40,18 +45,10 @@ const helpLinks = (help: HelpAfterMiss | null): { key: string; href: string; lab
     })),
     ...(explainer ? [{ key: 'explainer', href: explainer.href, label: explainer.ready ? 'Read a short explanation' : 'Get a short explanation' }] : []),
     ...(easierStep && easierStep.kind !== 'easier_problem' ? [{ key: 'easier', href: easierStep.href, label: easierStep.label }] : []),
-  ]
+  ].map((link) => ({ ...link, href: withOnward(link.href, topicId, { view: 'practice', problemId }) }))
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
-type StepDraft = { answer: string; working: string }
-
-function parseStepDraft(raw: unknown): StepDraft | null {
-  if (!raw || typeof raw !== 'object') return null
-  const { answer, working } = raw as Record<string, unknown>
-  return typeof answer === 'string' && typeof working === 'string' ? { answer, working } : null
-}
 
 /**
  * The question, the answer control for the step's type, the verdict right under it, Check and "I don't know" on the left, what to read
@@ -71,6 +68,7 @@ export function ActiveStep({
   onNext,
   isLast,
   label,
+  labelRef,
   tutorConfig,
   onHelp,
   onMissHelp,
@@ -95,6 +93,8 @@ export function ActiveStep({
   isLast: boolean
   /** "Step 2 of 4", over the question. */
   label?: string
+  /** Where the keyboard goes when this step follows the one before it. */
+  labelRef?: React.Ref<HTMLParagraphElement>
   tutorConfig: StepTutorConfig
   /** The tutor gave help up to this rung (a reply above orient, or the worked example): the step is recorded at its level. */
   onHelp: (rung: number) => void
@@ -116,11 +116,13 @@ export function ActiveStep({
   const inputRef = React.useRef<HTMLInputElement>(null)
   const nextRef = React.useRef<HTMLButtonElement>(null)
   const retryRef = React.useRef<HTMLButtonElement>(null)
+  const verdictRef = React.useRef<HTMLDivElement>(null)
 
   // The answer and the working are a draft that follows the student across reloads and devices (spec 18.7).
   const projectId = useOptionalTopic()?.courseId ?? null
-  const draftKey = tutor.contentId ? `${tutor.contentId}:${tutorConfig.problemIndex}:${tutorConfig.stepIndex}` : null
-  const draft = useServerDraft<StepDraft>('practice', draftKey, { projectId, parse: parseStepDraft })
+  const draftKey = tutor.contentId ? `${tutor.contentId}:${tutorConfig.problemId}:${tutorConfig.stepIndex}` : null
+  const title = tutorConfig.problemTitle.slice(0, 300)
+  const draft = useServerDraft<StepDraft>('practice', draftKey, { projectId, parse: (raw) => parseStepDraft(raw, tutorConfig.problemId, title) })
   const seeded = React.useRef(false)
   React.useEffect(() => {
     if (seeded.current || !draftKey || draft.status === 'loading') return
@@ -135,7 +137,7 @@ export function ActiveStep({
   }, [draft.status, draft.value, draftKey])
   const keep = (nextAnswer: string, nextWorking: string) => {
     if (!nextAnswer.trim() && !nextWorking.trim()) void draft.clear()
-    else draft.set({ answer: nextAnswer, working: nextWorking })
+    else draft.set({ answer: nextAnswer, working: nextWorking, title })
   }
   const changeAnswer = (value: string) => {
     setAnswer(value)
@@ -154,7 +156,7 @@ export function ActiveStep({
     if (tutor.help) missHelp.current(tutor.help)
   }, [tutor.help])
 
-  const toLearn = helpLinks(tutor.help)
+  const toLearn = helpLinks(tutor.help, tutorConfig.topicId, tutorConfig.problemId)
   const choices = choicesOf(step)
   const answerWords = answerText(step)
   const locked = feedback === 'correct' || feedback === 'revealed'
@@ -170,8 +172,10 @@ export function ActiveStep({
   const failedFirstTry = stepFailedFirstTry({ checks: tutor.checks, rung, dontKnow: tutor.dontKnow, twoOption: choices?.options.length === 2 })
 
   React.useEffect(() => {
-    if (feedback === 'correct' || feedback === 'revealed') nextRef.current?.focus()
-    else if (feedback === 'incorrect' || feedback === 'idk') retryRef.current?.focus()
+    if (!feedback) return
+    ;(feedback === 'correct' || feedback === 'revealed' ? nextRef : retryRef).current?.focus()
+    // The button with focus is always on screen (a phone has it in a fixed bar), so the page does not follow it to the verdict.
+    bringIntoView(verdictRef.current)
   }, [feedback])
 
   function submit(event: React.FormEvent) {
@@ -221,9 +225,13 @@ export function ActiveStep({
 
   return (
     // The margin stands beside both blocks of the left column; the second row takes the height it needs, so the first keeps its own.
-    <form onSubmit={submit} noValidate className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
+    <form onSubmit={submit} noValidate data-focus-block="" className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
       <div className={cn(sheet.step.print, 'flex flex-col gap-4')}>
-        {label ? <p className="-mb-2 text-small text-fg-3 tabular">{label}</p> : null}
+        {label ? (
+          <p ref={labelRef} className="-mb-2 text-small text-fg-3 tabular outline-none">
+            {label}
+          </p>
+        ) : null}
         {choices ? (
           <QuestionRenderer
             question={{
@@ -263,7 +271,7 @@ export function ActiveStep({
         )}
 
         {/* The verdict stands with the answer it is about; the margin holds what to read next. */}
-        <div role="status" className="max-w-[62ch] empty:-mt-4">
+        <div ref={verdictRef} role="status" className="max-w-[62ch] empty:-mt-4">
           {feedback === 'correct' ? (
             <Note mark="right" title={outcomeLabel({ correct: true })}>
               {feedbackRight ? <LazyMarkdown variant="compact" className={VERDICT_TEXT}>{feedbackRight}</LazyMarkdown> : null}
@@ -486,19 +494,20 @@ export function ProblemList({
 }: {
   problems: PracticeProblem[]
   progress: PracticeProgress
-  current: number
+  /** The problem on screen, or null when the list is all there is. */
+  current: number | null
   onSelect: (index: number) => void
 }) {
   return (
     <nav aria-label="Problems">
       <ul className="border-t border-border">
         {problems.map((problem, index) => {
-          const statuses = stepKeys(problem, index).map((key) => stepStatus(progress, key))
-          const solved = problemSolved(progress, problem, index)
+          const statuses = stepKeys(problem).map((key) => stepStatus(progress, key))
+          const solved = problemSolved(progress, problem)
           const begun = statuses.some((status) => status !== 'open')
           const state = solved
             ? 'Solved'
-            : problemDone(progress, problem, index)
+            : problemDone(progress, problem)
               ? 'Done'
               : begun
                 ? `${statuses.filter((status) => status !== 'open').length} of ${statuses.length} steps`
@@ -506,7 +515,7 @@ export function ProblemList({
                   ? 'You are here'
                   : 'Not started'
           return (
-            <li key={`${index}-${problem.title}`} className="border-b border-border">
+            <li key={problem.id} className="border-b border-border">
               <button
                 type="button"
                 aria-current={index === current ? 'true' : undefined}

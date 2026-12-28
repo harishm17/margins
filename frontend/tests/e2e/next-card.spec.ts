@@ -147,9 +147,9 @@ test('in practice the next card stays away from the first check until every prob
   await check.click()
   // The last step is solved: Finish ends the problem, and its "Problem complete" card offers the next one. The card stays away (it came back here before).
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Problem complete' })).toBeVisible()
+  await expect(page.getByTestId('problem-complete')).toBeVisible()
   await expect(card(page)).toHaveCount(0)
-  await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+  await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
   // The second problem has not begun: the card stays away there too.
   await expect(page.getByRole('heading', { name: /^Problem 2 of 2/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: 'Problem 2' })).toHaveAttribute('aria-current', 'true')
@@ -163,7 +163,9 @@ async function seedConceptTopic(email: string, topicId: string, options: { faile
     const topic = await prisma.topic.findUniqueOrThrow({ where: { id: topicId }, select: { projectId: true } })
     const material = await prisma.material.findFirstOrThrow({ where: { projectId: topic.projectId }, select: { id: true } })
     const concept = await prisma.concept.create({ data: { projectId: topic.projectId, topicId, name: 'Collision', summary: 'Collision.', kind: 'concept', orderIndex: 0, objectiveIndexes: [] } })
-    await prisma.conceptClaim.create({ data: { conceptId: concept.id, text: 'Two keys can land in one bucket.', quote: 'Two keys.', materialId: material.id, chunkId: 'chunk-5', orderIndex: 0, pageStart: 5 } })
+    const chunk = await prisma.materialChunk.create({ data: { materialId: material.id, chunkText: 'Two keys can land in one bucket.', chunkIndex: 0, pageStart: 5, pageEnd: 5 } })
+    await prisma.topicChunkMapping.create({ data: { topicId, chunkId: chunk.id, relevanceScore: 1 } })
+    await prisma.conceptClaim.create({ data: { conceptId: concept.id, text: 'Two keys can land in one bucket.', quote: 'Two keys.', materialId: material.id, chunkId: chunk.id, orderIndex: 0, pageStart: 5 } })
     await prisma.topic.update({ where: { id: topicId }, data: { evidenceBackfilledAt: new Date() } })
     const at = new Date(Date.now() - 3_600_000)
     await prisma.topicProgress.upsert({
@@ -185,7 +187,7 @@ async function seedConceptTopic(email: string, topicId: string, options: { faile
         },
       })
     }
-    return concept.id
+    return { conceptId: concept.id, chunkId: chunk.id }
   })
 }
 
@@ -197,11 +199,11 @@ test('next card offers reading after a failed drill, and the reading ends the wa
   const course = await createCourse(page, `Instruct ${Date.now()}`, [{ name: 'Hash tables' }])
   const topic = course.topics['Hash tables']
   await addContent(topic, { section_notes: '# Notes\n\nSome notes to read.', interactive_examples: [practiceProblem('First')] })
-  const conceptId = await seedConceptTopic(email, topic, { failed: true, recalled: false })
+  const { conceptId, chunkId } = await seedConceptTopic(email, topic, { failed: true, recalled: false })
   await page.setViewportSize(SIZES[0][1])
 
   // Home, the overview and the plan say the same thing as the topic: one next activity (spec 8.1).
-  const instruct = `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-chunk-5`
+  const instruct = `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-${chunkId}`
   const sentence = 'You missed \u201CCollision\u201D last time. Read p. 5 again before trying again.'
   await page.goto('/home')
   const home = page.getByRole('region', { name: /Up next/ })
@@ -227,7 +229,7 @@ test('next card offers reading after a failed drill, and the reading ends the wa
   // ... a tool says it once, at the concept; not back to the drill or the review.
   await page.goto(`/courses/${course.courseId}/topics/${topic}?view=examples`)
   await expect(card(page)).toContainText('You missed \u201CCollision\u201D last time. Read p. 5 again before trying again.')
-  await expect(card(page).getByRole('link', { name: 'Read that part again' })).toHaveAttribute('href', `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-chunk-5`)
+  await expect(card(page).getByRole('link', { name: 'Read that part again' })).toHaveAttribute('href', `/courses/${course.courseId}/topics/${topic}?view=read&focus=${conceptId}#chunk-${chunkId}`)
   await screenshotIfAsked(page, 'v31-next-card-instruct-1440x900')
   await page.goto(`/courses/${course.courseId}/topics/${topic}`)
   await expect(page).toHaveURL(new RegExp(`view=read&focus=${conceptId}`))

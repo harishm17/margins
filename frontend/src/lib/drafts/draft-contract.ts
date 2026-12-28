@@ -2,7 +2,7 @@
 // No database or React imports: this file is safe in both places. Every screen that keeps a draft loads it, so the payload
 // checks are in draft-payloads.ts: zod is not part of those screens.
 
-export const DRAFT_SURFACES = ['quiz', 'recall', 'reader_check', 'explainer_check', 'review', 'practice', 'ask', 'worked_example'] as const
+export const DRAFT_SURFACES = ['quiz', 'recall', 'reader_check', 'explainer_check', 'review', 'practice', 'ask', 'worked_example', 'reader'] as const
 export type DraftSurface = (typeof DRAFT_SURFACES)[number]
 
 export const isDraftSurface = (value: unknown): value is DraftSurface =>
@@ -34,9 +34,10 @@ const KEY_SHAPE: Record<DraftSurface, { parts: number; indexes: number[]; topicA
   reader_check: { parts: 1, indexes: [] }, // <claimId>
   explainer_check: { parts: 2, indexes: [], topicAt: 0 }, // <topicId>:<blockId>
   review: { parts: 2, indexes: [1] }, // <sessionId>:<index>
-  practice: { parts: 3, indexes: [1, 2] }, // <contentId>:<problemIndex>:<stepIndex>
+  practice: { parts: 3, indexes: [2] }, // <contentId>:<problemId>:<stepIndex>
   ask: { parts: 2, indexes: [] }, // <courseId>:<threadId, or "new" (or "new-<topicId>" in a topic's sheet) before the first message>
   worked_example: { parts: 2, indexes: [], topicAt: 0 }, // <topicId>:examples (every example of the topic in one draft)
+  reader: { parts: 1, indexes: [], topicAt: 0 }, // <topicId> (where the student is in the reading)
 }
 
 /** The key's parts when it has this surface's shape, else null. */
