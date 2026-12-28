@@ -2,6 +2,7 @@
  * The exam guard (spec §6.3): while the student has a mock exam in progress, Ask does not answer a
  * message that is one of its questions pasted in. Pure: the route loads the open exam's questions.
  */
+import { isRecord } from '@/lib/utils/is-record'
 
 /** The words that carry no meaning of their own, so two questions are compared on what they are about. */
 const STOPWORDS = new Set([
@@ -80,8 +81,6 @@ export function examGuard(message: string, openExamQuestions: readonly string[],
     return chunks.some((chunk) => jaccard(chunk, words) >= EXAM_GUARD_SIMILARITY || coverage(chunk, words) >= EXAM_GUARD_COVERAGE)
   })
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * The texts to compare a message with, from an exam's stored questions: each stem, and the stem with its

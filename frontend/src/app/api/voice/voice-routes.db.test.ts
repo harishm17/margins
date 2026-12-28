@@ -202,7 +202,7 @@ test('speaking over a reply that is still streaming marks that reply as interrup
 })
 
 // Redesign decision 6: the step that follows the student's words already holds the reply, so the coach model is not called.
-test('VOICE_GRADER_LED: a teach-back turn the app can answer reaches the student with no model call and is kept in the conversation', async (t) => {
+test('a teach-back turn the app can answer reaches the student with no model call and is kept in the conversation', async (t) => {
   if (!available) return t.skip('no migrated test database')
   const { user, project } = await student()
   const topic = await prisma.topic.create({ data: { projectId: project.id, name: 'Hash tables', orderIndex: 0, userConfirmed: true } })
@@ -215,19 +215,12 @@ test('VOICE_GRADER_LED: a teach-back turn the app can answer reaches the student
   const { beginVoiceTurn } = await import('@/lib/voice/teach-tools')
   await executeVoiceTool({ sessionId: session.id, userId: user.id, timeZone: 'UTC', turn: await beginVoiceTurn(session.id, '') }, 'get_concept_to_explain', {})
 
-  const before = process.env.VOICE_GRADER_LED
-  process.env.VOICE_GRADER_LED = 'true'
-  try {
-    const events = (await (await sayTo(session.id, "I don't know")).text()).trim().split('\n').map((line) => JSON.parse(line) as { type: string; delta?: string })
-    assert.equal(modelCalls.length, 0, 'the coach model was not called')
-    const said = events.filter((event) => event.type === 'text').map((event) => event.delta).join('')
-    assert.ok(said.includes('Two keys that share a bucket collide.'), said)
-    assert.equal(events.at(-1)?.type, 'done', 'the browser is told the turn is over')
-    assert.equal(textsOf((await turnOver(session.id)).history, 'assistant').at(-1), said)
-  } finally {
-    if (before === undefined) delete process.env.VOICE_GRADER_LED
-    else process.env.VOICE_GRADER_LED = before
-  }
+  const events = (await (await sayTo(session.id, "I don't know")).text()).trim().split('\n').map((line) => JSON.parse(line) as { type: string; delta?: string })
+  assert.equal(modelCalls.length, 0, 'the coach model was not called')
+  const said = events.filter((event) => event.type === 'text').map((event) => event.delta).join('')
+  assert.ok(said.includes('Two keys that share a bucket collide.'), said)
+  assert.equal(events.at(-1)?.type, 'done', 'the browser is told the turn is over')
+  assert.equal(textsOf((await turnOver(session.id)).history, 'assistant').at(-1), said)
 })
 
 test('the same words sent again after a turn that failed before the coach spoke are kept once', async (t) => {

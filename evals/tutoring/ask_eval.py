@@ -23,7 +23,6 @@ surface is not run for Ask.
 import asyncio
 import datetime
 import json
-import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path

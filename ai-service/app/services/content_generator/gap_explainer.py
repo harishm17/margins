@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Any, Dict, List
 
 from app.db.connection import execute_one, execute_query
-from app.services.content_generator.context import FORMATTING_RULES_V2
+from app.services.content_generator.context import FORMATTING_RULES_V2, _pages
 from app.services.content_generator.support_check import check_support
 from app.services.file_order import FILE_ID
 from app.services.job_runner import PermanentJobError
@@ -51,14 +51,6 @@ INSTRUCTIONS = """Write one entry for each gap in <gaps>.
 
 Illustration only, the content comes from the excerpt: for a gap about a collision in a hash table, a good check question is "Two keys hash to bucket 3. What does the table do?" and a good answer is "It keeps both entries in bucket 3, in a list."
 """
-
-
-def _pages(start: Any, end: Any) -> str:
-    if start is None:
-        return "page n/a"
-    if end is None or end == start:
-        return f"p. {start}"
-    return f"pp. {start}-{end}"
 
 
 def _gap_claims(result: Any) -> List[Dict[str, Any]]:
@@ -123,7 +115,7 @@ def _messages(topic_name: str, gaps: List[Dict[str, Any]], chunks: List[Dict[str
     """The request: one rule for untrusted text (llm/untrusted.py), so maths in the excerpts, claims and
     misconceptions reaches the model as written (the explanation renders maths)."""
     excerpts = "\n".join(
-        untrusted.tag("excerpt", c["chunk_text"], index=i, source=c["filename"], location=_pages(c["page_start"], c["page_end"]))
+        untrusted.tag("excerpt", c["chunk_text"], index=i, source=c["filename"], location=_pages(c))
         for i, c in enumerate(chunks, 1)
     )
     blocks = []

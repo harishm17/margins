@@ -6,10 +6,10 @@
 
 import { prisma } from '@/lib/db/prisma'
 import { MAX_REVIEW_ITEMS } from './review-session'
+import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
 
-const isRecord = (value: unknown): value is RawQuestion => !!value && typeof value === 'object' && !Array.isArray(value)
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : [])
 
 export type MissedScope = { missed: number; conceptIds: string[]; topicIds: string[] }

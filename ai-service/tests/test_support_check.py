@@ -189,14 +189,26 @@ async def test_warmup_runs_the_check_before_the_minimum(db, world, monkeypatch):
     monkeypatch.setattr("app.services.content_generator.warmup.check_support", support_check.check_support)
 
     class Warmup(MockProvider):
+        """Five questions, of which the check supports only the first (its quote is in excerpt 1); then, asked for the
+        four missing, four others of which it supports none."""
+
+        written = 0
+        checked = 0
+
         async def generate_structured(self, messages, schema, **kwargs):
             if schema is SupportReport:
-                # Only the first question of five is supported, its quote being in excerpt 1.
+                self.checked += 1
+                count, supported = (5, {1}) if self.checked == 1 else (4, set())
                 return SupportReport(items=[
-                    verdict(n, n == 1, citations=((1, "sample mean"),) if n == 1 else ()) for n in range(1, 6)
+                    verdict(n, n in supported, citations=((1, "sample mean"),) if n in supported else ())
+                    for n in range(1, count + 1)
                 ])
             from app.services.llm.schemas import WarmupSet
-            return WarmupSet(questions=[_choice(n, "easy") for n in range(1, 6)])
+            self.written += 1
+            numbers = range(1, 6) if self.written == 1 else range(6, 10)
+            return WarmupSet(questions=[_choice(n, "easy") for n in numbers])
 
-    with use(Warmup()), pytest.raises(LLMOutputError, match="1 usable questions of 5"):
+    provider = Warmup()
+    with use(provider), pytest.raises(LLMOutputError, match="1 usable questions of 5"):
         await generate_warmup(world.topic_id)
+    assert (provider.written, provider.checked) == (2, 2)  # the refill's questions are checked too, and it asks once

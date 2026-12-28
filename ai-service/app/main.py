@@ -29,9 +29,11 @@ async def _run_startup_checks() -> None:
     check_model_prices()
     logger.info("LLM Provider: %s", settings.LLM_PROVIDER)
     # Voice needs the same setting in the web app, which logs its own list at start (prompt audit R9).
-    from app.prompt_revision import PROMPT_AREAS, prompts_v2
+    from app.prompt_revision import PROMPT_AREAS, prompts_v2, retired_areas_listed
 
     logger.info("Prompts v2 areas: %s", ", ".join(area for area in PROMPT_AREAS if prompts_v2(area)) or "none")
+    if retired := retired_areas_listed():
+        logger.warning("PROMPTS_V2 names areas that no longer switch anything, ignored: %s", ", ".join(retired))
     if not settings.llm_configured:
         logger.warning("ANTHROPIC_API_KEY is not set: generation, grading and validation calls will fail")
     db_info = settings.DATABASE_URL.split('@')[1] if '@' in settings.DATABASE_URL else 'configured'
@@ -131,7 +133,7 @@ app = FastAPI(
 # CORS middleware
 # In production, allow requests from frontend URL
 # In development, allow all origins for ease of testing
-frontend_url = getattr(settings, "FRONTEND_URL", None)
+frontend_url = settings.FRONTEND_URL
 if settings.is_development:
     dev_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
     if frontend_url:

@@ -2,6 +2,7 @@ import { logServerError } from '@/lib/ops/log'
 import { aiServiceHeaders } from '@/lib/ai-service/headers'
 import { callSignal } from '@/lib/ai-service/client-signal'
 import type { RawQuizAnswer } from '@/lib/learning/quiz-answers'
+import { readErrorCode } from '@/lib/ai-service/error-code'
 
 export type GradedQuestion = {
   question_index: number
@@ -75,15 +76,6 @@ export function isAiUnavailableOutcome(status: number, code: string | null): boo
   return !code && (status === 429 || status === 502 || status === 503 || status === 504)
 }
 
-async function errorCode(response: Response): Promise<string | null> {
-  try {
-    const body = (await response.json()) as { error_code?: unknown }
-    return typeof body.error_code === 'string' ? body.error_code : null
-  } catch {
-    return null
-  }
-}
-
 const GRADING_TIMEOUT_MS = 90_000
 
 /** Question types the grader marks by rule, with no model: they can be graded while the AI is down (spec 18.9). */
@@ -142,7 +134,7 @@ export async function gradeAnswers(
   }
 
   if (!response.ok) {
-    const code = await errorCode(response)
+    const code = await readErrorCode(response)
     logServerError('Grading request returned an error', undefined, { status: response.status, code })
     if (!isAiUnavailableOutcome(response.status, code)) throw new GradingRejectedError(response.status)
     throw new GradingUnavailableError(undefined, code)

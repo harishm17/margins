@@ -7,7 +7,7 @@ import type { MissKind } from '../tutor/state'
 import { conceptBand, type BandInputs } from './level'
 import { advanceMode, withoutDiscrimination, type Mode } from './memory'
 import type { Rung } from './practice-evidence'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 export type { Mode }
 
@@ -72,20 +72,6 @@ export function toRung(value: number | null | undefined): Rung | null {
     : null
 }
 
-/**
- * The mode served next. The transition is memory.ts's, which the replay uses too; a miss kind then forces
- * its mode (spec §7.4): `cue_miss` recall, `discrimination` discrimination. `hasConfusable` is false
- * when the concept has no near-twin, so discrimination is skipped.
- */
-export function nextMode(
-  modeReached: Mode,
-  lastOutcome: { mode: Mode; correct: boolean; missKind?: MissKind },
-  hasConfusable = true
-): Mode {
-  const forced = lastOutcome.correct ? null : forcedMode(lastOutcome.missKind, hasConfusable)
-  return forced ?? advanceMode(modeReached, lastOutcome, hasConfusable)
-}
-
 function forcedMode(missKind: MissKind | undefined, hasConfusable: boolean): Mode | null {
   if (missKind === 'cue_miss') return 'recall'
   if (missKind === 'discrimination' && hasConfusable) return 'discrimination'
@@ -108,11 +94,6 @@ export function targetDifficulty(concept: DueConcept): Difficulty {
 
 function targetBand(concept: DueConcept): number {
   return conceptBand(concept.bandInputs)
-}
-
-function localDay(at: Date, timeZone: string): number {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return year * 10000 + month * 100 + day
 }
 
 function answeredToday(item: BankItem, now: Date, timeZone: string): boolean {

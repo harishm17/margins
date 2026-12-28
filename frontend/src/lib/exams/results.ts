@@ -10,6 +10,7 @@ import { SURE_CONFIDENCE } from '@/lib/learning/quiz-review'
 import { buildRubric, type RubricLine } from '@/lib/learning/rubric'
 import { parseSources, type SourceRef } from '@/lib/topics/sources'
 import { confidenceOf, plainAnswerOf } from './attempt-timing'
+import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
 
@@ -42,9 +43,6 @@ export type WeakTopic = {
   /** 0 to 100 */
   percent: number
 }
-
-const isRecord = (value: unknown): value is RawQuestion =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const asNumber = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback

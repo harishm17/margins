@@ -21,7 +21,6 @@ from typing import List, Optional
 from lxml import etree
 
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 MAX_DEPTH = 48
 

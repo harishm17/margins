@@ -1,8 +1,8 @@
-"""pgvector text literals, shared by the concept writers."""
-from typing import List
+"""pgvector text literals."""
+from typing import List, Sequence
 
 
-def vector_literal(values: List[float]) -> str:
+def vector_literal(values: Sequence[float]) -> str:
     return "[" + ",".join(repr(float(v)) for v in values) + "]"
 
 

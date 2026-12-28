@@ -117,7 +117,7 @@ async def answer(payload: ChatAnswerRequest) -> Union[StreamingResponse, JSONRes
                 chunks = await chat_service.retrieve(payload.project_id, search, payload.topic_id)
             else:
                 chunks = await chat_service.retrieve(payload.project_id, payload.question, payload.topic_id, history)
-        except Exception as exc:
+        except Exception:
             if routing is not None:
                 routing.cancel()
             logger.exception("Retrieval failed for project %s", payload.project_id)

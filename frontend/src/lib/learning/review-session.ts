@@ -45,7 +45,7 @@ import { buildGradedEvidence } from './quiz-evidence'
 import { dontKnowEvidence } from './dont-know'
 import { helpAfterMiss, type HelpAfterMiss } from './instruction-server'
 import { pastSittings, type PastAnswer } from './idea-history'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 import { toPublicQuestion } from './quiz-questions'
 import { buildReview, toStoredResults } from './quiz-review'
 import {
@@ -58,6 +58,8 @@ import {
   type SessionSummary,
   type SessionView,
 } from './review-session-types'
+import { isRecord } from '@/lib/utils/is-record'
+import { lockSession } from './session-lock'
 
 type RawQuestion = Record<string, unknown>
 
@@ -127,8 +129,6 @@ const emptyMeta = (scope: SessionMeta['scope']): SessionMeta => ({
   graded: {},
   failure: null,
 })
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function readMeta(value: unknown): SessionMeta {
   const base = emptyMeta({})
@@ -335,11 +335,6 @@ export type StartResult =
   | { status: 'blocked'; code: string }
   | { status: 'not_found' }
 
-const localDayKey = (at: Date, timeZone: string): number => {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return year * 10000 + month * 100 + day
-}
-
 /**
  * Closes the course's review and drill sessions that were left unfinished on an earlier local day, as abandoned (spec 18.7).
  * What was answered keeps its evidence; the session is simply over. Today's unfinished sessions are left alone: the Review page
@@ -350,9 +345,9 @@ async function closeStaleSessions(input: { userId: string; projectId: string; no
     where: { userId: input.userId, projectId: input.projectId, kind: { in: ['review', 'drill'] }, completedAt: null },
     select: { id: true, createdAt: true, results: true },
   })
-  const today = localDayKey(input.now, input.timeZone)
+  const today = localDay(input.now, input.timeZone)
   for (const row of open) {
-    if (localDayKey(row.createdAt, input.timeZone) >= today) continue
+    if (localDay(row.createdAt, input.timeZone) >= today) continue
     const meta = readMeta(row.results)
     meta.abandoned = true
     await prisma.itemSession.updateMany({ where: { id: row.id, completedAt: null }, data: { completedAt: input.now, results: asJson(meta) } })
@@ -367,7 +362,7 @@ export type ActiveSession = { sessionId: string; answered: number; total: number
  * earlier day is not offered; it is closed when a new one starts. Null when there is none.
  */
 export async function activeSession(userId: string, projectId: string, timeZone: string, now: Date = new Date()): Promise<ActiveSession | null> {
-  const today = localDayKey(now, timeZone)
+  const today = localDay(now, timeZone)
   const open = await prisma.itemSession.findMany({
     where: { userId, projectId, kind: 'review', completedAt: null },
     orderBy: { createdAt: 'desc' },
@@ -375,7 +370,7 @@ export async function activeSession(userId: string, projectId: string, timeZone:
     select: { id: true, createdAt: true, items: true, results: true },
   })
   // A practice session started from an exam's results is not "today's review": it is found again by its own address.
-  const row = open.find((candidate) => localDayKey(candidate.createdAt, timeZone) === today && readMeta(candidate.results).scope.from !== 'exam')
+  const row = open.find((candidate) => localDay(candidate.createdAt, timeZone) === today && readMeta(candidate.results).scope.from !== 'exam')
   if (!row) return null
   const meta = readMeta(row.results)
   const items = readItems(row.items)
@@ -383,9 +378,6 @@ export async function activeSession(userId: string, projectId: string, timeZone:
   if (items.length === 0) return null
   return { sessionId: row.id, answered: Object.keys(meta.graded).length, total: items.length, kind: 'review', short: meta.short === true, topicId: meta.scope.topicId ?? null }
 }
-
-const lockSession = (tx: Prisma.TransactionClient, sessionId: string) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`item_session:${sessionId}`}))`
 
 /** The topic has a review due on its quiz-based schedule (a course from before concepts, or a topic whose extraction failed). */
 async function legacyReviewDue(userId: string, topicId: string, timeZone: string, now: Date): Promise<boolean> {

@@ -24,9 +24,7 @@ const owned = <Kind extends string, T>(value: T): Owned<Kind, T> => value as Own
 export type OwnedProject = Owned<'project', { id: string }>
 export type OwnedTopic = Owned<'topic', { id: string; projectId: string; name: string }>
 export type OwnedUnit = Owned<'unit', { id: string; projectId: string }>
-export type OwnedMaterial = Owned<'material', { id: string; projectId: string }>
 export type OwnedThread = Owned<'thread', { id: string; projectId: string; title: string | null }>
-export type OwnedVoiceSession = Owned<'voiceSession', { id: string; projectId: string; topicId: string | null }>
 export type OwnedExam = Owned<'exam', { id: string; projectId: string; durationMinutes: number }>
 export type OwnedConcept = Owned<'concept', { id: string; topicId: string }>
 export type OwnedMessage = Owned<
@@ -70,14 +68,6 @@ export async function ownedUnit(userId: string, unitId: string): Promise<OwnedUn
   return unit && owned<'unit', { id: string; projectId: string }>(unit)
 }
 
-export async function ownedMaterial(userId: string, materialId: string): Promise<OwnedMaterial | null> {
-  const material = await prisma.material.findFirst({
-    where: { id: materialId, project: { userId } },
-    select: { id: true, projectId: true },
-  })
-  return material && owned<'material', { id: string; projectId: string }>(material)
-}
-
 /** The student's conversation; with `projectId`, only when it is in that course. */
 export async function ownedThread(userId: string, threadId: string, projectId?: string): Promise<OwnedThread | null> {
   const thread = await prisma.chatThread.findFirst({
@@ -85,14 +75,6 @@ export async function ownedThread(userId: string, threadId: string, projectId?: 
     select: { id: true, projectId: true, title: true },
   })
   return thread && owned<'thread', { id: string; projectId: string; title: string | null }>(thread)
-}
-
-export async function ownedVoiceSession(userId: string, sessionId: string): Promise<OwnedVoiceSession | null> {
-  const session = await prisma.voiceDrillSession.findFirst({
-    where: { id: sessionId, userId, project: { userId } },
-    select: { id: true, projectId: true, topicId: true },
-  })
-  return session && owned<'voiceSession', { id: string; projectId: string; topicId: string | null }>(session)
 }
 
 /** The mock exam, when it is in one of the student's courses. */

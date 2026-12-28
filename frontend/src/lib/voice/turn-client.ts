@@ -186,11 +186,6 @@ export function parseVoiceEvent(line: string): VoiceEvent | null {
   }
 }
 
-/**
- * The events of a turn response body, as they arrive. Lines that are not events are skipped.
- * Ends when the stream ends; a well-formed turn ends with `done` or `error`, so a stream that
- * ends without either was cut off (check with `isTerminal`).
- */
 /** The reply stream sent nothing for too long: the server or the connection has stalled without closing. */
 export class VoiceStreamQuietError extends Error {
   constructor() {
@@ -200,7 +195,8 @@ export class VoiceStreamQuietError extends Error {
 }
 
 /**
- * The events of a reply stream. With `quietMs`, a stream that sends nothing at all for that long (the server writes a
+ * The events of a turn response body, as they arrive. Lines that are not events are skipped. A well-formed turn ends
+ * with `done` or `error`, so a stream that ends without either was cut off. With `quietMs`, a stream that sends nothing at all for that long (the server writes a
  * keep-alive line while a turn runs) is dropped and VoiceStreamQuietError is thrown: without it the session waited for
  * ever on a connection that had died without closing.
  */
@@ -241,11 +237,6 @@ export async function* readVoiceEvents(body: ReadableStream<Uint8Array>, options
   } finally {
     reader.releaseLock()
   }
-}
-
-/** True for the events that end a turn. */
-export function isTerminal(event: VoiceEvent): boolean {
-  return event.type === 'done' || event.type === 'error'
 }
 
 // ---- Sentence chunker -----------------------------------------------------------------------

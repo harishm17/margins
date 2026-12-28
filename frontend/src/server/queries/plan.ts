@@ -1,8 +1,9 @@
 import { prisma } from '@/lib/db/prisma'
 import { getExamTitles } from '@/server/queries/exams'
-import { addDays, buildPlan, localDay, type DoneToday, type Plan, type PlanTopic, type PlanUnit } from '@/lib/learning/plan'
-import { zonedTimeToUtc } from '@/lib/learning/study-plan-time'
+import { addDays, buildPlan, type DoneToday, type Plan, type PlanTopic, type PlanUnit } from '@/lib/learning/plan'
+import { localDay, zonedTimeToUtc } from '@/lib/learning/study-plan-time'
 import { getCourseShell, type CourseShell } from '@/server/queries/courses'
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * The plan of a course, from the student's real state: what they have learned, quizzed and reviewed,
@@ -12,9 +13,6 @@ import { getCourseShell, type CourseShell } from '@/server/queries/courses'
 
 /** A mock exam that covers at least this share of the course counts as a full mock exam. */
 export const FULL_MOCK_COVERAGE = 0.8
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** The topic ids an exam asks about, from its stored questions. */
 export function examTopicIds(questions: unknown): Set<string> {

@@ -6,6 +6,7 @@
  * reads it through getAiStatus (src/server/ai-status.ts); the browser through useAiStatus
  * (features/ai/ai-status.tsx), which asks /api/ai-status. Pure: no fetch, no React.
  */
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * Why the AI service would refuse this student now (ai-service budget.py): "user" (today's allowance is used), "first_day"
@@ -53,8 +54,6 @@ export type AiStatus = {
 
 export const AVAILABLE: AiStatus = { available: true, reason: null, since: null, blocked: null, allowance: null }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const str = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 

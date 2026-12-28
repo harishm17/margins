@@ -37,12 +37,10 @@ after(async () => {
   await prisma.$disconnect()
 })
 
-test('a new topic with its first concepts has concept mastery and an open recall path (94)', async (t) => {
+test('a new topic with its first concepts has concept mastery (94)', async (t) => {
   if (!available) return t.skip('no migrated test database')
   const { isConverted } = await import('@/lib/learning/mastery')
-  const { hasRecallPath } = await import('@/lib/learning/explainer-server')
   assert.equal(await isConverted(userId, ids.topic), true)
-  assert.equal(await hasRecallPath(ids.topic), true)
 })
 
 test('two page renders at once both see the concepts (94)', async (t) => {

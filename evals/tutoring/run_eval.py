@@ -121,7 +121,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--grader-led",
         action="store_true",
-        help="teach_back: a graded turn is answered with the reply the app builds from the grader's result, with no coach call, wherever it can build one (the app's VOICE_GRADER_LED)",
+        help="teach_back: a graded turn is answered with the reply the app builds from the grader's result, with no coach call, wherever it can build one, as in the app. Without it the coach model words every turn, which measures the coach prompt alone",
     )
     parser.add_argument(
         "--live-questions",

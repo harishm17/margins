@@ -27,7 +27,7 @@ import logging
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
 
-from app.db.connection import execute_in_transaction, execute_query
+from app.db.connection import execute_in_transaction, execute_query, json_value
 from app.services.exam_style import copying_stems
 from app.services.llm import LLMFactory, untrusted
 from app.services.llm.base import LLMMessage
@@ -239,7 +239,7 @@ def relevant_topic_ids(maps: Dict[str, List[Dict[str, Any]]]) -> set:
 
 
 def _stored(value: Any) -> Optional[Dict[str, Any]]:
-    value = json.loads(value) if isinstance(value, str) else value
+    value = json_value(value)
     return value if isinstance(value, dict) else None
 
 

@@ -5,7 +5,7 @@ import { id, list, record } from '@/lib/api/fields'
 import { readJson } from '@/lib/api/read-json'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
+import { prisma } from '@/lib/db/prisma';
 import { z } from 'zod';
 import { stableStringify } from '@/lib/utils/stable-json';
 import {

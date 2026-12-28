@@ -177,7 +177,7 @@ export type ConceptState = {
   outcome: 'explained' | 'taught' | null
   /** Times the student has asked to be told since the coach last explained on this idea (counted only with PROMPTS_V2 voice). */
   helpAsked?: number
-  /** Questions the app has put to the student, by claim (kept only with VOICE_GRADER_LED): the next probe on a claim must differ. */
+  /** Questions the app has put to the student, by claim: the next probe on a claim must differ. */
   asked?: Record<string, string[]>
 }
 

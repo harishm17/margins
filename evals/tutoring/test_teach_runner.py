@@ -21,7 +21,7 @@ import teach_metrics  # noqa: E402
 spend_module, adapters = run_eval.load_generation_helpers()
 
 from app.services.llm.base import LLMProvider, LLMUsage, TurnDone, TurnText, TurnToolUse  # noqa: E402
-from teach_state import load_prompts  # noqa: E402
+from teach_state import ONE_THING_ASKED, load_prompts  # noqa: E402
 
 SCENARIOS = run_eval.load_scenarios(teach_eval.TEACH_SCENARIOS)
 BY_ID = {s["id"]: s for s in SCENARIOS}
@@ -153,6 +153,21 @@ def test_a_calm_coach_passes_every_gate_through_the_whole_loop():
         "wrap_up": True,
         "claim_leak": True,
     }
+
+
+def test_only_a_grader_led_run_gives_the_coach_the_one_question_rule():
+    """The coach-only baseline was recorded without that rule in the new example's instruction (it came with the replies the
+    app builds), so a run without --grader-led must keep leaving it out or its numbers move for no reason in the app."""
+    scenario = first("full_coverage")
+    instructions = []
+    for grader_led in (False, True):
+        session = teach_eval.Session(scenario, grader_led)
+        session.answer("get_concept_to_explain", {})
+        session.next_student_turn()
+        result = session.answer("assess_explanation", {"concept_id": scenario["concept"]["id"]})
+        assert result["action"] == "ask_new_example"
+        instructions.append(result["instruction"])
+    assert instructions[0] + ONE_THING_ASKED == instructions[1]
 
 
 def test_a_session_of_two_ideas_goes_from_the_first_to_the_second_in_one_reply():

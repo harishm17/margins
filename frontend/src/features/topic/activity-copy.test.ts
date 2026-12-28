@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ActivityKind } from '@/lib/learning/next-activity'
-import { ACTIVITY_KINDS, activityHref, bareTopicRedirect, opensHere } from './activity-copy'
+import { activityHref, bareTopicRedirect, opensHere } from './activity-copy'
 
 const ctx = { courseId: 'c1', topicId: 't1', conceptIds: ['k1', 'k2'], unitTopicIds: ['t0', 't1'], target: { conceptId: 'k1', via: 'reread' as const, chunkId: 'ch1' } }
 
@@ -24,8 +24,7 @@ test('each kind maps to its destination', () => {
     quiz: '/courses/c1/topics/t1?view=quiz',
     practice: '/courses/c1/topics/t1?view=practice',
   }
-  assert.deepEqual([...ACTIVITY_KINDS].sort(), Object.keys(expected).sort())
-  for (const kind of ACTIVITY_KINDS) assert.equal(activityHref(kind, ctx), expected[kind], kind)
+  for (const [kind, href] of Object.entries(expected)) assert.equal(activityHref(kind as ActivityKind, ctx), href, kind)
 })
 
 test('the card steps aside only when the whole address is what is on screen', () => {

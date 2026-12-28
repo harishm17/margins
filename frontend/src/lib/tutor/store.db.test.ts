@@ -40,33 +40,22 @@ async function makeUser() {
 
 dbTest('saved state round-trips, and rung 4 sets revealed for good', async () => {
   const userId = await makeUser()
-  const saved = await store.saveTutorState(userId, 'practice', 'p1:2', {
-    ...store.EMPTY_TUTOR_STATE,
-    rung: 4,
-    maxRung: 4,
-    attempts: 3,
-    hintsOpened: 3,
-    bareGuesses: 1,
-    sameRungNoProgress: 2,
-    conceptIds: ['c1'],
-  })
-  assert.equal(saved.revealed, true)
+  const { state: saved } = await store.recordTutorEvent(userId, 'practice', 'p1:2', { type: 'hint_opened', index: 2 }, { conceptIds: ['c1'] })
+  assert.deepEqual([saved.maxRung, saved.revealed], [4, true])
   assert.deepEqual((await store.getTutorState(userId, 'practice', 'p1:2')).conceptIds, ['c1'])
   // a later write cannot lower the highest rung or clear revealed
-  const lowered = await store.saveTutorState(userId, 'practice', 'p1:2', { ...store.EMPTY_TUTOR_STATE, rung: 1, attempts: 4 })
-  assert.equal(lowered.maxRung, 4)
-  assert.equal(lowered.revealed, true)
-  assert.equal(lowered.hintsOpened, 3)
-  assert.equal(lowered.rung, 1)
+  const { state: later } = await store.recordTutorEvent(userId, 'practice', 'p1:2', { type: 'hint_opened', index: 0 })
+  assert.deepEqual([later.maxRung, later.revealed], [4, true])
   assert.equal(await prisma.tutorState.count({ where: { userId } }), 1)
 })
 
 dbTest('scopes and keys are separate conversations', async () => {
   const userId = await makeUser()
-  await store.saveTutorState(userId, 'ask', 'a', { ...store.EMPTY_TUTOR_STATE, rung: 2, maxRung: 2 })
+  const { state } = await store.recordTutorEvent(userId, 'ask', 'a', { type: 'hint_opened', index: 1 })
+  assert.ok(state.rung > 0)
   assert.equal((await store.getTutorState(userId, 'ask', 'b')).rung, 0)
   assert.equal((await store.getTutorState(userId, 'voice', 'a')).rung, 0)
-  assert.equal((await store.getTutorState(userId, 'ask', 'a')).rung, 2)
+  assert.equal((await store.getTutorState(userId, 'ask', 'a')).rung, state.rung)
 })
 
 dbTest('concurrent first events create one row and apply both', async () => {
@@ -131,13 +120,4 @@ dbTest('an I do not know is recorded once with its time, and a started-over conv
   assert.equal((await prisma.tutorState.findUniqueOrThrow({ where: key })).dontKnowAt?.getTime(), stamped?.getTime())
   await store.resetTutorState(userId, 'practice', 'c:0:1')
   assert.equal((await prisma.tutorState.findUniqueOrThrow({ where: key })).dontKnowAt, null)
-})
-
-dbTest('concurrent first saves do not fail on the unique key', async () => {
-  const userId = await makeUser()
-  await Promise.all([
-    store.saveTutorState(userId, 'voice', 'v', { ...store.EMPTY_TUTOR_STATE, rung: 1, maxRung: 1 }),
-    store.saveTutorState(userId, 'voice', 'v', { ...store.EMPTY_TUTOR_STATE, rung: 1, maxRung: 1 }),
-  ])
-  assert.equal(await prisma.tutorState.count({ where: { userId, scopeKey: 'v' } }), 1)
 })

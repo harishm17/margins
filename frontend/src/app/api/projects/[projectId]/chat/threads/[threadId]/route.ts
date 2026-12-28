@@ -1,7 +1,7 @@
 import { enforceMutationLimit } from '@/lib/api/rate-limit'
 import { readSession } from '@/lib/auth/get-session'
 import { NextRequest, NextResponse } from 'next/server'
-import prisma from '@/lib/prisma'
+import { prisma } from '@/lib/db/prisma'
 import { ownedThread as owned } from '@/server/owned'
 import { apiNotFound, apiUnauthorized } from '@/lib/api/errors'
 import { parseStoredCitations } from '@/lib/chat/citations'
