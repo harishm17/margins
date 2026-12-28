@@ -160,3 +160,7 @@ class TestSourceReferences:
             {"material_id": "m1", "filename": "a.pdf", "page_start": 3, "page_end": 3},
             {"material_id": "m1", "filename": "a.pdf", "page_start": 9, "page_end": 9},
         ]
+        # A Word file has no pages: the source is still named.
+        assert resolve_sources([4], self.CHUNKS) == [
+            {"material_id": "m2", "filename": "b.docx", "page_start": None, "page_end": None}
+        ]

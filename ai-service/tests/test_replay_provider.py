@@ -578,9 +578,10 @@ class TestWiring:
     def teardown_method(self):
         LLMFactory.reset()
 
-    def test_the_factory_refuses_replay_in_production(self, tmp_path):
+    @pytest.mark.parametrize("provider", ["replay", "mock"])
+    def test_the_factory_refuses_replay_and_mock_in_production(self, tmp_path, provider):
         with patch("app.services.llm.factory.settings") as settings:
-            settings.LLM_PROVIDER = "replay"
+            settings.LLM_PROVIDER = provider
             settings.is_production = True
             settings.LLM_CASSETTE_DIR = str(tmp_path)
             LLMFactory.reset()

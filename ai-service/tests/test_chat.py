@@ -710,6 +710,15 @@ class TestRoute:
         assert "Null hypothesis" in call["question"] and "<ask_what_is_unclear>" in call["question"]
 
 
+    def test_a_router_that_fails_gets_a_judged_lookup_answer_and_a_judge_that_fails_too_sends_the_fixed_reply(self, client, wired):
+        # The same outage takes the judge down with the router: nothing unchecked is sent.
+        wired["provider"] = RoutingProvider(route_error=RuntimeError("boom"), scripts=[answer_script("Direct answer.")])
+        events = lines(post(client))
+        assert wired["names_args"] == ("p1", None, ["a"])  # asked outside a topic: the concepts of the passages found
+        assert events[0]["intent"] == "lookup" and events[0]["degraded"] is True
+        assert events[-1]["text"] == chat_service.LEAK_FALLBACKS["solve"] and events[-1]["stop_reason"] == "leak_fallback"
+        assert "Direct answer." not in "".join(e.get("delta", "") for e in events)
+
     def test_the_worked_example_button_is_a_solve_turn_at_rung_5_with_no_router(self, client, wired):
         wired["provider"] = RoutingProvider(decision=decision("lookup"), scripts=[answer_script("A similar problem, worked.")])
         history = [{"role": "user", "content": "How do I find the load factor of 12 keys in 8 buckets?"}, {"role": "assistant", "content": "What have you tried?"}]

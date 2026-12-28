@@ -238,10 +238,11 @@ class TestGradingFixes:
         question = {'question_text': 'Q', 'question_type': 'multiple_choice', 'correct_answer': 'B', 'points': 1}
         assert (await grade_one(question, 2))['is_correct'] is False
 
+    @pytest.mark.parametrize('answer,expected', [('maybe', False), ('false', True), ('true', False)])
     @pytest.mark.asyncio
-    async def test_true_false_garbage_is_wrong_not_false(self):
+    async def test_true_false_garbage_is_wrong_not_false(self, answer, expected):
         question = {'question_text': 'Q', 'question_type': 'true_false', 'correct_answer': False, 'points': 1}
-        assert (await grade_one(question, 'maybe'))['is_correct'] is False
+        assert (await grade_one(question, answer))['is_correct'] is expected
 
     @pytest.mark.asyncio
     async def test_every_short_answer_is_graded_and_shows_its_sample(self):
