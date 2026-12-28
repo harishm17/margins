@@ -583,7 +583,12 @@ async def test_a_two_page_document_keeps_its_text_but_loses_a_lone_page_number(t
 
 async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_layer(tmp_path, monkeypatch):
     """pymupdf4llm returned only the footer of a typed maths page. The page is read from its text layer, and the
-    validator's plain read finds the same pages empty as the chunker's read (here: none)."""
+    validator's plain read finds the same pages empty as the chunker's read (here: none).
+
+    The page keeps its headings (bug: a textbook section that starts on such a page had no section of its own, and a
+    Python comment had one). A box label drawn after the page's text is not one of them (bug: "TRY IT" at the end of the
+    page became the section of the sentence that goes on overleaf), and neither is a list set in large type (bug: its
+    lines became one long heading)."""
     import pymupdf
 
     from app.services.document_processor import extractors
@@ -594,6 +599,12 @@ async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_
              "The second page explains how spread is measured around that mean value."]
     for text in typed:
         doc.new_page().insert_textbox(pymupdf.Rect(50, 50, 500, 300), text, fontsize=12)
+    doc[1].insert_text((50, 330), "2.1 Measuring spread", fontsize=18)
+    doc[1].insert_text((50, 360), ["# Read the values", "values = read()"], fontsize=12, fontname="cour")
+    steps = [f"# {number}: write down value {number}" for number in range(1, 7)]
+    doc[1].insert_text((50, 420), steps, fontsize=18)
+    doc[1].insert_textbox(pymupdf.Rect(50, 600, 500, 700), "The spread of the values is", fontsize=12)
+    doc[1].insert_text((50, 580), "TRY IT", fontsize=18)  # above the last line, drawn after it
     path = tmp_path / "typed.pdf"
     doc.save(str(path))
     doc.close()
@@ -610,6 +621,10 @@ async def test_finding_104_a_page_the_markdown_read_drops_is_read_from_its_text_
     assert [p.from_text_layer for p in chunked.pages] == [False, True]
     assert "spread is measured" in chunked.pages[1].text and "Page footer" not in chunked.pages[1].text
     assert chunked.empty_pages == validated.empty_pages == []
+    assert [line for line in validated.pages[1].text.splitlines() if line == "2.1 Measuring spread"]
+    assert {chunk.section_hierarchy for chunk in chunk_pages(chunked.pages)} == {None, "2.1 Measuring spread"}
+    lines = chunked.pages[1].text.splitlines()
+    assert lines[-1] == "TRY IT" and [line for line in lines if "write down" in line] == [f"\\{step}" for step in steps]
 
 
 # Equations, charts and pictures stay in the text (A2a)
@@ -649,6 +664,10 @@ async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_p
     assert [f.key for f in two.figures] == ["p2-1", "p2-2"]
     assert [f.caption for f in two.figures] == ["Figure 1: A sorted array.", "Figure 2: Halving the range."]
     assert "![Figure 1: A sorted array.](figure:p2-1)" in two.text
+    # Bug: a heading right under a caption became the end of the caption, and its section was lost.
+    assert "# Halving in code" in two.text.splitlines()
+    # So did a list right under it.
+    assert "1. The low half\n2. The high half" in two.text
     assert all(f.data[:8] == PNG_SIGNATURE for f in two.figures)
     # Pages without a figure are read as they were before figures were kept.
     for number in (0, 2, 3):

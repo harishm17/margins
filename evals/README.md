@@ -16,7 +16,7 @@ The harness answers: for a topic whose answer we know the location of, how many 
 
 Setup, in order:
 
-1. **Corpus.** Chapters from three OpenStax textbooks (CS, science, social science), about 300 chunks, ingested through the app's real chunker (`chunk_document`) and real embedder (local `BAAI/bge-small-en-v1.5`). One synthetic user and project, one material per document.
+1. **Corpus.** Chapters from three OpenStax textbooks (CS, science, social science), about 330 chunks, ingested through the app's real parser and chunker (`parse_document`, `chunk_pages`) and real embedder (local `BAAI/bge-small-en-v1.5`). One synthetic user and project, one material per document.
 2. **Topics.** 38 topics in `retrieval/topics.jsonl`, each with a name, a 1-2 sentence description and keywords, shaped like what the topic extractor produces.
 3. **Ground truth.** Each topic lists the section (or chunk range) whose chunks count as relevant.
 4. **Retrieval.** For every topic the harness calls the app's retrieval the way `jobs.py` does, with the same arguments and the same K.
@@ -95,12 +95,12 @@ This writes `evals/results/<today>-<label>.json` and `.md` and prints the overal
 
 Options:
 
-- `--rebuild` re-chunks and re-embeds every document. Without it, stored chunks are reused as long as the corpus, the model and the chunker code (`chunker.py`, `extractors.py`) are unchanged. If any of them changed, the affected documents are re-ingested on their own.
+- `--rebuild` re-chunks and re-embeds every document. Without it, stored chunks are reused as long as the corpus, the model and the parser and chunker code (every file in `app/services/document_processor/`) are unchanged. If any of them changed, the affected documents are re-ingested on their own.
 - `--top-k N` overrides K. By default K is the app's `TOPIC_CHUNK_LIMIT`.
 - `--out-dir DIR` writes results somewhere else (use this for scratch runs you do not want to commit).
 - `EVAL_DATABASE_URL` can replace `--db`.
 
-Timing on the box (CPU embeddings): about 35 s for a cold run with `--rebuild` (about 32 s is chunking and embedding the 306 chunks), about 5 s when the chunks are already stored. The eval database needs all of the app's migrations, including the HNSW and full-text indexes.
+Timing on the box (CPU embeddings): about 35 s for a cold run with `--rebuild` (about 32 s is chunking and embedding the 306 chunks the corpus had in October), about 5 s when the chunks are already stored. The eval database needs all of the app's migrations, including the HNSW and full-text indexes.
 
 Run the unit tests:
 
@@ -172,6 +172,10 @@ The floor does not change these metrics because chunks under it seldom reach the
 
 Chunks that explain a topic score 0.67 and up against a full query and 0.54 and up against a bare name. Half of the other chunks score under 0.55, but made-up topics ("Medieval French cuisine", "Quantum chromodynamics") still reach 0.6 to 0.7 against this corpus. bge-small compresses its scores, so a floor drops clearly unrelated chunks; it cannot reject an off-topic name outright. 0.55 is the highest value that costs almost nothing on bare names.
 
+## Answer key check (2026-12-28)
+
+The parser has changed since the October runs, so the answer key was compared with today's chunks and the eval was run again: `results/2026-12-28-parser-and-key.md` has the tables and `results/2026-12-28-parser-and-key-notes.md` says what changed and why. recall@24 is 0.981, MRR 0.974, nDCG@24 0.932 and hit@5 1.000 on 323 chunks.
+
 ## Comparing runs
 
 Result files are plain JSON, so the workflow for a retrieval change is:
@@ -199,9 +203,9 @@ Everything that touches app retrieval is in one function, `app_retrieval` in `re
 
 | Document id | Book | Chapters (PDF pages of the source) | Chunks |
 |---|---|---|---|
-| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 74 |
-| `biology-cellular-respiration` | Biology 2e (OpenStax) | Ch. 7 Cellular Respiration (207-230) | 70 |
-| `psychology-learning-memory` | Psychology 2e (OpenStax) | Ch. 6 Learning, Ch. 8 Memory (193-218, 259-284) | 162 |
+| `python-loops-functions` | Introduction to Python Programming (OpenStax) | Ch. 5 Loops, Ch. 6 Functions (125-142, 147-171) | 94 |
+| `biology-cellular-respiration` | Biology 2e (OpenStax) | Ch. 7 Cellular Respiration (207-230) | 68 |
+| `psychology-learning-memory` | Psychology 2e (OpenStax) | Ch. 6 Learning, Ch. 8 Memory (193-218, 259-284) | 161 |
 
 Each chapter is cut off before its Key Terms or chapter summary, so end-of-chapter review material is not part of the corpus.
 
@@ -236,7 +240,7 @@ It calls the app's own generators (`NotesGenerator`, `ExamplesGenerator` for wor
 ### What it does
 
 1. **Corpora.** `corpora/mit-18.05.json` is the seven files of the live audit of studymargins.com: MIT 18.05 Introduction to Probability and Statistics (Spring 2022) syllabus and calendar (OCW web pages printed to PDF), four class reading PDFs and one past exam. `corpora/mit-6.006.json` is a computer science course: MIT 6.006 Introduction to Algorithms (Spring 2020), three lecture note PDFs (hashing, binary heaps, dynamic programming) and one quiz. Each corpus file lists, per document, the URL, licence, SHA-256 and the category the app would see it under.
-2. **Ingest.** Each corpus is chunked with the app's `chunk_document` and embedded with the app's embedder (the same code as the retrieval eval, in `common/ingest.py`) into one synthetic user and project per corpus.
+2. **Ingest.** Each corpus is parsed and chunked with the app's `parse_document` and `chunk_pages`, and embedded with the app's embedder (the same code as the retrieval eval, in `common/ingest.py`) into one synthetic user and project per corpus. No model is called here: a page the app would read from an image keeps the text the parser found, and the run prints how many there are.
 3. **Topics.** By default the app's own topic extraction runs (`extract_topics_from_materials`, with the model the app picks for that purpose, `MODEL_TOPICS`), so the eval sees the same topics a student would. The topics are then mapped to chunks exactly as the extract-topics job does, and N of them are picked, spread evenly over the list (`--num-topics`, default 4). All models in a run share the same topics and excerpts. `--topics-file` fixes the topics instead (see [Fixed topics](#fixed-topics)).
 4. **Generation.** For each topic and each model, the generators run one after another in the app's order (concept extraction, warm-up, notes, worked examples, practice problems, quiz), so prompt caching behaves as it does in production. Different models run at the same time (`--sequential-models` turns that off). The raw output, token usage, cost and latency of every call go to `results/<date>-<label>/raw/`.
 5. **Checks** (no model), **judge** (optional) and **report**, described below.

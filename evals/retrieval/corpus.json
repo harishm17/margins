@@ -52,8 +52,8 @@
       ],
       "note": "PDF page numbers of the source book. End-of-chapter summaries, quizzes and answer keys are left out.",
       "expected_structure": {
-        "chunks": 74,
-        "structure_sha256": "db9bea86d5bc31678a7a49b585b44fb1597c4e5dea3f5183293789e604b9254b"
+        "chunks": 94,
+        "structure_sha256": "05696d6489584afa792f184bbe92401d4e4f7aedc7131e6d493cdb3bd5881656"
       }
     },
     {
@@ -70,8 +70,8 @@
       ],
       "note": "Stops before Key Terms, so summaries and review questions are left out.",
       "expected_structure": {
-        "chunks": 70,
-        "structure_sha256": "63cb5afadf2d95faecc3c95562802887e019c842038590690f20678c98ab8d2e"
+        "chunks": 68,
+        "structure_sha256": "9e45239ed8971b96b6b50b9e00dfe734c041a810655bd6b085ee7836b26b66a4"
       }
     },
     {
@@ -92,8 +92,8 @@
       ],
       "note": "Stops before Key Terms in each chapter, so summaries and review questions are left out.",
       "expected_structure": {
-        "chunks": 162,
-        "structure_sha256": "93621b93be10cb2bc23826abe519c6af1bfd149ac522dbcf6f7574460f98fb1d"
+        "chunks": 161,
+        "structure_sha256": "89434ac90645fffb19b66adf57e85d58dc7d71dfe0b731b2176e8bd66e7e348b"
       }
     }
   ],

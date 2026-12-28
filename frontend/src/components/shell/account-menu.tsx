@@ -1,6 +1,6 @@
 'use client'
 
-import { signOut } from 'next-auth/react'
+import { signOut } from '@/lib/auth/browser'
 import { useRouter } from 'next/navigation'
 import { CaretUpDown, GearSix, SignOut } from '@phosphor-icons/react/dist/ssr'
 import {
