@@ -9,9 +9,12 @@ export const e2eDatabaseUrl = () => {
   return url
 }
 
-/** Runs `run` with a Prisma client on the stack's database, and disconnects afterwards. */
-export async function withPrisma<T>(run: (prisma: PrismaClient) => Promise<T>): Promise<T> {
-  const prisma = new PrismaClient({ datasourceUrl: e2eDatabaseUrl(), log: [] })
+/** Runs `run` with a Prisma client on the stack's database, and disconnects afterwards. No query may take longer than `timeoutMs`. */
+export async function withPrisma<T>(run: (prisma: PrismaClient) => Promise<T>, timeoutMs = 60_000): Promise<T> {
+  const url = new URL(e2eDatabaseUrl())
+  // Whole seconds, and 0 would mean no limit.
+  url.searchParams.set('socket_timeout', String(Math.max(1, Math.ceil(timeoutMs / 1000))))
+  const prisma = new PrismaClient({ datasourceUrl: url.href, log: [] })
   try {
     return await run(prisma)
   } finally {

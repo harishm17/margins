@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, type BrowserContext, type Page } from '@playwright/test'
 import { withPrisma } from './db'
-import { FIXTURE_PDF, topicsFound } from './seed-demo'
+import { waitForFiles, waitForTopics } from './course-jobs'
+import { FIXTURE_PDF } from './seed-demo'
 import { signIn } from './auth'
 
 /** Helpers for the learning loop specs: a fresh account and course per spec, built through the app's own API. */
@@ -198,12 +199,10 @@ export async function addMaterial(page: Page, courseId: string) {
     headers: { 'content-type': 'application/pdf' },
   })
   expect(upload.ok()).toBeTruthy()
-  await expect
-    .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/materials`)).json()).materials.map((m: { validationStatus: string }) => m.validationStatus).join(), { timeout: 120_000 })
-    .toBe('valid')
-  await expect.poll(() => topicsFound(page.request, courseId), { timeout: 120_000 }).toBe(true)
+  await waitForFiles(page.request, courseId, 1)
+  await waitForTopics(page.request, courseId)
   const { topics } = await (await page.request.get(`/api/projects/${courseId}/topics`)).json()
-  for (const topic of topics as { id: string }[]) await page.request.delete(`/api/topics/${topic.id}`)
+  for (const topic of topics as { id: string }[]) expect((await page.request.delete(`/api/topics/${topic.id}`)).ok()).toBeTruthy()
 }
 
 /** An empty course, to add a material to before its topics exist. */

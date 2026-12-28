@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
-import { FIXTURE_PDF, topicsFound } from './helpers/seed-demo'
+import { waitForFiles, waitForTopics } from './helpers/course-jobs'
+import { FIXTURE_PDF } from './helpers/seed-demo'
 import { chooseConfidence } from './helpers/confidence'
 import { newQuestionsButton } from './helpers/quiz-results'
 
@@ -38,18 +39,10 @@ async function createCourse(page: Page) {
     { data: readFileSync(pdfPath), headers: { 'content-type': 'application/pdf' } }
   )
   expect(upload.ok()).toBeTruthy()
-  await expect
-    .poll(
-      async () => {
-        const body = await (await page.request.get(`/api/projects/${courseId}/materials`)).json()
-        return body.materials.map((item: { validationStatus: string }) => item.validationStatus).join()
-      },
-      { timeout: 120_000 }
-    )
-    .toBe('valid')
+  await waitForFiles(page.request, courseId, 1)
   // Topic finding starts by itself once the file is chunked. Let it finish first: the confirmation below is
   // refused while it is still running.
-  await expect.poll(() => topicsFound(page.request, courseId), { timeout: 120_000 }).toBe(true)
+  await waitForTopics(page.request, courseId)
   const ids: string[] = []
   for (const name of TOPICS) {
     const topic = await page.request.post(`/api/projects/${courseId}/topics`, {
