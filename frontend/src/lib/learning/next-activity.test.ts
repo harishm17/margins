@@ -30,6 +30,7 @@ function concept(id: string, overrides: Partial<TopicConceptState> = {}): TopicC
     lastFailAt: null,
     firstClaim: null,
     prerequisiteWeak: false,
+    prerequisiteDrillOnHand: false,
     ...overrides,
   }
 }
@@ -102,7 +103,11 @@ test('prerequisite drill when a prerequisite is weak, else examples', () => {
   assert.equal(weak.kind, 'prerequisite_drill')
   // The drill targets the weakest prerequisite; the failing concept follows it.
   assert.deepEqual(weak.conceptIds, ['p2', 'b'])
-  assert.equal(activityHref(weak.kind, { courseId: 'c1', topicId: 't1', conceptIds: weak.conceptIds }), '/courses/c1/review/session?concept=p2')
+  assert.equal(activityHref(weak.kind, { courseId: 'c1', topicId: 't1', conceptIds: weak.conceptIds }), '/courses/c1/review/session?concept=p2&for=b')
+  // With the AI down no question can be written for it: the drill is offered only when some are on hand, and else the rules go on.
+  const down = (over: Partial<TopicConceptState>) => nextActivity(solid({ exampleConceptIds: ['b'], concepts: [stuck({ prerequisiteWeak: true, ...over })] }), { ...UP, ai: 'down' }).kind
+  assert.equal(down({ prerequisiteDrillOnHand: true }), 'prerequisite_drill')
+  assert.equal(down({}), 'examples')
   const strong = nextActivity(solid({ concepts: [stuck({ prerequisiteWeak: false })] }))
   assert.equal(strong.kind, 'examples')
   // None are written yet: the page writes them, so with the AI down the rules go on.

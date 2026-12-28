@@ -1,13 +1,14 @@
+import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { ChatsCircle, Hourglass } from '@phosphor-icons/react/dist/ssr'
+import { Button } from '@/components/ui/button'
 import { bareTopicRedirect } from '@/features/topic/activity-copy'
 import { EntryPreparing } from '@/features/topic/entry-preparing'
 import { ExamplesView } from '@/features/topic/examples-view'
 import { ContentGate } from '@/features/topic/generation-ui'
-import { exampleConcepts } from '@/features/topic/content'
 import { ExplainerGate } from '@/features/topic/explainer-gate'
 import { ExplainerView, NotesView } from '@/features/topic/notes-view'
-import { onwardLink, problemParam } from '@/features/topic/onward'
+import { onwardLink } from '@/features/topic/onward'
 import { PracticeView } from '@/features/topic/practice-view'
 import { QuizView } from '@/features/topic/quiz-view'
 import { RecallAbandonOnOpen } from '@/features/topic/recall-abandon'
@@ -25,7 +26,7 @@ import { InstructionSeen } from '@/features/topic/instruction-seen'
 import { teachBackClaims } from '@/lib/voice/topic-claims'
 import { loadRecallState } from '@/lib/learning/recall-server'
 import { latestWarmupResults, loadWarmupState } from '@/lib/learning/warmup-session'
-import { conceptsWithPassage } from '@/lib/reader/concept-passages'
+import { conceptPassages } from '@/lib/reader/concept-passages'
 import { withFocusCount } from '@/lib/reader/focus'
 import { loadReader } from '@/lib/reader/load-reader'
 import { getTopicPage } from '@/server/queries/topic'
@@ -90,6 +91,18 @@ export default async function TopicPage({ params, searchParams }: { params: Para
   // After the notes: the same way back, else recall when the path has it, else practice (a topic without concepts is Read, Practice, Quiz).
   const afterReading = !onward && data.pathSteps.includes('recall') ? { href: `${base}?view=recall`, label: 'Next: Recall' } : afterHelp
 
+  // The view's own next button comes with its content. While there is none (being written, failed, the AI blocked, locked),
+  // a detour out of practice still has its way back, under whatever the screen says instead.
+  const wayBack = onward ? (
+    <div className="mt-8 border-t border-border pt-6">
+      <Button asChild variant="secondary">
+        <Link href={onward.href} scroll={false} data-testid="way-back">
+          {onward.label}
+        </Link>
+      </Button>
+    </div>
+  ) : null
+
   // The notes are the reading for a topic with no text to read from: opening them abandons an open recall card.
   const notesView = () => (
     <>
@@ -105,6 +118,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
           />
         ) : null}
       </ContentGate>
+      {content.notes ? null : wayBack}
     </>
   )
 
@@ -188,7 +202,14 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     // The explainer (spec §5.4): locked until a recall or the thin-source unlock, and the server refuses its text until then.
     case 'explainer': {
       const access = await explainerAccess(user.id, topicId)
-      if (!access?.open) return <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
+      if (!access?.open) {
+        return (
+          <>
+            <ExplainerGate topicId={topicId} recallHref={`${base}?view=recall`} readHref={`${base}?view=read`} canUnlock={access?.canUnlock ?? false} />
+            {wayBack}
+          </>
+        )
+      }
       const gaps = await loadGapExplainer(user.id, topicId)
       // The explainer opened for a concept (from the next activity, a pointer list or the map) is instruction on it
       // (spec 18.5): the gap explainer when there are gaps, else the full lesson. Posted once it is on screen, and only when
@@ -204,9 +225,12 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             nextLabel={afterHelp.label}
             focusConceptId={focusConceptId}
             full={
-              <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
-                {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={afterHelp.href} nextLabel={afterHelp.label} form="explainer" /> : null}
-              </ContentGate>
+              <>
+                <ContentGate kind="notes" topicName={topic.name} present={!!content.notes}>
+                  {content.notes ? <NotesView topicId={topicId} notes={content.notes} completed={false} nextHref={afterHelp.href} nextLabel={afterHelp.label} form="explainer" /> : null}
+                </ContentGate>
+                {content.notes ? null : wayBack}
+              </>
             }
           />
         </>
@@ -218,26 +242,29 @@ export default async function TopicPage({ params, searchParams }: { params: Para
       const asked = FADE_LEVELS.find((candidate) => candidate === first(fade))
       const level = asked ?? fadeStart(data.topicBand)
       return (
-        <ContentGate kind="examples" topicName={topic.name} present={!!content.examples}>
-          {content.examples ? (
-            <ExamplesView
-              topicId={topicId}
-              courseId={courseId}
-              examples={content.examples}
-              completed={topic.progress.examples}
-              nextHref={afterHelp.href}
-              nextLabel={afterHelp.label}
-              level={level}
-              focusConceptId={focusConceptId}
-            />
-          ) : null}
-        </ContentGate>
+        <>
+          <ContentGate kind="examples" topicName={topic.name} present={!!content.examples}>
+            {content.examples ? (
+              <ExamplesView
+                topicId={topicId}
+                courseId={courseId}
+                examples={content.examples}
+                completed={topic.progress.examples}
+                nextHref={afterHelp.href}
+                nextLabel={afterHelp.label}
+                level={level}
+                focusConceptId={focusConceptId}
+              />
+            ) : null}
+          </ContentGate>
+          {content.examples ? null : wayBack}
+        </>
       )
     }
     case 'practice':
       return (
         <ContentGate kind="practice" topicName={topic.name} present={!!content.practice}>
-          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={exampleConcepts(content.examples)} passageConceptIds={await conceptsWithPassage(user.id, topicId)} startAt={problemParam(first(problem))} /> : null}
+          {content.practice ? <PracticeView topicId={topicId} practice={content.practice} exampleConceptIds={data.exampleConceptIds} passageConceptIds={[...(await conceptPassages(user.id, topicId)).keys()]} startAt={first(problem)} /> : null}
         </ContentGate>
       )
     case 'quiz':

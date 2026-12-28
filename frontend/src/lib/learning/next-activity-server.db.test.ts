@@ -144,6 +144,23 @@ dbTest('a failing concept drills its weakest prerequisite, found across topics',
   const next = activity.nextActivity({ ...state, readAt: now, recallAt: now, warmupAt: now, concepts: state.concepts.map((c) => ({ ...c, retrievability: 1 })) }, UP)
   assert.equal(next.kind, 'prerequisite_drill')
   assert.deepEqual(next.conceptIds, [weak.id, target.id])
+
+  // The drill is on Weak, for Target. Worked through, it is Target's easier step though Weak is as weak as before; the rule
+  // used to send the student back to it without end.
+  const failedAt = new Date(now.getTime() - 60_000)
+  const derived = { lastFailAt: failedAt.toISOString(), level0Scores: [{ score: 0, at: failedAt.toISOString() }] }
+  await prisma.conceptMemory.updateMany({ where: { conceptId: target.id }, data: { derived } })
+  const eased = async () => (await server.loadTopicLearningState({ userId: w.user.id, topicId: w.topic.id })).concepts.find((c) => c.id === target.id)?.easierStepSinceFail
+  const scope = { conceptId: weak.id, forConceptId: target.id }
+  const drill = await prisma.itemSession.create({ data: { userId: w.user.id, projectId: w.project.id, kind: 'drill', topicIds: [other.id], items: [], answers: {}, results: { scope } } })
+  assert.equal(await eased(), false)
+  await prisma.itemSession.update({ where: { id: drill.id }, data: { completedAt: new Date() } })
+  assert.equal(await eased(), true)
+  // Closed half done on a later day, it is still to do; one whose questions could not be written has nothing to go back to.
+  await prisma.itemSession.update({ where: { id: drill.id }, data: { results: { scope, abandoned: true } } })
+  assert.equal(await eased(), false)
+  await prisma.itemSession.update({ where: { id: drill.id }, data: { completedAt: null, results: { scope, failure: 'We could not prepare questions.' } } })
+  assert.equal(await eased(), true)
 })
 
 dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a hard set on hand, the next review and first claims', async () => {
@@ -198,6 +215,9 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   assert.ok(state.testedOutAt)
   assert.equal(state.triage, 'quick')
   assert.deepEqual(state.exampleConceptIds, [a.id])
+  // Stored examples that cannot be read are written, on nothing: not "none yet", whose page writes them.
+  await prisma.topicContent.updateMany({ where: { topicId: w.topic.id, contentType: 'solved_examples' }, data: { contentData: { broken: true } } })
+  assert.deepEqual((await server.loadTopicLearningState({ userId: w.user.id, topicId: w.topic.id })).exampleConceptIds, [])
   assert.deepEqual(state.gapExplainerReadyFor, [a.id])
   assert.equal(state.hardSetOnHand, true)
   const dues = (await prisma.conceptMemory.findMany({ where: { userId: w.user.id } })).map((m) => m.dueAt!.getTime())

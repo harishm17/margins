@@ -115,6 +115,8 @@ export type TopicPageData = {
     practice: PracticeContent | null
     quiz: { sets: QuizSetData[]; updatedAt: string } | null
   }
+  /** The concepts the worked examples work through; null when none are written (`TopicLearningState.exampleConceptIds`). */
+  exampleConceptIds: string[] | null
   /** Which content kinds exist, for the tabs. */
   present: Record<ContentKind, boolean>
   /** By content type, changes whenever that content is rewritten, so a client can tell its refresh has landed. */
@@ -372,6 +374,7 @@ export const getTopicPage = cache(async function getTopicPage(
     previous: position > 0 ? neighbour(visible[position - 1]) : null,
     next: position < visible.length - 1 ? neighbour(visible[position + 1]) : null,
     content,
+    exampleConceptIds: learningState.exampleConceptIds,
     present,
     contentVersions,
     attempts,

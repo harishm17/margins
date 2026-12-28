@@ -313,8 +313,7 @@ test.describe('practice progress', () => {
     // A refused state: the API will not store a shown answer on a step with no attempt (409 ATTEMPT_FIRST, spec 18.4).
     const refused = await page.request.post(`/api/topics/${course.topics.Squares}/practice-progress`, {
       data: {
-        problemIndex: 0,
-        problemTitle: 'Squares',
+        problemId: '0',
         solvedSteps: [0],
         revealedSteps: [1],
         hintedSteps: [],
@@ -327,7 +326,7 @@ test.describe('practice progress', () => {
     expect((await refused.json()).code).toBe('ATTEMPT_FIRST')
     // And the API will not store Connect (rung 3) or more on a step with no attempt either.
     const noAttempt = await page.request.post(`/api/topics/${course.topics.Squares}/practice-progress`, {
-      data: { problemIndex: 0, problemTitle: 'Squares', solvedSteps: [], revealedSteps: [], hintedSteps: [1], attemptedSteps: [], firstTrySteps: [], maxRungs: { '1': 3 } },
+      data: { problemId: '0', solvedSteps: [], revealedSteps: [], hintedSteps: [1], attemptedSteps: [], firstTrySteps: [], maxRungs: { '1': 3 } },
     })
     expect(noAttempt.status()).toBe(409)
   })

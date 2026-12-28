@@ -5,9 +5,9 @@ import { lastProblemOf, problemStates, stepFailedFirstTry } from './practice-sta
 import type { PracticeProblem } from './types'
 
 const problem = (steps: number): PracticeProblem =>
-  ({ title: 'P', problem: '', steps: Array.from({ length: steps }, (_, i) => ({ conceptIds: [`c${i}`] })), keyConcepts: [], conceptIds: [], difficulty: 'medium', minutes: null, sources: [] }) as unknown as PracticeProblem
+  ({ id: '0', title: 'P', problem: '', steps: Array.from({ length: steps }, (_, i) => ({ conceptIds: [`c${i}`] })), keyConcepts: [], conceptIds: [], difficulty: 'medium', minutes: null, sources: [] }) as unknown as PracticeProblem
 
-const key = (step: number) => practiceStepKey(0, 'P', step)
+const key = (step: number) => practiceStepKey('0', step)
 const progress = (over: Partial<PracticeProgress>): PracticeProgress => ({ ...EMPTY, ...over })
 
 test('a step is a failed first try once its record is decided as one', () => {

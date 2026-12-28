@@ -289,4 +289,33 @@ test.describe('practice: help after an attempt', () => {
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 5' })).toContainText('Hard squares')
   })
 
+  test('a detour whose content could not be written still leads back, and to the list when its problem is gone', async ({ page }) => {
+    test.setTimeout(120_000)
+    const { email, course, topicId, url } = await open(page, 'q-way-back', [problem('Squares', 'easy'), problem('More squares', 'medium')])
+    // Writing the examples failed, so the examples view has nothing of its own to go on from.
+    await withPrisma(async (prisma) => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
+      await prisma.processingJob.create({
+        data: {
+          userId: user.id, projectId: course.courseId, jobType: 'generate_content', status: 'failed', targetKey: `content:${topicId}:solved_examples`,
+          inputData: { topicId, contentType: 'solved_examples', preferences: {} }, completedAt: new Date(),
+        },
+      })
+    })
+    const wayBack = async (problemId: string) => {
+      await page.goto(url.replace('view=practice', `view=examples&then=practice&problem=${problemId}`))
+      await page.getByTestId('way-back').click()
+      await expect(page).toHaveURL(/view=practice/)
+    }
+    const list = page.getByRole('heading', { name: 'Choose a problem' })
+    await wayBack('choose')
+    await expect(list).toBeVisible()
+    await wayBack('1')
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 2 of 2' })).toContainText('More squares')
+    // Practice is rewritten meanwhile, with a problem of the same title in the same place: it is not the one that was left.
+    await addContent(topicId, { interactive_examples: [{ ...problem('Squares', 'easy'), id: 'new-a' }, { ...problem('More squares', 'medium'), id: 'new-b' }] })
+    await wayBack('1')
+    await expect(list).toBeVisible()
+  })
+
 })

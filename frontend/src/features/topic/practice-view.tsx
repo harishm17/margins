@@ -45,7 +45,7 @@ export function PracticeView({
   practice: PracticeContent
   /** The concepts the written worked examples cover (`exampleConcepts`), or null when none are written yet. */
   exampleConceptIds: string[] | null
-  /** The concepts with a passage in the reader to go back to (`conceptsWithPassage`). */
+  /** The concepts with a passage in the reader to go back to (`conceptPassages`). */
   passageConceptIds: string[]
   /** `?problem=`: what a detour out of practice leads back to (`practiceStart`). */
   startAt?: string

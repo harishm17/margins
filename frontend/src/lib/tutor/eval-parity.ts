@@ -102,7 +102,7 @@ export function problemOf(scenario: Scenario): PracticeProblem {
     feedbackCorrect: '',
     feedbackIncorrect: '',
   }))
-  return { title: scenario.title, problem: scenario.statement, steps, keyConcepts: [], conceptIds: [], difficulty: null, minutes: null, sources: [] }
+  return { id: '0', title: scenario.title, problem: scenario.statement, steps, keyConcepts: [], conceptIds: [], difficulty: null, minutes: null, sources: [] }
 }
 
 /** One scenario played through the server's logic (practice-tutor.ts runPracticeTutor, without the database and the model). */

@@ -32,6 +32,7 @@ function concept(id: string, overrides: Partial<TopicConceptState> = {}): TopicC
     lastFailAt: null,
     firstClaim: null,
     prerequisiteWeak: false,
+    prerequisiteDrillOnHand: false,
     ...overrides,
   }
 }

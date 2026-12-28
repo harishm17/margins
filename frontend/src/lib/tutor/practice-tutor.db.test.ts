@@ -54,9 +54,11 @@ async function world() {
   const concept = await prisma.concept.create({
     data: { projectId: project.id, topicId: topic.id, name: 'Rates', summary: 'A rate compares two quantities.', kind: 'concept', orderIndex: 0 },
   })
-  // An extracted idea comes with a claim from the file; one with none "needs re-reading" and gets no pointer.
-  const notes = await prisma.material.create({ data: { projectId: project.id, category: 'lecture_notes', filename: 'notes.pdf', gcsPath: 'x', sizeBytes: 1 } })
-  await prisma.conceptClaim.create({ data: { conceptId: concept.id, text: 'A rate divides.', quote: 'rate = a / b', materialId: notes.id, pageStart: 4, orderIndex: 0 } })
+  // An extracted idea comes with a claim on a passage of the file; one with none "needs re-reading" and gets no pointer.
+  const notes = await prisma.material.create({ data: { projectId: project.id, category: 'lecture_notes', filename: 'notes.pdf', gcsPath: 'x', sizeBytes: 1, validationStatus: 'valid' } })
+  const chunk = await prisma.materialChunk.create({ data: { materialId: notes.id, chunkText: 'rate = a / b', chunkIndex: 0, pageStart: 4, pageEnd: 4 } })
+  await prisma.topicSource.create({ data: { topicId: topic.id, materialId: notes.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
+  await prisma.conceptClaim.create({ data: { conceptId: concept.id, text: 'A rate divides.', quote: 'rate = a / b', materialId: notes.id, chunkId: chunk.id, pageStart: 4, orderIndex: 0 } })
   await prisma.topicContent.create({
     data: {
       topicId: topic.id,
@@ -87,7 +89,7 @@ function fakes(answer: typeof reply | Error = reply) {
   }
 }
 
-const base = { problemIndex: 0, problemTitle: 'P1', stepIndex: 1 }
+const base = { problemId: '0', stepIndex: 1 }
 const run = async (w: World, body: Record<string, unknown>, deps = fakes().deps) =>
   mod.runPracticeTutor(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { ...base, ...body } as never, { timeZone: 'UTC' }, deps)
 const stateOf = async (w: World) => (await prisma.tutorState.findFirst({ where: { userId: w.user.id } }))!
@@ -209,7 +211,7 @@ dbTest('the worked example surrenders the step once: level 3, flagged, rung 5', 
   assert.equal(events[0].assistance, 3)
   assert.equal(events[0].source, 'practice')
   assert.match(events[0].itemKey, /^practice:[^:]+:0:1$/)
-  assert.deepEqual(events[0].metadata, { maxRung: 5, surrendered: true, contentId: events[0].itemKey.split(':')[1], problemIndex: 0, step: 1 })
+  assert.deepEqual(events[0].metadata, { maxRung: 5, surrendered: true, contentId: events[0].itemKey.split(':')[1], problemId: '0', step: 1 })
   const row = await stateOf(w)
   assert.equal(row.rung, 5)
   assert.equal(row.revealed, true)
@@ -220,8 +222,29 @@ dbTest('the worked example surrenders the step once: level 3, flagged, rung 5', 
 
 dbTest('a rewritten practice is stale', async () => {
   const w = await world()
-  const stale = await run(w, { event: 'check', answer: '1', problemTitle: 'Another title' })
+  const stale = await run(w, { event: 'check', answer: '1', problemId: 'gone' })
   assert.equal(stale.status, 'stale')
+})
+
+dbTest('practice rewritten while the tutor was answering: nothing of the old problem is stored on the new one', async () => {
+  const w = await world()
+  await withConceptSteps(w)
+  await run(w, { event: 'check', answer: '25' })
+  // The replace job, as it writes: new problems in the same row, at the same place and with the same title, and the old tutor states gone.
+  const replaced = async () => {
+    const content = await prisma.topicContent.findFirstOrThrow({ where: { topicId: w.topic.id, contentType: 'interactive_examples' } })
+    const [problem] = content.contentData as Record<string, unknown>[]
+    await prisma.topicContent.update({ where: { id: content.id }, data: { contentData: [{ ...problem, id: '9f2c' }] as never } })
+    await prisma.tutorState.deleteMany({ where: { userId: w.user.id } })
+    return reply
+  }
+  const late = await run(w, { event: 'show_worked', attempts: ['25'] }, { ...fakes().deps, ask: replaced })
+  assert.equal(late.status, 'stale')
+  assert.equal(await prisma.tutorState.count({ where: { userId: w.user.id } }), 0)
+  assert.equal((await surrenders(w)).length, 0)
+  // The new problem starts from nothing.
+  assert.equal((await run(w, { problemId: '9f2c', event: 'check', answer: '25' })).status, 'ok')
+  assert.equal((await stateOf(w)).checks, 1)
 })
 
 dbTest('the graph adds claims, a weak prerequisite and the confusable concept', async () => {
@@ -278,11 +301,11 @@ dbTest('the server keeps the check counts, so a reload loses nothing', async () 
   const w = await world()
   await run(w, { event: 'check', answer: '1' })
   await run(w, { event: 'check', answer: '2' })
-  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemIndex: 0, problemTitle: 'P1', stepIndex: 1 })
+  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 })
   assert.deepEqual([read?.checks, read?.wrongChecks, read?.checkedCorrect, read?.workedAllowed], [2, 2, false, true])
   await run(w, { event: 'check', answer: '30' })
-  assert.equal((await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemIndex: 0, problemTitle: 'P1', stepIndex: 1 }))?.checkedCorrect, true)
-  assert.equal(await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemIndex: 0, problemTitle: 'Other', stepIndex: 1 }), null)
+  assert.equal((await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 }))?.checkedCorrect, true)
+  assert.equal(await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: 'gone', stepIndex: 1 }), null)
 })
 
 dbTest('lastWrong and the confirm move come from the server record of the checks', async () => {
@@ -318,7 +341,7 @@ dbTest('requests that are invalid or stale do not use the model budget', async (
   }
   const call = async (body: Record<string, unknown>) =>
     mod.runPracticeTutor(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { ...base, ...body } as never, { timeZone: 'UTC', admit }, fakes().deps)
-  assert.equal((await call({ event: 'clarify', problemTitle: 'Other' })).status, 'stale')
+  assert.equal((await call({ event: 'clarify', problemId: 'gone' })).status, 'stale')
   assert.equal((await call({ event: 'show_worked' })).status, 'attempt_first')
   assert.equal((await call({ event: 'ask', working: 'some reasoning about the ratio here' })).status, 'not_allowed')
   assert.equal(admitted, 0)
@@ -405,7 +428,7 @@ dbTest('show answer after a miss writes the surrender, flagged as a reveal, once
   assert.equal(f.calls.length, 0)
   const rows = await surrenders(w)
   assert.equal(rows.length, 1)
-  assert.deepEqual(rows[0].metadata, { maxRung: 5, surrendered: true, reveal: true, contentId: rows[0].itemKey.split(':')[1], problemIndex: 0, step: 1 })
+  assert.deepEqual(rows[0].metadata, { maxRung: 5, surrendered: true, reveal: true, contentId: rows[0].itemKey.split(':')[1], problemId: '0', step: 1 })
   assert.equal((await stateOf(w)).helpRung, 5)
   await run(w, { event: 'reveal' })
   assert.equal((await surrenders(w)).length, 1)
@@ -420,7 +443,7 @@ dbTest('a miss and an I do not know send back what to read: the pointer for the 
   assert.equal(idk.status === 'ok' && idk.body.help?.pointers.length, 1)
   const right = await run(w, { event: 'check', answer: '30' })
   assert.equal(right.status === 'ok' && right.body.help, undefined)
-  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemIndex: 0, problemTitle: 'P1', stepIndex: 1 })
+  const read = await mod.readPracticeTutorState(w.user.id, (await ownedTopic(w.user.id, w.topic.id))!, { problemId: '0', stepIndex: 1 })
   assert.match(read?.contentId ?? '', /^[0-9a-f-]{36}$/)
 })
 

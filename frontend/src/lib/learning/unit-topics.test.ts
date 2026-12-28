@@ -18,7 +18,7 @@ test('a confirmed list leaves out topics waiting for review; an unconfirmed one 
 test('the topic page and the overview give the same mock exam address', () => {
   // The topic page and withTopicActivity (overview, Home, plan) both come through resolveTopicActivity, which calls activityWithHref.
   const d = (iso: string) => new Date(iso)
-  const concept = { id: 'k', mastery: 0.9, label: 'solid' as const, retrievability: 0.95, misconception: null, consecutiveFails: 0, nUnassisted: 4, hasCard: true, hasQuizEvidence: true, prerequisiteIds: [], band: 1 as const, needsInstruction: false, easierStepSinceFail: false, rereadSinceFail: false, latestGroupGoodToday: false, lastFailAt: null, firstClaim: null, prerequisiteWeak: false }
+  const concept = { id: 'k', mastery: 0.9, label: 'solid' as const, retrievability: 0.95, misconception: null, consecutiveFails: 0, nUnassisted: 4, hasCard: true, hasQuizEvidence: true, prerequisiteIds: [], band: 1 as const, needsInstruction: false, easierStepSinceFail: false, rereadSinceFail: false, latestGroupGoodToday: false, lastFailAt: null, firstClaim: null, prerequisiteWeak: false, prerequisiteDrillOnHand: false }
   const state = {
     concepts: [concept],
     prepared: true,
