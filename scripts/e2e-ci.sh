@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One CI runner's share of the Playwright specs, on two stacks side by side: most of a spec's time is waiting for a
-# page or a job, so one stack leaves the runner idle. With three, some specs took twice as long. The stacks share the production build and nothing else: each has
-# its own database, ports, uploads and logs (scripts/e2e-stack.sh), and its own demo course (global-setup.ts).
+# page or a job, so one stack leaves the runner idle, and with three some specs took twice as long. The stacks share
+# the production build and nothing else: each has its own database, ports, uploads and logs (scripts/e2e-stack.sh), and
+# its own demo course (global-setup.ts).
 #
 # Every spec file in frontend/tests/e2e goes to exactly one stack: the longest file first, each to the stack with the
 # least to do so far. scripts/e2e-seconds.txt has each file's time in CI; a file it does not name counts as its lines
