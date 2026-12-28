@@ -216,6 +216,36 @@ async function holdChatStream(page: Page) {
   })
 }
 
+/** More than a screen of text. */
+const LONG_REPLY = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1} of the reply.`).join('\n\n')
+
+/** Where the messages and the page are scrolled to. */
+const scrolledTo = (page: Page) => page.locator('article').first().evaluate((article) => [article.closest('.overflow-y-auto')?.scrollTop, window.scrollY])
+
+/** Waits until nothing has scrolled for half a second, so a smooth scroll that starts late is seen too. */
+const scrollingDone = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let timer = setTimeout(resolve, 500)
+        const again = () => {
+          clearTimeout(timer)
+          timer = setTimeout(resolve, 500)
+        }
+        document.addEventListener('scroll', again, { capture: true })
+      })
+  )
+
+/** Scrolls up over the messages, as a student reading back does. */
+async function scrollBack(page: Page) {
+  const before = await scrolledTo(page)
+  const messages = await page.locator('article').first().evaluate((article) => article.closest('.overflow-y-auto')!.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number })
+  await page.mouse.move(messages.x + messages.width / 2, messages.y + messages.height / 2)
+  await page.mouse.wheel(0, -500)
+  await expect.poll(() => scrolledTo(page)).not.toEqual(before)
+  await scrollingDone(page)
+}
+
 test.describe('attempt-first Ask', () => {
   test.beforeAll(addAskConcepts)
   test.afterAll(removeAskTraces)
@@ -417,4 +447,72 @@ test.describe('attempt-first Ask', () => {
     await expect(page.getByText('Stopped early.')).toHaveCount(0)
   })
 
+  test('a result that comes after the student has moved on moves nothing, and is read out instead', async ({ page }) => {
+    await signIn(page, DEMO_EMAIL)
+    await holdChatStream(page)
+    await page.goto(`${course}/ask`, { waitUntil: 'networkidle' })
+    await say(page, 'Explain load factor: keys over buckets', { demo: false })
+    const push = (event: unknown) => page.evaluate((e) => (window as unknown as { __chat: { push: (x: unknown) => void } }).__chat.push(e), event)
+    await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __chat?: unknown }).__chat))).toBe(true)
+    await push({ type: 'route', intent: 'understand', has_attempt: true, wants_answer: false, concepts: ['Load factor'], concept_ids: [], broad: false, degraded: false })
+    await push({ type: 'text', delta: LONG_REPLY })
+    await expect(page.getByText('Paragraph 30 of the reply.')).toBeInViewport()
+
+    // Scrolled back up to read while the reply is still being written: its check card arrives below and pulls nobody down.
+    await scrollBack(page)
+    const reading = await scrolledTo(page)
+    const check = { question: 'What is the key point?', conceptName: 'Load factor' }
+    await push({ type: 'done', text: LONG_REPLY, sources: [], marks: [], retrieved: 1, stop_reason: 'end_turn', check_question: check })
+    await page.evaluate(() => (window as unknown as { __chat: { close: () => void } }).__chat.close())
+    const card = page.getByRole('group', { name: 'Check yourself' })
+    await expect(card).toBeAttached()
+    await scrollingDone(page)
+    expect(await scrolledTo(page)).toEqual(reading)
+
+    // The same for the card's answer: by the time it comes the student is writing the next question.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/ask-checks/reveal', async (route) => {
+      await held
+      await route.fulfill({ json: { answer: 'Keys divided by buckets.', explanation: '' } })
+    })
+    await card.getByRole('button', { name: "I don't know" }).click()
+    await composer(page).click()
+    await scrollBack(page)
+    const writing = await scrolledTo(page)
+    release()
+    await expect(page.locator('[data-late-result]')).toContainText('Keys divided by buckets.')
+    await scrollingDone(page)
+    expect(await scrolledTo(page)).toEqual(writing)
+    await expect(composer(page)).toBeFocused()
+  })
+
+  test('an old conversation opens at its end, not at a check card left unanswered further up', async ({ page }) => {
+    await signIn(page, DEMO_EMAIL)
+    const threadId = await withPrisma(async (prisma) => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email: DEMO_EMAIL }, select: { id: true } })
+      const check = { question: 'What is the key point?', answer: 'Keys divided by buckets.', explanation: '', conceptName: 'Load factor', conceptId: null, attempt: null, grade: null }
+      const started = Date.now() - 86_400_000
+      const messages = [
+        { role: 'user', content: 'Explain load factor: keys over buckets' },
+        { role: 'assistant', content: 'You have part of it.', tutor: { route: { intent: 'understand', broad: false, concepts: ['Load factor'] }, check } },
+        { role: 'user', content: 'And when does the table grow?' },
+        { role: 'assistant', content: LONG_REPLY },
+      ]
+      const thread = await prisma.chatThread.create({
+        data: {
+          userId: user.id,
+          projectId: demoIds().course,
+          title: 'Load factor, yesterday',
+          messages: { create: messages.map((message, index) => ({ ...message, createdAt: new Date(started + index * 1000) })) },
+        },
+      })
+      return thread.id
+    })
+    await page.goto(`${course}/ask?thread=${threadId}`, { waitUntil: 'networkidle' })
+    await expect(page.getByRole('group', { name: 'Check yourself' })).toBeAttached()
+    await scrollingDone(page)
+    await expect(page.getByText('Paragraph 30 of the reply.')).toBeInViewport()
+    await expect(page.getByRole('group', { name: 'Check yourself' })).not.toBeInViewport()
+  })
 })

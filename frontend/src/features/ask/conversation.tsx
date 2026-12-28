@@ -64,7 +64,9 @@ export function Conversation({
   const [moreSuggestions, setMoreSuggestions] = React.useState(false)
   const { blocked } = useAiStatus()
   const scrollRef = React.useRef<HTMLDivElement>(null)
+  const contentRef = React.useRef<HTMLDivElement>(null)
   const stickRef = React.useRef(true)
+  const drawingRef = React.useRef(false)
   const isSheet = variant === 'sheet'
 
   const empty = messages.length === 0 && !live && !loadingThread && !loadError
@@ -75,7 +77,24 @@ export function Conversation({
   React.useEffect(() => {
     const el = scrollRef.current
     if (el && stickRef.current) el.scrollTop = el.scrollHeight
+    drawingRef.current = true
   }, [messages.length, liveLength, live?.answer.status])
+
+  // What was added can still grow as it is drawn (the markdown loads on its own), so the end is kept in view until the student
+  // presses something in the messages: what opens under their press is theirs, and is not followed.
+  React.useEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+    const observer = new ResizeObserver(() => {
+      const el = scrollRef.current
+      if (el && stickRef.current && drawingRef.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [])
+  const onPress = () => {
+    drawingRef.current = false
+  }
 
   // Escape stops an answer wherever the focus is.
   React.useEffect(() => {
@@ -104,8 +123,8 @@ export function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
+      <div ref={scrollRef} onScroll={onScroll} onPointerDown={onPress} onKeyDown={onPress} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={contentRef} className={cn('mx-auto flex min-h-full w-full max-w-[720px] flex-col px-4 py-6', !isSheet && 'md:px-6')}>
           {loadingThread ? (
             <div role="status" aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-8">
               <Skeleton className="ml-auto h-10 w-2/3 rounded-card" />
