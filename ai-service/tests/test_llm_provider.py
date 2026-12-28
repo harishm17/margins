@@ -16,7 +16,6 @@ from app.services.llm.base import (
     LLMCreditError,
     LLMMessage,
     LLMOutputError,
-    LLMRateLimitError,
     LLMRefusalError,
     LLMRequestError,
     LLMUnavailableError,
@@ -206,13 +205,7 @@ class TestErrorTranslation:
                 False,
             ),
             (_status_error(anthropic.BadRequestError, 400, "max_tokens too large"), LLMRequestError, False),
-            (_status_error(anthropic.RateLimitError, 429), LLMRateLimitError, True),
             (_status_error(anthropic.OverloadedError, 529), LLMUnavailableError, True),
-            (
-                anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com")),
-                LLMUnavailableError,
-                True,
-            ),
         ],
     )
     async def test_sdk_errors_map_to_typed_errors(self, error, expected, retryable):

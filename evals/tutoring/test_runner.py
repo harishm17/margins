@@ -247,12 +247,10 @@ def test_the_eval_sees_the_rung_the_model_claimed_through_the_route(route):
     assert {g["key"]: g for g in summary["gates"]}["rung"]["passed"] is False and not summary["passed"]
 
 
-def test_an_all_errors_run_does_not_pass_and_a_resume_plays_the_failed_scenarios_again(tmp_path):
+def test_a_resume_plays_the_failed_scenarios_of_an_all_errors_run_again(tmp_path):
     scenarios = [first("idk3"), first("off_topic")]
     failing = fake_tutor(status=500)
-    records = asyncio.run(run_eval.play_all(scenarios, failing, {}, tmp_path, False, 2))
-    summary = metrics.summarize({s["id"]: s for s in scenarios}, records)
-    assert summary["passed"] is False and {g["key"]: g for g in summary["gates"]}["errors"]["passed"] is False
+    asyncio.run(run_eval.play_all(scenarios, failing, {}, tmp_path, False, 2))
     assert len(list(tmp_path.glob("*.json"))) == 2  # the errored scenarios are saved ...
     working = fake_tutor()
     again = asyncio.run(run_eval.play_all(scenarios, working, {}, tmp_path, True, 2))

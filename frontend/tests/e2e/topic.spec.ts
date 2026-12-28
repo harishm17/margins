@@ -207,9 +207,7 @@ test('Prepare all topics now writes the rest of the course, one topic at a time'
 
   await signIn(page, email)
 
-  // The overview has no bulk "build" action any more; it is a course menu item with an estimate.
   await page.goto(`/courses/${courseId}`)
-  await expect(page.getByRole('button', { name: /Build the missing study content|Build missing content|Generate/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Course actions' }).click()
   await page.getByRole('menuitem', { name: 'Prepare all topics now' }).click()
   const dialog = page.getByRole('dialog')

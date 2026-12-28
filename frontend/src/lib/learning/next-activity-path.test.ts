@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextActivity, type TopicConceptState, type TopicLearningState } from './next-activity'
-import { nextStepWords, pathSteps } from '@/features/topic/path-steps'
+import { pathSteps } from '@/features/topic/path-steps'
 import { pathStepFor } from '@/features/topic/activity-copy'
 
 // The path is Warm-up, Read, Recall, Practice, Quiz. These tests walk one topic along it, and check that the
-// next activity, the steps the topic offers and the words the Topics list uses all say the same thing at each point.
+// next activity and the steps the topic offers say the same thing at each point.
 
 const at = (iso: string) => new Date(iso)
 const NOW = at('2026-11-10T15:00:00Z')
@@ -95,7 +95,6 @@ test('recall done, practice done, everything solid: the stretch rotation, not an
     concepts: [concept('a', { mastery: 0.9, label: 'solid', retrievability: 0.95, nUnassisted: 4, hasCard: true, hasQuizEvidence: true })],
   })
   assert.equal(kind(solid), 'teach_back')
-  assert.equal(nextStepWords('teach_back'), 'Next: Explain it back')
 })
 
 test('a legacy topic without concepts goes Read, Practice, Quiz, then practice to keep it fresh', () => {

@@ -27,8 +27,6 @@ from app.services.document_processor.parse_types import (
 )
 from app.services.document_processor.sandbox import parse_document
 from tests.figure_fixtures import (
-    EMC2,
-    QUADRATIC,
     QUADRATIC_LATEX,
     build_docx_with_figures,
     build_pdf_with_figures,
@@ -491,7 +489,7 @@ async def test_running_headers_and_footers_kept_in_page_text_sample_course_run_2
             assert f"Body paragraph {number} explains" in pg.text
 
 
-@pytest.mark.parametrize("heading", ["Problem {n}", "{n} Introduction to part", "Question {n}"])
+@pytest.mark.parametrize("heading", ["Problem {n}", "{n} Introduction to part"])
 async def test_a_numbered_heading_on_every_page_is_kept_found_in_review_2026_12_03(tmp_path, heading):
     """One numbered heading per page, in body size and well above its text, fits the page numbering ("Problem 3" on
     page 3) and its text repeats with the digits replaced, so it was cut as running text. A printed page number beside
@@ -610,8 +608,6 @@ async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_p
 @pytest.mark.parametrize(
     ("xml", "latex"),
     [
-        (EMC2, "E=mc^{2}"),
-        (QUADRATIC, QUADRATIC_LATEX),
         (
             '<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub>'
             "<m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary>",

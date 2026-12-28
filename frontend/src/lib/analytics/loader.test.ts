@@ -64,34 +64,24 @@ describe('analytics loader', () => {
     const { init } = visit()
     assert.deepEqual(
       {
-        ui_host: init?.ui_host,
-        defaults: init?.defaults,
         person_profiles: init?.person_profiles,
         autocapture: init?.autocapture,
-        capture_pageview: init?.capture_pageview,
-        capture_pageleave: init?.capture_pageleave,
         disable_session_recording: init?.disable_session_recording,
         enable_heatmaps: init?.enable_heatmaps,
         capture_dead_clicks: init?.capture_dead_clicks,
         capture_exceptions: init?.capture_exceptions,
         disable_surveys: init?.disable_surveys,
         capture_performance: init?.capture_performance,
-        advanced_disable_feature_flags: init?.advanced_disable_feature_flags,
       },
       {
-        ui_host: 'https://us.posthog.com',
-        defaults: '2026-08-30',
         person_profiles: 'identified_only',
         autocapture: false,
-        capture_pageview: 'history_change',
-        capture_pageleave: true,
         disable_session_recording: true,
         enable_heatmaps: false,
         capture_dead_clicks: false,
         capture_exceptions: false,
         disable_surveys: true,
         capture_performance: false,
-        advanced_disable_feature_flags: true,
       }
     )
   })

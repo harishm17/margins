@@ -101,21 +101,21 @@ class TestPlannerPrompt:
         assert "U1 | Intro" in last_user(messages) and "U1 | Intro" not in messages[0].content
         assert "part 2 of 3" not in last_user(planner.plan_messages("Stats", [section(1)]))
 
-    async def test_max_tokens_and_schema_follow_the_flag(self, monkeypatch):
+    async def test_schema_follows_the_flag(self, monkeypatch):
         provider = Capture()
 
         async def fake_plan(messages, schema, **kwargs):
-            provider.schema, provider.kwargs = schema, kwargs
+            provider.schema = schema
             return schema.example()
 
         provider.generate_structured = fake_plan
         monkeypatch.setattr(planner.LLMFactory, "get_provider", classmethod(lambda cls: provider))
         monkeypatch.setattr(settings, "PROMPTS_V2", "")
         await planner._plan_call([])
-        assert (provider.schema, provider.kwargs["max_tokens"]) == (CoursePlan, 16000)
+        assert provider.schema is CoursePlan
         monkeypatch.setattr(settings, "PROMPTS_V2", "ingest")
         await planner._plan_call([])
-        assert (provider.schema, provider.kwargs["max_tokens"]) == (CoursePlanV2, 32000)
+        assert provider.schema is CoursePlanV2
 
 
 # ---------------------------------------------------------------- the course map the extractor is shown

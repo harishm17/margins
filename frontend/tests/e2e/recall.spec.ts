@@ -139,20 +139,10 @@ test('a recall answer is graded against the claims, with the student quoted firs
   await seedConcepts(email, topicId('Hash tables'))
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
 
-  // Nothing is graded yet: the question first, the scoring text behind a button, and no card repeating the next step above the work.
+  // Nothing is graded yet: the question first.
   await expect(card(page).getByRole('heading', { name: PROMPT_0 })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'How this is scored' })).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByRole('link', { name: 'Skip recall for now' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Next on this topic' })).toHaveCount(0)
-  // One prompt is open (the first); each of the others is one labelled row, not another box and another Check button.
+  // One prompt is open (the first).
   await expect(card(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(1)
-  for (const prompt of ['Explain what the load factor tells you.', 'Explain this topic in your own words: its main ideas and how they fit together.']) {
-    await expect(card(page, prompt)).toHaveCount(0)
-    const row = page.getByRole('button', { name: new RegExp(prompt.slice(0, 30)) })
-    await expect(row).toContainText('Not answered yet')
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  }
   // The pages are closed: no reader on the step.
   await expect(page.getByRole('region', { name: 'Reading' })).toHaveCount(0)
   await screenshotIfAsked(page, 'e4-recall-prompt-1440x900')

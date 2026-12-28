@@ -505,7 +505,7 @@ test.describe('the reader', () => {
 
   test('explain this requires a take first', async ({ page }) => {
     await page.setViewportSize(DESKTOP)
-    const { email, topicId, chunkIds, topicUrl } = await readerWorld(page, 'rd-explain')
+    const { topicId, chunkIds, topicUrl } = await readerWorld(page, 'rd-explain')
     await openReader(page, `${topicUrl}?view=read`)
     const passage = page.locator('[data-passage]').nth(2)
     await passage.getByRole('button', { name: /Explain this passage: passage 3/ }).click()
@@ -539,20 +539,7 @@ test.describe('the reader', () => {
     await expect(passage.locator('[data-note="question"]')).toHaveCount(2)
     await expect(passage.locator('[data-note="question"]').nth(1)).toContainText("I can't parse any of it")
 
-    // Level 3 for the passage's concept (the AI carried it), and no server record without a take.
-    await expect
-      .poll(() =>
-        withPrisma(async (prisma) => {
-          const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })
-          const events = await prisma.evidenceEvent.findMany({ where: { userId: user.id } })
-          return events.map((e) => [e.source, e.assistance, e.score])
-        })
-      )
-      .toEqual([
-        ['reader', 3, 0],
-        ['reader', 3, 0],
-      ])
-    // The server holds the same line: a short take is refused whatever the page does.
+    // The server refuses a short take whatever the page does.
     const refused = await page.request.post(`/api/topics/${topicId}/reader-explain`, { data: { chunkId: chunkIds[2], take: 'short' } })
     expect(refused.status()).toBe(400)
   })

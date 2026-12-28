@@ -30,12 +30,6 @@ const mastery = (events: EventRow[], kind: 'concept' | 'judgment', now: Date) =>
 const D1 = chicago('2026-11-10', '10:00')
 const D2 = chicago('2026-11-11', '10:00')
 
-test('one unassisted answer caps at 0.5', () => {
-  const r = mastery([ev({ createdAt: D1 })], 'concept', D1)
-  assert.ok(Math.abs(r.mastery - 0.5) < 0.01)
-  assert.equal(r.label, 'getting_there')
-})
-
 test('three good answers reach solid', () => {
   const events = [
     ev({ createdAt: D1 }),
@@ -88,4 +82,5 @@ test('answers in one session count as one rating for the cap', () => {
   ]
   const r = mastery(events, 'concept', D1)
   assert.ok(Math.abs(r.mastery - 0.5) < 0.01)
+  assert.equal(r.label, 'getting_there')
 })

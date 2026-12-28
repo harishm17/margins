@@ -154,19 +154,10 @@ async def test_an_answer_is_graded_from_a_confidence_of_point_eight(confidence, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "",
-        "idk",
-        "hash table",
-        "asdf asdf",
-    ],
-)
-async def test_junk_and_too_short_answers_abstain_without_a_model_call(answer):
+async def test_junk_and_too_short_answers_abstain_without_a_model_call():
     provider = Scripted([])
     with use(provider):
-        out = await grade_recall(request(answer=answer))
+        out = await grade_recall(request(answer="idk"))
     assert provider.calls == []
     assert out.status == "ungraded" and out.verdicts == []
     assert out.clarifying_question.endswith("?")

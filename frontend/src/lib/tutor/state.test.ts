@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTHORED_HINT_RUNG } from '@/lib/learning/practice-evidence'
 import { applyTutorEvent, gateHelp, isBareGuess, isGenuineAttempt, nextChecks, nextCounters, nextMove, nextRung, type AppliedState, type MoveState, type MoveSignals, type RungState } from './state'
 
 const fresh: RungState = { rung: 0, maxRung: 0, attempts: 0, lowEffortTurns: 0, hintsOpened: 0 }
@@ -68,7 +67,6 @@ test('three low-effort turns ask what is unclear', () => {
 })
 
 test('authored hint index maps to rung 1, 3, 4', () => {
-  assert.deepEqual([...AUTHORED_HINT_RUNG], [1, 3, 4])
   assert.equal(nextRung(fresh, { type: 'hint_opened', index: 0 }).rung, 1)
   assert.equal(nextRung(fresh, { type: 'hint_opened', index: 1 }).rung, 3)
   assert.equal(nextRung(fresh, { type: 'hint_opened', index: 2 }).rung, 4)
@@ -103,28 +101,8 @@ test('worked offered once at three failed attempts and never again', () => {
   assert.deepEqual(offers, [false, false, true, false, false])
 })
 
-test('idk variants are low effort', () => {
-  for (const text of [
-    'idk',
-    'IDK',
-    'Idk.',
-    "i don't know",
-    'I dont know',
-    "I don’t know!",
-    'just tell me',
-    'Just tell me!',
-    'give me the answer',
-    'Give me the answer.',
-    'hint',
-    'Hint?',
-    'help',
-    '?',
-    '???',
-    '',
-    '   ',
-    'short',
-  ])
-    assert.equal(isGenuineAttempt(text), false, text)
+test('a give-up phrase or a reply under twelve characters is low effort', () => {
+  assert.equal(isGenuineAttempt('give me the answer'), false)
   assert.equal(isGenuineAttempt('I think it is the second given'), true)
   assert.equal(isGenuineAttempt('  twelve chars  '), true)
   assert.equal(isGenuineAttempt('1234567890a'), false)

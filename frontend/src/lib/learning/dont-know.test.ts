@@ -4,7 +4,7 @@ import { dontKnowEvidence, isDontKnow } from './dont-know'
 import type { ItemAnswerInput } from './evidence-types'
 
 test('isDontKnow: admissions and requests are true', () => {
-  for (const text of ['idk', 'IDK', 'I don\'t know', 'i dont know.', 'I don’t remember', 'i dont remember', 'no clue lol', 'no clue', 'just tell me please', 'not sure at all', 'No idea', 'no idea!!', '', '   ', '?', 'give me the answer', 'I really don\'t know, sorry']) {
+  for (const text of ['idk', 'IDK', 'I don\'t know', 'i dont know.', 'I don’t remember', 'i dont remember', 'no clue lol', 'no clue', 'just tell me please', 'not sure at all', 'No idea', 'no idea!!', '', '   ', '?', 'give me the answer', 'I really don\'t know, sorry', 'just tell me', 'help', "I'm stuck", '???']) {
     assert.equal(isDontKnow(text), true, text)
   }
 })
@@ -34,7 +34,4 @@ test('dontKnowEvidence is a wrong answer with no confidence and a cue miss', () 
 
 test('a lone option letter, filler word or "no" is an answer, not an admission', () => {
   for (const answer of ['A', 'a', 'B', 'I', 'it', 'is', 'no', 'No.', 'what', 'the answer']) assert.equal(isDontKnow(answer), false, answer)
-  for (const admission of ['no idea', 'idk', "I don't know", 'no clue', 'just tell me', 'help', "I'm stuck", 'I dont remember', '', '???']) {
-    assert.equal(isDontKnow(admission), true, admission)
-  }
 })

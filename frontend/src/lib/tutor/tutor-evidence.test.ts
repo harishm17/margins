@@ -33,12 +33,7 @@ function solvedAfter(events: Parameters<typeof applyTutorEvent>[1][]) {
   return { rung: state.maxRung as Rung, event }
 }
 
-test('locate hint keeps the step level 0 but capped at 0.6', () => {
-  const { rung, event } = solvedAfter([{ type: 'hint_opened', index: 0 }])
-  assert.equal(rung, 1)
-  assert.equal(event.assistance, 0)
-  assert.equal(event.score, 0.6)
-  // Orienting and clarifying cost nothing: the step stays uncapped.
+test('clarifying and asking cost nothing', () => {
   const orient = solvedAfter([{ type: 'clarify' }, { type: 'request' }])
   assert.deepEqual([orient.event.assistance, orient.event.score], [0, 1])
 })

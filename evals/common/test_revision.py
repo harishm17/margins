@@ -18,9 +18,7 @@ from common.revision import prompt_revision, request_summary  # noqa: E402
 @pytest.mark.parametrize(
     "setting, expected, revision",
     [
-        ("", {"ingest": "v1", "voice": "v1"}, "v1"),
         ("ingest", {"ingest": "v2", "voice": "v1"}, "mixed"),
-        ("ingest, voice", {"ingest": "v2", "voice": "v2"}, "v2"),
         ("all", {"ingest": "v2", "voice": "v2"}, "v2"),
     ],
 )

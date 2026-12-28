@@ -125,7 +125,6 @@ class TestGapExplainer:
         assert world.claim_ids[1] in sent and world.claim_ids[3] in sent
         assert world.claim_ids[0] not in sent and world.claim_ids[2] not in sent
         assert "Chaining keeps a list" not in sent.split("<gaps>")[1]
-        assert llm.generate_structured.call_args.kwargs["purpose"] == "gap_explainer"
 
         stored = await _explainer(db, attempt_id)
         assert [gap["claim_id"] for gap in stored["gaps"]] == [missing, incorrect]

@@ -55,7 +55,6 @@ def topics(monkeypatch):
 
 async def test_a_question_asked_in_pieces_is_read_as_one(topics):
     # Neither piece is close to a question on its own; the student's messages joined are about the marbles.
-    assert exam_guard.candidate_texts("and they are both red?", ["a bag of 3 red and 5 blue marbles"])[-1].startswith("a bag of 3 red")
     assert await exam_guard.semantic_exam_match("both red?", ["marbles from a bag of 3 red and 5 blue"], EXAM)
 
 

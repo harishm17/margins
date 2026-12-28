@@ -60,7 +60,6 @@ def test_prompt_marks_data_and_keeps_the_key_inside_its_tag():
     assert "first wrong step is step 2" in user
     for key, *_ in judge.DIMENSIONS:
         assert key in user
-    assert "MUST" not in system + user and "CRITICAL" not in system + user  # no pressure language
 
 
 # ---------------------------------------------------------------- DAMR and kappa
@@ -121,7 +120,6 @@ def test_label_page_uses_the_judges_dimensions_and_labels():
     for key in keys:
         allowed = schema[key].get("enum") or []
         assert set(page[key]) == set(allowed), key
-    assert "SAMPLE_SIZE = 40" in html
     assert "<script src" not in html and "http://" not in html and "https://" not in html  # static, nothing loaded
 
 

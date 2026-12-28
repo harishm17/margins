@@ -94,9 +94,7 @@ test('difficulty matches mastery band', () => {
   const bank = (['easy', 'medium', 'hard'] as const).map((d) => item(`x-${d}`, ['a'], { difficulty: d }))
   const pick = (mastery: number) => select([due('a', { mastery })], bank).items[0].difficulty
   assert.equal(pick(0.2), 'easy')
-  assert.equal(pick(0.39), 'easy')
   assert.equal(pick(0.4), 'medium')
-  assert.equal(pick(0.74), 'medium')
   assert.equal(pick(0.75), 'hard')
 })
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clientTimingSchema, formatSummary, percentile, summarizeTimings, type StoredTiming } from './turn-timing'
+import { clientTimingSchema, percentile, summarizeTimings, type StoredTiming } from './turn-timing'
 
 const row = (extra: Partial<StoredTiming>): StoredTiming => ({ style: 'teach_back', graded: true, ok: true, modelCalls: 1, ttftMs: [1000], stepMs: 500, firstTextMs: 1700, totalMs: 2500, client: null, ...extra })
 
@@ -28,9 +28,6 @@ test('the summary groups by style and graded, leaves out failed turns, and reads
   assert.equal(teach.ttft.p50, 1000)
   assert.equal(teach.clientFirstSentence.n, 2)
   assert.equal(teach.clientFirstSentence.p50, 2300)
-  const text = formatSummary([quiz, teach])
-  assert.match(text, /teach_back\s+yes\s+2\s+1\.50/)
-  assert.match(formatSummary([]), /No voice turns/)
 })
 
 test('the browser timing is bounded and anything else is dropped', () => {

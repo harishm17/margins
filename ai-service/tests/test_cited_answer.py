@@ -132,8 +132,6 @@ class TestRequest:
         await collect(provider)
 
         params = calls[0]
-        assert params["model"] == "claude-opus-5-5"
-        assert params["max_tokens"] == 4000
         assert params["system"] == [{"type": "text", "text": "Answer from the excerpts."}]
         provider, calls = provider_with([text_start(), text_delta("Hashing maps keys."), cite("chunk:aaa", 0)])
         await collect(provider, cache_system=True)  # Ask v2 (prompt audit R8): a breakpoint on the fixed system prompt

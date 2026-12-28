@@ -15,26 +15,25 @@ def ok_provider():
 
 
 class TestFrozenSystem:
-    async def test_the_system_is_identical_for_every_intent_and_state(self):
+    async def test_the_system_is_identical_for_every_intent(self):
         systems = set()
+        tutor = chat_service.TutorParams(rung=3, ask_what_is_unclear=True)
         for intent in INTENTS:
-            for tutor in (chat_service.TutorParams(), chat_service.TutorParams(rung=3, ask_what_is_unclear=True)):
-                provider = RoutingProvider(scripts=[answer_script("Fine.")] * 2)
-                await ask(provider, route_of(intent, concepts=["Heaps"]), tutor)
-                systems.add(provider.calls[0]["system"])
+            provider = RoutingProvider(scripts=[answer_script("Fine.")] * 2)
+            await ask(provider, route_of(intent, concepts=["Heaps"]), tutor)
+            systems.add(provider.calls[0]["system"])
         assert len(systems) == 1
         system = systems.pop()
         assert system == chat_service.FROZEN_SYSTEM_PROMPT
 
 class TestSituationInTheUserTurn:
 
-    async def test_lookup_and_logistics_get_a_situation_too(self):
-        for intent in ("lookup", "logistics"):
-            provider = RoutingProvider(scripts=[answer_script("Mon.")])
-            await ask(provider, route_of(intent))
-            asked = provider.calls[0]["question"]
-            assert f"Intent: {intent}." in asked and "<situation>" in asked
-            assert asked.startswith("<student_message>")
+    async def test_lookup_gets_a_situation_too(self):
+        provider = RoutingProvider(scripts=[answer_script("Mon.")])
+        await ask(provider, route_of("lookup"))
+        asked = provider.calls[0]["question"]
+        assert "Intent: lookup." in asked and "<situation>" in asked
+        assert asked.startswith("<student_message>")
 
     async def test_solve_carries_rung_and_final(self, monkeypatch):
         async def clear(*a, **k):

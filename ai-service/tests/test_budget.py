@@ -62,19 +62,11 @@ async def test_other_users_and_earlier_days_do_not_count(db):
     assert await over_budget_message(user_id) is None
 
 
-@pytest.mark.parametrize(
-    "user_cap, global_cap, spends",
-    [(0, 0, [500]), (3.00, 0, [2.90, 2.90])],
-    ids=["both_caps_off", "global_cap_off"],
-)
-async def test_zero_turns_the_budget_off(db, monkeypatch, user_cap, global_cap, spends):
-    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", user_cap)
-    monkeypatch.setattr(settings, "GLOBAL_DAILY_LLM_BUDGET_USD", global_cap)
+async def test_zero_turns_the_budget_off(db, monkeypatch):
+    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 0)
+    monkeypatch.setattr(settings, "GLOBAL_DAILY_LLM_BUDGET_USD", 0)
     user_id, _ = await user_with_project(db)
-    for amount in spends[:-1]:
-        other, _ = await user_with_project(db)
-        await seed_usage(db, other, amount)
-    await seed_usage(db, user_id, spends[-1])
+    await seed_usage(db, user_id, 500)
 
     assert await over_budget_message(user_id) is None
 

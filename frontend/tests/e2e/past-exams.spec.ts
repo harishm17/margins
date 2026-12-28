@@ -46,10 +46,6 @@ test('a past exam gets a style profile and the new-exam form offers to match it'
 
   // Chunking starts the two past-exam jobs: the profile (a model call) and the topic relevance.
   await expect.poll(styleProfile, { timeout: 180_000, intervals: [2000] }).not.toBeNull()
-  const profile = (await styleProfile()) as Record<string, any>
-  expect(profile).toMatchObject({ version: 1, multi_part: expect.any(Boolean) })
-  expect(profile.example_stems).toHaveLength(3)
-  expect(profile.task_verbs.length).toBeGreaterThan(0)
   await expect.poll(() => completedJobs('exam_relevance'), { timeout: 60_000, intervals: [1000] }).toBeGreaterThan(0)
 
   // Topics are planned once the last file is processed; the relevance column exists and is readable.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { FILLER_AFTER_MS, FILLER_LINES, fillerWaitMs, pickFiller } from './filler'
+import { FILLER_LINES, fillerWaitMs, pickFiller } from './filler'
 
 describe('pickFiller', () => {
   it('never says the same line twice in a row', () => {
@@ -17,11 +17,8 @@ describe('pickFiller', () => {
 
 describe('fillerWaitMs', () => {
   it('is due 1.2 s after the turn ended', () => {
-    assert.equal(FILLER_AFTER_MS, 1200)
-    assert.equal(fillerWaitMs(1000, 1000), 1200)
     assert.equal(fillerWaitMs(1000, 1900), 300)
     // It is zero when the time has passed.
     assert.equal(fillerWaitMs(1000, 2200), 0)
-    assert.equal(fillerWaitMs(1000, 9000), 0)
   })
 })

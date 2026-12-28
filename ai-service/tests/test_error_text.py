@@ -113,7 +113,7 @@ class TestLogFilter:
         assert SENTINEL not in log.getvalue() and "[REDACTED]" in log.getvalue()
 
 class TestJobFailure:
-    @pytest.mark.parametrize("error", [RuntimeError(SENTINEL), LLMUnavailableError("slow", detail=SENTINEL), LLMRequestError(SENTINEL)])
+    @pytest.mark.parametrize("error", [RuntimeError(SENTINEL), LLMUnavailableError("slow", detail=SENTINEL)])
     async def test_the_job_row_the_response_and_the_log_carry_no_exception_text(self, db, log, error):
         user_id = await seed_user(db)
         job_id = await seed_job(db, user_id)

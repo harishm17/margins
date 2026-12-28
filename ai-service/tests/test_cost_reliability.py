@@ -242,16 +242,15 @@ class WatchedMock(MockProvider):
 
 
 class TestConcurrencyLimit:
-    @pytest.mark.parametrize("limit", [1, 3, 4])
-    async def test_at_most_llm_max_concurrency_calls_run_at_once(self, monkeypatch, limit):
-        monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", limit)
+    async def test_at_most_llm_max_concurrency_calls_run_at_once(self, monkeypatch):
+        monkeypatch.setattr(settings, "LLM_MAX_CONCURRENCY", 3)
         provider = WatchedMock()
         message = [LLMMessage(role="user", content="x")]
         await asyncio.gather(*[
             provider.generate_structured(message, SolvedExampleSet, purpose="solved_examples")
             for _ in range(12)
         ])
-        assert provider.peak == limit
+        assert provider.peak == 3
 
     async def test_interactive_calls_go_before_waiting_background_ones_and_are_never_starved(self, monkeypatch):
         from app.services.llm.limiter import background_lane
@@ -315,8 +314,12 @@ class TestConcurrencyLimit:
 
 
 class TestTopicSerialisation:
-    async def test_generation_jobs_for_one_topic_overlap_and_the_extraction_excludes_them(self, db, course, generators):
+    async def test_generation_jobs_for_one_topic_overlap_and_the_extraction_excludes_them(
+        self, db, course, generators, monkeypatch
+    ):
         from app.services.locks import topic_lock
+
+        monkeypatch.setattr("app.services.locks.POLL_SECONDS", 0.02)
 
         topic = course.topics[0]
         # Content jobs take the topic's lock shared, so jobs of one topic run side by side.
@@ -334,7 +337,7 @@ class TestTopicSerialisation:
         generators.calls.clear()
         async with topic_lock(f"topic:{topic}", exclusive=True):
             job = asyncio.create_task(run_job(db, course, topic, "solved_examples"))
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(0.3)
             assert generators.calls == []
         await asyncio.wait_for(job, 5)
         assert len(generators.calls) == 1
@@ -343,7 +346,7 @@ class TestTopicSerialisation:
         generators.calls.clear()
         async with topic_lock(f"topic:{topic}", exclusive=False):
             extraction = asyncio.create_task(run_job(db, course, topic, "concepts"))
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(0.3)
             assert generators.calls == []
         await asyncio.wait_for(extraction, 5)
         assert [call[0] for call in generators.calls] == ["concepts"]

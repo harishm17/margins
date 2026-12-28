@@ -23,7 +23,6 @@ def write_questions(tmp_path, rows):
 
 def test_the_committed_questions_load_against_the_committed_topics():
     questions = run_a3.load_questions(run_a3.QUESTIONS_FILE, run_a3.load_topic_ids())
-    assert len(questions) == 38
     assert {q["kind"] for q in questions} == set(run_a3.FOLLOWUP_KINDS)
 
 

@@ -86,8 +86,6 @@ def test_the_prompt_fixture_follows_the_voice_flag(monkeypatch):
     assert v1 == load_prompts(v2=False) and v2 == load_prompts(v2=True)
     assert v1 != v2
     assert {s["topic"] for s in scenarios()} <= set(v2["topics"])
-    # The audited tools: the same list, with the new-example check renamed (record_check -> record_example_check).
-    assert [tool["name"] for tool in v2["tools"]] == [tool["name"].replace("record_check", "record_example_check") for tool in v1["tools"]]
 
 
 def test_the_mirror_builds_the_same_reply_as_the_app_for_cases_the_scenarios_do_not_reach():

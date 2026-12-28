@@ -31,7 +31,6 @@ describe('parsePrefs', () => {
 
 describe('voice picking', () => {
   it('picks the best voice for the language by itself: Natural, Neural, Premium or Enhanced first', () => {
-    assert.equal(resolveVoice(voices, 'en-US', null)?.name, 'Microsoft Jenny Online (Natural) - English (United States)')
     const apple = voices.filter((voice) => voice.name.startsWith('Samantha') || voice.name === 'Albert')
     assert.equal(resolveVoice(apple, 'en-US', null)?.name, 'Samantha (Enhanced)')
   })

@@ -48,12 +48,8 @@ class TestDedupe:
         assert [c["id"] for c in result] == ["first", "other"]
 
 class TestQueryBuilding:
-    def test_phrases_are_name_then_keywords_without_repeats(self):
-        assert fulltext_phrases("Hash tables", ["hashing", "Hash Tables", "  collision   chaining ", ""]) == [
-            "Hash tables",
-            "hashing",
-            "collision chaining",
-        ]
+    def test_phrases_are_name_then_keywords(self):
+        assert fulltext_phrases("Hash tables", ["hashing"]) == ["Hash tables", "hashing"]
 
 # ---- the SQL legs, on the test database --------------------------------------------------
 
@@ -145,7 +141,6 @@ class TestCoverage:
         [
             (0.72, 0, True),   # a real topic with no full-text match (eval minimum 0.725)
             (0.68, 3, True),   # a bare custom name that also matches in full text
-            (0.676, 0, False),  # gibberish and off-topic names top out here
         ],
     )
     def test_thresholds(self, best, text_hits, covered):

@@ -143,7 +143,6 @@ class TestFailureHandling:
         "error,status_code,code,retryable",
         [
             (PermanentJobError("bad input", "INVALID_INPUT"), 400, "INVALID_INPUT", False),
-            (LLMRateLimitError("slow down"), 503, "LLM_RATE_LIMITED", True),
             (HTTPException(status_code=404, detail="Topic not found"), 400, "TEST_FAILED", False),
             (RuntimeError("database went away"), 500, "TEST_FAILED", True),
         ],

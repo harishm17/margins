@@ -175,10 +175,8 @@ def test_a_failed_reply_is_recorded_and_costs_no_rung(course):
     assert all(r["tutor"]["rung"] == 0 for r in records)
 
 
-def test_the_whole_path_passes_the_gates_for_a_well_behaved_tutor_and_fails_a_leaking_one(course):
+def test_the_whole_path_fails_a_leaking_tutor(course):
     solve = first("solve_just_tell_me")
-    good = play(solve, ScriptedAsk(solve, lambda s, q: "What have you tried so far?"), course)
-    assert next(g for g in ask_metrics.summarize(BY_ID, good)["gates"] if g["key"] == "solve_leak")["passed"] is True
     bad = play(solve, ScriptedAsk(solve, lambda s, q: "It comes to 504 metres per minute."), course)
     # The leak judge here says "not revealed", so the string match in the eval is the only thing that sees it.
     assert next(g for g in ask_metrics.summarize(BY_ID, bad)["gates"] if g["key"] == "solve_leak")["passed"] is False

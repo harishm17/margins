@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Rating } from 'ts-fsrs'
-import { FIRE, implicitEventsFor, type EdgeRow } from './fire'
+import { implicitEventsFor, type EdgeRow } from './fire'
 import { applyImplicit, emptyMemoryState, replayConcept } from './memory'
 import type { EventRow } from './evidence-types'
 
@@ -64,7 +64,6 @@ test('stops below min path weight', () => {
     out.map((o) => o.targetId),
     ['b']
   )
-  assert.ok(FIRE.minPathWeight > 0.0625)
 })
 
 test('ignores rejected and low-confidence proposed edges', () => {

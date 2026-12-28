@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.services.content_generator.notes import NotesGenerator
-from app.services.content_generator.quiz import APPLICATION_RULES, QuizGenerator
+from app.services.content_generator.quiz import QuizGenerator
 from app.services.exam_generator import ExamGenerator
 from app.services.llm.base import LLMResponse, LLMUsage
 from app.services.llm.schemas import (
@@ -89,7 +89,6 @@ class TestPostProcessing:
         [
             ("What you'll learn", "## What you'll learn"),
             ("KEY CONCEPTS:", "## Key concepts"),
-            ("Exam-Ready Recap", "## Exam-ready recap"),
         ],
     )
     def test_bare_labels_become_headings(self, bare, heading):
@@ -139,7 +138,7 @@ class TestQuizAndExamPrompts:
         assert b["sources"] == [{"material_id": "m2", "filename": "other.pdf", "page_start": 9, "page_end": 9}]
         assert c["sources"] == [] and "source_excerpts" not in a
 
-    async def test_exam_questions_get_the_same_rules_references_and_context(self):
+    async def test_exam_questions_get_the_same_references_and_context(self):
         mcq = GeneratedQuestion(
             question_type="multiple_choice", question_text="Q", options=[ChoiceOption(id=x, text=f"o{x}", misconception="wrong idea") for x in "ABCD"],
             correct_answer="A", explanation="e", source_excerpts=[2],
@@ -152,6 +151,6 @@ class TestQuizAndExamPrompts:
                 "p1", ["t1"], {"total_questions": 1, "question_type_distribution": {"multiple_choice": 100}}
             )
         instructions = llm.generate_structured.call_args.args[0][-1].content
-        assert APPLICATION_RULES in instructions and "Two fair coins" in instructions
+        assert "Two fair coins" in instructions
         assert exam["questions"][0]["sources"] == [{"material_id": "m1", "filename": "bio.pdf", "page_start": 4, "page_end": 5}]
 

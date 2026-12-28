@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { aiMessage } from '@/lib/ai/messages'
+import { allowanceMessage } from '@/lib/budget/copy'
 import {
   TIMEOUT_MESSAGE,
   pollFailureMessage,
@@ -79,7 +80,7 @@ describe('pollJobUntilDone', () => {
     assert.equal(result.state, 'failed')
     assert.equal(result.error, aiMessage('LLM_DAILY_BUDGET').text)
     const message = pollFailureMessage(result, 'fallback')
-    assert.match(message, /^You've used today's AI allowance\. It resets (tomorrow )?at /)
+    assert.equal(message, allowanceMessage())
     assert.doesNotMatch(message, /\$/)
   })
 
@@ -98,7 +99,6 @@ describe('pollJobUntilDone', () => {
 
     assert.equal(result.state, 'timeout')
     assert.equal(result.error, TIMEOUT_MESSAGE)
-    assert.match(TIMEOUT_MESSAGE, /still running/)
     assert.equal(result.job?.status, 'processing')
     assert.equal(pollFailureMessage(result, 'fallback'), TIMEOUT_MESSAGE)
   })

@@ -154,6 +154,7 @@ class TestExtractConcepts:
             return await fake_embed(texts)
 
         async with db.acquire() as writer:
+            pid = writer.get_server_pid()
             tx = writer.transaction()
             await tx.start()
             # The evidence writer's insert, not yet committed: it holds a share lock on the concept's row.
@@ -167,7 +168,15 @@ class TestExtractConcepts:
             rerun = asyncio.create_task(extract_concepts(world.topic_id))
             await asyncio.wait_for(reached.wait(), 10)
             gate.set()
-            await asyncio.sleep(0.5)  # the rerun is now waiting on the row
+
+            async def rerun_waits_on_the_writer():
+                # Asked over another connection: statistics stay frozen inside a transaction.
+                while not await db.fetchval(
+                    "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", pid
+                ):
+                    pass
+
+            await asyncio.wait_for(rerun_waits_on_the_writer(), 10)
             await tx.commit()
         summary = await rerun
 

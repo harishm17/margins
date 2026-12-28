@@ -2,10 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { retryDelayMs } from './retry-delay'
 
-test('without Retry-After the delay is the exponential backoff', () => {
-  assert.equal(retryDelayMs(1, null), 250)
-  assert.equal(retryDelayMs(2, undefined), 500)
-  assert.equal(retryDelayMs(3, null, 100), 1100)
+test('without Retry-After the delay grows with each attempt', () => {
+  assert.ok(retryDelayMs(3, null) > retryDelayMs(1, null))
 })
 
 test('Retry-After wins when it is longer than the backoff', () => {

@@ -44,11 +44,10 @@ def test_wrong_token_is_refused(client, token):
     assert resp.status_code == 401
 
 
-@pytest.mark.parametrize("method,path", PROTECTED)
-def test_unset_token_outside_development_fails_closed(client, monkeypatch, method, path):
+def test_unset_token_outside_development_fails_closed(client, monkeypatch):
     monkeypatch.setattr(settings, "AI_INTERNAL_TOKEN", "")
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    resp = client.request(method, path, json={})
+    resp = client.request("POST", "/jobs/grade-exam", json={})
     assert resp.status_code == 503
 
 

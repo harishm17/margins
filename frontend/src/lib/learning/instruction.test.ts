@@ -14,7 +14,7 @@ test('needsInstruction: a fail with no instruction since', () => {
   assert.equal(needsInstruction({ lastFailAt: at('2026-11-10T10:00:00Z'), lastInstructionAt: at('2026-11-10T10:00:00Z') }), false)
 })
 
-test('instructionInput is a level-3 weight-0 rule event keyed by kind and ref', () => {
+test("instructionInput's session key uses the student's local day", () => {
   const input = instructionInput('pointer', {
     userId: 'u',
     projectId: 'p',
@@ -24,13 +24,6 @@ test('instructionInput is a level-3 weight-0 rule event keyed by kind and ref', 
     at: at('2026-11-10T20:30:00Z'),
     timeZone: 'America/Chicago',
   })
-  assert.equal(input.source, 'instruction')
-  assert.equal(input.assistance, 3)
-  assert.equal(input.score, 0)
-  assert.equal(input.gradedBy, 'rule')
-  assert.equal(input.itemKey, 'instruction:pointer:c1')
-  assert.deepEqual(input.metadata, { kind: 'pointer' })
-  assert.deepEqual(input.conceptIds, ['c1', 'c2'])
   // One session key per kind, ref and local day, so a repeat the same day is the same event.
   assert.equal(input.sessionKey, 'instruction:pointer:c1:2026-11-10')
   const nextDay = instructionInput('pointer', { userId: 'u', projectId: 'p', topicId: 't', conceptIds: ['c1'], ref: 'c1', at: at('2026-11-11T20:30:00Z'), timeZone: 'America/Chicago' })

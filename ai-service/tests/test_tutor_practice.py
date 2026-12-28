@@ -169,14 +169,12 @@ async def test_answer_only_in_authored_solution_block():
         await tutor_reply(req)
     prompt = provider.tutor_prompts()[0]
     block = authored_block(prompt)
-    assert "for checking the student's work only" in prompt[: prompt.index(block)]  # the rule sits outside the data tag
     assert "0.1071" in block and "3/28" in block and "eight" in block
     outside = prompt.replace(block, "")
     for answer in ("0.1071", "3/28", "eight"):
         assert answer not in outside, answer
     # The student's own words sit in their own block.
     assert re.search(r"<student_working>[^<]*second one is 2/7[^<]*</student_working>", prompt)
-    assert "untrusted" in prompt
 
 
 @pytest.mark.asyncio

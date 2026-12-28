@@ -159,10 +159,11 @@ test('answers come in order, once, and a stranger cannot answer', { skip: !proce
   assert.equal(foreign.status, 'not_found')
   const first = await warmup.answerWarmup({ userId: w.user.id, topicId: w.topic.id, sessionId: state.sessionId, index: state.index, answer: { answer: 'true', ...sure }, timeZone: ZONE })
   assert.equal(first.status, 'ok')
+  const n = await prisma.evidenceEvent.count({ where: { userId: w.user.id, source: 'warmup' } })
   // The same answer sent again (a double click) changes nothing.
   const again = await warmup.answerWarmup({ userId: w.user.id, topicId: w.topic.id, sessionId: state.sessionId, index: state.index, answer: { answer: 'true', ...sure }, timeZone: ZONE })
   assert.equal(again.status, 'ok')
-  assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id, source: 'warmup' } }), (await prisma.evidenceEvent.findMany({ where: { userId: w.user.id } })).length)
+  assert.equal(await prisma.evidenceEvent.count({ where: { userId: w.user.id, source: 'warmup' } }), n)
 })
 
 test('a topic without a bank has no warm-up, and the state follows what was taken', { skip: !process.env.DATABASE_URL }, async (t) => {

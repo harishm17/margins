@@ -30,15 +30,16 @@ def test_math_filter_uses_word_boundaries(text, conceptual):
 
 @pytest.mark.asyncio
 async def test_drill_tops_up_after_filtering():
-    questions = [
+    questions = [DrillQuestion(question_text="Calculate 3 + 4", key_points=["k"], sample_answer="7", explanation="e")] + [
         DrillQuestion(question_text=f"Explain idea {i}", key_points=["k"], sample_answer="s", explanation="e")
         for i in range(4)
-    ] + [DrillQuestion(question_text="Calculate 3 + 4", key_points=["k"], sample_answer="7", explanation="e")]
+    ]
     llm = MagicMock()
     llm.generate_structured = AsyncMock(return_value=DrillQuestionSet(questions=questions))
     with patch.object(voice.LLMFactory, "get_provider", return_value=llm):
         result = await voice.generate_concept_drill(DrillGenerateRequest(user_id="u1", project_id="p1", notes="n", count=3), SimpleNamespace(is_disconnected=AsyncMock(return_value=False)))
     assert result["total"] == 3
+    assert "Calculate 3 + 4" not in [q["question_text"] for q in result["questions"]]
 
 
 # ---- prompt audit 2026-11-09, area "voice" (C5, M7): the drill generator ---------------------------

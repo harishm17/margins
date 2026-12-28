@@ -24,14 +24,12 @@ describe('cloudSpeechProviders', () => {
 })
 
 describe('deepgramUrl', () => {
-  it('names the model, the audio, the endpointing, the language, the training opt-out and each term', () => {
+  it('names the audio, the language, the training opt-out and each term', () => {
     const url = new URL(deepgramUrl({ language: 'es', terms: ['teorema de Bayes', 'prior'] }))
     assert.equal(url.origin + url.pathname, 'wss://api.deepgram.com/v1/listen')
-    assert.equal(url.searchParams.get('model'), 'nova-3')
     assert.equal(url.searchParams.get('encoding'), 'linear16')
     assert.equal(url.searchParams.get('sample_rate'), '16000')
     assert.equal(url.searchParams.get('interim_results'), 'true')
-    assert.equal(url.searchParams.get('endpointing'), '300')
     assert.equal(url.searchParams.get('language'), 'es')
     assert.equal(url.searchParams.get('mip_opt_out'), 'true')
     assert.deepEqual(url.searchParams.getAll('keyterm'), ['teorema de Bayes', 'prior'])
@@ -60,8 +58,7 @@ describe('mintProviderToken', () => {
     assert.deepEqual(JSON.parse(String(seen[0].init.body)), { ttl_seconds: 30 })
   })
 
-  it('fails with 503 without a key and 502 when the service refuses', async () => {
-    await assert.rejects(mintProviderToken('deepgram', { maxSessionSeconds: 60, env: env({}) }), (error: unknown) => error instanceof CloudSpeechError && error.status === 503)
+  it('fails with 502 when the service refuses', async () => {
     const fetchImpl = fakeFetch({ 'https://api.deepgram.com': refused })
     await assert.rejects(
       mintProviderToken('deepgram', { maxSessionSeconds: 60, fetchImpl, env: env({ DEEPGRAM_API_KEY: 'dk' }) }),

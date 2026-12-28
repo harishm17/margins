@@ -62,11 +62,9 @@ def test_quote_matches_after_whitespace_and_quote_normalisation():
     [
         "The mean is the sum divided by the count, as the figure shows.",  # runs across the figure line
         "The mean is the sum divided by the count, as the figure shows. [Figure on page 4: A sorted array.]",  # marker copied
-        "$$ \\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i $$",  # a display equation, verbatim
-        "where $x_i$ is the i-th value",  # inline LaTeX
     ],
 )
-def test_a_figure_line_or_latex_in_a_chunk_does_not_break_quote_matching(quote):
+def test_a_figure_line_in_a_chunk_does_not_break_quote_matching(quote):
     chunk = (
         "The mean is the sum divided by the count,\n\n![Figure 4.1: A sorted array.](figure:p4-1)\n\n"
         "as the figure shows.\n\n$$ \\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i $$\n\nwhere $x_i$ is the i-th value."

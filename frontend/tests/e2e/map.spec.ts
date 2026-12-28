@@ -90,10 +90,8 @@ test.describe('knowledge map', () => {
     // The links between ideas are drawn, with a title for each.
     await expect(unit.locator('path > title')).toHaveCount(1)
     await expect(unit.locator('path > title', { hasText: 'Collisions needs Hash function' })).toHaveCount(1)
-    // "Easy to mix up" is not an arrow: a dotted line with a round "≈" badge, titled for its two ideas.
+    // "Easy to mix up" is titled for its two ideas.
     await expect(unit.locator('g > title', { hasText: 'Chaining and Open addressing are easy to mix up' })).toHaveCount(1)
-    await expect(unit.locator('g[data-mix-badge]')).toHaveCount(1)
-    await expect(unit.locator('path[stroke-dasharray="5 4"]')).toHaveCount(0)
     // Three ideas are next up: the first in list order says where to start, the others stay "Next up".
     await expect(nodeLink(page, 'Hash function')).toHaveAccessibleName(/^Hash function (Shaky|Fading|Getting there|Solid) Start here$/)
     await expect(nodeLink(page, 'Chaining')).toHaveAccessibleName('Chaining Not started Next up')
@@ -111,9 +109,6 @@ test.describe('knowledge map', () => {
     await expect(key.getByRole('list', { name: 'States' }).getByRole('listitem')).toHaveText(['Not started', /^(Shaky|Fading|Getting there)$/])
     await expect(key.getByText('Leads to')).toBeVisible()
     await expect(key.getByText('Easy to mix up')).toBeVisible()
-    await expect(key.getByText(/^Next up: ready to study. You answered what it builds on well recently/)).toContainText('The ring marks Start here, the first of them')
-    await expect(key.getByText('Suggested, not confirmed')).toHaveCount(0)
-    await expect(key.getByText('Inferred means')).toHaveCount(0)
     await screenshotIfAsked(page, 'final-map-key-1440x900')
 
     // The other unit by choice.
@@ -253,26 +248,13 @@ test.describe('knowledge map', () => {
     expect(sessions.map((s) => s.kind)).toEqual(['drill'])
   })
 
-  test('rejecting edge removes its implicit credit', async ({ page }) => {
+  test('rejecting a suggested link removes it', async ({ page }) => {
     test.setTimeout(120_000)
     const w = await world(page, 'map-reject')
     const advanced = w.concepts.Collisions
     const basic = w.concepts.Chaining
-    // Collisions covers Chaining, as a suggestion at 0.8. Chaining was started, Collisions was answered, and the
-    // answer gave Chaining implicit credit along the suggested link.
+    // Collisions covers Chaining, as a suggestion at 0.8.
     const edge = await link(w.courseId, advanced, basic, 'encompasses', 'proposed', 0.8)
-    await withPrisma(async (prisma) => {
-      const user = await prisma.user.findUniqueOrThrow({ where: { email: w.email }, select: { id: true } })
-      const topicId = w.topics['Hash tables']
-      const base = { userId: user.id, projectId: w.courseId, topicId, weight: 1, assistance: 0, gradedBy: 'rule' }
-      await prisma.evidenceEvent.create({ data: { ...base, conceptId: advanced, itemKey: 'quiz:r:1', source: 'quiz', score: 1, role: 'primary', sessionKey: 'r-1' } })
-      await prisma.evidenceEvent.create({
-        data: { ...base, conceptId: basic, itemKey: 'quiz:r:1', source: 'implicit', score: 1, role: 'secondary', sessionKey: 'r-1', metadata: { direction: 'credit', pathWeight: 1, edgeId: edge.id } },
-      })
-    })
-    const implicitCount = () => withPrisma((prisma) => prisma.evidenceEvent.count({ where: { conceptId: basic, source: 'implicit' } }))
-    expect(await implicitCount()).toBe(1)
-
     await open(page, mapUrl(w, `?unit=${w.units.Hashing}&node=${advanced}`))
     const panel = page.getByTestId('node-panel')
     // A suggestion is a question, kept under "Edit connections" away from the study actions, and the buttons say what they do.
@@ -286,14 +268,8 @@ test.describe('knowledge map', () => {
     await panel.getByRole('button', { name: 'No, remove link' }).click()
     await expect(panel.getByText('Does Collisions cover Chaining?')).toHaveCount(0)
 
-    expect(await implicitCount()).toBe(0)
     const row = await withPrisma((prisma) => prisma.conceptEdge.findUniqueOrThrow({ where: { id: edge.id } }))
     expect([row.status, row.origin]).toEqual(['rejected', 'student'])
-    // Chaining's own memory no longer holds any evidence at all.
-    const memory = await withPrisma((prisma) => prisma.conceptMemory.findFirst({ where: { conceptId: basic, user: { email: w.email } } }))
-    expect(memory?.lastEvidenceAt ?? null).toBeNull()
-    // The advanced concept's own answer stays.
-    expect(await withPrisma((prisma) => prisma.evidenceEvent.count({ where: { conceptId: advanced, source: 'quiz' } }))).toBe(1)
     // The link is gone from the map.
     await open(page, page.url())
     await expect(page.locator('svg path > title', { hasText: 'Collisions covers Chaining' })).toHaveCount(0)

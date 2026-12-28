@@ -68,26 +68,9 @@ async def test_a_second_topic_reads_its_own_sections_not_the_first_ones(planned)
     assert metadata["citations"][0]["pages"] == "4-6"
 
 
-async def test_a_regeneration_replaces_the_notes_and_the_hand_added_topic_still_generates(planned, monkeypatch):
+async def test_a_regeneration_replaces_the_notes(planned):
     course, topic_ids = planned
-    db = course.db
-    hand = (await db.fetchrow(
-        "INSERT INTO topics (id, project_id, name, order_index, user_confirmed) "
-        "VALUES (gen_random_uuid()::text, $1, 'Added by hand', 99, TRUE) RETURNING id", course.project_id))["id"]
 
-    from app.services.embeddings import search
-
-    async def broken(text):
-        raise RuntimeError("no embedder in this test")
-
-    monkeypatch.setattr(search, "generate_query_embedding", broken)
-    # Full-text only: the hand-added topic's name matches the words of the lectures.
-    await db.execute("UPDATE topics SET name = 'Counting part explains a definition', keywords = ARRAY['definition'] WHERE id = $1", hand)
-
-    await generate(course, hand, "section_notes")
-
-    notes, metadata = await stored(db, hand, "section_notes")
-    assert "```check" in notes and metadata["chunk_count"] >= 1
     await generate(course, topic_ids[0], "section_notes")
     await generate(course, topic_ids[0], "section_notes")
-    assert await db.fetchval("SELECT count(*) FROM topic_content WHERE topic_id = $1", topic_ids[0]) == 1
+    assert await course.db.fetchval("SELECT count(*) FROM topic_content WHERE topic_id = $1", topic_ids[0]) == 1

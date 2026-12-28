@@ -327,8 +327,7 @@ class TestMessageCacheBreakpoint:
         await collect(provider, messages=messages)
         assert calls[0]["messages"] == messages
 
-    async def test_a_reply_cut_by_max_tokens_is_logged(self, caplog):
+    async def test_a_reply_cut_by_max_tokens_still_ends_with_done(self):
         provider, _ = claude([delta("Hi")], final_message([SimpleNamespace(type="text", text="Hi")], stop_reason="max_tokens"))
-        with caplog.at_level("WARNING"):
-            await collect(provider)
-        assert any("max_tokens" in record.getMessage() for record in caplog.records)
+        events = await collect(provider)
+        assert events[-1].type == "done" and events[-1].stop_reason == "max_tokens"

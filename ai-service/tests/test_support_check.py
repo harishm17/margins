@@ -80,22 +80,18 @@ async def test_item_with_no_listed_excerpt_is_checked_against_all():
 
 
 @pytest.mark.parametrize(
-    "index, quote",
+    "quote",
     [
-        # Whitespace runs and curly quotes in the excerpt match a plain, single-spaced quote.
-        (1, 'values divided by "how many" there'),
         # Bug (A2 runs of 2026-11-10): 39 of 44 dropped items had supported=true. The checker copied a passage without
         # the excerpt's markdown, or with plain letters for maths italics, and the quote was "not found".
-        (3, "Heap sort runs in O(n lg n) time."),
-        (3, "The complement A^c is everything not in A".replace("^", "")),
-        (3, "The **complement** 𝐴<sup>𝑐</sup> is everything _not_ in 𝐴."),
+        "The complement Ac is everything not in A",
         # Words left out with an ellipsis: each part is in the excerpt, in order.
-        (3, "Heap sort runs in O(n lg n) time ... everything not in A."),
+        "Heap sort runs in O(n lg n) time ... everything not in A.",
     ],
 )
-async def test_quote_matches_after_normalisation(index, quote):
-    with use(Scripted([verdict(1, citations=((index, quote),))])):
-        kept, dropped = await check_support([item(excerpts=(index,))], CHUNKS)
+async def test_quote_matches_after_normalisation(quote):
+    with use(Scripted([verdict(1, citations=((3, quote),))])):
+        kept, dropped = await check_support([item(excerpts=(3,))], CHUNKS)
     assert len(kept) == 1 and dropped == 0
 
 

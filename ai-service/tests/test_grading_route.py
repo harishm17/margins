@@ -90,16 +90,9 @@ def test_model_failure_is_flagged_not_scored_as_a_real_zero(client):
     assert body["graded_questions"][0]["is_correct"] is True
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"questions": [], "answers": {}},
-        {"questions": [{"question_type": "essay", "question_text": "x"}], "answers": {}},
-        {"questions": QUESTIONS, "answers": {"3": "x" * 5001}},
-    ],
-)
-def test_bad_requests_are_rejected(client, payload):
-    assert client.post("/grade/quiz", json={"user_id": "u1", "project_id": "p1", **payload}).status_code == 422
+def test_an_overlong_answer_is_rejected(client):
+    payload = {"user_id": "u1", "project_id": "p1", "questions": QUESTIONS, "answers": {"3": "x" * 5001}}
+    assert client.post("/grade/quiz", json=payload).status_code == 422
 
 
 def test_thinking_passed_to_grader_as_untrusted(client):

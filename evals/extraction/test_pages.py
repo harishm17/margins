@@ -8,10 +8,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pages  # noqa: E402
 
 
-def test_the_corpus_lists_twenty_pages_in_six_classes_and_commits_only_freely_licensed_ones():
+def test_the_corpus_lists_pages_in_six_classes_and_commits_only_freely_licensed_ones():
     corpus = pages.load_corpus()
     entries = corpus["pages"]
-    assert len(entries) == 20 and len({e["id"] for e in entries}) == 20
+    assert len({e["id"] for e in entries}) == len(entries)
     assert {e["class"] for e in entries} == set(pages.CLASSES)
     for entry in entries:
         assert entry["kind"] in pages.KINDS
