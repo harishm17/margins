@@ -8,12 +8,14 @@ import { ownedTopic } from '@/server/owned'
 import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
 import { loadTopicChunkRefs, resolveMergedChunks } from './load-reader'
 
-export type ConceptPassage = { page: number | null; unit: PlaceUnit; chunkId: string }
+/** `chunkId` is the passage the reader shows; null when only the page is known, so nothing there can be marked or opened at. */
+export type ConceptPassage = { page: number | null; unit: PlaceUnit; chunkId: string | null }
 
 /**
  * Where to send a student back to read about each of these concepts (all the topic's active ones when none are given): the
- * first claim on a passage the topic's reader shows. The one lookup behind every re-read link. A claim keeps its chunk's id
- * when a file is read again and the chunks are written anew, so a concept with no claim on a shown passage is left out.
+ * first claim on a passage the topic's reader shows, or else the page of its first claim that still stands. The one lookup
+ * behind every re-read link. A claim keeps its chunk's id when a file is read again and the chunks are written anew: one on a
+ * chunk that is gone says nothing, and a concept with no other is left out.
  */
 export async function conceptPassages(userId: string, topicId: string, conceptIds?: string[]): Promise<Map<string, ConceptPassage>> {
   const out = new Map<string, ConceptPassage>()
@@ -30,8 +32,15 @@ export async function conceptPassages(userId: string, topicId: string, conceptId
     if (chunkId && shown.has(chunkId) && !out.has(conceptId)) out.set(conceptId, { page: pageStart, unit: placeUnit(material.filename), chunkId })
   }
   // A chunk that only repeats the end of the one before it is on the page inside that one.
-  const merged = await resolveMergedChunks(refs, [...out.values()].map((passage) => passage.chunkId))
-  for (const passage of out.values()) passage.chunkId = merged.get(passage.chunkId) ?? passage.chunkId
+  const merged = await resolveMergedChunks(refs, [...out.values()].flatMap((passage) => passage.chunkId ?? []))
+  for (const passage of out.values()) passage.chunkId = merged.get(passage.chunkId!) ?? passage.chunkId
+
+  const paged = claims.filter((claim) => !out.has(claim.conceptId) && claim.pageStart !== null)
+  const unshown = paged.flatMap((claim) => claim.chunkId ?? [])
+  const standing = new Set(unshown.length === 0 ? [] : (await prisma.materialChunk.findMany({ where: { id: { in: unshown } }, select: { id: true } })).map((chunk) => chunk.id))
+  for (const { conceptId, chunkId, pageStart, material } of paged) {
+    if ((chunkId === null || standing.has(chunkId)) && !out.has(conceptId)) out.set(conceptId, { page: pageStart, unit: placeUnit(material.filename), chunkId: null })
+  }
   return out
 }
 

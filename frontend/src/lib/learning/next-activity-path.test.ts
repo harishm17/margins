@@ -45,6 +45,7 @@ function topic(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
     practiceDone: false,
     practiceWritten: true,
     exampleConceptIds: null,
+    examplesFailedAt: null,
     warmupReady: true,
     warmupAt: null,
     readAt: null,

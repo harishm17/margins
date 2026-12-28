@@ -126,7 +126,8 @@ const PAYLOADS: Record<DraftSurface, z.ZodType<unknown>> = {
     confidence: confidence.optional(),
     confidenceLevel: confidenceLevel.optional(),
   }),
-  practice: z.object({ answer: text(4000), working: text(8000) }),
+  // `title` names the problem: one stored without an id goes by its position, which the problem that replaces it may have too.
+  practice: z.object({ answer: text(4000), working: text(8000), title: text(300).optional() }),
   // `sending`: the id of a send that was in flight (Ask), so a reload can tell an accepted question from an unsent one.
   ask: z.object({ text: text(4000), sending: z.string().uuid().optional(), sentAt: z.number().int().optional() }),
   worked_example: WORKED_EXAMPLE,
@@ -139,7 +140,7 @@ export type DraftPayloads = {
   reader_check: { answer: string; revealed: boolean }
   explainer_check: { answer: string }
   review: { answer: string; thinking?: string; confidence?: number; confidenceLevel?: string }
-  practice: { answer: string; working: string }
+  practice: { answer: string; working: string; title?: string }
   ask: { text: string; sending?: string; sentAt?: number }
   worked_example: z.output<typeof WORKED_EXAMPLE>
 }

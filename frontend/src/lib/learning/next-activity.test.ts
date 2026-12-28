@@ -47,6 +47,7 @@ function solid(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
     practiceDone: true,
     practiceWritten: true,
     exampleConceptIds: null,
+    examplesFailedAt: null,
     warmupReady: true,
     warmupAt: d('2026-09-30T00:00:00Z'),
     readAt: READ,
@@ -122,6 +123,14 @@ test('prerequisite drill when a prerequisite is weak, else examples', () => {
   assert.equal(uncovered.kind, 'instruct')
   assert.equal(activityHref(uncovered.kind, { courseId: 'c1', topicId: 't1', conceptIds: uncovered.conceptIds, target: uncovered.target }), '/courses/c1/topics/t1?view=read&focus=b#chunk-chunk-14')
   assert.equal(nextActivity({ ...covered, exampleConceptIds: ['z'], concepts: [stuck({ firstClaim: page, rereadSinceFail: true })] }).kind, 'practice')
+  // Examples that could not be written since the fail are not offered again; a later fail offers them once more.
+  const failedAt = new Date('2026-10-20T10:00:00Z')
+  const unwritten = (minutes: number, over: Partial<TopicConceptState>) =>
+    nextActivity(solid({ examplesFailedAt: new Date(failedAt.getTime() + minutes * 60_000), concepts: [stuck({ lastFailAt: failedAt, ...over })] })).kind
+  assert.equal(unwritten(5, { firstClaim: page }), 'instruct')
+  assert.equal(unwritten(5, {}), 'practice')
+  assert.equal(unwritten(5, { prerequisiteWeak: true }), 'prerequisite_drill')
+  assert.equal(unwritten(-5, { firstClaim: page }), 'examples')
   // One fail is not enough.
   assert.equal(nextActivity(solid({ concepts: [concept('c', { consecutiveFails: 1, mastery: 0.5 })] })).kind, 'practice')
 })

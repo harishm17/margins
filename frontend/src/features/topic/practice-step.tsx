@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { HintLadder } from './hint-ladder'
 import { withOnward } from './onward'
 import { answerText, choicesOf, missNote } from './practice-check'
-import { type PracticeProgress } from './practice-keys'
+import { isPositionId, type PracticeProgress } from './practice-keys'
 import { ConfirmPanel, TalkOffer, TutorActions, TutorThread, useStepTutor, type StepTutorConfig } from './practice-tutor'
 import { StepActions } from './step-actions'
 import { useOptionalTopic } from './topic-provider'
@@ -49,12 +49,14 @@ const helpLinks = (help: HelpAfterMiss | null, topicId: string, problemId: strin
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-type StepDraft = { answer: string; working: string }
+type StepDraft = { answer: string; working: string; title: string }
 
-function parseStepDraft(raw: unknown): StepDraft | null {
+/** A stored draft of this problem's step. Under a position it is this problem's only when it says so. */
+function parseStepDraft(raw: unknown, problemId: string, title: string): StepDraft | null {
   if (!raw || typeof raw !== 'object') return null
-  const { answer, working } = raw as Record<string, unknown>
-  return typeof answer === 'string' && typeof working === 'string' ? { answer, working } : null
+  const { answer, working, title: stored } = raw as Record<string, unknown>
+  if (isPositionId(problemId) && stored !== title) return null
+  return typeof answer === 'string' && typeof working === 'string' ? { answer, working, title } : null
 }
 
 /**
@@ -124,7 +126,8 @@ export function ActiveStep({
   // The answer and the working are a draft that follows the student across reloads and devices (spec 18.7).
   const projectId = useOptionalTopic()?.courseId ?? null
   const draftKey = tutor.contentId ? `${tutor.contentId}:${tutorConfig.problemId}:${tutorConfig.stepIndex}` : null
-  const draft = useServerDraft<StepDraft>('practice', draftKey, { projectId, parse: parseStepDraft })
+  const title = tutorConfig.problemTitle.slice(0, 300)
+  const draft = useServerDraft<StepDraft>('practice', draftKey, { projectId, parse: (raw) => parseStepDraft(raw, tutorConfig.problemId, title) })
   const seeded = React.useRef(false)
   React.useEffect(() => {
     if (seeded.current || !draftKey || draft.status === 'loading') return
@@ -139,7 +142,7 @@ export function ActiveStep({
   }, [draft.status, draft.value, draftKey])
   const keep = (nextAnswer: string, nextWorking: string) => {
     if (!nextAnswer.trim() && !nextWorking.trim()) void draft.clear()
-    else draft.set({ answer: nextAnswer, working: nextWorking })
+    else draft.set({ answer: nextAnswer, working: nextWorking, title })
   }
   const changeAnswer = (value: string) => {
     setAnswer(value)

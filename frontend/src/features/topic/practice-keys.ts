@@ -32,6 +32,9 @@ export function practiceKeys(problems: PracticeProblem[] | undefined): string[] 
   return (problems ?? []).flatMap((problem) => problem.steps.map((_step, stepIndex) => practiceStepKey(problem.id, stepIndex)))
 }
 
+/** A problem stored without an id goes by its position, which the problem that replaces it may have too: only the title tells them apart. */
+export const isPositionId = (problemId: string): boolean => /^\d+$/.test(problemId)
+
 /**
  * The problem of the current practice a stored progress row is about, or undefined when it has been replaced. A row from
  * before problems had ids names a position and a title: it is about the problem there only if that one is as old.
@@ -40,7 +43,7 @@ export function problemOfRow<T extends { id: string; title: string }>(
   row: { problemId: string | null; problemIndex: number; problemTitle: string },
   problems: readonly T[]
 ): T | undefined {
-  if (row.problemId !== null) return problems.find((problem) => problem.id === row.problemId)
+  if (row.problemId !== null) return problems.find((problem) => problem.id === row.problemId && (!isPositionId(problem.id) || problem.title === row.problemTitle))
   const there = problems[row.problemIndex]
   return there?.id === String(row.problemIndex) && there.title === row.problemTitle ? there : undefined
 }
@@ -302,13 +305,17 @@ export function replaceProblem(
  * What a browser holds after loading: the server's rows are authoritative for the problems they cover
  * (another device may have worked on them, or started one over), and local progress is kept for
  * problems of the practice the server has no row for yet. `toUpload` lists those local-only problems, to be sent once.
+ * `seen` is the problems as they were when the browser last loaded: what it holds under a position is kept only for the same title.
  */
 export function mergeServerProgress(
   local: PracticeProgress,
   server: ProblemProgress[],
-  problems: readonly ProblemRef[]
+  problems: readonly ProblemRef[],
+  seen: readonly ProblemRef[]
 ): { merged: PracticeProgress; toUpload: ProblemProgress[] } {
-  const keep = groupProgress(renameOldKeys(local, problems)).filter(
+  const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
+  const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
+  const keep = groupProgress(renameOldKeys(mine, problems)).filter(
     (group) => problems.some((problem) => problem.id === group.problemId) && !server.some((row) => row.problemId === group.problemId)
   )
   return { merged: progressFromProblems([...server, ...keep]), toUpload: keep.map(uploadOf) }

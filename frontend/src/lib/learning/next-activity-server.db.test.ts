@@ -161,6 +161,12 @@ dbTest('a failing concept drills its weakest prerequisite, found across topics',
   assert.equal(await eased(), false)
   await prisma.itemSession.update({ where: { id: drill.id }, data: { completedAt: null, results: { scope, failure: 'We could not prepare questions.' } } })
   assert.equal(await eased(), true)
+
+  // A request for worked examples that failed is known, so the rule does not offer to write them again.
+  const examplesFailedAt = async () => (await server.loadTopicLearningState({ userId: w.user.id, topicId: w.topic.id })).examplesFailedAt
+  assert.equal(await examplesFailedAt(), null)
+  const job = await prisma.processingJob.create({ data: { userId: w.user.id, projectId: w.project.id, jobType: 'generate_content', targetKey: `content:${w.topic.id}:solved_examples`, status: 'failed' } })
+  assert.deepEqual(await examplesFailedAt(), job.createdAt)
 })
 
 dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a hard set on hand, the next review and first claims', async () => {
@@ -176,6 +182,9 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: material.id, chunkIndexStart: 0, chunkIndexEnd: 1, role: 'primary' } })
   // A claim whose chunk is gone (the file was read again) has no passage to open, so the next claim stands in.
   await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'gone', quote: 'q', materialId: material.id, chunkId: 'gone', pageStart: 1, pageEnd: 1, orderIndex: -1 } })
+  const c = await mk('C', 2)
+  const outside = await chunk(7)
+  await prisma.conceptClaim.create({ data: { conceptId: c.id, text: 'outside', quote: 'q', materialId: material.id, chunkId: outside.id, pageStart: 20, pageEnd: 20, orderIndex: 0 } })
   await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'second', quote: 'q', materialId: material.id, chunkId: chunk2.id, pageStart: 9, pageEnd: 9, orderIndex: 1 } })
   await prisma.conceptClaim.create({ data: { conceptId: a.id, text: 'first', quote: 'q', materialId: material.id, chunkId: chunk1.id, pageStart: 3, pageEnd: 4, orderIndex: 0 } })
   const now = new Date()
@@ -184,8 +193,8 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
     userId: w.user.id, projectId: w.project.id, topicId: w.topic.id, itemKey: `quiz:s:${conceptId}:${score}`, conceptIds: [conceptId], source: 'quiz' as const,
     score, assistance: 0 as const, gradedBy: 'rule' as const, sessionKey: `s-${conceptId}-${score}`,
   })
-  // A failed today; B was Good today.
-  await evidence.recordEvidence([answer(a.id, 0), answer(b.id, 1)], { timeZone: 'UTC' })
+  // A and C failed today; B was Good today.
+  await evidence.recordEvidence([answer(a.id, 0), answer(b.id, 1), answer(c.id, 0)], { timeZone: 'UTC' })
 
   await prisma.topicProgress.create({ data: { userId: w.user.id, topicId: w.topic.id, readAt: now, recallAt: now, testedOutAt: now, triage: 'quick', triageAt: now } })
   await prisma.topicQuiz.create({ data: { topicId: w.topic.id, kind: 'standard', questions: [{ question_text: 'q', difficulty: 'hard' }] } })
@@ -208,6 +217,8 @@ dbTest('the v3.1 state: instruction, tested out, quick pass, ready explainers, a
   assert.ok(sa.lastFailAt)
   assert.equal(sa.hasCard, true)
   assert.deepEqual(sa.firstClaim, { page: 3, unit: 'page', chunkId: chunk1.id })
+  // C's page is known but the reader shows no passage of it: opening it would record nothing, so C is never sent there.
+  assert.equal(state.concepts.find((x) => x.id === c.id)!.firstClaim, null)
   assert.equal(sb.needsInstruction, false)
   assert.equal(sb.firstClaim, null)
   assert.equal(sb.latestGroupGoodToday, true)

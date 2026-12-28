@@ -82,22 +82,28 @@ dbTest('recordInstruction is idempotent per day', async () => {
   assert.equal((await prisma.evidenceEvent.count({ where: { userId: w.user.id, itemKey: 'instruction:pointer:race' } })), 2)
 })
 
-dbTest('a re-read link after a miss opens a passage the reader shows, or is left out', async () => {
+dbTest('a re-read link after a miss opens a passage the reader shows, else names the page, else is left out', async () => {
   const w = await world()
   await prisma.material.update({ where: { id: w.material.id }, data: { validationStatus: 'valid' } })
-  const [moved, dead] = [await w.mk('Moved', 0), await w.mk('Dead', 1)]
+  const [moved, outside, unplaced, dead] = [await w.mk('Moved', 0), await w.mk('Outside', 1), await w.mk('Unplaced', 2), await w.mk('Dead', 3)]
   const chunk = (chunkIndex: number) => prisma.materialChunk.create({ data: { materialId: w.material.id, chunkText: `Passage number ${chunkIndex}.`, chunkIndex } })
   const [shown, unmapped] = [await chunk(0), await chunk(5)]
   await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: w.material.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
-  const claim = (conceptId: string, orderIndex: number, chunkId: string) =>
+  const claim = (conceptId: string, orderIndex: number, chunkId: string | null) =>
     prisma.conceptClaim.create({ data: { conceptId, text: 'c', quote: 'q', materialId: w.material.id, chunkId, pageStart: 10 + orderIndex, orderIndex } })
   // The first claim of each is on a chunk that is gone, or that is not part of the topic.
   await claim(moved.id, 0, 'gone')
   await claim(moved.id, 1, shown.id)
+  await claim(outside.id, 0, 'gone')
+  await claim(outside.id, 1, unmapped.id)
+  await claim(unplaced.id, 2, null)
   await claim(dead.id, 0, 'gone')
-  await claim(dead.id, 1, unmapped.id)
-  const { pointers } = await server.helpAfterMiss(prisma, { userId: w.user.id, topicId: w.topic.id, conceptIds: [moved.id, dead.id], surface: 'practice' })
-  assert.deepEqual(pointers.map((p) => [p.conceptId, p.page, p.href.split('#')[1]]), [[moved.id, 11, `chunk-${shown.id}`]])
+  const { pointers } = await server.helpAfterMiss(prisma, { userId: w.user.id, topicId: w.topic.id, conceptIds: [moved.id, outside.id, unplaced.id, dead.id], surface: 'practice' })
+  assert.deepEqual(pointers.map((p) => [p.conceptId, p.page, p.href.split('?')[1]]), [
+    [moved.id, 11, `view=read&focus=${moved.id}#chunk-${shown.id}`],
+    [outside.id, 11, 'view=read'],
+    [unplaced.id, 12, 'view=read'],
+  ])
 })
 
 dbTest('recordInstruction refuses a topic or concepts that are not the student\'s', async () => {

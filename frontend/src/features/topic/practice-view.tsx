@@ -235,7 +235,7 @@ export function PracticeView({
                   pin()
                   markHinted(key, rung)
                 }}
-                tutorConfig={{ topicId, problemId: problem.id, stepIndex: index, stepKey: key }}
+                tutorConfig={{ topicId, problemId: problem.id, problemTitle: problem.title, stepIndex: index, stepKey: key }}
                 onReveal={() => {
                   pin()
                   markRevealed(key)

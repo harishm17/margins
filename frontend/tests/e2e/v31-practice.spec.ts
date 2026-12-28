@@ -171,7 +171,7 @@ test.describe('practice: help after an attempt', () => {
     const contentId = await contentIdOf(topicId)
     await expect
       .poll(async () => (await (await page.request.get(`/api/drafts?surface=practice&key=${contentId}:0:0`)).json()).draft?.payload ?? null, { timeout: 20_000 })
-      .toEqual({ answer: '4.0 maybe', working: 'Two times two, so I think four.' })
+      .toMatchObject({ answer: '4.0 maybe', working: 'Two times two, so I think four.' })
     await expect(visible(page, 'Saved')).toBeVisible()
 
     // Another browser context with the same sign-in has no sessionStorage cache: the text comes from the server.

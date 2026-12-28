@@ -22,8 +22,11 @@ import { getAiStatus } from '@/server/ai-status'
 export type HelpSurface = 'practice' | 'recall' | 'quiz' | 'review' | 'drill' | 'voice' | 'map' | 'warmup' | 'exam'
 
 export type HelpAfterMiss = {
-  /** One per concept with a passage the reader shows (`conceptPassages`): that passage, as a link that opens the reader there (and records a `pointer` instruction event). */
-  pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string; href: string }[]
+  /**
+   * One per concept with somewhere to read (`conceptPassages`): a link that opens the reader at the passage (and records a
+   * `pointer` instruction event), or, with no `chunkId`, names the page and opens the reader.
+   */
+  pointers: { conceptId: string; conceptName: string; page: number | null; unit: PlaceUnit; chunkId: string | null; href: string }[]
   /** The gap explainer covering these concepts, when one exists or can be made. */
   explainer: { href: string; ready: boolean } | null
   /** Only for a concept in band 0, or one that has failed twice in a row. */
@@ -55,14 +58,15 @@ export async function helpAfterMiss(
   const known = ids.filter((id) => byId.has(id))
   if (known.length === 0) return empty
 
-  // An idea with no passage left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
+  // An idea with nothing left to read (its file was deleted, or read again) is skipped, not pointed at nothing.
   const topicIds = [...new Set(concepts.map((c) => c.topicId))]
   const passages = new Map((await Promise.all(topicIds.map((id) => conceptPassages(input.userId, id, known)))).flatMap((found) => [...found]))
   const pointers = known.flatMap((conceptId) => {
     const concept = byId.get(conceptId)!
     const passage = passages.get(conceptId)
     if (!passage) return []
-    const href = `${topicBase(topic.projectId, concept.topicId)}?view=read&focus=${encodeURIComponent(conceptId)}#chunk-${passage.chunkId}`
+    const reader = `${topicBase(topic.projectId, concept.topicId)}?view=read`
+    const href = passage.chunkId ? `${reader}&focus=${encodeURIComponent(conceptId)}#chunk-${passage.chunkId}` : reader
     return [{ conceptId, conceptName: concept.name, ...passage, href }]
   })
 

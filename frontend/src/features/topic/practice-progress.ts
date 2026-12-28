@@ -12,6 +12,7 @@ import {
   type PracticeProgress,
   type ProblemProgress,
   type ProblemRef,
+  isPositionId,
 } from './practice-keys'
 
 /**
@@ -31,6 +32,17 @@ const SAVED_EVENT = 'margins:practice-saved'
 const REJECTED_EVENT = 'margins:practice-rejected'
 const storageKey = (topicId: string) => `margins:practice:${topicId}`
 const syncedKey = (topicId: string) => `margins:practice-synced:${topicId}`
+/** The titles of the problems that go by their position, as last loaded (`mergeServerProgress`). */
+const seenKey = (topicId: string) => `margins:practice-seen:${topicId}`
+
+function readSeen(topicId: string): ProblemRef[] {
+  try {
+    const seen: unknown = JSON.parse(window.localStorage.getItem(seenKey(topicId)) ?? '[]')
+    return Array.isArray(seen) ? seen : []
+  } catch {
+    return []
+  }
+}
 
 function subscribe(callback: () => void) {
   window.addEventListener(EVENT, callback)
@@ -295,10 +307,13 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
 
   React.useEffect(() => {
     // With no practice on the page there is nothing to compare with: what the browser holds waits.
-    if (done.current === topicId || problems.length === 0) return
-    done.current = topicId
+    const positions = JSON.stringify(problems.filter(({ id }) => isPositionId(id)).map(({ id, title }) => ({ id, title })))
+    // Problems that go by their position and were replaced while the page is open are loaded again.
+    const loaded = `${topicId}:${positions}`
+    if (done.current === loaded || problems.length === 0) return
+    done.current = loaded
     const local = parseProgress(read(topicId))
-    const { merged, toUpload } = mergeServerProgress(local, server, problems)
+    const { merged, toUpload } = mergeServerProgress(local, server, problems, readSeen(topicId))
     if (JSON.stringify(merged) !== JSON.stringify(local)) write(topicId, merged)
 
     let alreadySynced = false
@@ -314,6 +329,7 @@ export function PracticeProgressSync({ topicId, server, problems }: { topicId: s
     }
     try {
       window.localStorage.setItem(syncedKey(topicId), '1')
+      window.localStorage.setItem(seenKey(topicId), positions)
     } catch {
       // See above.
     }

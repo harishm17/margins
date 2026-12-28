@@ -85,6 +85,8 @@ export type TopicLearningState = {
   practiceWritten: boolean
   /** The concepts the written worked examples work through (none when what is stored cannot be read), or null when none are written yet (opening them writes them). */
   exampleConceptIds: string[] | null
+  /** When the newest request to write worked examples that failed was made, or null. */
+  examplesFailedAt: Date | null
   /** The warm-up bank exists. */
   warmupReady: boolean
   warmupAt: Date | null
@@ -259,7 +261,7 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
 
   // 7. The easier step: a concept missed twice in a row (so an instruction came between the fails), with no easier step
   // since its last fail. A weak prerequisite is drilled when the drill can start; otherwise the worked examples at full support. When examples are
-  // written and none covers the concept, its pages stand in, unless they were what it was shown after that fail: then
+  // written and none covers the concept, or they could not be written, its pages stand in, unless they were what it was shown after that fail: then
   // there is no easier step to offer and the rules below go on.
   const stuck = s.concepts.filter((c) => c.consecutiveFails >= FAILS_BEFORE_EASIER_STEP && !c.easierStepSinceFail).sort(byLowest((c) => c.mastery))
   for (const c of stuck) {
@@ -274,8 +276,9 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
     if (s.exampleConceptIds?.includes(c.id)) {
       return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. See one worked through, then try again.' })
     }
-    // None to read yet: the page writes them, which needs the AI.
-    if (s.exampleConceptIds === null && aiUp) {
+    // None to read yet: the page writes them, which needs the AI. When that failed since the concept's last fail it is not offered again.
+    const couldNotWrite = s.examplesFailedAt !== null && c.lastFailAt !== null && s.examplesFailedAt > c.lastFailAt
+    if (s.exampleConceptIds === null && aiUp && !couldNotWrite) {
       return pick({ kind: 'examples', conceptIds: [c.id], reason: 'This has been hard twice. Have an example written out, then try again.' })
     }
     if (c.firstClaim && !c.rereadSinceFail) {

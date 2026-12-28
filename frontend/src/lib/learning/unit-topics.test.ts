@@ -25,6 +25,7 @@ test('the topic page and the overview give the same mock exam address', () => {
     practiceDone: true,
     practiceWritten: true,
     exampleConceptIds: null,
+    examplesFailedAt: null,
     warmupReady: true,
     warmupAt: d('2026-09-01'),
     readAt: d('2026-09-02'),

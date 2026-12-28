@@ -25,6 +25,7 @@ import { readPracticeStream } from './practice-tutor-client'
 export type StepTutorConfig = {
   topicId: string
   problemId: string
+  problemTitle: string
   stepIndex: number
   /** The step's key in the practice progress; the offer is remembered under it. */
   stepKey: string
@@ -108,7 +109,7 @@ async function post(topicId: string, body: PracticeTutorBody, onSentence?: (text
 
 type StepRead = { state: PracticeTutorState; contentId: string; help?: HelpAfterMiss }
 
-async function readState(config: StepTutorConfig): Promise<StepRead | null> {
+async function readState(config: Omit<StepTutorConfig, 'problemTitle'>): Promise<StepRead | null> {
   try {
     const query = new URLSearchParams({ problemId: config.problemId, stepIndex: String(config.stepIndex) })
     const response = await fetch(`/api/topics/${config.topicId}/practice-tutor?${query}`)

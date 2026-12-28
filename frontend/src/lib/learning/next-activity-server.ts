@@ -225,7 +225,8 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
         replayed.level0Scores.length > 0 &&
         localDay(replayed.level0Scores[replayed.level0Scores.length - 1].at, timeZone) === today,
       lastFailAt: replayed?.lastFailAt ?? null,
-      firstClaim: firstClaim.get(concept.id) ?? null,
+      // Only a passage the reader shows: opening it is what records that the idea was read again.
+      firstClaim: firstClaim.get(concept.id)?.chunkId ? firstClaim.get(concept.id)! : null,
       weakestPrerequisiteId: weakest.get(concept.id)?.id ?? null,
       prerequisiteWeak: weakest.get(concept.id)?.weak ?? false,
       prerequisiteDrillOnHand: onHand.has(drillOf.get(concept.id) ?? ''),
@@ -296,7 +297,7 @@ export async function loadTopicLearningState(input: {
   const timeZone = input.timeZone ?? (await studentTimeZone())
 
   const newest = { orderBy: { createdAt: 'desc' as const }, select: { createdAt: true } }
-  const [topic, progress, warmupBank, recalls, teachBackAttempt, hardQuiz, examEvent, teachBackEvent, anyEvidence, quizAttempts, nextReview, practice, examples, writtenContent, conceptCount] =
+  const [topic, progress, warmupBank, recalls, teachBackAttempt, hardQuiz, examEvent, teachBackEvent, anyEvidence, quizAttempts, nextReview, practice, examples, examplesFailure, writtenContent, conceptCount] =
     await Promise.all([
       prisma.topic.findFirst({ where: { id: topicId, project: { userId } }, select: { evidenceBackfilledAt: true } }),
       prisma.topicProgress.findUnique({ where: { topicId_userId: { topicId, userId } } }),
@@ -313,6 +314,7 @@ export async function loadTopicLearningState(input: {
       prisma.conceptMemory.findFirst({ where: { userId, topicId, dueAt: { not: null }, concept: { status: 'active' } }, orderBy: { dueAt: 'asc' }, select: { dueAt: true } }),
       loadPracticeState(userId, topicId),
       prisma.topicContent.findFirst({ where: { topicId, contentType: CONTENT_TYPE_BY_KIND.examples, topic: { project: { userId } } }, select: { contentData: true } }),
+      prisma.processingJob.findFirst({ where: { userId, targetKey: `content:${topicId}:${CONTENT_TYPE_BY_KIND.examples}`, status: 'failed' }, ...newest }),
       prisma.topicContent.count({ where: { topicId, topic: { project: { userId } } } }),
       prisma.concept.count({ where: { topicId, status: 'active', project: { userId } } }),
     ])
@@ -340,6 +342,7 @@ export async function loadTopicLearningState(input: {
     practiceDone: practice.done,
     practiceWritten: practice.written,
     exampleConceptIds: exampleConcepts(examples),
+    examplesFailedAt: examplesFailure?.createdAt ?? null,
     warmupReady: warmupBank > 0,
     warmupAt: progress?.warmupAt ?? null,
     readAt,
