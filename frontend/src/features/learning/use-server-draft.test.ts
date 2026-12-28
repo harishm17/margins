@@ -60,7 +60,7 @@ const server = (over: Partial<{ payload: unknown; version: number; updatedAtMs: 
 
 test('newer of cache and server wins', () => {
   // The cache has unsaved edits made after the server's draft was written: the cache wins.
-  assert.deepEqual(mergeDraft(entry({ editedAt: 5000 }), server({ updatedAtMs: 4000 })), { take: 'cache', baseVersion: 3 })
+  assert.deepEqual(mergeDraft(entry({ editedAt: 5000 }), server({ updatedAtMs: 4000 })), { take: 'cache' })
   // The server's draft is newer than the cache's edits: the server wins and says edits were lost.
   assert.deepEqual(mergeDraft(entry({ editedAt: 3000 }), server({ updatedAtMs: 4000 })), { take: 'server', draft: server(), lostLocal: true })
   // A tie goes to the server.
@@ -71,7 +71,7 @@ test('merge: server only, cache only, clean cache, cleared elsewhere, tombstone'
   assert.equal(mergeDraft(null, server()).take, 'server')
   assert.equal(mergeDraft(null, null).take, 'none')
   // Unsaved edits and a server with nothing: write them (the draft expired, or this is the first save).
-  assert.deepEqual(mergeDraft(entry(), null), { take: 'cache', baseVersion: 0 })
+  assert.deepEqual(mergeDraft(entry(), null), { take: 'cache' })
   // A saved cache is only a copy: the server wins, even over a newer clock.
   const clean = mergeDraft(entry({ dirty: false, editedAt: 99_000 }), server())
   assert.ok(clean.take === 'server' && clean.lostLocal === false)
@@ -94,7 +94,7 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
   const log: { puts: Put[]; deletes: number; gets: number; snapshots: SyncSnapshot[] } = { puts: [], deletes: 0, gets: 0, snapshots: [] }
   let cached: CacheEntry | null = opts.cached ?? null
   const script = {
-    get: opts.get ?? ({ kind: 'ok', draft: null } as GetResult),
+    get: opts.get ?? ({ kind: 'ok', draft: null, version: 0 } as GetResult),
     put: [] as PutResult[],
     del: [] as DeleteResult[],
     gate: null as Promise<void> | null,
@@ -107,12 +107,12 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
     onChange: (s) => log.snapshots.push(s),
     transport: {
       get: async () => (log.gets++, script.get),
-      put: async (payload, version, o) => {
+      put: async (payload, { version }, o) => {
         log.puts.push({ payload, version, keepalive: o.keepalive })
         if (script.gate) await script.gate
         return script.put.shift() ?? script.putDefault(version)
       },
-      delete: async () => (log.deletes++, script.del.shift() ?? { kind: 'ok' }),
+      delete: async () => (log.deletes++, script.del.shift() ?? { kind: 'ok', version: 0 }),
     },
   })
   const last = () => log.snapshots[log.snapshots.length - 1]
@@ -120,7 +120,7 @@ function harness(opts: { cached?: CacheEntry | null; get?: GetResult; parse?: (r
 }
 
 test('engine: edits are saved after 800 ms of quiet, in one request, with the version', async () => {
-  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 4, updatedAtMs: 10 } } })
+  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 4, updatedAtMs: 10 }, version: 4 } })
   await h.engine.start()
   h.engine.set({ text: 'ab' })
   h.engine.set({ text: 'abc' })
@@ -153,9 +153,9 @@ test('engine: an edit made while a save is in flight is saved next, not lost', a
 })
 
 test('engine: a stale version where the other tab is newer takes the server and reports the conflict', async () => {
-  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 10 } } })
+  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 10 }, version: 1 } })
   await h.engine.start()
-  h.script.put.push({ kind: 'conflict', draft: { payload: { text: 'from other tab' }, version: 2, updatedAtMs: h.clock.timers.now() + 5000 } })
+  h.script.put.push({ kind: 'conflict', draft: { payload: { text: 'from other tab' }, version: 2, updatedAtMs: h.clock.timers.now() + 5000 }, version: 2 })
   h.engine.set({ text: 'mine' })
   await h.clock.advance(800)
   assert.deepEqual(h.last().value, { text: 'from other tab' })
@@ -223,7 +223,7 @@ test('pagehide: unsaved edits go out at once with keepalive', async () => {
 })
 
 test('clear deletes on the server, cancels pending saves, and a failed delete is retried', async () => {
-  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 1 } } })
+  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 1 }, version: 1 } })
   await h.engine.start()
   h.engine.set({ text: 'about to submit' })
   h.script.del.push({ kind: 'offline' })
@@ -241,29 +241,50 @@ test('clear deletes on the server, cancels pending saves, and a failed delete is
 /** The browser's own transport and cache against a server with one draft. `tab()` is a page in this tab, `phone()` one on another device. */
 function world() {
   const clock = fakeClock()
-  const w = { row: null as { payload: unknown; version: number; updatedAt: string } | null, deleteFails: false, replyLost: false, slowGet: null as Promise<void> | null, held: {} as Record<string, Promise<void> | undefined> }
+  const w = {
+    /** As draft-store.ts keeps it: a cleared draft is a row without a payload, and its version goes on. */
+    row: null as { payload: unknown; version: number; updatedAt: string } | null,
+    draft: () => (w.row?.payload ? w.row : null),
+    deleteFails: false,
+    replyLost: false,
+    slowGet: null as Promise<void> | null,
+    held: {} as Record<string, Promise<void> | undefined>,
+    slowReply: {} as Record<string, Promise<void> | undefined>,
+  }
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
-  const server = async (url: string, init?: RequestInit) => {
-    // The next request of a held method reaches the server late.
-    const held = w.held[init?.method ?? 'GET']
-    delete w.held[init?.method ?? 'GET']
-    if (held) await held
+  const answer = (url: string, init?: RequestInit) => {
+    const at = w.row?.version ?? 0
+    const updatedAt = new Date(clock.timers.now()).toISOString()
     if (init?.method === 'PUT') {
-      const { payload, version } = JSON.parse(String(init.body)) as { payload: unknown; version: number }
-      if ((w.row?.version ?? 0) !== version) return reply(409, { error: { details: { code: 'STALE_VERSION', draft: w.row } } })
-      w.row = { payload, version: version + 1, updatedAt: new Date(clock.timers.now()).toISOString() }
+      const { payload, version, through } = JSON.parse(String(init.body)) as { payload: unknown; version: number; through: number }
+      if (at !== version) return reply(409, { error: { details: { code: 'STALE_VERSION', draft: w.draft(), version: at } } })
+      w.row = { payload, version: Math.max(at, through) + 1, updatedAt }
       return w.replyLost ? reply(503, {}) : reply(200, { draft: w.row })
     }
     if (init?.method === 'DELETE') {
       if (w.deleteFails) return reply(503, {})
-      const only = new URL(url, 'http://test').searchParams.get('version')
-      const deleted = w.row !== null && (only === null || w.row.version === Number(only))
-      if (deleted) w.row = null
-      return reply(200, { ok: true, deleted })
+      const query = new URL(url, 'http://test').searchParams
+      const through = Number(query.get('through') ?? 0)
+      const meant = query.has('version') ? at === Number(query.get('version')) : !query.has('through') || at <= through
+      if (w.draft() && !meant) return reply(200, { ok: true, deleted: false, kept: true, version: at })
+      const deleted = w.draft() !== null
+      if (deleted || through > at) w.row = { payload: null, version: Math.max(at, through) + 1, updatedAt }
+      return reply(200, { ok: true, deleted, kept: false, version: w.row?.version ?? 0 })
     }
-    const draft = w.row
-    if (w.slowGet) await w.slowGet
-    return reply(200, { draft })
+    return reply(200, { draft: w.draft(), version: at })
+  }
+  const server = async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    // The next request of a held method reaches the server late; that of a slow one is answered late.
+    const { [method]: held } = w.held
+    const { [method]: slow } = w.slowReply
+    delete w.held[method]
+    delete w.slowReply[method]
+    if (held) await held
+    const response = answer(url, init)
+    if (method === 'GET' && w.slowGet) await w.slowGet
+    if (slow) await slow
+    return response
   }
   const device = () => {
     const data = new Map<string, string>()
@@ -317,7 +338,7 @@ test('an answer graded after the page was left ends only the draft that page hel
     const back = w.tab()
     await back.engine.start()
     const kept = since === 'nothing' ? null : NEWER
-    assert.deepEqual([w.row?.payload ?? null, back.shows], [kept, kept], since)
+    assert.deepEqual([w.draft()?.payload ?? null, back.shows], [kept, kept], since)
   }
 })
 
@@ -333,6 +354,8 @@ test('text typed again right after a clear is a new draft, also when the page is
     w.held[late] = new Promise((resolve) => (arrive = resolve))
     if (late === 'PUT') await page.write(SENT.text)
     void page.engine.clear()
+    // The delete is on its way before the student types.
+    if (late === 'DELETE') await flushed()
     page.engine.set(NEWER)
     page.leave()
     await flushed()
@@ -343,7 +366,7 @@ test('text typed again right after a clear is a new draft, also when the page is
     await back.engine.start()
     arrive()
     await flushed()
-    assert.deepEqual([w.row?.payload ?? null, back.shows], [NEWER, NEWER], `late ${late}`)
+    assert.deepEqual([w.draft()?.payload ?? null, back.shows], [NEWER, NEWER], `late ${late}`)
   }
 
   const w = world()
@@ -358,7 +381,84 @@ test('text typed again right after a clear is a new draft, also when the page is
   await cleared
   await w.advance(800)
   await flushed()
-  assert.deepEqual([w.row?.payload ?? null, page.shows], [NEWER, NEWER])
+  assert.deepEqual([w.draft()?.payload ?? null, page.shows], [NEWER, NEWER])
+
+  // Both late: the save and the delete of a page that has gone arrive after the next page saved.
+  const both = world()
+  const gone = both.tab()
+  await gone.engine.start()
+  let arriveBoth = () => {}
+  both.held.PUT = both.held.DELETE = new Promise((resolve) => (arriveBoth = resolve))
+  await gone.write(SENT.text)
+  void gone.engine.clear()
+  gone.leave()
+  const next = both.tab()
+  void next.engine.start()
+  next.engine.set(NEWER)
+  await flushed()
+  arriveBoth()
+  await flushed()
+  assert.deepEqual(both.draft()?.payload ?? null, NEWER, 'both late')
+})
+
+test('a slow reply to a clear does not cost the text typed since', async () => {
+  // It did in two ways. Numbers started again after a clear, so a second delete waiting on a page that was left named the next
+  // draft too. And a clear that ends only this page's text compared the draft it found with all that was sent by then.
+  for (const how of ['cleared twice', 'only this page'] as const) {
+    const w = world()
+    const page = w.tab()
+    await page.engine.start()
+    // The page does not learn that its save landed, so the delete finds a version it did not expect and reads the draft.
+    w.replyLost = how === 'only this page'
+    await page.write(SENT.text)
+    let answered = () => {}
+    w.slowReply.DELETE = new Promise((resolve) => (answered = resolve))
+    void page.engine.clear({ keepNewer: how === 'only this page' })
+    await flushed()
+    if (how === 'cleared twice') {
+      page.engine.set(SENT)
+      void page.engine.clear()
+      await flushed()
+      page.leave()
+      const next = w.tab()
+      await next.engine.start()
+      await next.write(NEWER.text)
+    } else {
+      await page.write(NEWER.text)
+      page.leave()
+      w.replyLost = false
+      await w.tab().engine.start()
+    }
+    answered()
+    await flushed()
+    await w.advance(60_000)
+    const back = w.tab()
+    await back.engine.start()
+    assert.deepEqual([w.draft()?.payload ?? null, back.shows], [NEWER, NEWER], how)
+  }
+})
+
+test('closing the tab while a save is out sends what the student did last: newer text, or that the box was cleared', async () => {
+  for (const last of [NEWER, null]) {
+    for (const inOrder of [true, false]) {
+      const w = world()
+      const page = w.tab()
+      await page.engine.start()
+      let arrive = () => {}
+      if (inOrder) w.slowReply.PUT = new Promise(() => {})
+      else w.held.PUT = new Promise((resolve) => (arrive = resolve))
+      await page.write(SENT.text)
+      if (last) page.engine.set(last)
+      else void page.engine.clear()
+      page.leave()
+      await flushed()
+      arrive()
+      await flushed()
+      // Text that overtakes the save before it is refused, and is still in this tab's cache.
+      if (last && !inOrder) continue
+      assert.deepEqual(w.draft()?.payload ?? null, last, `${last ? 'newer text' : 'cleared'}, in order: ${inOrder}`)
+    }
+  }
 })
 
 test('a delete that failed is finished on the next visit, and still leaves newer text alone', async () => {
@@ -381,7 +481,7 @@ test('a delete that failed is finished on the next visit, and still leaves newer
       const back = w.tab()
       await back.engine.start()
       const kept = newer ? NEWER : null
-      assert.deepEqual([w.row?.payload ?? null, back.shows], [kept, kept], `left ${left}, newer ${newer}`)
+      assert.deepEqual([w.draft()?.payload ?? null, back.shows], [kept, kept], `left ${left}, newer ${newer}`)
     }
   }
 })
@@ -394,7 +494,7 @@ test('an answer is ended although the page holds an old version of its draft', a
   lost.replyLost = true
   await page.write(SENT.text)
   await page.engine.clear({ keepNewer: true })
-  assert.equal(lost.row, null, 'reply lost')
+  assert.equal(lost.draft(), null, 'reply lost')
 
   // The page was left before the save's reply, opened again and left before its draft loaded.
   const twice = world()
@@ -407,7 +507,7 @@ test('an answer is ended although the page holds an old version of its draft', a
   void second.engine.start()
   second.leave()
   await second.engine.clear({ keepNewer: true })
-  assert.equal(twice.row, null, 'left twice')
+  assert.equal(twice.draft(), null, 'left twice')
 
   // "I don't remember" was graded before the draft loaded.
   const early = world()
@@ -420,13 +520,13 @@ test('an answer is ended although the page holds an old version of its draft', a
   early.slowGet = null
   load()
   await cleared
-  assert.deepEqual([early.row, idk.shows], [null, null], 'graded before the load')
+  assert.deepEqual([early.draft(), idk.shows], [null, null], 'graded before the load')
 })
 
 test('a tombstone left in the cache is deleted on the next load, whatever the server holds', async () => {
   const h = harness({
     cached: { value: null, version: 1, editedAt: 1, dirty: false, tombstone: true },
-    get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 1 } },
+    get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 1 }, version: 1 },
   })
   await h.engine.start()
   assert.equal(h.log.deletes, 1)
@@ -435,9 +535,9 @@ test('a tombstone left in the cache is deleted on the next load, whatever the se
 })
 
 test('engine: a stale version where this edit is newer overwrites with the server version', async () => {
-  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 10 } } })
+  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 1, updatedAtMs: 10 }, version: 1 } })
   await h.engine.start()
-  h.script.put.push({ kind: 'conflict', draft: { payload: { text: 'old' }, version: 2, updatedAtMs: 20 } })
+  h.script.put.push({ kind: 'conflict', draft: { payload: { text: 'old' }, version: 2, updatedAtMs: 20 }, version: 2 })
   h.engine.set({ text: 'mine' })
   await h.clock.advance(800)
   assert.deepEqual(h.log.puts.map((p) => p.version), [1, 2])
@@ -445,13 +545,13 @@ test('engine: a stale version where this edit is newer overwrites with the serve
   assert.equal(h.last().conflict, null)
 })
 
-test('engine: a conflict because the draft is gone writes our edits again from version 0', async () => {
-  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 3, updatedAtMs: 10 } } })
+test('engine: a conflict because the draft was cleared elsewhere writes our edits again, over the cleared one', async () => {
+  const h = harness({ get: { kind: 'ok', draft: { payload: { text: 'a' }, version: 3, updatedAtMs: 10 }, version: 3 } })
   await h.engine.start()
-  h.script.put.push({ kind: 'conflict', draft: null })
+  h.script.put.push({ kind: 'conflict', draft: null, version: 4 })
   h.engine.set({ text: 'mine' })
   await h.clock.advance(800)
-  assert.deepEqual(h.log.puts.map((p) => p.version), [3, 0])
+  assert.deepEqual(h.log.puts.map((p) => p.version), [3, 4])
   assert.equal(h.last().status, 'saved')
 })
 
@@ -464,7 +564,7 @@ test('offline while loading: shows the cache, retries the load, then pushes unsa
   h.engine.set({ text: 'typed meanwhile' })
   await h.engine.clear()
   h.engine.set({ text: 'typed again' })
-  h.script.get = { kind: 'ok', draft: null }
+  h.script.get = { kind: 'ok', draft: null, version: 0 }
   await h.clock.advance(2000)
   assert.equal(h.log.gets, 2)
   assert.deepEqual(h.log.puts.map((p) => p.payload), [{ text: 'typed again' }])

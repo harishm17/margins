@@ -61,13 +61,62 @@ dbTest('draft round trip', async () => {
   const loaded = await store.loadDraft(w.user.id, 'recall', `${w.topic.id}:obj0`)
   assert.deepEqual(loaded?.payload, { text: 'hello world', voice: false })
   assert.equal(loaded?.version, 2)
-  // A delete meant for the version before leaves what was written since.
-  assert.equal(await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`, 1), false)
-  assert.equal((await store.loadDraft(w.user.id, 'recall', `${w.topic.id}:obj0`))?.version, 2)
-  assert.equal(await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`), true)
-  assert.equal(await store.loadDraft(w.user.id, 'recall', `${w.topic.id}:obj0`), null)
-  // Clearing what is not there is fine.
-  await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:obj0`)
+})
+
+dbTest('a cleared draft keeps counting its version, so a late save or delete does nothing to the next one', async () => {
+  const w = await world()
+  const key = `${w.topic.id}:obj0`
+  const save = (text: string, version: number, through?: number) => store.saveDraft(w.user.id, { ...recallInput(w, text, version), through })
+  const clear = (which: import('./draft-store').ClearDraftInput = {}) => store.clearDraft(w.user.id, 'recall', key, which)
+  const text = async () => ((await store.loadDraft(w.user.id, 'recall', key))?.payload as { text: string } | undefined)?.text ?? null
+
+  await save('one', 0, 0)
+  await save('two', 1, 1)
+  // Meant for the version before: what was written since stays.
+  assert.deepEqual(await clear({ version: 1 }), { cleared: false, kept: true, version: 2 })
+  assert.deepEqual(await clear({ through: 1 }), { cleared: false, kept: true, version: 2 })
+  assert.deepEqual(await clear({ through: 2 }), { cleared: true, kept: false, version: 3 })
+  assert.deepEqual(await store.readDraft(w.user.id, 'recall', key), { draft: null, version: 3 })
+  // Clearing what is not there changes nothing.
+  assert.deepEqual(await clear({ through: 2 }), { cleared: false, kept: false, version: 3 })
+
+  // Late saves from before the clear, the draft's first one too: the reply says where to go on from.
+  for (const late of [0, 1, 2]) assert.deepEqual(await save('late', late, late), { status: 'conflict', draft: null, version: 3 })
+  const next = await save('next', 3, 3)
+  assert.ok(next.status === 'saved' && next.draft.version === 4)
+  // The first clear's request arrives again.
+  await clear({ through: 2 })
+  await clear({ version: 2 })
+  assert.equal(await text(), 'next')
+
+  // A clear that overtakes the save it is meant for: that save is refused, and a save numbered after it is safe from the clear.
+  assert.deepEqual(await clear({ through: 5 }), { cleared: true, kept: false, version: 6 })
+  assert.equal((await save('overtaken', 4, 4)).status, 'conflict')
+  const after = await save('after', 6, 8)
+  assert.ok(after.status === 'saved' && after.draft.version === 9)
+  await clear({ through: 8 })
+  assert.equal(await text(), 'after')
+
+  // Also when nothing was ever stored, but only in the user's own course.
+  const first = `${w.topic.id}:obj1`
+  const place = { projectId: w.project.id, topicId: w.topic.id }
+  const other = await world()
+  assert.equal((await store.clearDraft(other.user.id, 'recall', first, { through: 1, ...place })).version, 0)
+  assert.equal((await store.clearDraft(w.user.id, 'recall', first, { through: 1, ...place })).version, 2)
+  assert.equal((await store.saveDraft(w.user.id, { ...recallInput(w, 'overtaken', 0, first), through: 0 })).status, 'conflict')
+})
+
+dbTest('a tab from before cleared drafts were counted can still clear and start again', async () => {
+  // It deletes without a version, reads "no draft", and saves at version 0.
+  const w = await world()
+  const key = `${w.topic.id}:obj0`
+  await store.saveDraft(w.user.id, recallInput(w, 'one', 0))
+  await store.saveDraft(w.user.id, recallInput(w, 'two', 1))
+  assert.equal((await store.clearDraft(w.user.id, 'recall', key)).cleared, true)
+  assert.equal(await store.loadDraft(w.user.id, 'recall', key), null)
+  const again = await store.saveDraft(w.user.id, recallInput(w, 'again', 0))
+  assert.ok(again.status === 'saved' && again.draft.version === 4)
+  assert.ok((await store.saveDraft(w.user.id, recallInput(w, 'again, more', 4))).status === 'saved')
 })
 
 dbTest('stale version conflicts and returns the stored draft', async () => {
@@ -265,6 +314,10 @@ dbTest('a user over the draft cap cannot start another, but can keep editing', a
   await prisma.studyDraft.createMany({ data: rows })
   assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'one more', 0, `${w.topic.id}:extra`))).status, 'too_many')
   assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'edit', 1, `${w.topic.id}:c0`))).status, 'saved')
+  // Clearing one makes room, although its row stays.
+  await store.clearDraft(w.user.id, 'recall', `${w.topic.id}:c0`)
+  assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'one more', 0, `${w.topic.id}:extra`))).status, 'saved')
+  assert.equal((await store.saveDraft(w.user.id, recallInput(w, 'over a cleared one', 0, `${w.topic.id}:c0`))).status, 'too_many')
 })
 
 dbTest('deleting the project or the account deletes its drafts', async () => {

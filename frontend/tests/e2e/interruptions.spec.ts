@@ -319,8 +319,12 @@ test('drafts API: round trip, stale version, another user, bad input', async ({ 
   const anon = await request.newContext({ baseURL })
   expect((await anon.get(url)).status()).toBe(401)
 
+  // Cleared: no draft any more, but its number goes on, and a save that was sent before the clear is refused.
+  expect(await (await mine.delete(`${url}&through=1`)).json()).toEqual({ ok: true, deleted: false, kept: true, version: 2 })
+  expect(await (await mine.delete(`${url}&through=2`)).json()).toEqual({ ok: true, deleted: true, kept: false, version: 3 })
   expect((await mine.delete(url)).status()).toBe(200)
-  expect((await mine.delete(url)).status()).toBe(200)
-  expect((await (await mine.get(url)).json()).draft).toBeNull()
+  expect(await (await mine.get(url)).json()).toEqual({ draft: null, version: 3 })
+  const late = await mine.put(url, { data: { ...body('late', 0).data, through: 0 } })
+  expect((await late.json()).error.details).toEqual({ code: 'STALE_VERSION', draft: null, version: 3 })
   await Promise.all([mine.dispose(), other.dispose(), anon.dispose()])
 })

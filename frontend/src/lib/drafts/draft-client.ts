@@ -19,10 +19,16 @@ function toServerDraft(wire: Wire | null | undefined): ServerDraft | null {
   return { payload: wire.payload, version: wire.version, updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : 0 }
 }
 
+/** The draft a reply holds, and the version the server is at: a cleared draft has one too. */
+function current(body: { draft?: Wire | null; version?: number } | null | undefined): { draft: ServerDraft | null; version: number } {
+  const draft = toServerDraft(body?.draft)
+  return { draft, version: body?.version ?? draft?.version ?? 0 }
+}
+
 /** Statuses that mean "not now": signed out, timeout, rate limit, server trouble. The text stays in the cache and is sent later. */
 const isTransient = (status: number) => status === 401 || status === 408 || status === 429 || status >= 500
 
-async function json(response: Response): Promise<{ error?: { details?: { code?: string; opensAt?: string; draft?: Wire | null } }; draft?: Wire | null; deleted?: boolean } | null> {
+async function json(response: Response): Promise<{ error?: { details?: { code?: string; opensAt?: string; draft?: Wire | null; version?: number } }; draft?: Wire | null; version?: number; kept?: boolean } | null> {
   try {
     return await response.json()
   } catch {
@@ -40,19 +46,19 @@ export function createFetchTransport(target: DraftTarget, fetchImpl: FetchLike =
     async get(): Promise<GetResult> {
       try {
         const response = await fetchImpl(url(target), { cache: 'no-store' })
-        if (response.ok) return { kind: 'ok', draft: toServerDraft((await json(response))?.draft) }
+        if (response.ok) return { kind: 'ok', ...current(await json(response)) }
         return isTransient(response.status) ? { kind: 'offline' } : { kind: 'error' }
       } catch {
         return { kind: 'offline' }
       }
     },
 
-    async put(payload, version, options): Promise<PutResult> {
+    async put(payload, which, options): Promise<PutResult> {
       try {
         const response = await fetchImpl(url(target), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ payload, version, projectId: target.projectId, topicId: target.topicId ?? null }),
+          body: JSON.stringify({ payload, ...which, projectId: target.projectId, topicId: target.topicId ?? null }),
           keepalive: options.keepalive,
         })
         if (response.ok) {
@@ -64,7 +70,7 @@ export function createFetchTransport(target: DraftTarget, fetchImpl: FetchLike =
           return wait ? { kind: 'offline', retryAfterMs: wait } : { kind: 'offline' }
         }
         const details = (await json(response))?.error?.details
-        if (response.status === 409 && details?.code === 'STALE_VERSION') return { kind: 'conflict', draft: toServerDraft(details.draft) }
+        if (response.status === 409 && details?.code === 'STALE_VERSION') return { kind: 'conflict', ...current(details) }
         if (response.status === 409 && details?.code === 'RETRY_TOMORROW' && typeof details.opensAt === 'string') return { kind: 'refused', opensAt: details.opensAt }
         if (response.status === 413 || details?.code === 'PAYLOAD_TOO_LARGE') return { kind: 'rejected', reason: 'too_large' }
         return { kind: 'rejected', reason: 'rejected' }
@@ -73,12 +79,16 @@ export function createFetchTransport(target: DraftTarget, fetchImpl: FetchLike =
       }
     },
 
-    async delete(version): Promise<DeleteResult> {
+    async delete(which, options): Promise<DeleteResult> {
       try {
-        const response = await fetchImpl(url(target) + (version === undefined ? '' : `&version=${version}`), { method: 'DELETE' })
+        const query = new URLSearchParams({ through: String(which.through), projectId: target.projectId })
+        if (which.version !== undefined) query.set('version', String(which.version))
+        if (target.topicId) query.set('topicId', target.topicId)
+        const response = await fetchImpl(`${url(target)}&${query}`, { method: 'DELETE', keepalive: options.keepalive })
         // Anything but "try later" is final: a 4xx will not get better by repeating it.
         if (isTransient(response.status)) return { kind: 'offline' }
-        return version !== undefined && (await json(response))?.deleted === false ? { kind: 'kept' } : { kind: 'ok' }
+        const body = await json(response)
+        return body?.kept ? { kind: 'kept' } : { kind: 'ok', version: body?.version ?? 0 }
       } catch {
         return { kind: 'offline' }
       }

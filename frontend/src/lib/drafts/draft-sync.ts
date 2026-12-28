@@ -6,6 +6,9 @@
  * The sessionStorage cache is only a cache: it holds the latest value even when the server cannot be
  * reached, and it is read once at start to be compared with the server by `mergeDraft`. Once the
  * server has answered it is a copy, never the source of truth.
+ *
+ * The server counts a draft's version on when it is cleared (draft-store.ts), so a number never means two drafts: a save or a
+ * delete that arrives late, from this page or one that is gone, names a version that is past and does nothing.
  */
 
 import { DRAFT_DEBOUNCE_MS, DRAFT_MAX_WAIT_MS, MAX_DRAFT_BYTES, payloadBytes } from './draft-contract'
@@ -17,7 +20,7 @@ export type SyncError = 'too_large' | 'rejected'
 /** What the cache holds for one draft. */
 export type CacheEntry = {
   value: unknown
-  /** The server version this value was last known to be based on; 0 when none. */
+  /** The server version this value was last known to be based on, a cleared draft's included; 0 when there never was one. */
   version: number
   /** When the student last changed it (client clock, ms). */
   editedAt: number
@@ -36,7 +39,7 @@ export type ServerDraft = { payload: unknown; version: number; updatedAtMs: numb
 export type Merge =
   | { take: 'none' }
   | { take: 'server'; draft: ServerDraft; lostLocal: boolean }
-  | { take: 'cache'; baseVersion: number }
+  | { take: 'cache' }
   | { take: 'delete' }
 
 /** The database returns an object's keys in its own order, so the order says nothing. */
@@ -68,10 +71,9 @@ export function mergeDraft(cache: CacheEntry | null, server: ServerDraft | null)
     return newer ? { take: 'server', draft: server, lostLocal: false } : { take: 'delete' }
   }
   if (!cache.dirty) return server ? { take: 'server', draft: server, lostLocal: false } : { take: 'none' }
-  if (!server) return { take: 'cache', baseVersion: 0 }
-  if (server.version === cache.version) return { take: 'cache', baseVersion: server.version }
+  if (!server || server.version === cache.version) return { take: 'cache' }
   if (sameJson(server.payload, cache.value)) return { take: 'server', draft: server, lostLocal: false }
-  if (among(cache.sent, server.payload) || cache.editedAt > server.updatedAtMs) return { take: 'cache', baseVersion: server.version }
+  if (among(cache.sent, server.payload) || cache.editedAt > server.updatedAtMs) return { take: 'cache' }
   return { take: 'server', draft: server, lostLocal: true }
 }
 
@@ -111,21 +113,26 @@ export function createDebouncer(fn: () => void, timers: Timers, delayMs = DRAFT_
 
 // ---- The engine ----
 
-export type GetResult = { kind: 'ok'; draft: ServerDraft | null } | { kind: 'offline' } | { kind: 'error' }
+/** `version` in a reply is the one the server is at, also when the draft was cleared; 0 when there never was one. */
+export type GetResult = { kind: 'ok'; draft: ServerDraft | null; version: number } | { kind: 'offline' } | { kind: 'error' }
 export type PutResult =
   | { kind: 'saved'; version: number; updatedAtMs: number }
-  | { kind: 'conflict'; draft: ServerDraft | null }
+  | { kind: 'conflict'; draft: ServerDraft | null; version: number }
   | { kind: 'refused'; opensAt: string }
   | { kind: 'offline'; retryAfterMs?: number }
   | { kind: 'rejected'; reason: SyncError }
-/** 'kept': a delete limited to a version found no draft at that version. */
-export type DeleteResult = { kind: 'ok' } | { kind: 'kept' } | { kind: 'offline' }
+/** 'kept': the draft on the server is not one the delete meant. */
+export type DeleteResult = { kind: 'ok'; version: number } | { kind: 'kept' } | { kind: 'offline' }
 
 export type Transport = {
   get: () => Promise<GetResult>
-  put: (payload: unknown, version: number, options: { keepalive: boolean }) => Promise<PutResult>
-  /** With a version, only a draft still at that version is deleted: one written since, in another tab or on another device, stays. */
-  delete: (version?: number) => Promise<DeleteResult>
+  /** Saves over the draft at `version`. `through`: the newest version our earlier saves can make; the server numbers this one after it. */
+  put: (payload: unknown, which: { version: number; through: number }, options: { keepalive: boolean }) => Promise<PutResult>
+  /**
+   * Deletes the draft at `version`, or without one any draft up to `through`: what was written since, in another tab or on
+   * another device, stays. A save of ours that is still on its way, up to `through`, is refused when it arrives.
+   */
+  delete: (which: { version?: number; through: number }, options: { keepalive: boolean }) => Promise<DeleteResult>
 }
 export type Cache = { read: () => CacheEntry | null; write: (entry: CacheEntry | null) => void }
 
@@ -166,8 +173,8 @@ export function createDraftEngine(options: EngineOptions) {
   let editSeq = 0
   let dirty = false
   let tombstone = false
-  /** The delete that is waiting ends only this value, at `version`; null deletes whatever is there. */
-  let ended: { value: unknown } | null = null
+  /** The delete that is waiting ends only this value and what was sent of it before the clear; null deletes whatever is there. */
+  let ended: { value: unknown; sent: unknown[] } | null = null
   let sent: unknown[] = []
   let loaded = false
   let status: SyncStatus = 'loading'
@@ -176,14 +183,13 @@ export function createDraftEngine(options: EngineOptions) {
   let error: SyncError | null = null
   let disposed = false
   let inflight: Promise<void> | null = null
-  let deleting: Promise<void> = Promise.resolve()
   let failures = 0
   let retryHandle: unknown = null
   let loading: Promise<void> | undefined
 
   const emit = () => options.onChange({ value, status, conflict, refused, error })
   const held = (): CacheEntry | null => {
-    const unconfirmed = sent.length > 0 ? { sent } : {}
+    const unconfirmed = sent.length > 0 ? { sent: (tombstone && ended?.sent) || sent } : {}
     if (tombstone) return { value: ended?.value ?? null, version, editedAt, dirty: false, tombstone: true, ...(ended ? { keepNewer: true } : {}), ...unconfirmed }
     return value === null ? null : { value, version, editedAt, dirty, ...unconfirmed }
   }
@@ -210,45 +216,39 @@ export function createDraftEngine(options: EngineOptions) {
     }, wait)
   }
 
+  /** The newest version that saves of ours can make, the unconfirmed ones included. */
+  const reach = () => version + sent.length
+
   /**
    * Deletes the draft on the server; false when it has to be tried again. Every request names a version: the student may be
    * writing again already, and a delete that arrives after that save must not take it.
    */
   async function deleteDraft(): Promise<boolean> {
     const only = ended
-    const first = await transport.delete(version)
+    const first = await transport.delete(only ? { version, through: reach() } : { through: reach() }, { keepalive: false })
+    if (first.kind === 'ok') version = Math.max(version, first.version)
     if (first.kind !== 'kept') return first.kind === 'ok'
     if (!only && !tombstone) return true
     // The page was left: the next visit finishes it, from the tombstone.
     if (!only && disposed) return false
-    // Nothing at that version. The number held here can be an old one (the reply to a save was lost), so the draft is read. When
+    // Another draft is there. The number held here can be an old one (the reply to a save was lost), so the draft is read. When
     // only this page's text is to go, anything else was written since and stays.
     const now = await transport.get()
     if (now.kind !== 'ok') return now.kind !== 'offline'
-    if (!now.draft || (only ? !sameJson(now.draft.payload, only.value) && !among(sent, now.draft.payload) : !tombstone)) return true
-    return (await transport.delete(now.draft.version)).kind !== 'offline'
+    if (!now.draft || (only ? !sameJson(now.draft.payload, only.value) && !among(only.sent, now.draft.payload) : !tombstone)) return true
+    const second = await transport.delete({ version: now.draft.version, through: now.draft.version }, { keepalive: false })
+    if (second.kind === 'ok') version = Math.max(version, second.version)
+    return second.kind !== 'offline'
   }
 
   /** Until the delete is done the tombstone stays in the cache, so a page that is left or reloaded finishes it on the next visit. */
-  function sendDelete(): Promise<void> {
-    // One at a time: two for the same version, and the second could hit the draft written after the first.
-    return (deleting = deleting.then(deleteOnce))
-  }
-  async function deleteOnce() {
-    if (!tombstone) return
-    const at = version
+  async function sendDelete() {
     const seq = editSeq
     const done = await deleteDraft()
-    // Cleared again meanwhile: that delete is next in line.
-    const latest = seq === editSeq
-    if (done && latest && cache.read()?.tombstone) cache.write(null)
-    // Numbers start again with the next draft. A request that still named the old one could hit the new draft by chance.
-    if (done && !disposed && !inflight && version === at) {
-      version = 0
-      if (!tombstone) writeCache()
-    }
-    // Left meanwhile, or the student is writing again.
-    if (disposed || !latest) return
+    // Cleared again or written again meanwhile: what is held now is not this delete's to settle.
+    if (seq !== editSeq) return
+    if (done && cache.read()?.tombstone) cache.write(null)
+    if (disposed) return
     if (!done) return goOffline()
     tombstone = false
     sent = []
@@ -257,10 +257,12 @@ export function createDraftEngine(options: EngineOptions) {
     emit()
   }
 
-  /** Remembers what is about to be sent, before it goes. */
-  function noteSent() {
-    sent = [...sent.filter((one) => !sameJson(one, value)), value].slice(-MAX_SENT)
+  /** Remembers what is about to be sent, before it goes. Returns the newest version that the saves before it can make. */
+  function noteSent(): number {
+    const before = sent.filter((one) => !sameJson(one, value)).slice(1 - MAX_SENT)
+    sent = [...before, value]
     writeCache()
+    return version + before.length
   }
 
   /** Saves the current value once, repeating when a conflict is settled in our favour. */
@@ -278,10 +280,10 @@ export function createDraftEngine(options: EngineOptions) {
           }
           const seq = editSeq
           const sending = value
-          noteSent()
+          const through = noteSent()
           status = 'saving'
           emit()
-          const result = await transport.put(sending, version, { keepalive })
+          const result = await transport.put(sending, { version, through }, { keepalive })
           if (disposed) {
             // The last save of a page that was left: a late clear() must know the version it made.
             if (result.kind === 'saved') version = result.version
@@ -308,7 +310,7 @@ export function createDraftEngine(options: EngineOptions) {
           if (result.kind === 'conflict') {
             const other = result.draft
             if (other === null) {
-              version = 0 // gone elsewhere (submitted, expired); we still hold edits, so write them again
+              version = result.version // gone elsewhere (submitted, expired); we still hold edits, so write them again
               continue
             }
             if (sameJson(other.payload, value)) {
@@ -379,8 +381,8 @@ export function createDraftEngine(options: EngineOptions) {
     const merged = mergeDraft(held(), result.draft)
     loaded = true
     failures = 0
+    version = result.version
     if (merged.take === 'delete') {
-      if (result.draft) version = result.draft.version
       status = 'saving'
       emit()
       return sendDelete()
@@ -388,7 +390,6 @@ export function createDraftEngine(options: EngineOptions) {
     tombstone = false
     if (merged.take === 'server') {
       const theirs = parse(merged.draft.payload)
-      version = merged.draft.version
       if (theirs !== null) {
         value = theirs
         dirty = false
@@ -401,13 +402,11 @@ export function createDraftEngine(options: EngineOptions) {
       return dirty ? drain(false) : undefined
     }
     if (merged.take === 'cache') {
-      version = merged.baseVersion
       emit()
       return drain(false)
     }
     if (!dirty) {
       value = null
-      version = 0
       cache.write(null)
     }
     status = 'saved'
@@ -424,7 +423,7 @@ export function createDraftEngine(options: EngineOptions) {
         sent = cached.sent ?? []
         if (cached.tombstone) {
           tombstone = true
-          ended = cached.keepNewer ? { value: cached.value } : null
+          ended = cached.keepNewer ? { value: cached.value, sent } : null
         } else {
           const parsed = parse(cached.value)
           if (parsed !== null) {
@@ -472,7 +471,7 @@ export function createDraftEngine(options: EngineOptions) {
       // As in set(): before the first load the waiting retry is that load.
       if (loaded) cancelRetry()
       // What the server held is not known before the first load, and newer text could not be told from it.
-      if (options.keepNewer && !disposed) await loading
+      if (options.keepNewer && !disposed && !loaded) await loading
       if (disposed && inflight) await inflight
       const keepNewer = disposed || options.keepNewer
       if (keepNewer && (editSeq !== seq || (held !== null && !sameJson(value, held)))) return
@@ -482,7 +481,7 @@ export function createDraftEngine(options: EngineOptions) {
       } else editedAt = timers.now()
       // Cleared twice: what the first one ended is still what is to go.
       if (!keepNewer) ended = null
-      else if (!tombstone) ended = { value }
+      else if (!tombstone) ended = { value, sent }
       value = null
       dirty = false
       tombstone = true
@@ -507,14 +506,16 @@ export function createDraftEngine(options: EngineOptions) {
       for (let i = 0; i < MAX_CONFLICT_ROUNDS && dirty && status !== 'offline' && status !== 'error'; i++) await drain(false)
     },
 
-    /** The page is going away: sends what is unsaved with `keepalive`, without waiting. */
+    /** The page is going away: sends what is unsaved, or a delete that is not confirmed, with `keepalive`, without waiting. */
     flushKeepalive() {
       debouncer.cancel()
+      // Cleared, and the server has not confirmed it: the delete may still be waiting for a save, or its request may end with the page.
+      if (tombstone) return void transport.delete(ended ? { version: inflight ? reach() : version, through: reach() } : { through: reach() }, { keepalive: true })
       if (!inflight) return void drain(true)
       // A save is still out and holds older text. This one follows it, with the version that save will make.
       if (disposed || !dirty || among(sent.slice(-1), value) || payloadBytes(value) > MAX_DRAFT_BYTES) return
-      noteSent()
-      void transport.put(value, version + 1, { keepalive: true })
+      const next = reach()
+      void transport.put(value, { version: next, through: noteSent() }, { keepalive: true })
     },
 
     /** The network is back, or the tab is visible again: tries waiting work now. */

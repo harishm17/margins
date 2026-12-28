@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { expectNoAxeViolations, screenshotIfAsked } from './helpers/axe'
-import { expectMinuteLimit, markAiAvailable, withPrisma } from './helpers/db'
+import { expectMinuteLimit, LIVE_DRAFT, markAiAvailable, withPrisma } from './helpers/db'
 import { failsInOutage } from './helpers/outage'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
@@ -262,12 +262,12 @@ test('an answer being checked survives going to another idea, and is sent once',
   await expect(page.getByRole('heading', { level: 1, name: 'Topics' })).toBeVisible()
   letGo()
   await expect.poll(() => withPrisma((prisma) => prisma.recallAttempt.count({ where: { topicId: topicId('Hash tables') } }))).toBe(2)
-  await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables') } }))).toBe(0)
+  await expect.poll(() => withPrisma((prisma) => prisma.studyDraft.count({ where: { topicId: topicId('Hash tables'), ...LIVE_DRAFT } }))).toBe(0)
 
   // Back before the reply: the check is still on its way, and what is added meanwhile is kept when the answer is graded.
   const PROMPT_2 = 'Explain this topic in your own words: its main ideas and how they fit together.'
   const MORE = `${ANSWER} It also grows when it gets full.`
-  const saved = () => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { topicId: topicId('Hash tables') } }))?.payload ?? null)
+  const saved = () => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { topicId: topicId('Hash tables'), ...LIVE_DRAFT } }))?.payload ?? null)
   await page.goto(`${topicUrl('Hash tables')}?view=recall`)
   await answer(page, ANSWER, PROMPT_2)
   await expect.poll(() => sent).toBe(4)

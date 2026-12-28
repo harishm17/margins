@@ -78,10 +78,12 @@ function PaletteContent({ Body, failed }: { Body: typeof PaletteBody | null; fai
   // A screen reader reads a change in a live region, not one that arrives with its text: the words come a moment later.
   const message = failed ? 'Search did not load. Check your connection, then close this and try again.' : 'Loading your courses, topics and files.'
   const [said, setSaid] = React.useState('')
+  const waiting = !Body
   React.useEffect(() => {
+    if (!waiting) return
     const timer = setTimeout(() => setSaid(message), 150)
     return () => clearTimeout(timer)
-  }, [message])
+  }, [message, waiting])
   if (Body && !composing) return <Body early={early} caretRef={caretRef} />
   return (
     <>
