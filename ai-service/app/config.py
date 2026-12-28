@@ -9,9 +9,6 @@ ENVIRONMENTS = ("development", "test", "production")
 # The areas PROMPTS_V2 may list (app/prompt_revision.py reads the setting). Kept here so the setting can be checked
 # when it is read: the web app has the same list in frontend/src/lib/prompt-revision.ts.
 PROMPT_AREAS = ("ingest", "voice")
-# Retired 2026-12-03 (generation, support, tutor and ask run on v2 only, grading on v1 only): still accepted, and ignored,
-# so production's PROMPTS_V2 can name them. Remove once that variable no longer lists them.
-RETIRED_PROMPT_AREAS = ("generation", "support", "tutor", "grading", "ask")
 
 
 class Settings(BaseSettings):
@@ -130,14 +127,6 @@ class Settings(BaseSettings):
     # 0 keeps them. The purge runs every VOICE_RETENTION_INTERVAL_SECONDS (0 = off; POST /voice/retention still works).
     VOICE_RETENTION_DAYS: int = 180
     VOICE_RETENTION_INTERVAL_SECONDS: float = 86400.0
-
-    # PR 1.6 behaviour flags, off by default here; production has both on (.railway/railway.ts).
-    # 99: a hint or reply whose only match with an answer is a number word ("pick any two items" for 2) goes to a leak
-    # judge instead of being dropped (app/services/tutor/leak.py). A numeral or the exact answer text stays a hard leak.
-    LEAK_WORD_FORMS_TO_JUDGE: bool = False
-    # 102: a generated set left under its floor is regenerated once for the missing items instead of failing the job
-    # (app/services/content_generator/refill.py).
-    SUPPORT_REFILL: bool = False
 
     # Course structure. A topic is taught from the chunks of its primary sources, in document
     # order, up to this many tokens (whole sections are kept, the rest dropped from the end).
@@ -329,7 +318,7 @@ class Settings(BaseSettings):
     def _known_prompt_areas(cls, value: str) -> str:
         # A misspelt area ("voise") used to be ignored: the area stayed on its earlier prompts and nothing said so.
         listed = [part.strip().lower() for part in (value or "").split(",") if part.strip()]
-        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS + RETIRED_PROMPT_AREAS})
+        unknown = sorted({name for name in listed if name != "all" and name not in PROMPT_AREAS})
         if unknown:
             raise ValueError(f"PROMPTS_V2 names unknown areas: {', '.join(unknown)}. Known: all, {', '.join(PROMPT_AREAS)}")
         return value

@@ -140,8 +140,6 @@ def test_a_problem_whose_hint_states_a_later_answer_is_dropped():
     assert _practice_problem(["Re-read.", "Add the colours.", "total = red + blue"], ["Look.", "The answer is 3/28.", "x"]).stored() is None
     # a hint of step 1 naming step 2's answer in another form (a decimal within tolerance)
     assert _practice_problem(["Re-read.", "It will come out near 0.1071.", "x"]).stored() is None
-    # its own step's answer, as a word
-    assert _practice_problem(["Re-read.", "There are eight in all.", "x"]).stored() is None
 
 
 def test_a_hint_may_name_an_earlier_step_answer_and_the_problems_own_numbers():

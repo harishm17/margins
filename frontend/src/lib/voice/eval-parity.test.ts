@@ -63,7 +63,7 @@ test('the utterance classifier fixture the eval mirrors equals what the rules sa
   assert.deepEqual(actual, JSON.parse(fs.readFileSync(UTTERANCE_FIXTURE, 'utf8')))
 })
 
-// VOICE_GRADER_LED: the replies the app says without a model call. The fixture pins the wording for the eval's mirror;
+// The replies the app says without a model call. The fixture pins the wording for the eval's mirror;
 // the assertions below are what a student relies on whatever the wording.
 test('the replies the app builds equal the committed fixture, never give an open claim away, and ask one question', () => {
   const cases = JSON.parse(JSON.stringify(assembledReplyFixture())) as { name: string; facts: { plan: { action: string } }; reply: string | null }[]

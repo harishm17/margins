@@ -4,7 +4,7 @@
 so a deploy changes nothing until an area's eval has passed and it is listed.
 A name that is not an area stops the service at start (config.py), so a misspelt area is not silently left on v1.
 The other areas are settled and have one prompt each: generation, support, tutor and ask run the v2 text, grading the v1
-text. Their names are still accepted in the variable, and ignored (config.py RETIRED_PROMPT_AREAS).
+text.
 Once an area has run on v2 in production, its v1 text and this check are deleted.
 
 Rule from the audit (PR 1.7): any change of model, or of a model's effort (llm/models.py), re-runs the prompt audit

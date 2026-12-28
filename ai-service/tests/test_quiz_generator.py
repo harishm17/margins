@@ -78,7 +78,7 @@ class TestQuizGenerator:
 
     @pytest.mark.asyncio
     async def test_too_few_usable_questions_fail(self):
-        with pytest.raises(LLMOutputError, match="1 usable questions of 10"):
+        with pytest.raises(LLMOutputError, match="2 usable questions of 10"):
             await _run([_mcq()], question_count=10)
 
     @pytest.mark.asyncio

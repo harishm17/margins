@@ -1,13 +1,9 @@
-"""PR 1.6: finding 99 (a number word in a hint is not a hard leak) and finding 102 (a short set is refilled once).
-
-Both are behind flags that are off by default, so each case runs with the flag off (today's behaviour) and on.
-"""
+"""PR 1.6: finding 99 (a number word in a hint is not a hard leak) and finding 102 (a short set is refilled once)."""
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.config import settings
 from app.services.content_generator.examples import ExampleType, ExamplesGenerator
 from app.services.content_generator.quiz import QuizGenerator
 from app.services.content_generator.warmup import generate_warmup
@@ -51,11 +47,8 @@ def test_string_leak_says_how_it_matched(reply, answers, expected):
     assert string_leak(reply, answers, 0) == expected
 
 
-def test_a_word_form_is_dropped_only_while_the_flag_is_off(monkeypatch):
-    match = string_leak("Pick any two items.", ["2", "two"], 0)
-    assert blocks_alone(match)
-    monkeypatch.setattr(settings, "LEAK_WORD_FORMS_TO_JUDGE", True)
-    assert not blocks_alone(match)
+def test_a_word_form_does_not_block_a_draft_without_the_judge():
+    assert not blocks_alone(string_leak("Pick any two items.", ["2", "two"], 0))
     assert blocks_alone(string_leak("There are 2 items.", ["2", "two"], 0))  # a numeral stays a hard leak
 
 
@@ -68,8 +61,7 @@ def _problem(hint: str) -> InteractiveExample:
     return InteractiveExample(title="Pairs", problem_statement="A pair of socks.", steps=[step], source_excerpts=[1])
 
 
-async def _interactive(monkeypatch, hint, *, flag, revealed=False):
-    monkeypatch.setattr(settings, "LEAK_WORD_FORMS_TO_JUDGE", flag)
+async def _interactive(hint, *, revealed=False):
     judged = []
 
     async def generate(messages, schema, **kwargs):
@@ -85,27 +77,21 @@ async def _interactive(monkeypatch, hint, *, flag, revealed=False):
 
 
 @pytest.mark.asyncio
-async def test_finding_99_a_neutral_word_form_hint_goes_to_the_judge(monkeypatch):
-    result, judged = await _interactive(monkeypatch, "Pick any two items to compare.", flag=True)
+async def test_finding_99_a_neutral_word_form_hint_goes_to_the_judge():
+    result, judged = await _interactive("Pick any two items to compare.")
     assert len(result["examples"]) == 1 and len(judged) == 1
 
 
 @pytest.mark.asyncio
-async def test_finding_99_the_judge_can_still_drop_a_word_form_hint(monkeypatch):
+async def test_finding_99_the_judge_can_still_drop_a_word_form_hint():
     with pytest.raises(LLMOutputError):
-        await _interactive(monkeypatch, "It is two, the pair.", flag=True, revealed=True)
+        await _interactive("It is two, the pair.", revealed=True)
 
 
 @pytest.mark.asyncio
-async def test_finding_99_a_numeral_hint_is_refused_without_the_judge(monkeypatch):
+async def test_finding_99_a_numeral_hint_is_refused_without_the_judge():
     with pytest.raises(LLMOutputError):
-        await _interactive(monkeypatch, "A pair holds 2 items.", flag=True)
-
-
-@pytest.mark.asyncio
-async def test_finding_99_flag_off_drops_the_word_form_problem(monkeypatch):
-    with pytest.raises(LLMOutputError):
-        await _interactive(monkeypatch, "Pick any two items to compare.", flag=False)
+        await _interactive("A pair holds 2 items.")
 
 
 # ---- 102 ----
@@ -118,8 +104,7 @@ def _bare(n):
 
 @pytest.mark.usefixtures("passthrough_support")
 class TestWarmupRefill:
-    async def test_four_of_five_rejected_is_refilled_and_does_not_fail(self, db, world, monkeypatch):  # noqa: F811
-        monkeypatch.setattr(settings, "SUPPORT_REFILL", True)
+    async def test_four_of_five_rejected_is_refilled_and_does_not_fail(self, db, world):  # noqa: F811
         first = WarmupSet(questions=[_bare(i) for i in range(4)] + [_choice(9, "medium")])
         second = WarmupSet(questions=[_choice(10, "easy"), _choice(11, "easy"), _choice(12, "medium"), _choice(13, "hard")])
         llm = _warmup_llm([])
@@ -129,8 +114,7 @@ class TestWarmupRefill:
         assert result["total_questions"] == 5 and result["refilled"] == 4 and result["short_by"] == 0
         assert llm.generate_structured.await_count == 2
 
-    async def test_a_set_still_short_after_the_refill_is_served_and_says_so(self, db, world, monkeypatch):  # noqa: F811
-        monkeypatch.setattr(settings, "SUPPORT_REFILL", True)
+    async def test_a_set_still_short_after_the_refill_is_served_and_says_so(self, db, world):  # noqa: F811
         first = WarmupSet(questions=[_bare(i) for i in range(4)] + [_choice(9, "medium")])
         second = WarmupSet(questions=[_choice(10, "easy"), _choice(11, "hard"), _bare(12)])
         llm = _warmup_llm([])
@@ -140,8 +124,7 @@ class TestWarmupRefill:
         assert result["total_questions"] == 3 and result["refilled"] == 2 and result["short_by"] == 2
         assert llm.generate_structured.await_count == 2  # asked once, never twice
 
-    async def test_under_the_floor_after_the_refill_still_fails(self, db, world, monkeypatch):  # noqa: F811
-        monkeypatch.setattr(settings, "SUPPORT_REFILL", True)
+    async def test_under_the_floor_after_the_refill_still_fails(self, db, world):  # noqa: F811
         first = WarmupSet(questions=[_bare(i) for i in range(4)] + [_choice(9, "medium")])
         second = WarmupSet(questions=[_choice(10, "easy"), _bare(11)])
         llm = _warmup_llm([])
@@ -149,13 +132,6 @@ class TestWarmupRefill:
         with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             with pytest.raises(LLMOutputError, match="2 usable questions of 5"):
                 await generate_warmup(world.topic_id)
-
-    async def test_flag_off_fails_as_before(self, db, world):  # noqa: F811
-        llm = _warmup_llm([_bare(i) for i in range(4)] + [_choice(9, "medium")])
-        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
-            with pytest.raises(LLMOutputError, match="1 usable questions of 5"):
-                await generate_warmup(world.topic_id)
-        assert llm.generate_structured.await_count == 1
 
 
 def _mcq(text, answer="B"):
@@ -167,19 +143,13 @@ def _mcq(text, answer="B"):
 
 
 @pytest.mark.usefixtures("passthrough_support")
-@pytest.mark.parametrize("flag", [False, True])
 @pytest.mark.asyncio
-async def test_quiz_refills_once_when_under_its_floor(monkeypatch, flag):
-    monkeypatch.setattr(settings, "SUPPORT_REFILL", flag)
+async def test_quiz_refills_once_when_under_its_floor():
     first = QuestionSet(questions=[_mcq("bad key", answer="E")] * 4)
     second = QuestionSet(questions=[_mcq("Good one"), _mcq("Another")])
     llm = MagicMock()
     llm.generate_structured = AsyncMock(side_effect=[first, second])
     with stub_topic_context(CHUNKS), patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
-        if not flag:
-            with pytest.raises(LLMOutputError):
-                await QuizGenerator().generate_quiz("t1", "Sets", "d", question_count=2)
-            return
         result = await QuizGenerator().generate_quiz("t1", "Sets", "d", question_count=2)
     assert result["total_questions"] == 2 and result["refilled"] == 2 and result["short_by"] == 0
     assert json.dumps(result)  # the result is plain data the job stores

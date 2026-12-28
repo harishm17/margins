@@ -76,7 +76,7 @@ import {
   type Verdict,
 } from '@/lib/voice/teach-back'
 import { asksForHelp } from '@/lib/voice/utterance'
-import { assembled, assembledReply, graderLedVoice, type ReplyFacts, type SpokenNext } from '@/lib/voice/assembled-reply'
+import { assembled, assembledReply, type ReplyFacts, type SpokenNext } from '@/lib/voice/assembled-reply'
 import { asTitle } from '@/lib/format'
 
 export type TeachToolContext = {
@@ -102,7 +102,7 @@ export type TeachToolResult = {
   events: VoiceEvent[]
   /** The session is finished (every idea explained, or every claim read). */
   sessionComplete?: boolean
-  /** The reply the app built for this step (assembled-reply.ts, VOICE_GRADER_LED): said as it stands, with no model call. */
+  /** The reply the app built for this step (assembled-reply.ts): said as it stands, with no model call. */
   spoken?: string
 }
 
@@ -380,11 +380,11 @@ export function planOutput(plan: Plan, claims: AssessedClaim[], prerequisite: st
       }
     }
     case 'ask_new_example':
-      // VOICE_GRADER_LED: the coach model words this turn only when the grader wrote no case the app can say, and is then
+      // The coach model words this turn only when the grader wrote no case the app can say, and is then
       // held to the app's own rule of one question (it joined a second one on in 11 of 16 new examples, voice eval 2026-11-10).
       return {
         action: 'ask_new_example',
-        instruction: `The student covered every claim. Ask one small new example or prediction, then call ${exampleCheckTool()} with their answer.${graderLedVoice() ? ONE_THING_ASKED : ''}`,
+        instruction: `The student covered every claim. Ask one small new example or prediction, then call ${exampleCheckTool()} with their answer.${ONE_THING_ASKED}`,
       }
     case 'wrap_up':
       return { action: 'wrap_up' }
@@ -491,9 +491,9 @@ async function withWhatFollows(
   progress: VoiceEvent[] = []
 ): Promise<TeachToolResult> {
   const closed = await ideaDone(concept, output, conceptState)
-  // With VOICE_GRADER_LED the app words the reply itself where it can (assembled-reply.ts); the turn then makes no model call.
+  // The app words the reply itself where it can (assembled-reply.ts); the turn then makes no model call.
   const spoken = (next: SpokenNext | null) => {
-    const text = graderLedVoice() ? assembledReply({ ...reply, next }) : null
+    const text = assembledReply({ ...reply, next })
     return text ? { spoken: text } : {}
   }
   if (output.action !== 'wrap_up') return { output, events: [...progress, ...closed], ...spoken(null) }
@@ -540,15 +540,14 @@ async function scoreSayBack(ctx: TeachToolContext, concept: RecallConcept, claim
 }
 
 /**
- * What the student has said about the idea, newest last, cut to what the grader takes. `between` is a line break for the
- * spoken grader (VOICE_GRADER_LED), whose prompt reads each line as one thing said and grades the later line when the
- * student has put an earlier one right.
+ * What the student has said about the idea, newest last, cut to what the grader takes. One line for each thing said: the
+ * spoken grader's prompt grades the later line when the student has put an earlier one right.
  */
-function saidTogether(said: string[], between = ' '): string {
-  let text = said.join(between)
+function saidTogether(said: string[]): string {
+  let text = said.join('\n')
   while (text.length > MAX_RECALL_ANSWER_CHARS && said.length > 1) {
     said = said.slice(1)
-    text = said.join(between)
+    text = said.join('\n')
   }
   return text.slice(-MAX_RECALL_ANSWER_CHARS)
 }
@@ -582,14 +581,12 @@ export async function assessExplanation(ctx: TeachToolContext, state: CoachState
   if (!skipGrader && !(await ctx.allowGrading())) return error(TOO_FAST)
 
   const said = [...before.said, explanation]
-  // VOICE_GRADER_LED: the grader is told the answer was spoken, and which questions the student has already been put, so
+  // The grader is told the answer was spoken, and which questions the student has already been put, so
   // the question it writes for each open claim can be said as it stands (assembled-reply.ts). Its questions are read
   // off the answer here: the stored attempt keeps the written pointer, as it does for a typed answer.
-  const led = graderLedVoice()
   const probes = new Map<string, string>()
   let newCase: string | null = null
   const gradeSpoken = async (request: RecallGradeRequest): Promise<RecallGradeAnswer> => {
-    if (!led) return grade(ctx, request)
     // Only questions on this idea's claims go, and no more than the grader takes (its MAX_RECALL_ASKED).
     const sent = new Set(request.claims.map((claim) => claim.id))
     const asked = Object.entries(before.asked ?? {})
@@ -631,7 +628,7 @@ export async function assessExplanation(ctx: TeachToolContext, state: CoachState
       const graded = await gradeSpoken({
         prompt: conceptTeachBackPrompt(concept.name),
         claims: claimsForGrading([concept]),
-        answer: saidTogether(said, led ? '\n' : ' '),
+        answer: saidTogether(said),
         user_id: ctx.userId,
         project_id: ctx.projectId,
         session_id: ctx.sessionId,
@@ -668,7 +665,7 @@ export async function assessExplanation(ctx: TeachToolContext, state: CoachState
     ...(next.plan.action === 'ask_new_example' ? { newCase } : {}),
   }
   // The question a built probe asks is kept with the idea, so the grader's next question for that claim is another one.
-  const question = led && next.plan.action === 'probe' ? assembled({ ...reply, next: null })?.asked : undefined
+  const question = next.plan.action === 'probe' ? assembled({ ...reply, next: null })?.asked : undefined
   if (question && next.plan.action === 'probe') {
     const claimId = next.plan.gap.claimId
     next.state.asked = { ...next.state.asked, [claimId]: [...(next.state.asked?.[claimId] ?? []), question].slice(-ASKED_KEPT) }

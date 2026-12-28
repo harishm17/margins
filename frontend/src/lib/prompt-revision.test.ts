@@ -11,7 +11,7 @@ describe('promptsV2', () => {
 
   it('is on for a listed area, in any case and with spaces', () => {
     assert.equal(promptsV2('voice', 'voice'), true)
-    assert.equal(promptsV2('voice', 'tutor, Voice'), true)
+    assert.equal(promptsV2('voice', 'ingest, Voice'), true)
     assert.equal(promptsV2('ingest', 'voice'), false)
   })
 
@@ -26,10 +26,8 @@ describe('promptsV2', () => {
 
   it('a misspelt area in the variable is an error at start, not an area quietly left on v1', () => {
     // Whole-PR review of #90: PROMPTS_V2=voise was ignored.
-    assert.throws(() => checkPromptAreas('tutor, voise'), /voise/)
-    assert.doesNotThrow(() => checkPromptAreas(' Tutor, ALL ,'))
-    // The retired areas production's variable may still list are accepted and ignored.
-    assert.doesNotThrow(() => checkPromptAreas('generation,support,tutor,grading,ask,voice'))
+    assert.throws(() => checkPromptAreas('ingest, voise'), /voise/)
+    assert.doesNotThrow(() => checkPromptAreas(' Ingest, ALL ,'))
     assert.doesNotThrow(() => checkPromptAreas(undefined))
   })
 })

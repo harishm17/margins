@@ -32,5 +32,5 @@ def test_unknown_area_is_a_bug():
 def test_a_misspelt_area_in_the_setting_stops_the_service_at_start():
     """Whole-PR review of #90: PROMPTS_V2=voise was ignored, so the area stayed on v1 with nothing in the logs."""
     with pytest.raises(ValidationError, match="voise"):
-        Settings(ENVIRONMENT="development", PROMPTS_V2="tutor, voise")
-    assert Settings(ENVIRONMENT="development", PROMPTS_V2=" Tutor, ALL ,").PROMPTS_V2
+        Settings(ENVIRONMENT="development", PROMPTS_V2="ingest, voise")
+    assert Settings(ENVIRONMENT="development", PROMPTS_V2=" Ingest, ALL ,").PROMPTS_V2

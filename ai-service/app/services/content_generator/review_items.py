@@ -36,7 +36,7 @@ from app.services.content_generator.quiz import (
     RULE_IN_EXCERPTS,
     SOURCE_EXCERPTS_RULE,
 )
-from app.services.content_generator.refill import refill_figures, refill_wanted
+from app.services.content_generator.refill import refill_figures
 from app.services.content_generator.support_check import check_support
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
@@ -340,7 +340,7 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
     texts = await _bank_texts(topic_id)
     fresh = fresh_items(supported, set(texts))
     refilled = 0
-    if refill_wanted(len(fresh), 1):
+    if not fresh:
         # Finding 102: nothing usable came back. Ask once more for the requests, instead of failing the job.
         more, lost = await run_batches(wanted, seen)
         dropped += lost

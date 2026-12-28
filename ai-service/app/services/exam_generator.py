@@ -27,7 +27,7 @@ from app.services.content_generator.context import (
     resolve_concept_ids,
 )
 from app.services.content_generator.quiz import APPLICATION_RULES, DIFFICULTY_GUIDANCE, QUESTION_FORMAT_RULES, minimum_usable
-from app.services.content_generator.refill import refill_figures, refill_wanted
+from app.services.content_generator.refill import refill_figures
 from app.services.content_generator.support_check import check_support
 from app.services.exam_style import project_style_profile, style_guidance
 from app.services.llm.base import LLMError, LLMMessage, LLMOutputError
@@ -258,7 +258,7 @@ Difficulty: {difficulty}. {guidance}
     ) -> tuple[List[Dict], int, int]:
         """Questions for one topic, in the planned type mix, in the style of the past exams when
         `style` (their guidance block) is given. Also the number of questions the answer-key support
-        check dropped and the number a refill (SUPPORT_REFILL) added."""
+        check dropped and the number a refill added."""
         context = context or await fetch_topic_context(topic["id"])
         chunks = context.chunks
         if not chunks:
@@ -327,7 +327,7 @@ Difficulty: {difficulty}. {guidance}
             return questions + more
 
         refilled = 0
-        if refill_wanted(len(questions), minimum_usable(wanted)):
+        if len(questions) < minimum_usable(wanted):
             merged = trim(await regenerate(wanted - len(questions)))
             refilled = max(0, len(merged) - len(questions))
             questions = merged
