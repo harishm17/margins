@@ -33,9 +33,10 @@ import { isDontKnow } from './dont-know'
 import { helpAfterMiss } from './instruction-server'
 import type { MissKind } from '@/lib/tutor/state'
 import { placeUnit, type PlaceUnit } from '@/lib/topics/sources'
-import { localDay } from './plan'
+import { localDay } from './study-plan-time'
 import { conceptRecallScores, type ClaimVerdictKind } from './recall-scores'
 import { MAX_RECALL_ANSWER_CHARS, type RecallCard, type RecallFeedback, type RecallState, type RevealedClaim } from './recall-shared'
+import { isRecord } from '@/lib/utils/is-record'
 
 export { MAX_RECALL_ANSWER_CHARS }
 export type { RecallCard, RecallFeedback, RecallState, RevealedClaim }
@@ -49,7 +50,6 @@ const MAX_QUOTE_CHARS = 300
 const VERDICTS: ClaimVerdictKind[] = ['covered', 'partial', 'missing', 'incorrect']
 const MISS_KINDS: MissKind[] = ['cue_miss', 'discrimination', 'execution', 'careless', 'misconception']
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
 
 // ------------------------------------------------------------------------------------------ what a card covers

@@ -37,6 +37,7 @@ from app.config import settings
 from app.errors import describe_exception, public_message
 from app.services.budget import DailyBudgetExceeded
 from app.db.connection import execute_query
+from app.services.concepts.vectors import vector_literal
 from app.services.embeddings.generator import generate_query_embedding
 from app.services.embeddings.search import RRF_K, course_place, search_chunks_for_question
 from app.services.llm.base import (
@@ -377,10 +378,6 @@ CONCEPT_MATCH_SIMILARITY = 0.6
 TEACHING_INTENTS = ("understand", "solve")
 
 
-def _vector_literal(values: Sequence[float]) -> str:
-    return "[" + ",".join(repr(float(v)) for v in values) + "]"
-
-
 async def resolve_concept_ids(
     project_id: str,
     topic_id: Optional[str],
@@ -418,7 +415,7 @@ async def resolve_concept_ids(
                 by_name.setdefault(str(row["name"]).lower(), str(row["id"]))
             pairs = [(name, by_name[name.lower()]) for name in route.concepts if name.lower() in by_name]
             return route.model_copy(update={"concepts": [n for n, _ in pairs], "concept_ids": [i for _, i in pairs]})
-        vector = _vector_literal(await generate_query_embedding(question[:ROUTER_MESSAGE_CHARS]))
+        vector = vector_literal(await generate_query_embedding(question[:ROUTER_MESSAGE_CHARS]))
         rows = await execute_query(
             """
             SELECT id, name, 1 - (embedding <=> $2::vector) AS similarity
@@ -1182,7 +1179,7 @@ async def _stream_answer(
     except DailyBudgetExceeded as exc:  # the allowance ran out between the route's check and this call
         logger.info("Chat answer refused: %s", exc.code)
         yield {"type": "error", "code": exc.code, "message": public_message(exc.code), "retryable": False, "usage": None}
-    except Exception as exc:  # the stream has started: report it in-band
+    except Exception:  # the stream has started: report it in-band
         logger.exception("Chat answer crashed")
         yield {
             "type": "error",

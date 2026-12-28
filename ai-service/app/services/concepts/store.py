@@ -3,9 +3,9 @@ import json
 import logging
 import math
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, execute_update
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_one, execute_query, execute_update, json_value
 from app.services.concepts.validate import ValidatedGraph
 from app.services.llm.schemas import ExtractedClaim
 from app.services.concepts.vectors import parse_vector, vector_literal
@@ -234,10 +234,6 @@ async def _mark_new_topic_converted(conn, topic_id: str) -> None:
     )
 
 
-def _json_value(value: Any) -> Any:
-    return json.loads(value) if isinstance(value, str) else value
-
-
 def _cosine(a: List[float], b: List[float]) -> float:
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
     return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
@@ -274,8 +270,8 @@ async def map_legacy_items(topic_id: str) -> int:
         "WHERE topic_id = $1 AND content_type IN ('solved_examples', 'interactive_examples')",
         topic_id,
     )
-    quiz_items = [(row["id"], _json_value(row["questions"]), "concepts_tested") for row in quizzes]
-    content_items = [(row["id"], _json_value(row["content_data"]), "key_concepts") for row in contents]
+    quiz_items = [(row["id"], json_value(row["questions"]), "concepts_tested") for row in quizzes]
+    content_items = [(row["id"], json_value(row["content_data"]), "key_concepts") for row in contents]
 
     strings = sorted({
         str(text).strip()

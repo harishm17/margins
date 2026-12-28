@@ -277,7 +277,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
         try {
           synth.cancel()
         } catch {
-          // ignore
+          // Some browsers throw when nothing is playing; there is nothing left to stop.
         }
         settle(true)
         notifyIdle()
@@ -328,7 +328,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
       try {
         synth?.cancel()
       } catch {
-        // ignore
+        // Some browsers throw when nothing is playing; there is nothing left to stop.
       }
       notifyIdle()
     },

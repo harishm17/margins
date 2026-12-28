@@ -42,7 +42,6 @@ from app.services.concepts.extractor import extract_concepts
 from app.services.concepts.linker import link_unit
 from app.services.concepts.requote import concepts_without_claims, requote_concepts
 from app.services.content_generator import NotesGenerator, ExamplesGenerator, QuizGenerator
-from app.services.content_generator.context import NoSourceMaterialError
 from app.services.content_generator.examples import ExampleType
 from app.services.content_generator.gap_explainer import generate_gap_explainer
 from app.services.content_generator.review_items import generate_review_items
@@ -68,31 +67,21 @@ from app.services.generation_chain import (
     plan_relink_job,
 )
 from app.services.job_reaper import reap_expired_jobs
-from app.services.llm.base import LLMRefusalError
 from app.services.locks import topic_lock
 from app.services import ai_status
 from app.services.job_runner import (
     JobContext,
     JobOutcome,
     PermanentJobError,
-    classify_failure,
     create_job,
     job_handler,
     parse_input,
 )
-from app.db.connection import UTC_NOW, execute_one, execute_update, execute_in_transaction
+from app.db.connection import UTC_NOW, execute_one, execute_update, execute_in_transaction, json_value
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-# Kept under its old name for callers and tests.
-_classify_failure = classify_failure
-
-
-def _json_value(value):
-    """asyncpg returns jsonb columns as text."""
-    return json.loads(value) if isinstance(value, str) else value
 
 
 @router.post("/jobs/reap")
@@ -805,7 +794,7 @@ async def _save_generated_content(job: JobContext, topic, content_type: str, gen
                     "WHERE topic_id = $1 AND content_type = 'topic_quiz'",
                     topic['id'],
                 )
-                legacy_questions = _json_value(legacy["content_data"]) if legacy else None
+                legacy_questions = json_value(legacy["content_data"]) if legacy else None
                 if isinstance(legacy_questions, list) and legacy_questions:
                     await conn.execute(
                         f"""
@@ -1245,8 +1234,8 @@ async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
         # Missing, or an attempt still in progress: only submitted attempts are graded.
         raise PermanentJobError("Exam submission not found", "SUBMISSION_NOT_FOUND")
 
-    questions = _json_value(submission["questions"])
-    answers = _json_value(submission["answers"])
+    questions = json_value(submission["questions"])
+    answers = json_value(submission["answers"])
     if not isinstance(questions, list) or len(questions) == 0:
         raise PermanentJobError("The exam has no questions", "INVALID_INPUT")
     if not isinstance(answers, dict):
@@ -1381,8 +1370,8 @@ async def grade_quiz_job(payload: JobPayload, job: JobContext) -> JobOutcome:
     # a malformed question or answer is refused or normalised the same way in both.
     try:
         request = GradeQuizBody.model_validate({
-            "questions": _json_value(submission["questions"]),
-            "answers": _json_value(submission["answers"]),
+            "questions": json_value(submission["questions"]),
+            "answers": json_value(submission["answers"]),
         })
     except ValidationError as exc:
         raise PermanentJobError("The stored quiz is not valid", "INVALID_INPUT") from exc

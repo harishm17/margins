@@ -285,7 +285,7 @@ Use only these question types, spread across them: {types_str}.
         review_key: str = "",
     ) -> tuple[List[Dict], int, int]:
         """Generate and validate quiz questions; return them, how many the support check dropped and how many a
-        refill (SUPPORT_REFILL) added."""
+        refill added."""
         allowed = {qt.value for qt in question_types}
 
         async def ask(asked: int, review: str, avoid: str = "") -> tuple[List[Dict], int]:

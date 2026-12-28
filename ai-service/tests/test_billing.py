@@ -20,7 +20,6 @@ from app.services.billing import BillingProvider, UnbilledModelCall, billed, cur
 from app.services.budget import DailyBudgetExceeded
 from app.services.llm.base import LLMMessage, LLMProvider, LLMUnavailableError, LLMUsage
 from app.services.llm.factory import LLMFactory
-from app.services.llm.mock_provider import MockProvider
 from app.services.llm.limiter import call_limit
 from app.services.llm.usage import note_request_sent, record_usage
 from tests.billing_helpers import UsageProvider, install_billed

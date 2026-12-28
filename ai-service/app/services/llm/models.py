@@ -91,8 +91,6 @@ PURPOSES = {
     "read_scan": PurposeConfig("VISION_SCAN_MODEL", "main"),
 }
 
-MODEL_SETTINGS = tuple(sorted({config.setting for config in PURPOSES.values()}))
-
 
 def tier_choice(tier: Tier) -> ModelChoice:
     """The fallback for a tier, from the ANTHROPIC_* settings."""

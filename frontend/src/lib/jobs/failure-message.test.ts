@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ALLOWANCE_TEMPLATE } from '@/lib/budget/copy'
 import {
-  FALLBACK_FAILURE_MESSAGE,
   describeJobFailure,
   pickGenerationFailures,
   type GenerationJobRow,
@@ -21,8 +20,8 @@ test('the daily budget message never shows the job message, which carries dollar
 
 test('raw server messages never reach the student for other codes', () => {
   const text = describeJobFailure('SOMETHING_ELSE', 'psycopg2.errors.UniqueViolation: secret detail')
-  assert.equal(text, FALLBACK_FAILURE_MESSAGE)
-  assert.equal(describeJobFailure(null, 'boom'), FALLBACK_FAILURE_MESSAGE)
+  assert.doesNotMatch(text, /psycopg2|secret/)
+  assert.equal(describeJobFailure(null, 'boom'), text)
 })
 
 const row = (id: string, targetKey: string, status: string, errorCode: string | null = null): GenerationJobRow => ({

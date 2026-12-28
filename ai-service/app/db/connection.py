@@ -5,6 +5,9 @@ here must produce UTC too: use `UTC_NOW` instead of a plain now call, which woul
 server's local time.
 """
 import asyncio
+import json
+from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import asyncpg
@@ -26,6 +29,19 @@ def asyncpg_dsn(url: str) -> str:
 
 # Current UTC time as a plain timestamp, the way Prisma writes it.
 UTC_NOW = "(NOW() AT TIME ZONE 'UTC')"
+
+
+def as_utc(value: datetime | None) -> datetime | None:
+    """A timestamp column's value with its zone: rows hold UTC wall time without one."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def json_value(value: Any) -> Any:
+    """A jsonb column's value: asyncpg returns it as text."""
+    return json.loads(value) if isinstance(value, str) else value
+
 
 _pool: asyncpg.Pool | None = None
 _pool_lock = asyncio.Lock()

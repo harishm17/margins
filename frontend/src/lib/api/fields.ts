@@ -6,12 +6,6 @@ import { z } from 'zod'
  * to accept. Use these instead of a bare `z.string()`.
  */
 
-/** A string with surrounding space removed and at most `n` characters. Pass `{ min: 1 }` to refuse an empty one. */
-export const text = (n: number, options: { min?: number } = {}) => z.string().trim().min(options.min ?? 0).max(n)
-
-/** A string kept exactly as sent (no trim), at most `n` characters: answers, notes and essays where spacing counts. */
-export const rawText = (n: number) => z.string().max(n)
-
 /** A row id: a uuid or a cuid, non-empty, at most 100 characters. */
 export const id = () => z.string().min(1).max(100)
 

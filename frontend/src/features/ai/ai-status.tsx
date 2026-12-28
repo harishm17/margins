@@ -8,6 +8,7 @@ import { AVAILABLE, type AiStatus } from '@/lib/ai/status'
 import { createStatusTracker, statusUrl } from '@/lib/ai/status-tracker'
 import { fillResetTime, refusalNote, refusalTitle, resetPhrase } from '@/lib/budget/copy'
 import { cn } from '@/lib/utils'
+import { subscribeNever } from '@/lib/utils/subscribe-never'
 
 /**
  * The browser's view of whether AI features can be used (see lib/ai/status). One provider per
@@ -151,8 +152,6 @@ export function AiBlockedNote({ className }: { className?: string }) {
 }
 
 const DISMISS_KEY = 'margins:ai-banner-dismissed'
-
-const subscribeNever = () => () => {}
 
 /**
  * Across the top of the page while AI is unavailable for everyone. It can be closed; it stays

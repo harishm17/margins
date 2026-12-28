@@ -2,8 +2,8 @@ import { prisma } from '@/lib/db/prisma'
 import { calibrationFromGroups } from '@/lib/learning/calibration'
 import { conceptMastery, type ConceptKind } from '@/lib/learning/concept-mastery'
 import { stateFromMemoryRow } from '@/lib/learning/mastery'
-import { addDays, localDay, weekStart } from '@/lib/learning/plan'
-import { zonedTimeToUtc } from '@/lib/learning/study-plan-time'
+import { addDays, weekStart } from '@/lib/learning/plan'
+import { localDay, zonedTimeToUtc } from '@/lib/learning/study-plan-time'
 
 /**
  * What a student sees about their own unassisted ability (spec §10). Every figure is filtered by the user id,

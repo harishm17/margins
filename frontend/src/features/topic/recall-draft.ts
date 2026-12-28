@@ -61,17 +61,11 @@ export function openDraft(storage: DraftStorage, topicId: string, cardKey: strin
   if (!draft.open) save(storage, topicId, cardKey, { text: '', abandoned: false, voice: false })
 }
 
-/** The student typed or dictated: keep the text. The abandoned mark stays as it is. */
-export function writeText(storage: DraftStorage, topicId: string, cardKey: string, text: string, voice: boolean) {
-  const draft = readDraft(storage, topicId, cardKey)
-  save(storage, topicId, cardKey, { text, abandoned: draft.abandoned, voice: voice || draft.voice })
-}
-
 export function clearDraft(storage: DraftStorage, topicId: string, cardKey: string) {
   try {
     storage.removeItem(draftKey(topicId, cardKey))
   } catch {
-    // ignore
+    // Storage is blocked: nothing was kept, so there is nothing to clear.
   }
 }
 
@@ -92,7 +86,7 @@ export function markRecallAbandoned(storage: DraftStorage, topicId: string): num
       marked += 1
     }
   } catch {
-    // ignore
+    // Storage is blocked: no draft was kept to mark.
   }
   return marked
 }

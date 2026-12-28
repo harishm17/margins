@@ -500,6 +500,14 @@ python3 -I ../evals/tutoring/build_ask_scenarios.py && cd ../frontend && npx tsx
 
 Reported: how often the coach called a tool after a student message, how often the app let the coach explain, the mean sentences per turn, the mean words per asking turn, and how many probes could be answered with yes or no (a fault only when the question carries the answer, which the judge reads). With `--grader`, the app's recall grader (`grade_recall`) also grades every scripted explanation and example answer the app would have sent it, and the report gives the share of claims where its verdict is the script's and lists the differences; the conversations still follow the script, so this shows how far the scripted verdicts are from what the app would have told the coach (about $1.40 more, under `--max-usd`).
 
+**Resuming the 2026-11-10 runs with `--grader`.** `--grader` keeps each verdict in the run's `grader/` folder, which is not committed, and grades again (a paid call) every answer with no file there. The verdicts of `2026-11-10-v1-teach-r2` and `2026-11-10-v2-teach-r2` (96 each) were committed until 2026-12-28; their totals are in each run's `summary.json`. Without them a resume with `--grader` grades that run's 96 answers again, about $0.37 a run. Take them from the last commit that had them first (they land in the ignored folder):
+
+```bash
+git archive cbac3d44 evals/results/2026-11-10-v1-teach-r2/grader evals/results/2026-11-10-v2-teach-r2/grader | tar -x
+```
+
+A resume of these two runs was a paid run even with the verdicts in place: the coach's transcripts (`raw/`) were never committed, so the conversations are played again.
+
 **What the run does not play.** Between turns the conversation is kept as the app keeps it (thinking blocks left out, cut at the limits `history.ts` uses, which the prompt fixtures carry). An interruption (the student talking over the coach) and a turn sent again after a dropped connection cannot be played by a scripted text student; the app's own tests cover them. What the app would join from several utterances before a graded step (`heardSince`) does not change what the coach is told here, because the verdicts are the script's. Since 2026-11-03 the sentence count is a number, not a gate (spec 18.0).
 
 **The judge is calibrated before it is trusted.** `fixtures/teach_judge_labels.json` holds 68 asking turns from the original topics, each labelled by hand against the concept's claims with a one-line reason (every turn the old sentence gate flagged across the 2026-11-02 and -03 runs, the "5 percent" paraphrase, and clean turns). `calibrate_teach_judge.py` runs the judge on them (about $0.55) and reports misses (a labelled-true turn judged false) and false positives; the target is no miss and at most two false positives. When it misses the target the prompt changes, never the labels. `--judge-limit N` judges only N asking turns, spread evenly, which leaves the gate incomplete.

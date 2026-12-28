@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { record } from '@/lib/api/fields'
 import { isConfidenceId, type ConfidenceId } from '@/lib/learning/calibration'
+import { isRecord } from '@/lib/utils/is-record'
 
 /** Answers still count this long after the deadline, to cover the round trip of an auto-submit. */
 export const DEADLINE_GRACE_MS = 15_000
@@ -68,9 +69,6 @@ export function resolveFinalAnswers(input: {
 
 const isPlainAnswer = (value: unknown): value is PlainAnswer =>
   value === null || ['string', 'number', 'boolean'].includes(typeof value)
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 function cleanPlain(value: unknown): PlainAnswer | undefined {
   if (!isPlainAnswer(value)) return undefined

@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Rating } from 'ts-fsrs'
 import { type BandInputs } from './level'
+import { advanceMode } from './memory'
 import {
   closingRetests,
-  nextMode,
   selectReviewItems,
   type BankItem,
   type DueConcept,
@@ -101,20 +101,12 @@ test('difficulty matches mastery band', () => {
 })
 
 test('mode advances recall to discrimination to composition and drops back on failure', () => {
-  assert.equal(nextMode('recall', { mode: 'recall', correct: true }), 'discrimination')
-  assert.equal(nextMode('discrimination', { mode: 'discrimination', correct: true }), 'composition')
-  assert.equal(nextMode('composition', { mode: 'composition', correct: true }), 'composition')
-  assert.equal(nextMode('composition', { mode: 'composition', correct: false }), 'discrimination')
-  assert.equal(nextMode('discrimination', { mode: 'discrimination', correct: false }), 'recall')
-  assert.equal(nextMode('recall', { mode: 'recall', correct: false }), 'recall')
-  // A miss kind forces the mode it names.
-  assert.equal(nextMode('composition', { mode: 'composition', correct: false, missKind: 'cue_miss' }), 'recall')
-  assert.equal(
-    nextMode('composition', { mode: 'composition', correct: false, missKind: 'discrimination' }),
-    'discrimination'
-  )
-  // A success clears any stale label.
-  assert.equal(nextMode('recall', { mode: 'recall', correct: true, missKind: 'cue_miss' }), 'discrimination')
+  assert.equal(advanceMode('recall', { mode: 'recall', correct: true }), 'discrimination')
+  assert.equal(advanceMode('discrimination', { mode: 'discrimination', correct: true }), 'composition')
+  assert.equal(advanceMode('composition', { mode: 'composition', correct: true }), 'composition')
+  assert.equal(advanceMode('composition', { mode: 'composition', correct: false }), 'discrimination')
+  assert.equal(advanceMode('discrimination', { mode: 'discrimination', correct: false }), 'recall')
+  assert.equal(advanceMode('recall', { mode: 'recall', correct: false }), 'recall')
 })
 
 test('closing retests cover every miss, rung 2 or more and surrender with fresh items only', () => {

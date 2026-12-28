@@ -22,8 +22,6 @@ export async function saveCardClosed(save: () => Promise<unknown>): Promise<bool
   return false
 }
 
-export const subscribeNever = () => () => {}
-
 const seenKey = (userId: string) => 'margins.effortIntroSeen.' + userId
 const seenAtLoad = new Map<string, boolean>()
 

@@ -17,6 +17,7 @@ import type { Band } from '@/lib/learning/level'
 import { examGuard, examQuestionTexts } from './exam-guard'
 import { EXAM_GUARD_NOTE } from './exam-guard-server'
 import { WORKED_EXAMPLE_REQUEST, type AskIntent, type AskRoute } from './tutor-message'
+import { pickChecks } from '@/lib/tutor/eval-parity'
 
 export const EXAM_GUARD_REPLY = "That looks like a question from the mock exam you're taking. Finish it first, then ask me."
 /** Earlier messages sent along with a question (lib/chat/server.ts HISTORY_MESSAGES). */
@@ -54,13 +55,6 @@ export type AskTurnTrace = {
   understand_no_attempt?: number
   checked_correct: boolean
 }
-
-const pickChecks = (state: CheckCounts) => ({
-  checks: state.checks,
-  wrongChecks: state.wrongChecks,
-  lastCheckWrong: state.lastCheckWrong,
-  checkedCorrect: state.checkedCorrect,
-})
 
 const toRoute = (route: ScriptedRoute): AskRoute => ({
   intent: route.intent,

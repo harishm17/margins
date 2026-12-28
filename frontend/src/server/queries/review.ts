@@ -1,9 +1,9 @@
-import { addDays, localDay } from '@/lib/learning/plan'
+import { addDays } from '@/lib/learning/plan'
 import { dueBoundary, daysOverdue } from '@/lib/learning/next-step'
 import { retryOpensAt } from '@/lib/learning/missed'
 import { countMissedByTopic } from '@/lib/learning/review-server'
 import { countDueConcepts } from '@/lib/learning/review-bank'
-import { zonedTimeToUtc } from '@/lib/learning/study-plan-time'
+import { localDay, zonedTimeToUtc } from '@/lib/learning/study-plan-time'
 import { getCourseShell } from '@/server/queries/courses'
 
 export type ReviewTopic = {
