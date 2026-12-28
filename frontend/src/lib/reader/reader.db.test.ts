@@ -345,9 +345,10 @@ test('deleting a file keeps the notes with their quote, removes its claims, and 
   await prisma.studyDraft.create({
     data: { userId: w.user.id, projectId: w.project.id, topicId: w.topic.id, surface: 'reader_check', scopeKey: claim.id, payload: {}, expiresAt: new Date(Date.now() + 86_400_000) },
   })
-  for (const text of ['Remember the probe order.', 'Why does chaining help?']) {
+  // The notes are read back in the order they were written. The times are stated: two inserts can share a millisecond.
+  for (const [minute, text] of ['Remember the probe order.', 'Why does chaining help?'].entries()) {
     await prisma.marginNote.create({
-      data: { userId: w.user.id, projectId: w.project.id, topicId: w.topic.id, materialId: w.material.id, chunkId: w.chunks[1].id, quote: w.chunkText(1), kind: 'note', text },
+      data: { userId: w.user.id, projectId: w.project.id, topicId: w.topic.id, materialId: w.material.id, chunkId: w.chunks[1].id, quote: w.chunkText(1), kind: 'note', text, createdAt: new Date(Date.now() + (minute - 2) * 60_000) },
     })
   }
 
