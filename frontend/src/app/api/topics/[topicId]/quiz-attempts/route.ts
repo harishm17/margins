@@ -184,23 +184,28 @@ async function handlePOST(
       graded: graded.graded_questions,
       sameDayRepeat,
     }
-    const recorded = await recordQuizAttempt({
-      userId: session.user.id,
-      topic,
-      quizSetId,
-      answers,
-      results: results as unknown as Prisma.InputJsonValue,
-      score,
-      // Kept with the attempt until the evidence below is written, so a failure there is tried again.
-      evidencePending: pendingQuizEvidence(evidence),
-      strongStart: isStrongStart(graded.graded_questions, given, sameDayRepeat),
-    })
+    const recorded = await recordQuizAttempt(
+      {
+        userId: session.user.id,
+        topic,
+        quizSetId,
+        answers,
+        results: results as unknown as Prisma.InputJsonValue,
+        score,
+        // Kept with the attempt until the evidence below is written, so a failure there is tried again.
+        evidencePending: pendingQuizEvidence(evidence),
+        strongStart: isStrongStart(graded.graded_questions, given, sameDayRepeat),
+      },
+      questions
+    )
+    // The topic was deleted while the quiz was being graded.
+    if (!recorded) return NextResponse.json({ error: 'Topic not found' }, { status: 404 })
     await recordAttemptEvidence({ ...evidence, attemptId: recorded.attempt.id, timeZone })
     // Read once the evidence is written: the figures are the ones every other screen shows (topic-standing.ts).
-    const outcome = await quizOutcome(session.user.id, topicId, recorded.previousMastery)
+    const outcome = await quizOutcome(session.user.id, recorded.topicId, recorded.previousMastery)
     const review = buildReview(questions, results, answers)
     // Where to look for the questions that were missed, from stored claims (works with the AI down).
-    const help = await quizHelp(session.user.id, topicId, questions, review)
+    const help = await quizHelp(session.user.id, recorded.topicId, questions, review)
 
     return NextResponse.json({
       status: 'graded',

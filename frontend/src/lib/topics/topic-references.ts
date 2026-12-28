@@ -20,6 +20,7 @@
  * memory (the review dates) and evidence move to the target.
  */
 import type { Prisma } from '@prisma/client'
+import { lockSession } from '@/lib/learning/session-lock'
 import { parseDraftKey, topicOfKey, surfaceNamesTopic, DRAFT_SURFACES } from '@/lib/drafts/draft-contract'
 
 type Tx = Prisma.TransactionClient
@@ -87,6 +88,29 @@ async function moveTutorStates({ tx, userId, sourceId, targetId }: MergeContext)
   }
 }
 
+/**
+ * Review and warm-up sessions, open or finished: the topic each question is filed under, the scope and the writing jobs still
+ * awaited are inside the row, as well as in `topicIds`. A question left on the source would name a topic that is not there. An id
+ * is a UUID, so a JSON string equal to it is the topic, wherever it stands. Each session is locked first, in id order, like an answer
+ * or a step forward, which write the whole row back from what they read.
+ */
+async function moveItemSessions({ tx, userId, sourceId, targetId }: MergeContext) {
+  const named = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM item_sessions
+    WHERE user_id = ${userId} AND (${sourceId} = ANY(topic_ids) OR strpos(items::text, ${sourceId}) > 0 OR strpos(results::text, ${sourceId}) > 0) ORDER BY id`
+  for (const { id } of named) await lockSession(tx, id)
+  await tx.$executeRaw`UPDATE item_sessions SET
+      topic_ids = ARRAY(SELECT DISTINCT CASE WHEN t = ${sourceId} THEN ${targetId} ELSE t END FROM unnest(topic_ids) AS t),
+      items = replace(items::text, to_json(${sourceId}::text)::text, to_json(${targetId}::text)::text)::jsonb,
+      results = replace(results::text, to_json(${sourceId}::text)::text, to_json(${targetId}::text)::text)::jsonb
+    WHERE id = ANY(${named.map((row) => row.id)})`
+}
+
+/** The questions of voice sessions, open or finished. Nothing but the start of a session writes the set, so no lock is needed. */
+async function moveVoiceQuestions({ tx, userId, sourceId, targetId }: MergeContext) {
+  await tx.$executeRaw`UPDATE voice_drill_sessions SET question_set = replace(question_set::text, to_json(${sourceId}::text)::text, to_json(${targetId}::text)::text)::jsonb
+    WHERE user_id = ${userId} AND strpos(question_set::text, ${sourceId}) > 0`
+}
+
 /** Practice tutor states are keyed by the topic's practice content; a content row that does not survive the merge takes its states. */
 async function dropPracticeStatesOfContent(tx: Tx, userId: string, topicId: string) {
   const contents = await tx.topicContent.findMany({ where: { topicId, contentType: 'interactive_examples' }, select: { id: true } })
@@ -110,6 +134,7 @@ export const TOPIC_REFERENCES: TopicReference[] = [
   { model: 'QuizSubmission', column: 'topicId', merge: 'move', onDelete: 'cascade', apply: move(({ tx, sourceId, targetId }) => tx.quizSubmission.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: '' },
   { model: 'LearningSignal', column: 'topicId', merge: 'move', onDelete: 'keep', apply: move(({ tx, sourceId, targetId }) => tx.learningSignal.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: 'Signals stay with the course when a topic is deleted (topic cleared).' },
   { model: 'VoiceDrillSession', column: 'topicId', merge: 'move', onDelete: 'keep', apply: move(({ tx, sourceId, targetId }) => tx.voiceDrillSession.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: '' },
+  { model: 'VoiceDrillSession', column: 'questionSet', merge: 'move', onDelete: 'keep', apply: moveVoiceQuestions, note: 'Each question carries the topic its answer is recorded on; an id of a deleted topic is looked up as unknown and the answer is stored on no topic.' },
   { model: 'VoiceDrillAttempt', column: 'topicId', merge: 'move', onDelete: 'keep', apply: move(({ tx, sourceId, targetId }) => tx.voiceDrillAttempt.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: '' },
   { model: 'RecallAttempt', column: 'topicId', merge: 'move', onDelete: 'cascade', apply: move(({ tx, sourceId, targetId }) => tx.recallAttempt.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: 'No unique key on the topic.' },
   { model: 'PracticeProgress', column: 'topicId', merge: 'move', onDelete: 'cascade', apply: move(({ tx, sourceId, targetId }) => tx.practiceProgress.updateMany({ where: { topicId: sourceId }, data: { topicId: targetId } })), note: 'Unique (user, content, problem) does not involve the topic. Progress on a practice set the target replaced stays as history and is not shown against the new set.' },
@@ -126,7 +151,9 @@ export const TOPIC_REFERENCES: TopicReference[] = [
   // ---- Scope keys and arrays that hold a topic id ----
   { model: 'StudyDraft', column: 'scopeKey', merge: 'move', onDelete: 'cascade', note: 'Rewritten with the topicId column (quiz, recall, explainer_check, worked_example start with the topic id; an ask draft\'s "new-<topicId>").' },
   { model: 'TutorState', column: 'scopeKey', merge: 'move', onDelete: 'cleanup', apply: moveTutorStates, note: 'Reader states are keyed "<topicId>:<chunkId>" and are renamed; if the target has one for the chunk it stays. Practice states are keyed by content id and follow the content; those of a content row that does not survive are deleted. Ask and voice states do not name a topic. PR 3 gives the table a real topic key.' },
-  { model: 'ItemSession', column: 'topicIds', merge: 'move', onDelete: 'cleanup', note: 'The source id in the array is replaced by the target id.' },
+  { model: 'ItemSession', column: 'topicIds', merge: 'move', onDelete: 'cleanup', apply: moveItemSessions, note: 'The source id is replaced by the target id, here and in the two columns below.' },
+  { model: 'ItemSession', column: 'items', merge: 'move', onDelete: 'keep', note: 'Rewritten with topicIds. On delete the questions stay; their concepts are gone, so an answer writes no evidence.' },
+  { model: 'ItemSession', column: 'results', merge: 'move', onDelete: 'keep', note: 'Rewritten with topicIds: the scope the session was started for and the topics of the jobs it waits for.' },
   { model: 'Topic', column: 'prerequisiteIds', merge: 'route', onDelete: 'cleanup', note: 'Other topics that listed the source now list the target (loops dropped); on delete the id is removed.' },
   { model: 'Topic', column: 'sourceMaterialIds', merge: 'route', onDelete: 'cascade', note: 'Material ids, not topic ids: joined into the target.' },
   { model: 'SampleExam', column: 'questions', merge: 'none', onDelete: 'keep', note: 'Stored exam questions carry the topic id they were drawn from; an id of a deleted or merged topic is looked up as unknown and the question stays. Past exams are history and are not rewritten.' },
@@ -148,9 +175,6 @@ export async function moveTopicReferences(ctx: MergeContext): Promise<void> {
   for (const reference of TOPIC_REFERENCES) {
     if (reference.merge === 'move' && reference.apply) await reference.apply(ctx)
   }
-  // ItemSession.topicIds
-  await ctx.tx.$executeRaw`UPDATE item_sessions SET topic_ids = ARRAY(SELECT DISTINCT CASE WHEN t = ${ctx.sourceId} THEN ${ctx.targetId} ELSE t END FROM unnest(topic_ids) AS t)
-    WHERE user_id = ${ctx.userId} AND ${ctx.sourceId} = ANY(topic_ids)`
 }
 
 /** The delete rules the schema cannot express: tutor states keyed by the topic or its practice content, and the id in item sessions. */

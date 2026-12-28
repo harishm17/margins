@@ -1,6 +1,7 @@
 import { logServerError } from '@/lib/ops/log'
 import { prisma } from '@/lib/db/prisma'
 import { ownedTopic, type OwnedTopic } from '@/server/owned'
+import { shareCourseTopics } from '@/lib/topics/held-topic'
 import { parsePracticeProblems } from '@/features/topic/content'
 import {
   cleanRungs,
@@ -80,8 +81,13 @@ export async function currentPractice(topic: OwnedTopic) {
  * holds back a replacement (the AI service rewrites the row, then deletes the tutor states of what it replaced) until the
  * write is in, so a write about a replaced problem is either refused here or cleaned up there. Take it before the tutor
  * state's own lock: the replacement takes them in that order.
+ *
+ * A write that goes on to record evidence passes `beforeEvidence`, its course. The evidence is written on another connection
+ * and shares the course's topics; a merge that held them and waited here for the content row would keep both waiting, and Postgres
+ * cannot see it. Sharing the topics first keeps the merge out until this transaction ends.
  */
-export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef): Promise<boolean> {
+export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef, beforeEvidence?: string): Promise<boolean> {
+  if (beforeEvidence) await shareCourseTopics(tx, beforeEvidence)
   const [row] = await tx.$queryRaw<{ content_data: unknown }[]>`SELECT content_data FROM topic_content WHERE id = ${contentId} FOR SHARE`
   return !!row && !!namedProblem(parsePracticeProblems(row.content_data, '')?.items ?? [], { problemId: id, problemTitle: title })
 }
@@ -123,7 +129,7 @@ async function saveLocked(
 ): Promise<PracticeSaveResult> {
   const problem = problems[problemIndex]
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${contentId}:${problemIndex}`}, 0))`
-  if (!(await practiceProblemStands(tx, contentId, problem))) return { status: 'stale' }
+  if (!(await practiceProblemStands(tx, contentId, problem, topic.projectId))) return { status: 'stale' }
   const stepsTotal = problem.steps.length
   const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
   const existing = await tx.practiceProgress.findUnique({ where })
@@ -459,7 +465,7 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
       settled += await prisma.$transaction(
         async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`practice:${userId}:${practice.contentId}:${problemIndex}`}, 0))`
-          if (!(await practiceProblemStands(tx, practice.contentId, problem))) return 0
+          if (!(await practiceProblemStands(tx, practice.contentId, problem, topic.projectId))) return 0
           const progress = await tx.practiceProgress.findUnique({ where: { userId_contentId_problemIndex: { userId, contentId: practice.contentId, problemIndex } } })
           // A step the student finished is the save's to write; a problem the browser has not saved yet has nowhere to say what is written.
           if (!progress || problemOfRow(progress, practice.problems) !== problem || progress.evidenceSteps.includes(step)) return 0

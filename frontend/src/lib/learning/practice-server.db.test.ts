@@ -195,3 +195,25 @@ dbTest('two saves of one problem at once keep both steps and write each step\'s 
   const row = await prisma.practiceProgress.findFirstOrThrow({ where: { userId: w.user.id } })
   assert.deepEqual(row.evidenceSteps.slice().sort(), [0, 1])
 })
+
+dbTest('a save that waits for a merge does not hold the problems the merge still has to move', async () => {
+  // The evidence is written on a second connection. With the content row in the first one's hands the merge and the save waited for
+  // each other until the save timed out, and Postgres cannot see such a pair (found while fixing the review of PR 143).
+  const w = await world()
+  await seen(w, 0, { checks: 1, checkedCorrect: true })
+  let saving: ReturnType<typeof save> | undefined
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM topics WHERE id = ${w.topic.id} FOR NO KEY UPDATE`
+      saving = save(w, { solvedSteps: [0], attemptedSteps: [0], firstTrySteps: [0], maxRungs: {} })
+      for (let waiting = false; !waiting; ) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+      }
+      await tx.$queryRaw`SELECT id FROM topic_content WHERE topic_id = ${w.topic.id} FOR UPDATE NOWAIT`
+    },
+    { timeout: 15_000 }
+  )
+  assert.equal((await saving!).status, 'saved')
+  assert.equal((await events(w)).length, 1)
+})
