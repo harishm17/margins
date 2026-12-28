@@ -14,6 +14,7 @@ from app.services.content_generator.context import (
     focus_line,
     map_identity,
 )
+from app.services.document_processor.markdown_lines import CodeFences, code_runs
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.slot import digest, llm_slot, source_digest
@@ -48,7 +49,6 @@ _LABEL_LINE = re.compile(
     r"(?im)^[ \t]*(?:\*\*|__)?(" + "|".join(re.escape(label).replace("'", "['\u2019]") for label in _SECTION_LABELS)
     + r")(?:\*\*|__)?:?[ \t]*$"
 )
-_FENCED_BLOCK = re.compile(r"(?ms)(^```.*?^```[^\n]*$)")
 _CHECK_FENCE_OPEN = re.compile(r"(?m)^```[ \t]*check[ \t]*$", re.IGNORECASE)
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t]*$")
 _QUESTION_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*|__)?(?:Q(?:uestion)?[ \t]*\d*)[:.)](?:\*\*|__)?[ \t]*(.*)$", re.IGNORECASE)
@@ -66,14 +66,20 @@ def _promote_labels(text: str) -> str:
 def _wrap_check_blocks(section_lines: List[str]) -> List[str]:
     """Q:/A: pairs written as plain lines under "Check yourself" become ```check blocks.
 
-    Lines before the first question and a section that already has ```check blocks are left
-    as they are.
+    Lines before the first question, a section that already has ```check blocks, and one with other code in a question or
+    an answer (a pair is joined on one line, which would break the code) are left as they are.
     """
     pairs: List[Dict[str, List[str]]] = []
     head: List[str] = []
     current: Optional[Dict[str, List[str]]] = None
     target: Optional[List[str]] = None
+    fences = CodeFences()
     for line in section_lines:
+        if fences.reads_code(line):
+            if current is not None:
+                return section_lines
+            head.append(line)
+            continue
         question = _QUESTION_LINE.match(line)
         answer = _ANSWER_LINE.match(line)
         if question:
@@ -103,12 +109,10 @@ def _repair_check_section(text: str) -> str:
     text = re.sub(r"(?m)^```[ \t]*check[ \t]*$", "```check", text, flags=re.IGNORECASE)
     lines = text.split("\n")
     out: List[str] = []
-    in_fence = False
+    fences = CodeFences()
     start: Optional[int] = None  # index in `out` of the first line of the Check yourself body
     for line in lines + ["## __end__"]:
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-        heading = None if in_fence else _HEADING.match(line)
+        heading = None if fences.reads_code(line) else _HEADING.match(line)
         if heading and line.startswith("##") and not line.startswith("###"):
             if start is not None:
                 body = out[start:]
@@ -249,11 +253,9 @@ Return only the markdown."""
         if not text:
             return text
 
-        # Odd-numbered parts are fenced code blocks.
-        parts = _FENCED_BLOCK.split(text)
         cleaned_parts = []
-        for index, part in enumerate(parts):
-            if index % 2 == 1:
+        for is_code, part in code_runs(text):
+            if is_code:
                 cleaned_parts.append(part)
                 continue
             part = re.sub(r"[ \t]*\[Citation:[^\]]+\]", "", part, flags=re.IGNORECASE)
@@ -262,7 +264,7 @@ Return only the markdown."""
             part = _promote_labels(part)
             part = re.sub(r"\n{3,}", "\n\n", part)
             cleaned_parts.append(part)
-        return _repair_check_section("".join(cleaned_parts).strip()).strip()
+        return _repair_check_section("\n".join(cleaned_parts).strip()).strip()
 
     def _extract_citations(self, chunks: List[Dict]) -> List[Dict]:
         """One citation per source file: its name, category and pages.

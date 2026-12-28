@@ -1,8 +1,11 @@
-"""Code fences and list markers, defined once for every step that reads a page line by line: the heading step
-(`headings`), the list step (`lists`), the captions of a PDF page (`pdf_figures`) and the chunker. No parser imports."""
+"""Code fences and list markers, defined once for every step that reads markdown line by line: the heading step
+(`headings`), the list step (`lists`), the captions of a PDF page (`pdf_figures`), the chunker, the notes generator and the
+evals. No parser imports."""
 from __future__ import annotations
 
 import re
+from itertools import groupby
+from typing import List, Tuple
 
 # Glyphs that are only ever bullets at the start of a line. `lists.tidy_lists` writes them as "- ".
 GLYPH_BULLETS = "•●○◦▪▫■□‣⁃·"
@@ -12,7 +15,10 @@ DASH_BULLET = "–"
 MARKDOWN_MARKER = r"(?:[-*+]|\d{1,3}[.)])"
 LIST_MARKER = rf"(?:{MARKDOWN_MARKER}|[{GLYPH_BULLETS}{DASH_BULLET}])"  # every form that is a list item or becomes one
 
-_FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$")
+# frontend/src/lib/markdown/code-fences.ts has the same patterns: change both together. A fence can be the first thing in
+# a list item ("1. ```python").
+_FENCE = re.compile(rf"^(?:[ \t]|{MARKDOWN_MARKER}[ \t])*(`{{3,}}(?=[^`]*$)|~{{3,}})", re.ASCII)
+_CLOSING = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t\r\n]*$")
 
 
 class CodeFences:
@@ -24,10 +30,17 @@ class CodeFences:
 
     def reads_code(self, line: str) -> bool:
         """Move past `line`. True when it is part of a code block, its fences included."""
-        found = _FENCE.match(line)
         if not self.open:
+            found = _FENCE.match(line)
             self.open = found.group(1) if found else ""
             return bool(found)
-        if found and found.group(1).startswith(self.open) and not found.group(2).strip():
+        closing = _CLOSING.match(line)
+        if closing and closing.group(1).startswith(self.open):
             self.open = ""
         return True
+
+
+def code_runs(text: str) -> List[Tuple[bool, str]]:
+    """The text in runs of whole lines, each with True when it is code. The runs joined by line ends are the text."""
+    fences = CodeFences()
+    return [(code, "\n".join(lines)) for code, lines in groupby(text.split("\n"), key=fences.reads_code)]

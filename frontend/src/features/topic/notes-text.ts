@@ -1,3 +1,4 @@
+import { outsideCode } from '@/lib/markdown/code-fences'
 import { formatLearningMarkdown } from '@/lib/utils/learning-markdown'
 
 const BARE_HEADINGS = [
@@ -20,12 +21,15 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 /**
  * Notes as the page shows them: leftover "[Citation: ...]" tags and "If you want, I can..."
  * offers removed, bare section names promoted to headings, the leading title heading dropped
- * (the page has its own h1), and long unbroken prose split into paragraphs.
+ * (the page has its own h1), and long unbroken prose split into paragraphs. Code blocks stay as written.
  */
 export function cleanNotes(raw: string): string {
-  let body = raw.replace(/\r\n/g, '\n')
+  const body = outsideCode(raw.replace(/\r\n/g, '\n'), cleanProse)
+  return formatLearningMarkdown(body.replace(/^\s*#\s+[^\n]*\n+/, ''))
+}
 
-  body = body.replace(/[ \t]*\[Citation:[^\]]*\]/gi, '')
+function cleanProse(text: string): string {
+  let body = text.replace(/[ \t]*\[Citation:[^\]]*\]/gi, '')
 
   // Drop an offer line and the bullet list that follows it.
   const lines = body.split('\n')
@@ -43,9 +47,7 @@ export function cleanNotes(raw: string): string {
     body = body.replace(new RegExp('^(?!#)[ \\t]*' + label + '[ \\t]*:?[ \\t]*$', 'gim'), (found) => '## ' + found.trim().replace(/:$/, '').trim())
   }
 
-  body = body.replace(/^\s*#\s+[^\n]*\n+/, '')
-  body = body.replace(/\n{3,}/g, '\n\n')
-  return formatLearningMarkdown(body)
+  return body.replace(/\n{3,}/g, '\n\n')
 }
 
 /** About 200 words a minute, never less than one minute. */

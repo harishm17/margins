@@ -285,7 +285,8 @@ class TestSections:
         text = "# Shell\n```\n# not a heading\nls\n```\nafter"
         # Bug: the "```" inside a longer fence ended the block for the chunker and the list step.
         longer = "# Shell\n````\n```\n# not a heading\n• kept\n```\n````\nafter"
-        for shell in (text, longer):
+        in_list = "# Shell\n1. ```\n# not a heading\n   ```\nafter"
+        for shell in (text, longer, in_list):
             chunks = chunk_pages([page(shell)])
             assert [(c.section_hierarchy, c.chunk_text) for c in chunks] == [("Shell", shell)]
 

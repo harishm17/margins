@@ -104,8 +104,13 @@ class TestPostProcessing:
     def test_citation_tags_and_offers_of_help_are_still_removed(self):
         assert clean("Text [Citation: a.pdf p1] here.\nIf you want, I can write more.") == "Text here."
 
-    def test_check_blocks_are_left_untouched(self):
-        raw = "## Check yourself\n```check\nQ: Why?\n\n\nA: Because.\n```\n"
+    @pytest.mark.parametrize("raw", [
+        "## Check yourself\n```check\nQ: Why?\n\n\nA: Because.\n```\n",
+        # A longer fence can show a shorter one: the lines after it were read as sections of the notes.
+        "## Check yourself\n````md\n```\n## Title\nSummary\n```\n## Title\nQ: Why?\nA: Because.\n````\n",
+        "## Check yourself\nQ: What does it print?\n```python\nfor x in xs:\n    print(x)\n```\nA: Each item.",
+    ])
+    def test_code_blocks_are_left_untouched(self, raw):
         assert clean(raw) == raw.strip()
 
     def test_loose_question_and_answer_lines_are_wrapped_in_check_blocks(self):
