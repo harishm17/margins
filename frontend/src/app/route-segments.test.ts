@@ -42,17 +42,9 @@ function inherits(page: string, file: string): boolean {
 describe('route segments', () => {
   const dataPages = pages(APP).filter((page) => !STATIC_PAGES.has(page.split(path.sep).join('/')))
 
-  it('finds the app pages', () => {
-    assert.ok(dataPages.length > 15)
-  })
-
-  it('every data page has a loading state of its own or above', () => {
-    const missing = dataPages.filter((page) => !inherits(page, 'loading.tsx'))
-    assert.deepEqual(missing, [])
-  })
-
-  it('every data page has an error state of its own or above', () => {
-    const missing = dataPages.filter((page) => !inherits(page, 'error.tsx'))
+  it('every data page has a loading state and an error state of its own or above', () => {
+    assert.ok(dataPages.length > 15, 'the walk found the app pages')
+    const missing = ['loading.tsx', 'error.tsx'].flatMap((file) => dataPages.filter((page) => !inherits(page, file)).map((page) => `${page}: ${file}`))
     assert.deepEqual(missing, [])
   })
 })
