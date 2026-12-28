@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // The repository root has a lockfile of its own (for Railway's config), and Next would take that folder as the app's.
+  turbopack: { root: __dirname },
   poweredByHeader: false,
   // The analytics proxy under /m receives POSTs to paths with a trailing slash (/m/i/v0/e/) that must not be
   // redirected. src/proxy.ts redirects trailing slashes everywhere else, as Next did before.
