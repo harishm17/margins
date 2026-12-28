@@ -284,7 +284,7 @@ export const NOT_REFERENCES: Readonly<Record<string, string>> = {
   'ConceptMemory.derived': 'derived numbers',
   'RecallAttempt.result': 'verdicts per claim with the claim’s text and quote copied in; claim ids go with the file',
   'MarginNote.reply': 'the tutor’s reply, verdict and parent note id; no file ids',
-  'StudyDraft.payload': 'what the student typed',
+  'StudyDraft.payload': 'what the student typed; for surface reader, the chunk a reading stopped at, ignored once the topic no longer has it',
   'TutorState.conceptIds': 'concept ids',
   'TutorState.understandConcepts': 'concept ids',
   'ItemSession.topicIds': 'topic ids',

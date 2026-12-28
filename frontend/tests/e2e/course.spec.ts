@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './helpers/page-loads'
+import { expect, test, type Page, type Route } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
 import { addFileRow, signUpAndIn } from './helpers/loop'
@@ -218,10 +218,24 @@ test.describe('files and addresses', () => {
     await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Keep both' }).click()
     await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(2, { timeout: 30_000 })
 
-    // Replace: the new copy goes in and the earlier ones come out.
-    await input.setInputFiles(FIXTURE_PDF)
-    await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
-    await expect.poll(async () => fileRows(page, 'algorithms.pdf').count(), { timeout: 60_000 }).toBe(1)
+    // Replace, while the earlier copies cannot be removed: the page says so and never calls them replaced.
+    const replace = async () => {
+      await input.setInputFiles(FIXTURE_PDF)
+      await page.getByRole('dialog', { name: 'This file is already here' }).getByRole('button', { name: 'Replace' }).click()
+    }
+    const notice = page.getByTestId('materials-notice')
+    const refuseDeletes = (route: Route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { error: 'no' } }) : route.fallback())
+    await page.route('**/api/materials/*', refuseDeletes)
+    await replace()
+    await expect(notice).toContainText("couldn't be removed", { timeout: 60_000 })
+    await expect(notice).not.toContainText('Replaced')
+    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(3)
+    await page.unroute('**/api/materials/*', refuseDeletes)
+
+    // Replace: the new copy goes in and, by the time the page says so, the earlier ones are out.
+    await replace()
+    await expect(notice).toContainText('Replaced the earlier copy', { timeout: 60_000 })
+    await expect(fileRows(page, 'algorithms.pdf')).toHaveCount(1)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 

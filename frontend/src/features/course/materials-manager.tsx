@@ -865,8 +865,11 @@ export function MaterialsManager({
       [file],
       (_, arrived) => {
         if (!arrived) return
-        void impact.then((counts) => {
-          void removeKnown(target.id)
+        void impact.then(async (counts) => {
+          if (!(await removeKnown(target.id))) {
+            setNotice({ text: `Added ${file.name}, but ${target.filename} couldn't be removed. You can delete it from its menu.` })
+            return
+          }
           const builtTopics = target.topics.length > 0
           const kept = impactSentences(counts).join(' ')
           setNotice({
@@ -898,35 +901,55 @@ export function MaterialsManager({
     const waiting = duplicates ?? []
     setDuplicates(null)
     if (choice === 'cancel') return
+    // The files arrive one by one, so the notice covers every one so far: a later success must not wipe out an earlier failure.
+    const replaced: string[] = []
+    const stillThere: string[] = []
     uploadAll(
       waiting.map((item) => item.file),
       choice === 'replace'
-        ? (file, arrived) => {
+        ? async (file, arrived) => {
             // Only once the new copy has reached the server, so a failed upload never leaves the course with neither.
             if (!arrived) return
-            for (const match of waiting.find((item) => item.file === file)?.matches ?? []) void removeKnown(match.id)
-            const kept = impactSentences(duplicateImpact).join(' ')
-            setNotice({ text: `Replaced the earlier copy of ${file.name}.${kept ? ` ${kept}` : ''}` })
+            let gone = true
+            for (const match of waiting.find((item) => item.file === file)?.matches ?? []) gone = (await removeKnown(match.id)) && gone
+            ;(gone ? replaced : stillThere).push(file.name)
+            // The counts are for all the repeated files together, so they are stated only when every earlier copy went.
+            const kept = stillThere.length === 0 ? impactSentences(duplicateImpact) : []
+            setNotice({
+              text: [
+                ...(stillThere.length > 0
+                  ? [`Added ${stillThere.join(', ')}, but an earlier copy couldn't be removed. You can delete it from its menu.`]
+                  : []),
+                ...(replaced.length > 0 ? [`Replaced the earlier copy of ${replaced.join(', ')}.`] : []),
+                ...kept,
+              ].join(' '),
+            })
           }
         : undefined
     )
   }
 
-  async function removeKnown(id: string) {
+  /**
+   * Removes an earlier copy the student chose to replace, and says whether it is gone, so nothing is called replaced while
+   * the old file is still there. A copy this browser was sending is stopped first; it may have arrived since the student
+   * chose, so its row on the server is deleted like any other. A copy the server no longer has counts as gone.
+   */
+  async function removeKnown(id: string): Promise<boolean> {
+    let materialId: string | undefined = id
     if (id.startsWith(LOCAL_PREFIX)) {
       const upload = uploads.find((item) => item.key === id.slice(LOCAL_PREFIX.length))
-      if (!upload) return
-      // An earlier copy that has arrived is a file on the server, even while this browser still shows its own row for it.
-      if (upload.phase !== 'sent' || !upload.materialId) return cancelUpload(upload)
-      id = upload.materialId
+      upload?.abort?.abort()
+      materialId = upload?.materialId
+      if (!materialId) return true
     }
-    try {
-      await apiFetch(`/api/materials/${id}`, { method: 'DELETE' })
-      removeUploadsOf(id)
-      router.refresh()
-    } catch {
-      toast.error("Couldn't remove the earlier copy. You can delete it from its menu.")
-    }
+    const gone = await apiFetch(`/api/materials/${materialId}`, { method: 'DELETE' }).then(
+      () => true,
+      (error: unknown) => isApiError(error) && error.status === 404
+    )
+    // Gone or not, this browser's own row for it has done its work: the server's list says what is there.
+    removeUploadsOf(materialId)
+    router.refresh()
+    return gone
   }
 
   // The server writes a file's row as the upload starts, under the id this browser chose. While its bytes are still arriving the
