@@ -12,8 +12,9 @@ import { fillResetTime } from '@/lib/budget/copy'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import type { PracticeTutorBody, PracticeTutorResponse, PracticeTutorState } from '@/lib/tutor/practice-api'
 import type { MissKind } from '@/lib/tutor/state'
-import { isPositionId, problemName } from './practice-keys'
+import { isPositionId, problemName, type ProblemProgress } from './practice-keys'
 import { HINT_COST_COPY } from './practice-state'
+import { practiceMoved, practiceReplaced, tutorMadeOn } from './practice-progress'
 import { readPracticeStream } from './practice-tutor-client'
 
 /**
@@ -35,7 +36,7 @@ export type StepTutorConfig = {
 type Turn = { id: number; who: 'you' | 'tutor' | 'worked'; text: string }
 type Pending = 'ask' | 'clarify' | 'show_worked' | null
 /** Why a request failed, by the code the server sent (never by the words). */
-type FailureKind = 'not_allowed' | 'stale' | 'busy' | 'other'
+type FailureKind = 'not_allowed' | 'busy' | 'other'
 type Failure = { message: AiMessage; kind: FailureKind }
 
 const MAX_WORKING_CHARS = 4000
@@ -62,10 +63,15 @@ const neutral = (title: string, text: string): AiMessage => ({ title, text, tone
 /**
  * What the student reads when the tutor did not answer, chosen by the code and the status. Only a server
  * failure or a limit means "the AI is busy" (and tells the shared AI status); a request the server did
- * not accept is a plain message. Nothing the service wrote is shown.
+ * not accept is a plain message. Nothing the service wrote is shown. A problem that was replaced has the one notice every
+ * refused request about it shows, whatever the request was; one started over elsewhere has the notice of a refused save.
  */
-function failureOf(status: number, code: string | null): { failure: Failure; reportCode: string | null } {
-  if (code === 'STALE_PRACTICE') return { failure: { kind: 'stale', message: neutral('This practice changed', 'This practice was updated. Reload the page to continue.') }, reportCode: null }
+function failureOf(status: number, code: string | null): { failure: Failure | null; reportCode: string | null } {
+  if (code === 'STALE_PRACTICE') {
+    practiceReplaced()
+    return { failure: null, reportCode: null }
+  }
+  if (code === 'PRACTICE_MOVED') return { failure: null, reportCode: null }
   if (code === 'NOT_ALLOWED' || code === 'ATTEMPT_FIRST') return { failure: { kind: 'not_allowed', message: neutral('Not yet', "Check an answer first, or say you don't know, then try again.") }, reportCode: null }
   if (code === 'RATE_LIMITED' || (status === 429 && !isKnownAiCode(code))) {
     return {
@@ -81,28 +87,32 @@ function failureOf(status: number, code: string | null): { failure: Failure; rep
   return { failure: { kind: 'other', message: neutral('The tutor could not take that', 'The tutor could not take that request. The hints and the checks still work.') }, reportCode: null }
 }
 
-type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure: Failure; reportCode: string | null }
+type Outcome = { ok: true; body: PracticeTutorResponse } | { ok: false; failure: Failure | null; reportCode: string | null }
 
 /**
  * One submission. A tutor reply comes back as a stream (each sentence goes to `onSentence` once the server has checked it); every
  * other answer, and every failure before the first sentence, is the JSON body it always was.
  */
 async function post(topicId: string, body: PracticeTutorBody, onSentence?: (text: string) => void): Promise<Outcome> {
+  const refused = async (status: number, code: string | null, row?: ProblemProgress | null) => {
+    if (code === 'PRACTICE_MOVED') await practiceMoved(topicId, body.problemId, row)
+    return { ok: false as const, ...failureOf(status, code) }
+  }
   try {
     const response = await fetch(`/api/topics/${topicId}/practice-tutor`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(onSentence ? { accept: 'application/x-ndjson' } : {}) },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, ...tutorMadeOn(topicId, body.problemId) }),
     })
     if (response.ok && onSentence && response.body && response.headers.get('content-type')?.includes('application/x-ndjson')) {
       const end = await readPracticeStream(response.body, onSentence)
       if (end.kind === 'done') return { ok: true, body: end.body }
-      return { ok: false, ...failureOf(end.kind === 'error' ? end.status : 0, end.kind === 'error' ? end.code : 'AI_UNREACHABLE') }
+      return refused(end.kind === 'error' ? end.status : 0, end.kind === 'error' ? end.code : 'AI_UNREACHABLE')
     }
     if (response.ok) return { ok: true, body: (await response.json()) as PracticeTutorResponse }
-    const payload = (await response.json().catch(() => null)) as { error?: { details?: { code?: unknown } } } | null
+    const payload = (await response.json().catch(() => null)) as { error?: { details?: { code?: unknown; problem?: ProblemProgress | null } } } | null
     const code = typeof payload?.error?.details?.code === 'string' ? payload.error.details.code : null
-    return { ok: false, ...failureOf(response.status, code) }
+    return refused(response.status, code, payload?.error?.details?.problem)
   } catch {
     return { ok: false, ...failureOf(0, 'AI_UNREACHABLE') }
   }
@@ -272,7 +282,7 @@ export function useStepTutor(config: StepTutorConfig, options: { onHelp: (rung: 
       setFailure(outcome.failure)
       setTurns((current) => current.filter((turn) => turn.id !== liveId && turn.id !== youId))
       // The server's record is the truth about what is allowed: read it again.
-      if (outcome.failure.kind === 'not_allowed') void readState(config).then((read) => read && setServer(read.state))
+      if (outcome.failure?.kind === 'not_allowed') void readState(config).then((read) => read && setServer(read.state))
       return false
     }
     const { reply, state, surrendered } = outcome.body
