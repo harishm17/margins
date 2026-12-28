@@ -107,6 +107,41 @@ dbTest('merging a topic whose history was not converted yet into a converted one
   assert.equal((await prisma.topic.findUniqueOrThrow({ where: { id: target.id } })).evidenceBackfilledAt, null)
 })
 
+// A move wrote the topics in course order while a past exam's map took them in id order, so Postgres could end either one: the
+// student's change, or a plan that was already paid for (review of PR 133).
+dbTest('merging and moving topics take them in id order: they wait for the first one with no other in their hands', async () => {
+  const { POST } = await import('@/app/api/projects/[projectId]/topics/merge/route')
+  const { PATCH } = await import('@/app/api/topics/[topicId]/route')
+  const request = (method: string, body: object) =>
+    new NextRequest('http://localhost/x', { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+  const project = await prisma.project.create({ data: { userId, name: 'Lock course' } })
+  const topics = [0, 1, 2, 3].map((n) => `${project.id}-${n}`)
+  // Course order is the other way round, and each change reaches the first topic last.
+  for (const [n, id] of topics.entries()) await prisma.topic.create({ data: { id, projectId: project.id, name: `T${n}`, orderIndex: 3 - n, userConfirmed: true } })
+  const changes: Record<string, () => Promise<Response>> = {
+    move: () => PATCH(request('PATCH', { orderIndex: 3 }), { params: Promise.resolve({ topicId: topics[3] }) }),
+    merge: () => POST(request('POST', { sourceTopicId: topics[2], targetTopicId: topics[1] }), { params: Promise.resolve({ projectId: project.id }) }),
+  }
+  for (const [name, change] of Object.entries(changes)) {
+    let answer: Promise<Response> | undefined
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT id FROM topics WHERE id = ${topics[0]} FOR NO KEY UPDATE`
+        let done = false
+        answer = change().finally(() => (done = true))
+        for (let waiting = false; !waiting; ) {
+          assert.equal(done, false, `the ${name} did not wait`)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+        }
+        await tx.$executeRaw`SELECT id FROM topics WHERE project_id = ${project.id} ORDER BY id FOR NO KEY UPDATE NOWAIT`
+      },
+      { timeout: 15_000 }
+    )
+    assert.equal((await answer!).status, 200, name)
+  }
+})
+
 dbTest('deleting a topic keeps its notes under no topic and clears its tutor states (78)', async () => {
   const { DELETE } = await import('@/app/api/topics/[topicId]/route')
   const response = await DELETE(new NextRequest('http://localhost/x', { method: 'DELETE' }), { params: Promise.resolve({ topicId: ids.c }) })

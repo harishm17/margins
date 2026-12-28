@@ -636,7 +636,7 @@ class TestActiveCourse:
             async with other.transaction():
                 await other.execute("SELECT id FROM topics WHERE id = $1 FOR NO KEY UPDATE", ids[0])
                 running = asyncio.create_task(run_extract(course))
-                while not await other.fetchval("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')"):
+                while not await other.fetchval("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"):
                     assert not running.done(), "the plan did not wait"
                     await asyncio.sleep(0.02)
                 await other.execute("SELECT id FROM topics WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE NOWAIT", ids)
