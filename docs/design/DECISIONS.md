@@ -605,6 +605,8 @@ So the student keeps what they read and the rest follows it, with citations coun
 
 **The server's text stays on screen until its code is here.** A page arrives with its text already written; the Markdown code for it comes later. React drops that text and shows the grey placeholder when something above it updates in between, which put every passage of the reading page away for about a second. So the top bar's slots live in a store instead of a changing context value (`components/shell/slots.tsx`), the Markdown wrappers are memoised (`components/ui/lazy-markdown.tsx`), and the claims a study step makes as it opens are transitions. New state above the study pages that changes as a page opens should follow the same rule.
 
+**Typing before the page is ready counts.** A field is on screen before its code. The shared text box, the shared input and the Ask box report what was typed in that time once they are live (`lib/hooks/use-early-typing.ts`); a new text field should use one of them.
+
 **Validation schemas stay out of browser files.** zod is for the server's edges. A schema that a route uses lives in its own file (`plan-settings-schema.ts`, `answers-schema.ts`, `draft-payloads.ts`), so a component that needs only a constant or a type from beside it does not bring zod to the browser. The same goes for `figure-base.ts`, which used to sit in a file that brings the Markdown parser.
 
 **A list page reads its topics together.** Topics, Map and Review ask for all topics' learning state in one set of queries (`loadTopicLearningStates`, `conceptPointers`, `loadQuizQuestionSetsOf`), so the number of queries does not grow with the course. A new reader of learning state takes a list of topics; the version for one topic calls it with a list of one.
