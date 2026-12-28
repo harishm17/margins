@@ -1,7 +1,7 @@
 /**
  * The chat stream, as the browser sees it: newline-delimited JSON, one event per line.
  *
- * The AI service sends route / retrieved / progress / text / citation / reset / done / error (see
+ * The AI service sends route / retrieved / progress / text / citation / done / error (see
  * ai-service/app/services/chat.py). The Next route adds `thread` and `user_message` first
  * and `saved` (then `tutor`) last. This file turns a stream of events into the state of one answer.
  */
@@ -23,7 +23,6 @@ export type ChatEvent =
   | { type: 'progress'; stage: 'writing' | 'checking' }
   | { type: 'text'; delta: string }
   | { type: 'citation'; marker: number; offset: number; source: ChatSource }
-  | { type: 'reset' }
   | {
       type: 'done'
       text: string
@@ -86,8 +85,6 @@ export function parseChatEvent(line: string): ChatEvent | null {
         ? { type: 'citation', marker: source.marker, offset, source }
         : null
     }
-    case 'reset':
-      return { type: 'reset' }
     case 'done':
       return {
         type: 'done',
@@ -227,8 +224,6 @@ export function applyChatEvent(state: AnswerState, event: ChatEvent): AnswerStat
         : [...state.marks, { offset: event.offset, marker: event.marker }]
       return { ...state, sources, marks }
     }
-    case 'reset':
-      return { ...state, text: '', marks: [], sources: [] }
     case 'done':
       return {
         ...state,

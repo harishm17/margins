@@ -71,18 +71,6 @@ describe('applyChatEvent', () => {
     assert.equal(state.sources[0].citedText, 'first\n\nsecond')
   })
 
-  it('a reset clears the answer', () => {
-    const state = run([
-      { type: 'text', delta: 'old' },
-      { type: 'citation', marker: 1, offset: 3, source: sourceJson(1) },
-      { type: 'reset' },
-      { type: 'text', delta: 'new' },
-    ])
-    assert.equal(state.text, 'new')
-    assert.deepEqual(state.marks, [])
-    assert.deepEqual(state.sources, [])
-  })
-
   it('done replaces the streamed state with the final answer', () => {
     const state = run([
       { type: 'text', delta: 'draft' },
