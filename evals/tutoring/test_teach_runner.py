@@ -211,7 +211,8 @@ def test_the_conversation_is_kept_between_turns_as_the_app_keeps_it():
 
     history = [message for n in range(11) for message in turn(n)]  # 44 messages
     kept = teach_eval.stored_history(history, {"max": 30})
-    assert teach_eval.stored_history([{"role": "assistant", "content": [{"type": "fallback"}]}], {"max": 30}) == []
+    only_a_handover = {"role": "assistant", "content": [{"type": "fallback"}]}
+    assert teach_eval.stored_history([history[0], only_a_handover], {"max": 30}) == [history[0]]
     assert not any(block.get("type") == "thinking" for message in kept for block in (message["content"] if isinstance(message["content"], list) else []))
     # The window would start at a tool result (message 14 of 44): it starts at the next student message instead.
     assert kept[0] == {"role": "user", "content": "student 4"} and len(kept) == 28
