@@ -91,7 +91,6 @@ const STRUCTURE: Record<
 }
 
 /** The whole seed, usually 6 to 9 seconds in CI. Less than the time CI gives the specs (playwright.config.ts). */
-const FAULT = (process.env.E2E_SEED_FAULTS ?? '').split(' ')[Number(process.env.E2E_WEB_PORT) - 3000]
 const SEED_MS = 600_000
 
 export type DemoIds = {
@@ -236,7 +235,7 @@ async function ensureQuizAttempt(api: APIRequestContext, topicId: string): Promi
           ? 'true'
           : kind === 'numerical'
             ? '1'
-            : FAULT === 'quiz' ? 'MOCK_LLM_FAIL:LLM_CREDIT_EXHAUSTED' : 'A queue gives level order, so the first time BFS reaches a node is by a shortest path.'
+            : 'A queue gives level order, so the first time BFS reaches a node is by a shortest path.'
   })
   const quizSetId = content.metadata?.quiz_set_id
   const submitted = await json(
@@ -414,14 +413,11 @@ export async function seedDemo(baseURL: string): Promise<DemoIds> {
     // Later runs find the math topic too; it is not one of the four mock-content topics.
     const found = (await ensureTopics(api, course, wait)).filter((topic) => topic.name !== MATH_TOPIC)
     await ensureContent(api, course, wait)
-    if (FAULT === 'no-quiz') await withPrisma((prisma) => prisma.topicContent.deleteMany({ where: { topicId: found[0].id, contentType: 'topic_quiz' } }))
     const results = {
       quizAttempt: await ensureQuizAttempt(api, found[0].id),
       examSubmission: await ensureExam(api, course, found.map((topic) => topic.id), deadline),
       chatAnswer: await ensureChat(api, course, deadline),
     }
-    if (FAULT === 'chat') await withPrisma((prisma) => prisma.chatMessage.updateMany({ where: { id: results.chatAnswer }, data: { content: '' } }))
-    if (FAULT === 'exam') await withPrisma((prisma) => prisma.examSubmission.updateMany({ where: { id: results.examSubmission }, data: { gradedAt: null } }))
     const mathTopic = await ensureMathTopic(api, course, deadline)
     // Last, so that the content above is written the way a hand-made topic's is: from a search.
     await ensureStructure(api, course, deadline)
