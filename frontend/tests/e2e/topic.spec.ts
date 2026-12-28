@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
@@ -60,7 +60,6 @@ test.describe.configure({ mode: 'serial' })
 let course: { courseId: string; ids: string[] } | null = null
 
 test('the study path: write, read, practise, take a quiz', async ({ page }) => {
-  test.skip(!existsSync(pdfPath), `needs ${pdfPath}`)
   test.setTimeout(300_000)
 
   await signIn(page, email)

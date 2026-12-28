@@ -10,13 +10,16 @@ export default defineConfig({
   testDir: './tests/e2e',
   globalSetup: './tests/e2e/global-setup.ts',
   timeout: 60_000,
+  // The whole run, the demo seed included. CI's step has 30 minutes: Playwright stops before that by itself, and still
+  // writes its reports.
+  globalTimeout: process.env.CI ? 25 * 60_000 : 0,
   fullyParallel: false,
   workers: 1,
   // A test.only left in a spec would leave the other tests out without a word.
   forbidOnly: !!process.env.CI,
-  // A flaky test does not stop a deploy. It is not hidden either: scripts/e2e-lanes.mjs reports every test that needed a retry.
+  // A flaky test does not stop a deploy. It is not hidden either: CI's e2e-verified job lists every test that needed a retry.
   retries: process.env.CI ? 2 : 0,
-  // The list gives every spec's time in CI's log, so a slow one is seen. scripts/e2e-ci.sh reads the JSON.
+  // The list gives every spec's time in CI's log, so a slow one is seen. The e2e-verified job reads the JSON.
   reporter: process.env.CI
     ? [['list'], ['github'], ['html', { open: 'never' }], ...(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [['json'] as const] : [])]
     : 'list',

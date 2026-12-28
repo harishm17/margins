@@ -161,6 +161,43 @@ jobs:
             "tests=uv run pytest -q -n 4 --durations=5" \
             "eval tests=uv run pytest ../evals -q"
 
+  e2e-manifest:
+    # The list of every Playwright test, made once: the e2e jobs take their share from it, and e2e-verified checks their
+    # results against it (scripts/e2e-ci.sh). It runs beside the e2e jobs, which wait for it only once they need it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The frontend job saves this cache and explains it; the key must be the same.
+      - name: Name the cache of installed packages
+        id: packages
+        env:
+          FILES: ${{ hashFiles('frontend/package.json', 'frontend/package-lock.json', 'frontend/.npmrc', 'frontend/patches/**') }}
+        run: echo "key=node-modules-$ImageOS-$RUNNER_ARCH-node$(node -p 'process.versions.node.split(".")[0]')-$FILES" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: node-modules
+        with:
+          path: frontend/node_modules
+          key: ${{ steps.packages.outputs.key }}
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npx prisma generate
+      # For the four runners of the e2e job.
+      - run: scripts/e2e-ci.sh manifest 4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-manifest
+          path: e2e-ci/manifest.json
+          retention-days: 7
+          if-no-files-found: error
+          # When the job is run again.
+          overwrite: true
+
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
@@ -172,6 +209,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     timeout-minutes: 40
+    # actions: read is to download the manifest while the run is going on.
+    permissions:
+      contents: read
+      actions: read
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
       NEXTAUTH_SECRET: ci-secret-ci-secret-ci-secret-32chars
@@ -221,6 +262,11 @@ jobs:
             .cache/tiktoken
             ~/.cache/ms-playwright
           key: e2e-assets-${{ hashFiles('frontend/package-lock.json', 'ai-service/uv.lock') }}
+      - name: The list of every test, from the e2e-manifest job
+        background: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/e2e-ci.sh fetch-manifest
       - name: Install uv
         id: uv
         background: true
@@ -248,8 +294,22 @@ jobs:
           uv run python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
       - name: Everything the specs need is ready
         wait-all:
+      # Playwright stops by itself after 25 minutes (playwright.config.ts). The step's limit is for anything else that
+      # hangs, and leaves the job time for the uploads.
       - name: Playwright
+        timeout-minutes: 30
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
+      - name: Upload the results for e2e-verified
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results-${{ matrix.shard }}
+          path: |
+            e2e-ci/*/lane.json
+            e2e-ci/*/results.json
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
       - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v7
@@ -261,6 +321,26 @@ jobs:
             e2e-ci/*/*.log
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: true
+
+  e2e-verified:
+    # Every test of the manifest was run by one of the e2e jobs' stacks, was not skipped, and passed. This job also runs
+    # after an e2e job has failed, to say which tests did not run.
+    needs: [e2e-manifest, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-manifest
+          path: e2e-ci
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-results-*
+          path: e2e-results
+      - run: scripts/e2e-ci.sh verify e2e-results
 
   frontend-image:
     runs-on: ubuntu-latest
