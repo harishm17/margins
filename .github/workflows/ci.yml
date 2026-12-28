@@ -187,8 +187,8 @@ jobs:
         run: npm ci
       - working-directory: frontend
         run: npx prisma generate
-      # For the four runners of the e2e job.
-      - run: scripts/e2e-ci.sh manifest 4
+      # For the five runners of the e2e job.
+      - run: scripts/e2e-ci.sh manifest 5
       - uses: actions/upload-artifact@v7
         with:
           name: e2e-manifest
@@ -201,13 +201,13 @@ jobs:
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
-    # Split across four runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
+    # Split across five runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
     # timed-out run on main makes Railway skip the deploy, and a slow runner once cut a 25-minute limit short.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     timeout-minutes: 40
     # actions: read is to download the manifest while the run is going on.
     permissions:
