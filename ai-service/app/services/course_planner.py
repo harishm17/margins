@@ -1117,7 +1117,10 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 project_id,
                 [row["unit_id"] for row in unconfirmed if row["unit_id"]],
             )
-        unit_ids_by_key = {unit.key: unit.id for unit in job.existing_units}
+        # A unit the student deleted while the model was working is made again, with the name the plan knew it by.
+        left = {row["id"] for row in await conn.fetch("SELECT id FROM units WHERE project_id = $1", project_id)}
+        unit_ids_by_key = {unit.key: unit.id for unit in job.existing_units if unit.id in left}
+        gone_units = {unit.key: unit for unit in job.existing_units if unit.id not in left}
         max_unit = await conn.fetchval("SELECT COALESCE(MAX(order_index), -1) FROM units WHERE project_id = $1", project_id)
         max_topic = await conn.fetchval(
             "SELECT COALESCE(MAX(order_index), -1) FROM topics WHERE project_id = $1 AND id <> ALL($2::text[])",
@@ -1137,11 +1140,15 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
                 unit_id = unit_ids_by_key[unit.existing_unit_key]
                 joined_existing = True
             else:
+                gone = gone_units.get(unit.existing_unit_key or "")
                 unit_id = await conn.fetchval(
                     "INSERT INTO units (id, project_id, title, summary, order_index, week_label) "
                     "VALUES (gen_random_uuid()::text, $1, $2, $3, $4, $5) RETURNING id",
-                    project_id, unit.title, unit.summary or None, next_unit, unit.week_label,
+                    project_id, gone.title if gone else unit.title, unit.summary or None, next_unit,
+                    gone.week_label if gone else unit.week_label,
                 )
+                if gone:
+                    unit_ids_by_key[gone.key] = unit_id
                 next_unit += 1
                 joined_existing = False
             for topic in unit.topics:
