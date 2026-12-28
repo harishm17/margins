@@ -324,7 +324,7 @@ function ProblemComplete({
   const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
   const exampleFirst = finishedAll && next.offerExample && exampleHref !== null
   return (
-    <div role="status" data-focus-block="" className="border-t border-border pt-7">
+    <div data-focus-block="" data-testid="problem-complete" className="border-t border-border pt-7">
       <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.

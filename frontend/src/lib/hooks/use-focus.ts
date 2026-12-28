@@ -26,12 +26,32 @@ export function bringIntoView(element: HTMLElement | null | undefined): void {
  * whole question brings the question with it. Use it where the element that had focus has just gone, or
  * where a result has just appeared, so a keyboard or screen-reader student lands on what changed instead of on the page.
  */
-export function focusElement(element: HTMLElement | null | undefined): boolean {
+export function focusElement(element: HTMLElement | null | undefined, { scroll = true }: { scroll?: boolean } = {}): boolean {
   if (!element || !shown(element)) return false
   if (!element.matches(FOCUSABLE) && !element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1')
   element.focus({ preventScroll: true })
-  bringIntoView(element.closest<HTMLElement>('[data-focus-block]') ?? element)
+  if (scroll) bringIntoView(element.closest<HTMLElement>('[data-focus-block]') ?? element)
   return document.activeElement === element
+}
+
+let inputs = 0
+let counting = false
+const countInput = (event: Event) => {
+  if (!(event instanceof KeyboardEvent && event.repeat)) inputs += 1
+}
+
+/**
+ * Call it when the student does something whose result comes later (a reply, a saved grade). The function it returns says
+ * whether they are still waiting where they were: false once they have scrolled, pressed a key or a button, or tapped. A late
+ * result may only move the page for a student who stayed.
+ */
+export function studentStays(): () => boolean {
+  if (!counting) {
+    counting = true
+    for (const name of ['wheel', 'touchmove', 'pointerdown', 'keydown']) window.addEventListener(name, countInput, { capture: true, passive: true })
+  }
+  const then = inputs
+  return () => inputs === then
 }
 
 /** Goes to the place with this id, as a link to it would: the page shows it at the top, the keyboard goes on from there, and the address names it. */
@@ -57,16 +77,22 @@ export function nextFocusableAfter(from: HTMLElement): HTMLElement | null {
 /**
  * Focus on request: give each target a name with `register(name)` (a ref callback), and call `request(name)` from the
  * handler that changes the page. Focus moves once the change has been drawn, to that element if it is there by then.
+ * A result that had to be waited for passes `stays` (from `studentStays`, taken when the student asked): one who has since
+ * moved on keeps their place, and gets focus back, without a scroll, only when what they were on has gone.
+ * An element that takes focus is read out for it: it is not also a live region (`role="status"`), or it is read twice.
  */
 export function useFocusRequest() {
   const targets = React.useRef(new Map<string, HTMLElement>())
-  const pending = React.useRef<string | null>(null)
+  const pending = React.useRef<{ name: string; stays?: () => boolean } | null>(null)
   const [asked, setAsked] = React.useState(0)
 
   React.useEffect(() => {
-    const name = pending.current
+    const wanted = pending.current
     pending.current = null
-    if (name) focusElement(targets.current.get(name))
+    if (!wanted) return
+    const stayed = wanted.stays?.() ?? true
+    const elsewhere = document.activeElement !== null && document.activeElement !== document.body
+    if (stayed || !elsewhere) focusElement(targets.current.get(wanted.name), { scroll: stayed })
   }, [asked])
 
   const register = React.useCallback(
@@ -76,8 +102,8 @@ export function useFocusRequest() {
     },
     []
   )
-  const request = React.useCallback((name: string) => {
-    pending.current = name
+  const request = React.useCallback((name: string, stays?: () => boolean) => {
+    pending.current = { name, stays }
     setAsked((value) => value + 1)
   }, [])
   return { register, request }

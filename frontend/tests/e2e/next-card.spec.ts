@@ -147,9 +147,9 @@ test('in practice the next card stays away from the first check until every prob
   await check.click()
   // The last step is solved: Finish ends the problem, and its "Problem complete" card offers the next one. The card stays away (it came back here before).
   await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Problem complete' })).toBeVisible()
+  await expect(page.getByTestId('problem-complete')).toBeVisible()
   await expect(card(page)).toHaveCount(0)
-  await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+  await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
   // The second problem has not begun: the card stays away there too.
   await expect(page.getByRole('heading', { name: /^Problem 2 of 2/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Problems' }).getByRole('button', { name: 'Problem 2' })).toHaveAttribute('aria-current', 'true')

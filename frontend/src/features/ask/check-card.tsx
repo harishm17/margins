@@ -10,7 +10,7 @@ import { LazyMarkdown } from '@/components/ui/lazy-markdown'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfidenceRow } from '@/features/topic/quiz-confidence'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { bringIntoView as showWhole, useFocusRequest } from '@/lib/hooks/use-focus'
+import { bringIntoView as showWhole, studentStays, useFocusRequest } from '@/lib/hooks/use-focus'
 import type { CheckView } from '@/lib/ask/tutor-message'
 import type { ConfidenceId } from '@/lib/learning/calibration'
 import type { CheckGrade } from '@/lib/reader/checks'
@@ -22,8 +22,8 @@ type Settled = { grade: CheckGrade; counted: boolean }
 type CheckCardProps = {
   messageId: string
   check: CheckView
-  /** The newest reply's card: shown whole as soon as it appears, not left under the edge of the messages. */
-  bringIntoView?: boolean
+  /** Whether the card came with the reply to what the student has just asked, and they are still waiting for it: then it is shown whole. */
+  followsReply?: () => boolean
 }
 
 /**
@@ -32,7 +32,7 @@ type CheckCardProps = {
  * it, Partly or Missed. That is level 2, graded by the student, for display. The answer is fetched when it is
  * asked for, together with the student's attempt: the server returns it only after it holds one.
  */
-export function CheckCard({ messageId, check, bringIntoView = false }: CheckCardProps) {
+export function CheckCard({ messageId, check, followsReply }: CheckCardProps) {
   const [answer, setAnswer] = React.useState('')
   const [dontKnow, setDontKnow] = React.useState(false)
   const [level, setLevel] = React.useState<ConfidenceId | undefined>(undefined)
@@ -42,27 +42,18 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
   const [error, setError] = React.useState<string | null>(null)
   const headingId = React.useId()
   const cardRef = React.useRef<HTMLDivElement>(null)
-  const mounted = React.useRef(false)
-  // Read once, at the first run: whether this was the newest reply's card when it appeared. A later reply must not
-  // bring this older card back into view, so it is not a dependency of the effect below.
-  const bringOnMount = React.useRef(bringIntoView)
-
-  // When the answer is shown or the grade is saved the card grows: bring it fully into view above the composer
-  // (on a phone the composer and the tab bar leave little room).
+  // The messages scroll above the composer, so the card of a reply that has just come can end below their edge: it is scrolled up
+  // until it ends above the composer. Read once, as the card appears: the cards of an opened conversation are left where they are.
+  const onAppear = React.useRef(followsReply)
   React.useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true
-      // The messages scroll above the composer, so a card that ends below their edge (its confidence row, its buttons) is
-      // scrolled up until it ends above the composer. Later cards of an opened conversation are left where they are.
-      if (!bringOnMount.current || settled) return
-    }
-    showWhole(cardRef.current)
-  }, [revealed, settled])
+    if (onAppear.current?.()) showWhole(cardRef.current)
+  }, [])
   const whyId = React.useId()
   const focus = useFocusRequest()
 
   async function reveal(unknown: boolean) {
     if (busy) return
+    const stays = studentStays()
     setBusy(unknown ? 'idk' : 'reveal')
     setError(null)
     try {
@@ -73,7 +64,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
       setDontKnow(unknown)
       setRevealed(found)
       // The buttons that were pressed are gone: focus goes to the answer that took their place.
-      focus.request('answer')
+      focus.request('answer', stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not load the answer. Try again.')
     } finally {
@@ -83,6 +74,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
 
   async function grade(value: CheckGrade) {
     if (busy) return
+    const stays = studentStays()
     setBusy('grade')
     setError(null)
     try {
@@ -91,7 +83,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
         json: { messageId, grade: value, ...(level ? { confidenceLevel: level } : {}), ...(dontKnow ? { idk: true } : {}) },
       })
       setSettled({ grade: result.grade ?? value, counted: result.recorded !== false })
-      focus.request('saved')
+      focus.request('saved', stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not save your answer. Try again.')
     } finally {
@@ -102,7 +94,7 @@ export function CheckCard({ messageId, check, bringIntoView = false }: CheckCard
   const ready = answer.trim().length > 0
 
   return (
-    <div ref={cardRef} role="group" aria-labelledby={headingId} className="mt-6 max-w-[680px] scroll-mb-6 border-t border-border pt-3" data-ask-check="">
+    <div ref={cardRef} role="group" aria-labelledby={headingId} className="mt-6 max-w-[680px] scroll-mb-6 border-t border-border pt-3" data-ask-check="" data-focus-block="">
       <h2 id={headingId} className="text-caption text-fg-3">
         Check yourself
       </h2>

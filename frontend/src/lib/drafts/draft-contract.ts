@@ -40,7 +40,7 @@ const KEY_SHAPE: Record<DraftSurface, { parts: number; indexes: number[]; topicA
   practice: { parts: 3, indexes: [1, 2] }, // <contentId>:<problemIndex>:<stepIndex>
   ask: { parts: 2, indexes: [] }, // <courseId>:<threadId, or "new" (or "new-<topicId>" in a topic's sheet) before the first message>
   worked_example: { parts: 2, indexes: [], topicAt: 0 }, // <topicId>:examples (every example of the topic in one draft)
-  reader: { parts: 1, indexes: [], topicAt: 0 }, // <topicId> (how far the student has read)
+  reader: { parts: 1, indexes: [], topicAt: 0 }, // <topicId> (where the student is in the reading)
 }
 
 /** The key's parts when it has this surface's shape, else null. */
@@ -131,7 +131,7 @@ const PAYLOADS: Record<DraftSurface, z.ZodType<unknown>> = {
   // `sending`: the id of a send that was in flight (Ask), so a reload can tell an accepted question from an unsent one.
   ask: z.object({ text: text(4000), sending: z.string().uuid().optional(), sentAt: z.number().int().optional() }),
   worked_example: WORKED_EXAMPLE,
-  reader: z.object({ chunkId: text(100) }),
+  reader: z.object({ chunkId: text(100), revision: text(64) }),
 }
 
 export type QuizDraftPayload = z.output<typeof QUIZ>
@@ -144,7 +144,7 @@ export type DraftPayloads = {
   practice: { answer: string; working: string }
   ask: { text: string; sending?: string; sentAt?: number }
   worked_example: z.output<typeof WORKED_EXAMPLE>
-  reader: { chunkId: string }
+  reader: { chunkId: string; revision: string }
 }
 
 export type PayloadCheck = { ok: true; payload: unknown } | { ok: false; reason: 'too_large' | 'invalid'; message: string }

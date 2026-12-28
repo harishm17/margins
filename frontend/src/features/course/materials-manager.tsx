@@ -59,7 +59,8 @@ import { cn } from '@/lib/utils'
 import type { MaterialRow } from '@/server/queries/course'
 import { useRefreshSoon } from './use-refresh-soon'
 import { splitDuplicates, type KnownFile } from './duplicate-files'
-import { fetchDeleteImpact, impactSentences, useDeleteImpact } from './delete-impact'
+import { fetchDeleteImpact, impactSentences, useDeleteImpact, type DeleteImpact } from './delete-impact'
+import { replaceNotice } from './replace-notice'
 import {
   ACCEPT_ATTRIBUTE,
   CATEGORY_LABELS,
@@ -75,9 +76,6 @@ import { WAITING_FOR_AI_STAGE } from '@/lib/jobs/poll-job'
 import { jobFailureMessage } from '@/lib/jobs/failure-message'
 
 type Category = 'lecture_notes' | 'sample_exams' | 'book_chapters' | 'syllabus'
-
-/** Marks the id of a file this browser is still sending (no server id yet) among the files a new one may repeat. */
-const LOCAL_PREFIX = 'local:'
 
 const newUploadKey = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
@@ -111,6 +109,10 @@ type LocalUpload = {
   materialId?: string
   /** Its place in the course's file order, sent with the upload (see `nextPosition`). */
   position: number
+  /** It was to take the place of an earlier copy, which stays when this one does not arrive. */
+  replacing?: boolean
+  /** The server's list has shown the file since it arrived: once a later list lacks it, the file is gone. */
+  listed?: boolean
   abort?: AbortController
 }
 
@@ -118,7 +120,15 @@ type LocalUpload = {
  * A change to the files that the student should still be able to read after the toast is gone: what happened and what it did to
  * the topics. It stays under the upload area until the next material action (an upload, a delete, a role change) replaces it.
  */
-type Notice = { text: string; /** Offer the way to the topics that were built from the file. */ reviewTopics?: boolean }
+type Notice = { text: string; tone?: 'neutral' | 'warning'; /** Offer the way to the topics that were built from the file. */ reviewTopics?: boolean }
+
+/** A file uploaded from this page to take the place of others. How it stands is read from the course's list, never kept here. */
+type Replacement = { materialId: string; filename: string; old: { id: string; filename: string }[]; builtTopics: boolean; impact: DeleteImpact | null }
+
+/** One file to upload; `materialId` and `replaces` when it takes the place of files the course has. */
+type Outgoing = { file: File; category?: Category; materialId?: string; replaces?: string[] }
+
+const EARLIER_COPY_KEPT = ' Your earlier copy is kept.'
 
 function FileIcon({ filename }: { filename: string }) {
   const lower = filename.toLowerCase()
@@ -411,6 +421,7 @@ function ExamAnalysisFailed({
 function ServerRow({
   courseId,
   row,
+  earlierCopyKept,
   onDeleted,
   onNotice,
   onReplace,
@@ -418,6 +429,8 @@ function ServerRow({
 }: {
   courseId: string
   row: MaterialRow
+  /** A file it was uploaded to replace is still in the course. */
+  earlierCopyKept: boolean
   /** Called once the file is gone, with how many topics were built from it (for the status that stays after the toast). */
   onDeleted: (topicCount: number) => void
   /** A status line that stays under the upload area after a change made from this row's menu. */
@@ -481,6 +494,7 @@ function ServerRow({
         <span className="block min-w-0">
           <StatusText icon={<XCircle aria-hidden="true" weight="fill" className="size-4 shrink-0 text-danger" />} tone="danger">
             Not usable: {reason}
+            {earlierCopyKept ? `${/[.!?]$/.test(reason) ? '' : '.'}${EARLIER_COPY_KEPT}` : null}
           </StatusText>
         </span>
       </Tooltip>
@@ -489,6 +503,7 @@ function ServerRow({
     status = (
       <StatusText icon={FAILED_ICON} tone="danger">
         Failed. Remove it and upload again.
+        {earlierCopyKept ? EARLIER_COPY_KEPT : null}
       </StatusText>
     )
   }
@@ -652,6 +667,7 @@ function LocalRow({ upload, onDismiss }: { upload: LocalUpload; onDismiss: () =>
     status = (
       <StatusText icon={FAILED_ICON} tone="danger" announce>
         {upload.error}
+        {upload.replacing ? EARLIER_COPY_KEPT : null}
       </StatusText>
     )
   }
@@ -720,7 +736,13 @@ export function MaterialsManager({
   const [chosenCategory, setCategory] = React.useState<Category>('lecture_notes')
   const [dragging, setDragging] = React.useState(false)
   const [uploads, setUploads] = React.useState<LocalUpload[]>([])
-  const [notice, setNotice] = React.useState<Notice | null>(null)
+  const [said, setSaid] = React.useState<Notice | null>(null)
+  const [replacements, setReplacements] = React.useState<Replacement[]>([])
+  // One status at a time: the latest material action's. A replacement's is worked out from the list as its file is read.
+  const setNotice = React.useCallback((next: Notice | null) => {
+    setSaid(next)
+    setReplacements([])
+  }, [])
   // The file the picker is open for when the student chose "Replace this file instead"; null for a plain upload.
   const replacing = React.useRef<MaterialRow | null>(null)
 
@@ -740,11 +762,17 @@ export function MaterialsManager({
   const removeUpload = React.useCallback((key: string) => {
     setUploads((current) => current.filter((item) => item.key !== key))
   }, [])
-  // A file deleted on the server leaves no trace here: the row this browser kept for it (while it waited for the server's) would
-  // otherwise show again as a file still being checked.
-  const removeUploadsOf = React.useCallback((materialId: string) => {
-    setUploads((current) => current.filter((item) => item.materialId !== materialId))
-  }, [])
+
+  // A sent file the server's list has shown and no longer shows is gone (deleted here or in another tab, or replaced): the row this
+  // browser kept for it would otherwise show again as a file still being checked. Only the list says so, never the request that
+  // asked for it, so a refused or late delete cannot hide a file that is still there.
+  const byId = new Map(materials.map((row) => [row.id, row]))
+  const replacedIds = new Set(materials.flatMap((row) => (row.status === 'ready' ? row.replaces : [])))
+  const isListed = (item: LocalUpload) => item.materialId !== undefined && byId.has(item.materialId)
+  const isGone = (item: LocalUpload) => !isListed(item) && (item.phase === 'sent' && item.listed ? true : item.materialId !== undefined && replacedIds.has(item.materialId))
+  if (uploads.some((item) => isGone(item) || (item.phase === 'sent' && !item.listed && isListed(item)))) {
+    setUploads(uploads.filter((item) => !isGone(item)).map((item) => (item.phase === 'sent' && !item.listed && isListed(item) ? { ...item, listed: true } : item)))
+  }
 
   /**
    * Stops a file this browser is sending, or dismisses one that failed. The row is removed on the server as well: it was
@@ -768,27 +796,27 @@ export function MaterialsManager({
   // Files that match one already in the course wait here for the student's choice (cancel, replace, keep both).
   const [duplicates, setDuplicates] = React.useState<{ file: File; matches: KnownFile[] }[] | null>(null)
   const [removeFailedOpen, setRemoveFailedOpen] = React.useState(false)
-  // What replacing the repeated files would do to the student's work on the earlier copies.
+  // What replacing the repeated files would do to the student's work on the earlier copies (none on one still on its way).
   const duplicateImpact = useDeleteImpact(
-    (duplicates ?? []).flatMap((item) => item.matches.map((match) => match.id)).filter((id) => !id.startsWith(LOCAL_PREFIX)),
+    (duplicates ?? []).flatMap((item) => item.matches.map((match) => match.id)).filter((id) => byId.has(id)),
     duplicates !== null
   )
 
   /** Starts one file; the promise says whether it reached the server (for the count of files uploaded). */
-  function startUpload(file: File, category: Category = chosenCategory, position = 0): Promise<boolean> {
+  function startUpload({ file, category = chosenCategory, materialId = randomUUID(), replaces }: Outgoing, position: number): Promise<boolean> {
     const key = newUploadKey()
+    const replacing = replaces !== undefined
     const problem = fileProblem(file, maxUploadMb)
     if (problem) {
       setUploads((current) => [
-        { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'error', error: problemMessage(problem, maxUploadMb), position },
+        { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'error', error: problemMessage(problem, maxUploadMb), position, replacing },
         ...current,
       ])
       return Promise.resolve(false)
     }
     const abort = new AbortController()
-    const materialId = randomUUID()
     setUploads((current) => [
-      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position, materialId },
+      { key, filename: file.name, size: file.size, category, percent: 0, startedAt: Date.now(), phase: 'uploading', abort, position, materialId, replacing },
       ...current,
     ])
     return uploadMaterial({
@@ -797,6 +825,7 @@ export function MaterialsManager({
       file,
       position,
       id: materialId,
+      replaces,
       maxUploadMb,
       signal: abort.signal,
       onProgress: (percent) => patchUpload(key, { percent }),
@@ -814,28 +843,46 @@ export function MaterialsManager({
   }
 
   /** Uploads the files and reports how many arrived (a number only, never a name). */
-  function uploadAll(files: File[], afterEach?: (file: File, arrived: boolean) => void, category?: Category) {
+  function uploadAll(files: Outgoing[]) {
+    if (files.length === 0) return
     setNotice(null)
     // The files upload side by side, so each says where in the batch it was chosen, after the files the course has.
     const base = nextPosition()
-    void Promise.all(
-      files.map((file, index) =>
-        startUpload(file, category, base + index).then((arrived) => {
-          afterEach?.(file, arrived)
-          return arrived
-        })
-      )
-    ).then((results) => {
+    void Promise.all(files.map((item, index) => startUpload(item, base + index))).then((results) => {
       const count = results.filter(Boolean).length
       if (count > 0) trackEvent('files_uploaded', { file_count: count })
     })
   }
 
+  /**
+   * The one way a file takes the place of others. The upload names them and nothing is deleted here: the server removes them when
+   * the new file has been read, so a file that does not arrive or cannot be read leaves the earlier copies as they were. An earlier
+   * copy that was itself a replacement still waiting (or one that failed) hands on the files it was to replace.
+   */
+  function replaceFiles(items: { file: File; matches: KnownFile[]; category?: Category }[]) {
+    const started = items.map(({ file, matches, category }) => {
+      const ids = new Set(matches.flatMap((match) => [match.id, ...(byId.get(match.id)?.replaces ?? []).filter((id) => byId.has(id))]))
+      const old = [...ids].map((id) => ({ id, filename: byId.get(id)?.filename ?? file.name }))
+      return { file, category, materialId: randomUUID(), old }
+    })
+    uploadAll(started.map(({ old, ...item }) => ({ ...item, replaces: old.map((item) => item.id) })))
+    setReplacements(
+      started.map(({ file, materialId, old }) => ({ materialId, filename: file.name, old, builtTopics: old.some(({ id }) => (byId.get(id)?.topics.length ?? 0) > 0), impact: null }))
+    )
+    // The counts are read now: the notes and ideas lose their link to a file when it goes.
+    for (const { materialId, old } of started) {
+      void Promise.all(old.filter(({ id }) => byId.has(id)).map(({ id }) => fetchDeleteImpact(id))).then((all) => {
+        const known = all.filter((item) => item !== null)
+        const impact = { notes: known.reduce((sum, item) => sum + item.notes, 0), ideas: known.reduce((sum, item) => sum + item.ideas, 0) }
+        setReplacements((current) => current.map((item) => (item.materialId === materialId ? { ...item, impact } : item)))
+      })
+    }
+  }
+
   /** Everything the course has or is about to have, for noticing a file added twice. */
   function knownFiles(): KnownFile[] {
     const local = visibleUploads
-      .filter((item) => item.phase !== 'error')
-      .map((item) => ({ id: `${LOCAL_PREFIX}${item.key}`, filename: item.filename, sizeBytes: item.size }))
+      .flatMap((item) => (item.phase !== 'error' && item.materialId ? [{ id: item.materialId, filename: item.filename, sizeBytes: item.size }] : []))
     // `shownRows` already leaves out the server row of an upload this browser is still showing (live, or failed and not yet
     // dismissed), so that file is counted once. A finished upload's row is a file the course has, and a row another tab or
     // device is uploading is a file it is about to have: both warn.
@@ -854,110 +901,42 @@ export function MaterialsManager({
   /** Opens the file picker; with a file given, what is chosen takes that file's place instead of being added. */
   function pickFiles(target: MaterialRow | null = null) {
     replacing.current = target
-    inputRef.current?.click()
+    if (!inputRef.current) return
+    // One file takes another's place; more would be dropped without a word.
+    inputRef.current.multiple = target === null
+    inputRef.current.click()
   }
 
-  /** "Replace this file instead": the new copy is uploaded in the old one's role, and the old one goes once the new one has arrived. */
+  /** "Replace this file instead" and "Replace with another file". */
   function replaceFile(target: MaterialRow, file: File) {
-    // The old file's counts are read before it goes (its notes lose their link when it does) and stated in the notice.
-    const impact = fetchDeleteImpact(target.id)
-    uploadAll(
-      [file],
-      (_, arrived) => {
-        if (!arrived) return
-        void impact.then(async (counts) => {
-          if (!(await removeKnown(target.id))) {
-            const text = `Added ${file.name}, but ${target.filename} couldn't be removed. You can delete it from its menu.`
-            // The toast is seen wherever the page is scrolled to; the line under the files stays.
-            toast.error(text)
-            setNotice({ text })
-            return
-          }
-          const builtTopics = target.topics.length > 0
-          const kept = impactSentences(counts).join(' ')
-          setNotice({
-            text: `${
-              builtTopics
-                ? `Replaced ${target.filename} with ${file.name}. Topics built from the old file keep their content, but their links to it no longer open.`
-                : `Replaced ${target.filename} with ${file.name}.`
-            }${kept ? ` ${kept}` : ''}`,
-            reviewTopics: builtTopics,
-          })
-        })
-      },
-      // A file that was used keeps its kind in the new copy. One that was refused or unread was never used, so the new file
-      // takes the kind chosen above the drop area (it may be a different kind of file altogether).
-      target.status === 'ready' || materialInProgress(target.status) ? (isCategory(target.category) ? target.category : undefined) : undefined
-    )
+    // A file that was used keeps its kind in the new copy. One that was refused or unread was never used, so the new file
+    // takes the kind chosen above the drop area (it may be a different kind of file altogether).
+    const used = target.status === 'ready' || materialInProgress(target.status)
+    replaceFiles([{ file, matches: [target], category: used && isCategory(target.category) ? target.category : undefined }])
   }
 
   function addFiles(list: FileList | File[] | null) {
     if (!list) return
-    const { fresh, duplicates: same } = splitDuplicates(Array.from(list), knownFiles())
+    const { fresh, duplicates: same, repeated } = splitDuplicates(Array.from(list), knownFiles())
+    if (repeated.length > 0) {
+      const names = [...new Set(repeated.map((file) => file.name))]
+      toast(`${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} chosen more than once. Only one copy of ${names.length === 1 ? 'it' : 'each'} is used.`)
+    }
     // New files go at once; a file that is already here waits until the student says what to do with it.
-    uploadAll(fresh)
+    uploadAll(fresh.map((file) => ({ file })))
     if (same.length > 0) setDuplicates(same)
   }
 
-  /** Cancel drops the repeated files. Keep both uploads them as new files. Replace uploads them, then removes the files they repeat. */
+  /** Cancel drops the repeated files. Keep both uploads them as new files. Replace puts each in the place of the files it repeats. */
   function resolveDuplicates(choice: 'cancel' | 'keep' | 'replace') {
     const waiting = duplicates ?? []
     setDuplicates(null)
-    if (choice === 'cancel') return
-    // The files arrive one by one, so the notice covers every one so far: a later success must not wipe out an earlier failure.
-    const replaced: string[] = []
-    const stillThere: string[] = []
-    uploadAll(
-      waiting.map((item) => item.file),
-      choice === 'replace'
-        ? async (file, arrived) => {
-            // Only once the new copy has reached the server, so a failed upload never leaves the course with neither.
-            if (!arrived) return
-            let gone = true
-            for (const match of waiting.find((item) => item.file === file)?.matches ?? []) gone = (await removeKnown(match.id)) && gone
-            ;(gone ? replaced : stillThere).push(file.name)
-            const notRemoved = (names: string[]) => `Added ${names.join(', ')}, but an earlier copy couldn't be removed. You can delete it from its menu.`
-            if (!gone) toast.error(notRemoved([file.name]))
-            // The counts are for all the repeated files together, so they are stated only when every earlier copy went.
-            const kept = stillThere.length === 0 ? impactSentences(duplicateImpact) : []
-            setNotice({
-              text: [
-                ...(stillThere.length > 0 ? [notRemoved(stillThere)] : []),
-                ...(replaced.length > 0 ? [`Replaced the earlier copy of ${replaced.join(', ')}.`] : []),
-                ...kept,
-              ].join(' '),
-            })
-          }
-        : undefined
-    )
-  }
-
-  /**
-   * Removes an earlier copy the student chose to replace, and says whether it is gone, so nothing is called replaced while
-   * the old file is still there. A copy this browser was sending is stopped first; it may have arrived since the student
-   * chose, so its row on the server is deleted like any other. A copy the server no longer has counts as gone.
-   */
-  async function removeKnown(id: string): Promise<boolean> {
-    let materialId: string | undefined = id
-    if (id.startsWith(LOCAL_PREFIX)) {
-      const upload = uploads.find((item) => item.key === id.slice(LOCAL_PREFIX.length))
-      upload?.abort?.abort()
-      materialId = upload?.materialId
-      if (!materialId) return true
-    }
-    const gone = await apiFetch(`/api/materials/${materialId}`, { method: 'DELETE' }).then(
-      () => true,
-      (error: unknown) => isApiError(error) && error.status === 404
-    )
-    // Gone or not, this browser's own row for it has done its work: the server's list says what is there.
-    removeUploadsOf(materialId)
-    router.refresh()
-    return gone
+    if (choice === 'keep') uploadAll(waiting.map(({ file }) => ({ file })))
+    if (choice === 'replace') replaceFiles(waiting)
   }
 
   // The server writes a file's row as the upload starts, under the id this browser chose. While its bytes are still arriving the
   // browser's own row stands for it (it knows the progress); once they have landed the server's row takes over.
-  const byId = new Map(materials.map((row) => [row.id, row]))
   const takenOver = (upload: LocalUpload) => {
     const row = upload.materialId ? byId.get(upload.materialId) : undefined
     return row !== undefined && row.status !== 'uploading'
@@ -986,6 +965,19 @@ export function MaterialsManager({
       visibleUploads.filter((item) => item.phase === 'error').length +
       shownRows.filter((row) => row.status !== 'ready' && !materialInProgress(row.status)).length,
   }
+  // How each replacement stands, from the list alone: "replaced" is said once the earlier copies are out of it. One that was
+  // cancelled or did not arrive is left out; its own row says so.
+  const replaceStatus = replaceNotice(
+    replacements.flatMap((item) => {
+      const row = byId.get(item.materialId)
+      const upload = uploads.find((other) => other.materialId === item.materialId)
+      if (!row && (!upload || upload.phase === 'error')) return []
+      const failed = row !== undefined && row.status !== 'ready' && !materialInProgress(row.status)
+      const gone = row?.status === 'ready' && !item.old.some(({ id }) => byId.has(id))
+      return [{ ...item, old: item.old.map((file) => file.filename), state: failed ? ('kept' as const) : gone ? ('replaced' as const) : ('reading' as const) }]
+    })
+  )
+  const notice: Notice | null = said ?? replaceStatus
   const inline = variant === 'inline'
   const failedRows = shownRows.filter((row) => row.status !== 'ready' && !materialInProgress(row.status))
   const failedUploads = visibleUploads.filter((item) => item.phase === 'error')
@@ -1135,11 +1127,11 @@ export function MaterialsManager({
                     key={item.row.id}
                     courseId={courseId}
                     row={item.row}
+                    earlierCopyKept={item.row.replaces.some((id) => byId.has(id))}
                     readTimeModel={readTimeModel}
                     onNotice={setNotice}
                     onReplace={() => pickFiles(item.row)}
                     onDeleted={(topicCount) => {
-                      removeUploadsOf(item.row.id)
                       setNotice({
                         text: `Deleted ${item.row.filename}. Existing topics keep their content${
                           topicCount > 0 ? `, but ${pluralize(topicCount, 'topic')} can no longer open links to it` : ''
@@ -1177,7 +1169,7 @@ export function MaterialsManager({
       {/* Under the file list, not above the upload area: the status of the last change and the topic-finding banner come and
           go as files are read, and above the list they pushed the rows down each time. */}
       {notice ? (
-        <InlineAlert tone="neutral" data-testid="materials-notice">
+        <InlineAlert tone={notice.tone ?? 'neutral'} data-testid="materials-notice">
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{notice.text}</span>
             {notice.reviewTopics ? (
@@ -1216,7 +1208,7 @@ export function MaterialsManager({
           </DialogHeader>
           {impactSentences(duplicateImpact).length > 0 ? (
             <p className="mt-3 text-small text-fg-2" data-testid="duplicate-impact">
-              Replace removes the earlier copy. {impactSentences(duplicateImpact).join(' ')}
+              Replace removes the earlier copy once the new one has been read. {impactSentences(duplicateImpact).join(' ')}
             </p>
           ) : null}
           <ul className="mt-4 flex flex-col gap-1 text-small text-fg" data-testid="duplicate-files">

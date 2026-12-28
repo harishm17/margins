@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
 import { cn } from '@/lib/utils'
-import { useFocusRequest } from '@/lib/hooks/use-focus'
+import { studentStays, useFocusRequest } from '@/lib/hooks/use-focus'
 import type { MarginNoteView } from '@/lib/reader/load-reader'
 import { CANT_PARSE_TEXT, CHECK_DONT_KNOW_TEXT, isAttempt, MIN_TAKE_CHARS, VERDICT_LABELS, type CheckVerdict } from '@/lib/reader/take'
 
@@ -84,6 +84,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
   async function saveNote() {
     const value = text.trim()
     if (!value || busy) return
+    const stays = studentStays()
     setBusy('note')
     setError(null)
     try {
@@ -92,7 +93,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
       setMode('idle')
       setText('')
       // The form is gone: focus goes to the note it made.
-      focus.request(`note:${note.id}`)
+      focus.request(`note:${note.id}`, stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not save the note. Try again.')
     } finally {
@@ -102,6 +103,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
 
   async function explain(cantParse: boolean) {
     if (busy || (!cantParse && !isAttempt(text))) return
+    const stays = studentStays()
     setBusy(cantParse ? 'explain_unparsed' : 'explain')
     setError(null)
     try {
@@ -112,7 +114,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
       onAdd(note)
       setMode('idle')
       setText('')
-      focus.request(`note:${note.id}`)
+      focus.request(`note:${note.id}`, stays)
     } catch (caught) {
       if (isApiError(caught)) report(caught.code)
       setError(isApiError(caught) ? caught.message : 'The tutor could not answer just now. Try again.')
@@ -123,6 +125,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
 
   async function sendAnswer(noteId: string, dontKnow: boolean) {
     if (busy || (!dontKnow && !answer.trim())) return
+    const stays = studentStays()
     setBusy(dontKnow ? 'answer_unknown' : 'answer')
     setError(null)
     try {
@@ -133,7 +136,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
       onAdd(note)
       setAnswer('')
       // The answer box is gone: focus goes to the reply it got.
-      focus.request(`note:${note.id}`)
+      focus.request(`note:${note.id}`, stays)
     } catch (caught) {
       if (isApiError(caught)) report(caught.code)
       setError(isApiError(caught) ? caught.message : 'The tutor could not answer just now. Try again.')
@@ -144,13 +147,14 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
 
   async function remove(note: MarginNoteView) {
     if (busy) return
+    const stays = studentStays()
     setBusy('delete')
     setError(null)
     try {
       await apiFetch(`/api/topics/${topicId}/margin-notes?id=${encodeURIComponent(note.id)}`, { method: 'DELETE' })
       onRemove(note.id)
       // The note (and the button that was pressed) is gone: focus goes to the button that adds one.
-      focus.request('add')
+      focus.request('add', stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not delete that. Try again.')
     } finally {

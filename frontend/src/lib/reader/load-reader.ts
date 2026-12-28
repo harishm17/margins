@@ -9,6 +9,7 @@
  * - A topic with no concepts (before v3, or extraction failed) reads the same, with no marks and no checks.
  */
 
+import { createHash } from 'node:crypto'
 import { ownedTopic, type OwnedTopic } from '@/server/owned'
 import { prisma } from '@/lib/db/prisma'
 import { latestWarmupResults } from '@/lib/learning/warmup-session'
@@ -66,6 +67,8 @@ export type MarginNoteView = {
 
 export type ReaderData = {
   topicId: string
+  /** Changes when the text does: which passages there are, or the words of one. */
+  revision: string
   files: ReaderFile[]
   focusQuestions: ReaderFocusQuestionView[]
   checks: ReaderCheckView[]
@@ -351,6 +354,7 @@ export async function loadReader(userId: string, topicId: string): Promise<Reade
 
   return {
     topicId,
+    revision: createHash('sha256').update(JSON.stringify(kept.map(({ chunk, text }) => [chunk.id, text]))).digest('hex').slice(0, 16),
     files,
     focusQuestions: focusQuestions.map((q) => ({ ...q, chunkId: shown.has(resolve(q.chunkId) ?? '') ? resolve(q.chunkId) : null })),
     checks: checks.map((check) => ({ afterChunkId: check.afterChunkId, kind: check.kind, question: check.question, claimId: check.claim.id, graded: graded.get(check.claim.id) ?? null })),

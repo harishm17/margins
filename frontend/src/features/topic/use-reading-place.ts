@@ -4,52 +4,72 @@ import * as React from 'react'
 import { useServerDraft } from '@/features/learning/use-server-draft'
 import { useOptionalTopic } from './topic-provider'
 
-type Place = { chunkId: string }
+type Place = { chunkId: string; revision: string }
 
 const parsePlace = (raw: unknown): Place | null => {
-  const chunkId = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).chunkId : null
-  return typeof chunkId === 'string' ? { chunkId } : null
+  const { chunkId, revision } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return typeof chunkId === 'string' && typeof revision === 'string' ? { chunkId, revision } : null
 }
 
-/** A passage counts as reached once it has stayed on the screen this long, so a flick to the end of the page is not reading. */
+/** A passage counts as being read once the page has rested on it this long, so a flick to the end of the page is not reading. */
 const SETTLE_MS = 2000
 
+type Reading = {
+  topicId: string
+  /** The passages in reading order. */
+  chunkIds: readonly string[]
+  /** Which text this is (`ReaderData.revision`): a place kept in another version of it is not offered. */
+  revision: string
+  domId: (chunkId: string) => string
+  /** The student pressed "I've read it": the place stops moving. */
+  finished: boolean
+  /** That has been saved, so there is no place left to come back to. */
+  saved: boolean
+  /** This visit is not the reading itself (a pointer to one idea), so the place stays as it was. */
+  paused: boolean
+}
+
 /**
- * How far the student has got in a reading they have not finished. It is kept with their other unfinished work (a server
- * draft), so it is there after a closed tab and on another device, and it goes when the reading is marked read.
+ * Where the student is in a reading they have not finished: the last passage the page rested on. It is kept with their other
+ * unfinished work (a server draft), so it is there after a closed tab and on another device, and it goes when the reading is
+ * marked read.
  *
- * Returns the passage they had reached when the page opened (null at the start of the reading, or when nothing is kept).
- * The place only moves forward: opening the topic again and looking at the first page does not lose it. `paused`: this visit is
- * not the reading itself, so the place stays as it was.
+ * Returns the passage they had reached when the page opened (null when nothing is kept). The first passage is never kept: it is
+ * where every visit opens, so resting there is not a place to come back to and does not replace one. A passage the student was
+ * taken to by a link is not kept either while the page still stands where the link put it.
  */
-export function useReadingPlace(topicId: string, chunkIds: readonly string[], domId: (chunkId: string) => string, { finished, paused }: { finished: boolean; paused: boolean }): string | null {
+export function useReadingPlace({ topicId, chunkIds, revision, domId, finished, saved, paused }: Reading): string | null {
   const projectId = useOptionalTopic()?.courseId ?? null
   const { value, status, set, clear } = useServerDraft<Place>('reader', topicId, { projectId, topicId, parse: parsePlace })
   const loaded = status !== 'loading'
   const reading = !finished && !paused
-  const saved = value ? chunkIds.indexOf(value.chunkId) : -1
+  const kept = value && value.revision === revision ? chunkIds.indexOf(value.chunkId) : -1
   const [opened, setOpened] = React.useState<string | null | undefined>(undefined)
-  if (opened === undefined && loaded) setOpened(saved > 0 ? chunkIds[saved] : null)
+  if (opened === undefined && loaded) setOpened(kept > 0 ? chunkIds[kept] : null)
 
-  const reached = React.useRef(0)
+  const last = React.useRef(kept)
   React.useEffect(() => {
-    if (loaded) reached.current = Math.max(reached.current, saved)
-  }, [loaded, saved])
+    last.current = kept
+  }, [kept])
 
   React.useEffect(() => {
     if (!reading || !loaded) return
     let timer: number | undefined
+    const topOf = (chunkId: string) => document.getElementById(domId(chunkId))?.getBoundingClientRect().top
     const settle = () => {
-      const line = window.innerHeight * 0.5
       let at = 0
       for (let index = 1; index < chunkIds.length; index += 1) {
-        const box = document.getElementById(domId(chunkIds[index]))?.getBoundingClientRect()
-        if (!box || box.top > line) break
+        const top = topOf(chunkIds[index])
+        if (top === undefined || top > window.innerHeight * 0.5) break
         at = index
       }
-      if (at <= reached.current) return
-      reached.current = at
-      set({ chunkId: chunkIds[at] })
+      if (at === 0 || at === last.current) return
+      // Every way of being taken to a passage names it in the address; once its start has left the screen the student is reading.
+      const linked = chunkIds.find((chunkId) => window.location.hash === `#${domId(chunkId)}`)
+      const start = linked === undefined ? undefined : topOf(linked)
+      if (start !== undefined && start >= 0 && start < window.innerHeight) return
+      last.current = at
+      set({ chunkId: chunkIds[at], revision })
     }
     const onScroll = () => {
       window.clearTimeout(timer)
@@ -62,12 +82,11 @@ export function useReadingPlace(topicId: string, chunkIds: readonly string[], do
       window.clearTimeout(timer)
       window.removeEventListener('scroll', onScroll)
     }
-  }, [reading, loaded, chunkIds, domId, set])
+  }, [reading, loaded, chunkIds, revision, domId, set])
 
-  // Read to the end: there is no place left to come back to.
   React.useEffect(() => {
-    if (finished && loaded && value) void clear()
-  }, [finished, loaded, value, clear])
+    if (saved && loaded && value) void clear()
+  }, [saved, loaded, value, clear])
 
   return reading ? (opened ?? null) : null
 }

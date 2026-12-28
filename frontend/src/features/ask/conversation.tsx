@@ -14,6 +14,7 @@ import { Composer } from './composer'
 import { AssistantBlock, FailureBlock, LiveAnswer, UserBubble } from './messages'
 import { WORKED_EXAMPLE_REQUEST } from '@/lib/ask/tutor-message'
 import type { AskChat } from './use-ask-chat'
+import { studentStays } from '@/lib/hooks/use-focus'
 import { useAiStatus } from '@/features/ai/ai-status'
 
 type ConversationProps = {
@@ -91,8 +92,11 @@ export function Conversation({
     if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
   }
 
+  // Set by a question asked here, so a conversation that was only opened moves nothing.
+  const staysRef = React.useRef<(() => boolean) | null>(null)
   const ask = (question: string, requestId?: string) => {
     stickRef.current = true
+    staysRef.current = studentStays()
     void send(question, requestId)
   }
   // The follow-up buttons belong to the last reply, and only while nothing is being written.
@@ -173,6 +177,7 @@ export function Conversation({
                     moves={{
                       last: message.id === lastMessageId && !live,
                       workedAllowed,
+                      followsReply: () => staysRef.current?.() ?? false,
                       disabled: sending || !!blocked,
                       onAsk: (question) => ask(question),
                       onWorked: () => ask(WORKED_EXAMPLE_REQUEST),
@@ -183,7 +188,10 @@ export function Conversation({
                     key={message.id}
                     message={message}
                     disabled={sending || !!blocked}
-                    onRetry={() => retry(message.id)}
+                    onRetry={() => {
+                      staysRef.current = studentStays()
+                      retry(message.id)
+                    }}
                     onEdit={() => editFailed(message.id)}
                   />
                 )

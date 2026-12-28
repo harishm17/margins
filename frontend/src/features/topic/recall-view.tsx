@@ -30,7 +30,7 @@ import { ExpectedMiss } from '@/features/learning/expected-miss'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
 import { AiBlockedNote, useAiStatus } from '@/features/ai/ai-status'
-import { focusElement, useFocusRequest } from '@/lib/hooks/use-focus'
+import { focusElement, studentStays, useFocusRequest } from '@/lib/hooks/use-focus'
 
 type Props = {
   topicId: string
@@ -56,7 +56,7 @@ type Submitted =
  * before the reply finds Check still busy, so the same answer is not sent twice. `text` is what was in the box when it was sent;
  * `follower` is the card that shows the reply (the last one to wait for it).
  */
-type PendingCheck = { text: string; idk: boolean; reply: Promise<Submitted>; follower: object | null }
+type PendingCheck = { text: string; idk: boolean; reply: Promise<Submitted>; follower: object | null; stays: () => boolean }
 const pendingChecks = new Map<string, PendingCheck>()
 const checkKey = (topicId: string, cardKey: string) => `${topicId}:${cardKey}`
 
@@ -411,7 +411,7 @@ export function Card({
       changeFeedback(body.feedback)
       setAnswering(false)
       // The text box is gone: the student lands on the feedback.
-      if (!hiddenRef.current) focus.request('feedback')
+      if (!hiddenRef.current) focus.request('feedback', check.stays)
       onCheck?.(null)
       // The path ticks Recall and the next card moves on.
       React.startTransition(() => router.refresh())
@@ -453,7 +453,7 @@ export function Card({
         mode: !idk && (voice || draftVoice) ? 'voice' : 'text',
       },
     }).finally(() => pendingChecks.delete(key))
-    const check: PendingCheck = { text, idk, reply, follower: null }
+    const check: PendingCheck = { text, idk, reply, follower: null, stays: studentStays() }
     pendingChecks.set(key, check)
     void follow(check)
   }

@@ -11,19 +11,23 @@ export type Incoming = { name: string; size: number }
 const sameFile = (a: { name: string; size: number }, b: { name: string; size: number }) => a.name === b.name && a.size === b.size
 
 /**
- * Splits a batch into the files that are new and the ones that match a file already in the course (or an earlier file of the same
- * batch). `known` is every file the course has, and the uploads still on their way. A duplicate lists the files it matches, so a
- * replacement knows which to remove afterwards; a copy within the batch matches none (there is nothing to replace) and is offered
- * a place in the list by its first copy.
+ * Splits what the student picked into the files that are new and the ones that match a file already in the course. `known` is
+ * every file the course has, and the uploads still on their way. A duplicate lists the files it matches, so a replacement knows
+ * which it takes the place of. The same file picked twice is used once; the copy is returned in `repeated`, so the student can
+ * be told.
  */
-export function splitDuplicates<T extends Incoming>(files: T[], known: KnownFile[]): { fresh: T[]; duplicates: { file: T; matches: KnownFile[] }[] } {
+export function splitDuplicates<T extends Incoming>(files: T[], known: KnownFile[]): { fresh: T[]; duplicates: { file: T; matches: KnownFile[] }[]; repeated: T[] } {
   const fresh: T[] = []
   const duplicates: { file: T; matches: KnownFile[] }[] = []
-  for (const file of files) {
+  const repeated: T[] = []
+  for (const [index, file] of files.entries()) {
+    if (files.findIndex((item) => sameFile(item, file)) < index) {
+      repeated.push(file)
+      continue
+    }
     const matches = known.filter((item) => sameFile({ name: item.filename, size: item.sizeBytes }, file))
-    const inBatch = fresh.some((item) => sameFile(item, file)) || duplicates.some((item) => sameFile(item.file, file))
-    if (matches.length > 0 || inBatch) duplicates.push({ file, matches })
+    if (matches.length > 0) duplicates.push({ file, matches })
     else fresh.push(file)
   }
-  return { fresh, duplicates }
+  return { fresh, duplicates, repeated }
 }

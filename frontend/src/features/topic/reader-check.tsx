@@ -10,7 +10,7 @@ import { LazyMarkdownInline } from '@/components/ui/lazy-markdown'
 import { InlineAlert } from '@/components/ui/inline-alert'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, isApiError } from '@/lib/api/client'
-import { focusElement, nextFocusableAfter, useFocusRequest } from '@/lib/hooks/use-focus'
+import { focusElement, nextFocusableAfter, studentStays, useFocusRequest } from '@/lib/hooks/use-focus'
 import { quoteOnOneLine } from '@/lib/chat/citations'
 import { cn } from '@/lib/utils'
 import type { CheckGrade } from '@/lib/reader/checks'
@@ -91,6 +91,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
 
   async function reveal(unknown: boolean) {
     if (busy) return
+    const stays = studentStays()
     setBusy(unknown ? 'idk' : 'reveal')
     setError(null)
     try {
@@ -100,7 +101,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
       // A reload shows the source again where it was; the answer stays saved until it is graded.
       draft.set({ answer: typedAnswer ?? draft.value?.answer ?? '', revealed: true })
       // The buttons that were pressed are gone: focus goes to the source that took their place.
-      focus.request('source')
+      focus.request('source', stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not load the source. Try again.')
     } finally {
@@ -110,6 +111,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
 
   async function grade(value: CheckGrade) {
     if (busy) return
+    const stays = studentStays()
     setBusy('grade')
     setError(null)
     try {
@@ -118,7 +120,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
       writeSettled(check.claimId, next)
       await draft.clear()
       setSettled(next)
-      focus.request('saved')
+      focus.request('saved', stays)
     } catch (caught) {
       setError(isApiError(caught) ? caught.message : 'Could not save your answer. Try again.')
     } finally {

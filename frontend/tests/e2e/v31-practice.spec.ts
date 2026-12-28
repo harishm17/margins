@@ -238,7 +238,7 @@ test.describe('practice: help after an attempt', () => {
     await screenshotIfAsked(page, 'q-practice-complete-easier-1440x900')
     await expectNoAxeViolations(page, 'practice complete, 1440')
     // The hard problem is next in order, but the easier one comes first.
-    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+    await page.getByTestId('problem-complete').getByRole('button', { name: 'Next problem' }).click()
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 3' })).toContainText('Easy squares')
   })
 

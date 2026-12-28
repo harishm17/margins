@@ -275,7 +275,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
     // If saving fails the note comes back, so closing it never silently does nothing.
     apiFetch('/api/me/reader-note', { method: 'POST' }).catch(() => setNoteClosed(false))
   }
-  const { completed: isCompleted, saving, mark } = useMarkComplete(topicId, 'readAt', completed)
+  const { completed: isCompleted, saved, saving, mark } = useMarkComplete(topicId, 'readAt', completed)
   const checks = React.useMemo(() => new Map(reader.checks.map((check) => [check.afterChunkId, check])), [reader.checks])
   const byChunk = React.useMemo(() => {
     const map = new Map<string, MarginNoteView[]>()
@@ -291,7 +291,7 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
   const conceptFocus = useConceptFocus(topicId, focusConceptId, shown)
   // A visit that opened at one idea (a pointer after a miss) is not the reading itself: it leaves the place as it was.
   const chunkIds = React.useMemo(() => [...shown], [shown])
-  const stoppedAt = useReadingPlace(topicId, chunkIds, passageDomId, { finished: isCompleted, paused: !!focusConceptId })
+  const stoppedAt = useReadingPlace({ topicId, chunkIds, revision: reader.revision, domId: passageDomId, finished: isCompleted, saved, paused: !!focusConceptId })
   const [resumed, setResumed] = React.useState(false)
   const stop = stoppedAt && !resumed ? reader.files.flatMap((file) => file.passages.map((passage) => ({ file, passage }))).find(({ passage }) => passage.chunkId === stoppedAt) : undefined
 
