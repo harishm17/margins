@@ -216,4 +216,25 @@ test.describe('practice: help after an attempt', () => {
     await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 3' })).toContainText('Easy squares')
   })
 
+  test('after a struggle the next problem tries the same idea again, not just any easier one', async ({ page }) => {
+    test.setTimeout(150_000)
+    // Two easier problems are open; only the second practises the idea the student struggled with.
+    await open(page, 'q-same-idea', [problem('Medium squares', 'medium', 'squares'), problem('Easy cubes', 'easy', 'cubes'), problem('Easy squares', 'easy', 'squares')])
+    await page.setViewportSize(DESKTOP)
+    await check(page, '5')
+    await expect(visible(page, 'Not quite')).toBeVisible()
+    await openMoreHelp(page)
+    await button(page, /Show me a worked example/).click()
+    await expect(page.getByRole('log', { name: 'Tutor conversation' }).locator('visible=true')).toContainText('Worked example')
+    await button(page, 'Try again').click()
+    await check(page, '4')
+    await expect(page.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()
+    await button(page, 'Next step').click()
+    await check(page, '9')
+    await button(page, 'Finish').click()
+    await expect(visible(page, 'You solved 2 of 2 steps. The next problem tries the same idea again, at an easier level.')).toBeVisible()
+    await page.getByRole('status').filter({ hasText: 'Problem complete' }).getByRole('button', { name: 'Next problem' }).click()
+    await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: 'Problem 3 of 3' })).toContainText('Easy squares')
+  })
+
 })

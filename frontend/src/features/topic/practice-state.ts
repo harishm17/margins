@@ -56,6 +56,7 @@ export function stepFailedFirstTry(step: { checks: number; rung: number; dontKno
 export function lastProblemOf(progress: PracticeProgress, problem: PracticeProblem, problemIndex: number): LastProblem {
   const keys = stepKeys(problem, problemIndex)
   const rungs = keys.map((key) => progress.rungs[key] ?? 0)
+  const badly = keys.map((key, i) => rungs[i] >= 3 || !!progress.idk?.includes(key) || progress.revealed.includes(key))
   return {
     index: problemIndex,
     anyRung3: rungs.some((rung) => rung >= 3),
@@ -63,5 +64,6 @@ export function lastProblemOf(progress: PracticeProgress, problem: PracticeProbl
     // Show answer, or the worked example delivered (rung 5).
     surrendered: keys.some((key, i) => progress.revealed.includes(key) || rungs[i] >= 5),
     allFirstTry: keys.length > 0 && keys.every((key, i) => progress.firstTry.includes(key) && progress.solved.includes(key) && rungs[i] === 0),
+    struggledConceptIds: [...new Set(problem.steps.flatMap((step, i) => (badly[i] ? step.conceptIds : [])))],
   }
 }

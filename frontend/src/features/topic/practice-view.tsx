@@ -295,13 +295,14 @@ function ProblemComplete({
   onGo: (index: number) => void
 }) {
   const next = nextPracticeProblem(
-    problems.map((item, index) => ({ difficulty: item.difficulty, finished: finished[index] })),
+    problems.map((item, index) => ({ difficulty: item.difficulty, finished: finished[index], conceptIds: [...new Set([...item.conceptIds, ...item.steps.flatMap((step) => step.conceptIds)])] })),
     last
   )
   const target = next.index !== null ? problems[next.index] : null
   const harder = target !== null && !next.offerExample && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
-  const easier = target !== null && !next.offerExample && (last.anyRung3 || last.idk || last.surrendered)
-  const focus = problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
+  const easier = target !== null && difficultyRank(target.difficulty) < difficultyRank(problem.difficulty) && (last.anyRung3 || last.idk || last.surrendered)
+  // The worked example is about the idea that went badly, when one did.
+  const focus = last.struggledConceptIds[0] ?? problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
   const exampleHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=examples&fade=full${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : null
   // Nothing is left to practice: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
   // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
@@ -313,7 +314,7 @@ function ProblemComplete({
       <h3 className="text-title text-fg">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
-        {easier ? ' The next problem is an easier one.' : ''}
+        {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
         {exampleFirst ? ' A worked example first will help, then the quiz.' : ''}
         {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
       </p>
