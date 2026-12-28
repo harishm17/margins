@@ -47,6 +47,7 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
       'Write \\\\n for a new line:\n```python\nprint("c\\\\n")\n```\nDone.',
     ],
     [String.raw`${'````'}md\n${'```'}\n$x\neq y$\n${'```'}\n$x\neq y$\n${'````'}\n$x \neq y$`, '````md\n```\n$x\neq y$\n```\n$x\neq y$\n````\n$x \\neq y$'],
+    [String.raw`$x \neq y$\n~~~\n$x\neq y$`, '$x \\neq y$\n~~~\n$x\neq y$'],
     [String.raw`The table is full.\ni.e. no slot is free.`, 'The table is full.\ni.e. no slot is free.'],
     [String.raw`Cases:\ni) empty\nii) full`, 'Cases:\ni) empty\nii) full'],
     [String.raw`- more memory\nless time`, '- more memory\nless time'],
