@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 from typing import Any, AsyncGenerator, Dict, List, Optional, Type
 
@@ -448,6 +449,8 @@ class MockProvider(LLMProvider):
         example = getattr(schema, "example", None)
         if example is None:
             raise LLMOutputError(f"MockProvider has no example for {schema.__name__}")
+        if schema.__name__ == "WarmupSetV2" and os.environ.get("E2E_FAIL_WARMUP") == "true":
+            raise LLMRefusalError("The warm-up fails on purpose")
         _raise_if_asked(*(message.content for message in messages))
         async with call_limit():
             await self._simulate_call()

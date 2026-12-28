@@ -250,6 +250,8 @@ jobs:
         wait-all:
       - name: Playwright
         run: scripts/e2e-ci.sh test ${{ matrix.shard }} ${{ strategy.job-total }}
+        env:
+          E2E_FAIL_WARMUP: ${{ matrix.shard == 1 }}
       - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v4
