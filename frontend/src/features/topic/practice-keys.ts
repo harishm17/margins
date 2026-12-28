@@ -182,8 +182,9 @@ export type ProblemProgress = {
 /**
  * What the browser knows of the server's row of a problem: the newest version it has seen, which its own state is made on
  * (0: no row yet), the run its state is in ('': never started over), and whether it holds a change the server has not answered.
+ * `startedOver`: a "Start over" made here is part of that change.
  */
-export type HeldRow = { version: number; run: string; unsaved: boolean }
+export type HeldRow = { version: number; run: string; unsaved: boolean; startedOver?: boolean }
 
 const sortedUnique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 
@@ -335,6 +336,26 @@ const rowAt = (server: readonly ProblemProgress[], id: string) => {
 }
 
 /**
+ * Whether taking the server's row of a problem costs the student something: work on a step or an answer to "What tripped you
+ * up?" that the row lacks, or a "Start over" that is undone. Only then is a refused or dropped change worth a notice.
+ */
+export function losesWork(local: PracticeProgress, problemId: string, row: ProblemProgress | null, held?: HeldRow): boolean {
+  const of = (progress: PracticeProgress) => groupProgress(progress).find((group) => group.problemId === problemId)
+  const mine = of(local)
+  const theirs = row ? of(progressFromProblems([row])) : undefined
+  if (theirs && held?.startedOver && held.run !== (row?.run ?? '')) return true
+  if (!mine) return false
+  const lacks = (steps: number[] | undefined, stored: number[] | undefined) => (steps ?? []).some((step) => !stored?.includes(step))
+  return (
+    lacks(mine.solvedSteps, theirs?.solvedSteps) ||
+    lacks(mine.revealedSteps, theirs && [...theirs.solvedSteps, ...theirs.revealedSteps]) ||
+    lacks(mine.attemptedSteps, theirs?.attemptedSteps) ||
+    Object.entries(mine.maxRungs ?? {}).some(([step, rung]) => rung > (theirs?.maxRungs?.[step] ?? 0)) ||
+    (!!mine.trippedUp && mine.trippedUp !== theirs?.trippedUp)
+  )
+}
+
+/**
  * What the browser knows of the rows, with the marks it kept before rows had versions (the ids of problems with a change the
  * server had not answered). A mark names no version, so the change counts as made on the row as it is, and is sent again.
  */
@@ -351,7 +372,8 @@ export function heldWithOldMarks(held: Readonly<Record<string, HeldRow>>, marks:
  * than one it has seen (a page the router kept from before a save), or it has an unanswered change and the row is still the one
  * the change was made on, or a later one of the same run. That later row can be the browser's own save whose answer was lost, so
  * the change is sent again with the version it was made on and the server decides (`savePracticeProgress`). `toResend` lists those
- * changes. A row of another run wins: the problem was started over elsewhere. The `held` returned goes with `merged`.
+ * changes. A row of another run wins: the problem was started over elsewhere. `lost` lists the problems where that drops an
+ * unanswered change the row lacks. The `held` returned goes with `merged`.
  * `seen` is the problems as they were when the browser last loaded: what it holds under a position is kept only for the same title.
  */
 export function mergeServerProgress(
@@ -360,24 +382,29 @@ export function mergeServerProgress(
   problems: readonly ProblemRef[],
   seen: readonly ProblemRef[],
   held: Readonly<Record<string, HeldRow>> = {}
-): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; held: Record<string, HeldRow> } {
+): { merged: PracticeProgress; toUpload: ProblemProgress[]; toResend: string[]; lost: string[]; held: Record<string, HeldRow> } {
   const replaced = problems.filter(({ id, title }) => isPositionId(id) && !seen.some((problem) => problem.id === id && problem.title === title))
+  // What is held under a position is about the problem that was there.
+  const heldOf = (id: string): HeldRow | undefined => (replaced.some((problem) => problem.id === id) ? undefined : held[id])
   const mine = replaced.reduce((progress, { id }) => withoutProblem(progress, id), local)
   const standing = Object.fromEntries(
     problems.flatMap((problem) => {
-      const mine = replaced.includes(problem) ? undefined : held[problem.id]
+      const mine = heldOf(problem.id)
       const row = rowAt(server, problem.id)
       return mine && (mine.version > row.version || (mine.unsaved && (mine.version === row.version || mine.run === row.run))) ? [[problem.id, mine]] : []
     })
   )
   const rows = server.filter((row) => !standing[row.problemId])
-  const keep = groupProgress(renameOldKeys(mine, problems)).filter(
+  const named = renameOldKeys(mine, problems)
+  const lost = rows.filter((row) => heldOf(row.problemId)?.unsaved && losesWork(named, row.problemId, row, heldOf(row.problemId))).map((row) => row.problemId)
+  const keep = groupProgress(named).filter(
     (group) => problems.some((problem) => problem.id === group.problemId) && !rows.some((row) => row.problemId === group.problemId)
   )
   return {
     merged: progressFromProblems([...rows, ...keep]),
     toUpload: keep.filter((group) => !standing[group.problemId]).map(uploadOf),
     toResend: Object.keys(standing).filter((id) => standing[id].unsaved),
+    lost,
     held: { ...standing, ...Object.fromEntries(rows.map((row) => [row.problemId, { ...rowAt(server, row.problemId), unsaved: false }])) },
   }
 }

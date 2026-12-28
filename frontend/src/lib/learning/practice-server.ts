@@ -89,12 +89,13 @@ export async function currentPractice(topic: OwnedTopic) {
  * write is in, so a write about a replaced problem is either refused here or cleaned up there. Take it before the tutor
  * state's own lock: the replacement takes them in that order.
  *
- * A write that goes on to record evidence passes `beforeEvidence`, its course. The evidence is written on another connection
+ * A write that goes on to record evidence passes its course, `projectId`. The evidence is written on another connection
  * and shares the course's topics; a merge that held them and waited here for the content row would keep both waiting, and Postgres
- * cannot see it. Sharing the topics first keeps the merge out until this transaction ends.
+ * cannot see it. Sharing the topics first keeps the merge out until this transaction ends. `beginRun` passes it too: a merge or
+ * a delete takes the tutor and progress rows before the content row, so without it the two could end in a deadlock.
  */
-export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef, beforeEvidence?: string): Promise<boolean> {
-  if (beforeEvidence) await shareCourseTopics(tx, beforeEvidence)
+export async function practiceProblemStands(tx: Db, contentId: string, { id, title }: ProblemRef, projectId?: string): Promise<boolean> {
+  if (projectId) await shareCourseTopics(tx, projectId)
   const [row] = await tx.$queryRaw<{ content_data: unknown }[]>`SELECT content_data FROM topic_content WHERE id = ${contentId} FOR SHARE`
   return !!row && !!namedProblem(parsePracticeProblems(row.content_data, '')?.items ?? [], { problemId: id, problemTitle: title })
 }
@@ -116,7 +117,8 @@ export async function practiceProblemStands(tx: Db, contentId: string, { id, tit
  * device worked on the problem, or started it over. But the answer to a save can be lost on its way back, and the browser then
  * goes on from a row behind its own work. So a state made on any older version is accepted when it is in the row's run and holds
  * everything the row does: nothing is undone. The run tells a "Start over" of this browser, whose answer was lost, from one made
- * elsewhere. A "Start over" itself takes work away, so it has to be made on the row as it is. A save without a version comes
+ * elsewhere. A "Start over" itself takes work away, so it has to be made on the row as it is. It need not arrive by itself: a new
+ * run named on the row as it is starts the problem over, and what the request holds follows (`beginRun`). A save without a version comes
  * from a page opened before versions: only the older rules (nothing done can be taken back) hold for it.
  */
 export async function savePracticeProgress(
@@ -127,6 +129,7 @@ export async function savePracticeProgress(
   const practice = await currentPractice(topic)
   const problem = practice && namedProblem(practice.problems, input)
   if (!practice || !problem) return { status: 'stale' }
+  if (input.attemptedSteps !== undefined) await beginRun(userId, topic, practice, problem, input)
   return prisma.$transaction((tx) => saveLocked(tx, userId, topic, practice.contentId, practice.problems, practice.problems.indexOf(problem), input), { maxWait: 15_000, timeout: 30_000 })
 }
 
@@ -168,6 +171,65 @@ export async function refuseOtherRun(
   const row = stored && problemOfRow(stored, problems) === problem ? stored : null
   if (inOtherRun(row, at)) throw new PracticeRunOver(row && practiceRowProgress(row, problem, (await loadDontKnowSteps(userId, contentId, db)).get(problem.id)))
 }
+
+/**
+ * Starts the problem over when a request names a new run on the row as it is: the browser's "Start over" was never stored, or is
+ * still waiting to be sent. The first such request, a save or a tutor event, empties the row and deletes the tutor's record, which
+ * is all about the old run; whatever is recorded afterwards belongs to the new one, so nothing has to be sorted later. With no row
+ * of the problem yet (its checks arrived, their save did not) the empty row is made, so the run is known from then on. It
+ * commits on its own, because a save writes the row again in the transaction of its evidence. Any other request changes nothing.
+ */
+export async function beginRun(
+  userId: string,
+  topic: { id: string; projectId: string },
+  { contentId, problems }: NonNullable<Awaited<ReturnType<typeof currentPractice>>>,
+  problem: PracticeProblemContent,
+  at: { version?: number; run?: string }
+): Promise<void> {
+  const problemIndex = problems.indexOf(problem)
+  const where = { userId_contentId_problemIndex: { userId, contentId, problemIndex } }
+  const begins = async (db: Db) => {
+    const stored = await db.practiceProgress.findUnique({ where })
+    const row = stored && problemOfRow(stored, problems) === problem ? stored : null
+    return !!at.run && at.run !== row?.run && (row ? at.version === row.version : !at.version)
+  }
+  if (!(await begins(prisma))) return
+  await prisma.$transaction(
+    async (tx) => {
+      await lockProblem(tx, userId, contentId, problemIndex)
+      if (!(await practiceProblemStands(tx, contentId, problem, topic.projectId)) || !(await begins(tx))) return
+      await deleteTutorRecord(tx, userId, contentId, problem.id)
+      const none: number[] = []
+      const data = {
+        problemId: problem.id,
+        problemTitle: problem.title,
+        stepsTotal: problem.steps.length,
+        stepsSolved: 0,
+        hintsUsed: 0,
+        solvedSteps: none,
+        revealedSteps: none,
+        hintedSteps: none,
+        attemptedSteps: none,
+        firstTrySteps: none,
+        evidenceSteps: none,
+        maxRungs: {},
+        missRungs: {},
+        trippedUp: null,
+        completedAt: null,
+        run: at.run,
+      }
+      await tx.practiceProgress.upsert({
+        where,
+        create: { userId, topicId: topic.id, contentId, problemIndex, ...data, version: 1 },
+        update: { ...data, version: { increment: 1 } },
+      })
+    },
+    { maxWait: 15_000, timeout: 30_000 }
+  )
+}
+
+const deleteTutorRecord = (tx: Db, userId: string, contentId: string, problemId: string) =>
+  tx.tutorState.deleteMany({ where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:${problemId}:` } } })
 
 async function saveLocked(
   tx: Db,
@@ -220,7 +282,10 @@ async function saveLocked(
     // "Start over" sends nothing at all. A step checked wrong and not yet solved sends its attempt: that is progress, and the
     // server's record of the checks it was built from (the tutor state) must survive it.
     reset = noStepsDone && next.attemptedSteps.length === 0 && next.firstTrySteps.length === 0 && Object.keys(next.maxRungs).length === 0 && Object.keys(next.missRungs).length === 0
-    if (behind && (reset || inOtherRun(sameRow, input))) return moved()
+    if (inOtherRun(sameRow, input)) return moved()
+    // This "Start over" is stored already (`beginRun`), and the tutor may have recorded a check since.
+    if (reset && sameRow && input.run === sameRow.run && isEmptyState(before)) return { status: 'saved', version: sameRow.version, completed: false, completedNow: false, score: null }
+    if (behind && reset) return moved()
     if (input.migrated && sameRow) next = unionState(before, next)
     // The hint gate (spec 18.4): Connect and deeper, and Show answer, need one attempt on the step.
     if (helpWithoutAttempt(before, next)) return { status: 'attempt_first' }
@@ -258,8 +323,9 @@ async function saveLocked(
     completedAt,
     // The row of a replaced problem is taken over and goes on counting.
     version: (existing?.version ?? 0) + 1,
-    // Starting over always ends the run, also from an older page, which does not name the new one.
-    run: reset && (!input.run || input.run === sameRow?.run) ? randomUUID() : input.run || (sameRow?.run ?? ''),
+    // The run changes only with a reset, here or in `beginRun`. Starting over always ends it, also from an older page, which does
+    // not name the new one.
+    run: !reset ? (sameRow?.run ?? '') : input.run && input.run !== sameRow?.run ? input.run : randomUUID(),
   }
   const writeRow = (db: Db, evidenceSteps: number[]) =>
     db.practiceProgress.upsert({
@@ -268,7 +334,7 @@ async function saveLocked(
       update: { ...data, evidenceSteps },
     })
 
-  if (reset) await tx.tutorState.deleteMany({ where: { userId, scope: 'practice', scopeKey: { startsWith: `${contentId}:${problem.id}:` } } })
+  if (reset) await deleteTutorRecord(tx, userId, contentId, problem.id)
 
   // Progress uploaded from the browser for the first time is not scored, nor are its steps written later.
   // Otherwise the steps that finished, and those checked and already decided (an I don't know, help above locate, a
@@ -329,6 +395,10 @@ function helpWithoutAttempt(before: PracticeState, next: PracticeState): boolean
 const GATED_RUNG = 3
 
 const emptyState = (): PracticeState => ({ solvedSteps: [], revealedSteps: [], attemptedSteps: [], firstTrySteps: [], maxRungs: {}, missRungs: {} })
+
+/** Nothing done: a problem just started over. */
+const isEmptyState = (state: PracticeState): boolean =>
+  state.solvedSteps.length + state.revealedSteps.length + state.attemptedSteps.length + Object.keys(state.maxRungs).length === 0
 
 const numberKeys = (rungs: Record<string, number>): Record<number, number> =>
   Object.fromEntries(Object.entries(rungs).map(([step, rung]) => [Number(step), rung]))
