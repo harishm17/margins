@@ -2,10 +2,11 @@
  * The next practice problem (spec 18.6): support follows how the problem just finished went. Pure.
  *
  * - After a problem with any step at rung 3 or higher, an "I don't know" or a surrender, the idea that went badly is tried
- *   again straight away on a new problem: the first unfinished problem that practises one of those concepts at lower
- *   difficulty, else one at the same difficulty with one worked through offered first. With no such problem, the first
- *   unfinished problem of lower difficulty; when there is none, the next in order, with one worked through offered first.
- *   A harder problem is never the re-test after a struggle.
+ *   again straight away on a new problem, looking forward from the one just finished and wrapping: first an unfinished
+ *   problem with a step on one of those concepts at lower difficulty; else one at the same difficulty, with one worked
+ *   through offered first, unless that concept already went badly on another finished problem (the same-level retest is
+ *   given once). With no such problem, the first unfinished problem of lower difficulty; when there is none, the next in
+ *   order, with one worked through offered first. A harder problem is never the retest after a struggle.
  * - After a problem where every step was right first time, the first unfinished problem of higher difficulty.
  * - Otherwise the next unfinished problem in order.
  */
@@ -15,8 +16,10 @@ export type PracticeDifficulty = 'easy' | 'medium' | 'hard'
 export type PracticeProblemState = {
   difficulty: string | null
   finished: boolean
-  /** The concepts the problem and its steps practise. */
+  /** The concepts the problem's steps practise (a step without its own carries the problem's). */
   conceptIds: string[]
+  /** For a finished problem, the concepts of its steps that went badly. */
+  struggledConceptIds: string[]
 }
 
 export type LastProblem = {
@@ -35,10 +38,12 @@ export type LastProblem = {
 export type NextProblem = {
   /** The problem to go to, or null when every problem is finished. */
   index: number | null
-  /** "See one worked through first": the support for a problem that went badly has nowhere easier to go. */
+  /** "See one worked through first" is the recommended first step. */
   offerExample: boolean
   /** The problem practises a concept that went badly on the one just finished. */
   sameIdea: boolean
+  /** The concept the worked example should open on: the one the retest shares, else the first that went badly. */
+  focusConceptId: string | null
 }
 
 const RANK: Record<PracticeDifficulty, number> = { easy: 0, medium: 1, hard: 2 }
@@ -50,22 +55,31 @@ export function nextPracticeProblem(problems: PracticeProblemState[], last: Last
   const open = problems.map((problem, index) => ({ problem, index })).filter(({ problem, index }) => !problem.finished && index !== last.index)
   const here = difficultyRank(problems[last.index]?.difficulty ?? null)
   // After the last problem it wraps to the first one still open.
-  const inOrder = open.find(({ index }) => index > last.index) ?? open[0]
+  const forward = [...open.filter(({ index }) => index > last.index), ...open.filter(({ index }) => index < last.index)]
+  const inOrder = forward[0]
   const struggled = last.anyRung3 || last.idk || last.surrendered
+  const plain = (index: number | null, offerExample: boolean, focusConceptId: string | null = null): NextProblem => ({ index, offerExample, sameIdea: false, focusConceptId })
   if (struggled) {
-    const struggledIds = new Set(last.struggledConceptIds)
-    const sameIdea = open.filter(({ problem }) => problem.conceptIds.some((id) => struggledIds.has(id)))
-    const easierSameIdea = sameIdea.find(({ problem }) => difficultyRank(problem.difficulty) < here)
-    if (easierSameIdea) return { index: easierSameIdea.index, offerExample: false, sameIdea: true }
-    const levelSameIdea = sameIdea.find(({ problem }) => difficultyRank(problem.difficulty) === here)
-    if (levelSameIdea) return { index: levelSameIdea.index, offerExample: true, sameIdea: true }
+    const firstBad = last.struggledConceptIds[0] ?? null
+    // Concepts that also went badly on another finished problem have had their same-level retest.
+    const hadRetest = new Set(problems.flatMap((problem, index) => (problem.finished && index !== last.index ? problem.struggledConceptIds : [])))
+    const shared = (problem: PracticeProblemState, ids: string[]) => ids.find((id) => problem.conceptIds.includes(id)) ?? null
+    for (const { problem, index } of forward) {
+      const id = difficultyRank(problem.difficulty) < here ? shared(problem, last.struggledConceptIds) : null
+      if (id) return { index, offerExample: false, sameIdea: true, focusConceptId: id }
+    }
+    const notRetested = last.struggledConceptIds.filter((id) => !hadRetest.has(id))
+    for (const { problem, index } of forward) {
+      const id = difficultyRank(problem.difficulty) === here ? shared(problem, notRetested) : null
+      if (id) return { index, offerExample: true, sameIdea: true, focusConceptId: id }
+    }
     const easier = open.find(({ problem }) => difficultyRank(problem.difficulty) < here)
-    if (easier) return { index: easier.index, offerExample: false, sameIdea: false }
-    return { index: inOrder?.index ?? null, offerExample: true, sameIdea: false }
+    if (easier) return plain(easier.index, false, firstBad)
+    return plain(inOrder?.index ?? null, true, firstBad)
   }
   if (last.allFirstTry) {
     const harder = open.find(({ problem }) => difficultyRank(problem.difficulty) > here)
-    if (harder) return { index: harder.index, offerExample: false, sameIdea: false }
+    if (harder) return plain(harder.index, false)
   }
-  return { index: inOrder?.index ?? null, offerExample: false, sameIdea: false }
+  return plain(inOrder?.index ?? null, false)
 }

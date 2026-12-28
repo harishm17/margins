@@ -14,7 +14,7 @@ import { sheet, topicSheet } from '@/components/ui/margin-sheet'
 import { MathText } from '@/components/ui/math-text'
 import { asTitle } from '@/lib/format'
 import type { HelpAfterMiss } from '@/lib/learning/instruction-server'
-import { difficultyRank, nextPracticeProblem } from '@/lib/learning/practice-next'
+import { difficultyRank, nextPracticeProblem, type PracticeProblemState } from '@/lib/learning/practice-next'
 import { cn } from '@/lib/utils'
 import { ConceptChip } from './concept-chip'
 import { GenerateOptions } from './generation-ui'
@@ -231,7 +231,16 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
               solved={statuses.filter((status) => status === 'solved').length}
               helps={helps}
               last={lastProblemOf(progress, problem, problemIndex)}
-              finished={problems.map((item, index) => problemDone(progress, item, index))}
+              states={problems.map((item, index) => {
+                const finished = problemDone(progress, item, index)
+                return {
+                  difficulty: item.difficulty,
+                  finished,
+                  // Step concepts only: a step without its own already carries the problem's (content.ts).
+                  conceptIds: [...new Set(item.steps.flatMap((step) => step.conceptIds))],
+                  struggledConceptIds: finished ? lastProblemOf(progress, item, index).struggledConceptIds : [],
+                }
+              })}
               onStartOver={() => clear(keys, problemKey(problemIndex, problem.title))}
               onGo={select}
             />
@@ -265,9 +274,10 @@ export function PracticeView({ topicId, practice }: { topicId: string; practice:
 }
 
 /**
- * The closing line of a problem (spec 18.6): what comes next follows how it went. After help, an I don't know or a shown
- * answer, an easier problem, or one worked through first; after a clean sweep, a harder one. A problem with nothing solved
- * says that is common, with a pointer to the pages.
+ * The closing line of a problem (spec 18.6): what comes next follows how it went (`nextPracticeProblem`). After help, an I
+ * don't know or a shown answer, a problem on the same idea (easier first), else an easier one; when a worked example is
+ * recommended first it is the primary action. After a clean sweep, a harder one. A problem with nothing solved says that is
+ * common, with a pointer to the pages.
  */
 function ProblemComplete({
   topicId,
@@ -278,7 +288,7 @@ function ProblemComplete({
   solved,
   helps,
   last,
-  finished,
+  states,
   onStartOver,
   onGo,
 }: {
@@ -290,43 +300,41 @@ function ProblemComplete({
   solved: number
   helps: Record<string, HelpAfterMiss>
   last: ReturnType<typeof lastProblemOf>
-  finished: boolean[]
+  states: PracticeProblemState[]
   onStartOver: () => void
   onGo: (index: number) => void
 }) {
-  const next = nextPracticeProblem(
-    problems.map((item, index) => ({ difficulty: item.difficulty, finished: finished[index], conceptIds: [...new Set([...item.conceptIds, ...item.steps.flatMap((step) => step.conceptIds)])] })),
-    last
-  )
+  const next = nextPracticeProblem(states, last)
   const target = next.index !== null ? problems[next.index] : null
   const harder = target !== null && !next.offerExample && last.allFirstTry && difficultyRank(target.difficulty) > difficultyRank(problem.difficulty)
   const easier = target !== null && difficultyRank(target.difficulty) < difficultyRank(problem.difficulty) && (last.anyRung3 || last.idk || last.surrendered)
-  // The worked example is about the idea that went badly, when one did.
-  const focus = last.struggledConceptIds[0] ?? problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
+  // The worked example is about the idea that went badly (the one the next problem shares), when one did.
+  const focus = next.focusConceptId ?? problem.conceptIds[0] ?? problem.steps.flatMap((step) => step.conceptIds)[0] ?? null
   const exampleHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=examples&fade=full${focus ? `&focus=${encodeURIComponent(focus)}` : ''}` : null
   // Nothing is left to practice: the topic goes on to its quiz. It is the one primary then, and "Start over" is the quiet choice beside it.
   // When a worked example is recommended first, that is said and offered, and the quiz stays as the plain way on.
   const finishedAll = next.index === null
   const quizHref = courseId ? `/courses/${courseId}/topics/${topicId}?view=quiz` : null
-  const exampleFirst = finishedAll && next.offerExample && exampleHref !== null
+  const exampleFirst = next.offerExample && exampleHref !== null
   return (
     <div role="status" className="border-t border-border pt-7">
       <h3 className="text-title text-fg">Problem complete</h3>
       <p className="mt-2 text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
-        {exampleFirst ? ' A worked example first will help, then the quiz.' : ''}
+        {exampleFirst ? (finishedAll ? ' A worked example first will help, then the quiz.' : ' One worked through first will help.') : ''}
         {finishedAll && !next.offerExample ? ' That is all the practice for this topic.' : ''}
       </p>
       {solved === 0 ? <NoneSolved topicId={topicId} problemIndex={problemIndex} problem={problem} helps={helps} /> : null}
       <StepActions className="mt-6">
-        {next.index !== null ? (
-          <Button size="lg" variant="primary" onClick={() => onGo(next.index as number)}>
-            {harder ? 'A harder one' : 'Next problem'}
-          </Button>
-        ) : exampleFirst ? (
+        {exampleFirst ? (
           <Button asChild size="lg" variant="primary">
             <a href={exampleHref ?? undefined}>See one worked through first</a>
+          </Button>
+        ) : null}
+        {next.index !== null ? (
+          <Button size="lg" variant={exampleFirst ? 'ghost' : 'primary'} onClick={() => onGo(next.index as number)}>
+            {harder ? 'A harder one' : 'Next problem'}
           </Button>
         ) : null}
         {finishedAll && quizHref ? (
@@ -339,11 +347,6 @@ function ProblemComplete({
         <Button size="lg" variant="ghost" onClick={onStartOver}>
           Start over
         </Button>
-        {!finishedAll && next.offerExample && exampleHref ? (
-          <a href={exampleHref} className="inline-flex min-h-10 items-center rounded-chip px-1 text-small text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11">
-            See one worked through first
-          </a>
-        ) : null}
       </StepActions>
     </div>
   )

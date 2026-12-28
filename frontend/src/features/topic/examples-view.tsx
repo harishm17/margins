@@ -439,7 +439,21 @@ export function ExamplesView({ courseId, ...props }: ExamplesViewProps) {
 
 function ExamplesBody({ topicId, examples, completed, nextHref, level, focusConceptId, saved, onWork, onLevel }: ExamplesBodyProps) {
   const items = examples.items
-  const [openIds, setOpenIds] = React.useState<number[]>([0])
+  // A link about one concept (`?focus=`) opens the first example that works with it, and only that example records the idea as
+  // shown. With none on it, the first example stands in, as before.
+  const covering = focusConceptId
+    ? items.findIndex((example) => example.conceptIds.includes(focusConceptId) || example.steps.some((step) => step.conceptIds.includes(focusConceptId)))
+    : -1
+  const focusIndex = covering >= 0 ? covering : 0
+  const [openIds, setOpenIds] = React.useState<number[]>([focusIndex])
+  const focusRef = React.useRef<HTMLDivElement>(null)
+  const arrivedAt = React.useRef(focusIndex)
+  React.useEffect(() => {
+    // Only on arrival: the student's own scrolling afterwards is theirs.
+    if (arrivedAt.current === 0) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    focusRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  }, [])
   const [stepMode, setStepMode] = useStepMode()
   const [shown, setShown] = React.useState<Record<number, number>>({})
   // Each example's level follows the self-grades given so far (spec 18.6): one Missed or "I don't know" on the example before
@@ -507,24 +521,25 @@ function ExamplesBody({ topicId, examples, completed, nextHref, level, focusConc
 
       <div className="flex flex-col gap-3">
         {items.map((example, index) => (
-          <ExampleCard
-            key={`${index}-${example.title}`}
-            topicId={topicId}
-            example={example}
-            index={index}
-            open={openIds.includes(index)}
-            onToggle={() => toggle(index)}
-            stepMode={stepMode}
-            shown={shown[index] ?? 1}
-            onShowNext={() => setShown((current) => ({ ...current, [index]: (current[index] ?? 1) + 1 }))}
-            level={levelOf(index)}
-            focusConceptId={focusConceptId}
-            onGrades={setGrades}
-            onEngage={engage}
-            saved={savedItem(saved, index, example.title)}
-            onWork={onWork}
-            onGrade={async (input) => (await gradeCheck({ ...input, conceptId: null }))?.recorded === true}
-          />
+          <div key={`${index}-${example.title}`} ref={index === focusIndex ? focusRef : undefined} className="scroll-mt-24">
+            <ExampleCard
+              topicId={topicId}
+              example={example}
+              index={index}
+              open={openIds.includes(index)}
+              onToggle={() => toggle(index)}
+              stepMode={stepMode}
+              shown={shown[index] ?? 1}
+              onShowNext={() => setShown((current) => ({ ...current, [index]: (current[index] ?? 1) + 1 }))}
+              level={levelOf(index)}
+              focusConceptId={index === focusIndex ? focusConceptId : null}
+              onGrades={setGrades}
+              onEngage={engage}
+              saved={savedItem(saved, index, example.title)}
+              onWork={onWork}
+              onGrade={async (input) => (await gradeCheck({ ...input, conceptId: null }))?.recorded === true}
+            />
+          </div>
         ))}
       </div>
 
