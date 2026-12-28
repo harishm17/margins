@@ -29,3 +29,14 @@ export async function framesPainted(page: Page) {
 export async function streamedPartsArrived(page: Page) {
   await page.waitForFunction(() => document.querySelector('[id^="S:"]') === null)
 }
+
+/**
+ * React has taken over every control on the page. A step's text is on screen before its code is here, and until then a press
+ * on one of its buttons does nothing and is not made up for, so a test that pressed at once waited for ever. React keeps its
+ * own record on each element it has taken over, under a key that starts with `__reactFiber$`.
+ */
+export async function controlsAreLive(page: Page) {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('button, input, textarea, select')].every((control) => Object.keys(control).some((key) => key.startsWith('__reactFiber$')))
+  )
+}

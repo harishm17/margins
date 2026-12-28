@@ -79,11 +79,14 @@ function isTransientTaskFailure(status: number): boolean {
 async function holdForSpec(endpoint: string, payload: TaskPayload): Promise<void> {
   const dir = process.env.E2E_HOLD_DIR
   if (!dir || !isTestLoginEnabled(process.env)) return
-  const { access, writeFile } = await import('node:fs/promises')
+  const { access, rename, writeFile } = await import('node:fs/promises')
   const { join } = await import('node:path')
   const exists = (name: string) => access(join(dir, name)).then(() => true, () => false)
   if (!(await exists(`${payload.jobType}.hold`))) return
-  await writeFile(join(dir, `${payload.jobId}.request.json`), JSON.stringify({ endpoint, payload }))
+  // Under its name only once it is whole: the spec may be reading the folder at this moment.
+  const request = join(dir, `${payload.jobId}.request.json`)
+  await writeFile(`${request}.part`, JSON.stringify({ endpoint, payload }))
+  await rename(`${request}.part`, request)
   while (!(await exists(`${payload.jobId}.release`))) await sleep(50)
 }
 
