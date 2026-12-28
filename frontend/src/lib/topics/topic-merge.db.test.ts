@@ -172,6 +172,49 @@ dbTest('writes to a course take its rows in one order: each waits for the first 
   assert.equal(await prisma.user.count({ where: { id: other.id } }), 0)
 })
 
+dbTest('a merge, a topic delete and a file delete that Postgres ends in a deadlock are done again, not answered as failed', async () => {
+  // They also touch rows the one order does not cover, such as notes (review of PR 133, round 5).
+  const { POST: merge } = await import('@/app/api/projects/[projectId]/topics/merge/route')
+  const { DELETE: deleteTopic } = await import('@/app/api/topics/[topicId]/route')
+  const { DELETE: deleteFile } = await import('@/app/api/materials/[materialId]/route')
+  const project = await prisma.project.create({ data: { userId, name: 'Deadlock course' } })
+  const topic = (name: string, orderIndex: number) => prisma.topic.create({ data: { projectId: project.id, name, orderIndex, userConfirmed: true } })
+  const [source, target, removed] = [await topic('Source', 0), await topic('Target', 1), await topic('Removed', 2)]
+  const file = await prisma.material.create({ data: { projectId: project.id, category: 'lecture_notes', filename: 'd.pdf', gcsPath: `x/d-${project.id}.pdf`, sizeBytes: BigInt(10) } })
+  const note = (at: { topicId?: string; materialId?: string }) =>
+    prisma.marginNote.create({ data: { userId, projectId: project.id, chunkId: 'gone', quote: 'q', kind: 'note', text: 't', ...at } })
+  const request = (method: string, body?: object) =>
+    new NextRequest('http://localhost/x', { method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+
+  // The change takes the topics and then waits for the note; the other write holds the note and then asks for the topic.
+  const cases: [name: string, noteId: string, change: () => Promise<Response>][] = [
+    ['merge', (await note({ topicId: source.id })).id, () => merge(request('POST', { sourceTopicId: source.id, targetTopicId: target.id }), { params: Promise.resolve({ projectId: project.id }) })],
+    ['topic delete', (await note({ topicId: removed.id })).id, () => deleteTopic(request('DELETE'), { params: Promise.resolve({ topicId: removed.id }) })],
+    ['file delete', (await note({ materialId: file.id })).id, () => deleteFile(request('DELETE'), { params: Promise.resolve({ materialId: file.id }) })],
+  ]
+  for (const [name, noteId, change] of cases) {
+    let answer: Promise<Response> | undefined
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT id FROM margin_notes WHERE id = ${noteId} FOR UPDATE`
+        let done = false
+        answer = change().finally(() => (done = true))
+        for (let waiting = false; !waiting; ) {
+          assert.equal(done, false, `the ${name} did not wait`)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+        }
+        // Postgres ends the one that has waited longest, which is the change.
+        await tx.$executeRaw`SELECT id FROM topics WHERE id = ${target.id} FOR NO KEY UPDATE`
+      },
+      { timeout: 15_000 }
+    )
+    assert.equal((await answer!).status, 200, name)
+  }
+  assert.equal(await prisma.topic.count({ where: { projectId: project.id } }), 1)
+  assert.equal(await prisma.material.count({ where: { id: file.id } }), 0)
+})
+
 dbTest('deleting a topic keeps its notes under no topic and clears its tutor states (78)', async () => {
   const { DELETE } = await import('@/app/api/topics/[topicId]/route')
   const response = await DELETE(new NextRequest('http://localhost/x', { method: 'DELETE' }), { params: Promise.resolve({ topicId: ids.c }) })

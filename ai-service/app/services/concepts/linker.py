@@ -194,6 +194,9 @@ async def link_unit(unit_id: str) -> int:
     )
 
     async def write(conn) -> int:
+        # The topics first, in id order (_write in exam_relevance.py): a concept that goes with its topic, or that a new
+        # extraction replaces, is then gone before the look below or stays until this commits.
+        await conn.execute("SELECT id FROM topics WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE", topic_ids)
         # The unit's earlier confusable proposals across topics are replaced by this run's. Encompasses
         # proposals stay (extraction writes those too), as do edges a student made or decided.
         await conn.execute(
@@ -225,6 +228,7 @@ async def link_unit(unit_id: str) -> int:
             written += int(status.rsplit(" ", 1)[-1])
         return written
 
-    written = await execute_in_transaction(write)
+    # The links are paid for: a deadlock runs only this write again.
+    written = await execute_in_transaction(write, attempts=3)
     logger.info("Unit %s: %d candidate pairs, %d edges written, dropped %s", unit_id, len(pairs), written, dropped)
     return written

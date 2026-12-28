@@ -1364,11 +1364,12 @@ async def grade_exam_job(payload: JobPayload, job: JobContext) -> JobOutcome:
             submission["user_id"],
             submission_id,
         )
+        # An exam keeps the ids of topics that were deleted or merged since: such a signal has no topic.
         await conn.executemany(
             f"""
             INSERT INTO learning_signals
             (id, user_id, project_id, topic_id, source, score, metadata, created_at)
-            VALUES (gen_random_uuid()::text, $1, $2, $3, 'exam', $4, $5, {UTC_NOW})
+            VALUES (gen_random_uuid()::text, $1, $2, (SELECT id FROM topics WHERE id = $3 FOR KEY SHARE), 'exam', $4, $5, {UTC_NOW})
             """,
             signals,
         )
