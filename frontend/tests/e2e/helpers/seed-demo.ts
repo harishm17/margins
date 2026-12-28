@@ -141,6 +141,13 @@ const materials = async (api: APIRequestContext, courseId: string) =>
 const topics = async (api: APIRequestContext, courseId: string) =>
   (await json(await api.get(`/api/projects/${courseId}/topics`), 'topics')).topics as Json[]
 
+/**
+ * Whether the course's topics are found and the job that found them is done. The job stores the topics first and
+ * then marks the ones on past exams, and Confirm is refused (409) until it has ended.
+ */
+export const topicsFound = async (api: APIRequestContext, courseId: string) =>
+  (await topics(api, courseId)).length > 0 && (await activeJobs(api, courseId, 'extract_topics')).length === 0
+
 async function ensureMaterials(api: APIRequestContext, courseId: string) {
   const present = new Set((await materials(api, courseId)).map((item) => item.filename))
   for (const { file, filename, mime } of FILES) {
@@ -162,24 +169,23 @@ async function ensureMaterials(api: APIRequestContext, courseId: string) {
 }
 
 async function ensureTopics(api: APIRequestContext, courseId: string): Promise<Json[]> {
-  if ((await topics(api, courseId)).length === 0) {
-    // Extraction usually starts on its own once the last file is chunked; start it if it did not. That is looked at
-    // only every 3 seconds: between two jobs none is active, and asking then could start a second extraction.
-    let lookAtJobs = 0
-    await waitFor(
-      async () => {
-        if ((await topics(api, courseId)).length > 0) return true
-        if (Date.now() < lookAtJobs) return false
-        if ((await activeJobs(api, courseId, 'extract_topics,chunk_material')).length === 0) {
-          await api.post(`/api/projects/${courseId}/extract-topics`)
-        }
-        lookAtJobs = Date.now() + 3000
-        return false
-      },
-      'topics to be found',
-      300_000
-    )
-  }
+  // Extraction usually starts on its own once the last file is chunked; start it if it did not. That is looked at
+  // only every 3 seconds: between two jobs none is active, and asking then could start a second extraction.
+  let lookAtJobs = 0
+  await waitFor(
+    async () => {
+      if (await topicsFound(api, courseId)) return true
+      if (Date.now() < lookAtJobs) return false
+      const none = (await topics(api, courseId)).length === 0
+      if (none && (await activeJobs(api, courseId, 'extract_topics,chunk_material')).length === 0) {
+        await api.post(`/api/projects/${courseId}/extract-topics`)
+      }
+      lookAtJobs = Date.now() + 3000
+      return false
+    },
+    'topics to be found',
+    300_000
+  )
   let found = await topics(api, courseId)
   if (found.some((topic) => String(topic.name).endsWith('(mock)'))) {
     for (const topic of found.filter((item) => String(item.name).endsWith('(mock)'))) {
@@ -249,7 +255,15 @@ async function ensureStructure(api: APIRequestContext, courseId: string) {
 
 async function ensureContent(api: APIRequestContext, courseId: string) {
   await json(await api.post(`/api/projects/${courseId}/generate-missing-content`), 'generate missing content')
-  await waitFor(async () => (await activeJobs(api, courseId, 'generate_content')).length === 0, 'content generation', 600_000)
+  // A job's follow-up jobs are created after it is marked completed, so between two there is no active job. The quiz is
+  // the last type of a topic to start: once every topic has one, no more jobs are created.
+  const withoutQuiz = () =>
+    withPrisma((prisma) => prisma.topic.count({ where: { projectId: courseId, content: { none: { contentType: 'topic_quiz' } } } }))
+  await waitFor(
+    async () => (await withoutQuiz()) === 0 && (await activeJobs(api, courseId, 'generate_content')).length === 0,
+    'content generation',
+    600_000
+  )
 }
 
 async function ensureQuizAttempt(api: APIRequestContext, topicId: string) {

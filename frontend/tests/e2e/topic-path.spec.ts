@@ -7,7 +7,7 @@ import { markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { addContent, createCourse, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 import { chooseConfidence } from './helpers/confidence'
 import { signIn } from './helpers/auth'
-import { FIXTURE_PDF } from './helpers/seed-demo'
+import { FIXTURE_PDF, topicsFound } from './helpers/seed-demo'
 
 // The topic path (spec §5): Warm-up, Read, Recall, Practice, Quiz as a stepper, the tools beside it (in one
 // menu on a phone), the topic opening on its next activity, the concept chips and the one-time card.
@@ -615,12 +615,12 @@ test.describe('the first entry of a topic', () => {
     await expect
       .poll(async () => ((await (await page.request.get(`/api/projects/${courseId}/materials`)).json()).materials as { validationStatus: string }[]).map((item) => item.validationStatus).join(), { timeout: 120_000 })
       .toBe('valid')
-    // Topic finding starts by itself and would undo the confirmation below if it were still running.
-    await expect.poll(async () => (await (await page.request.get(`/api/projects/${courseId}/topics`)).json()).topics.length, { timeout: 120_000 }).toBeGreaterThan(0)
+    // Topic finding starts by itself; the confirmation below is refused while it is still running.
+    await expect.poll(() => topicsFound(page.request, courseId), { timeout: 120_000 }).toBe(true)
     const topic = await page.request.post(`/api/projects/${courseId}/topics`, { data: { name: 'Graph traversal', description: 'Breadth-first and depth-first search.' } })
     expect(topic.ok()).toBeTruthy()
     const topicId = (await topic.json()).topic.id as string
-    await page.request.post(`/api/projects/${courseId}/topics/confirm`)
+    expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
     await markIntroSeen(email)
     const base = `/courses/${courseId}/topics/${topicId}`
 
