@@ -184,14 +184,14 @@ def ledger_figures(usages: Sequence[LLMUsage]) -> LedgerFigures:
 
 
 def all_attempts(usages: Sequence[LLMUsage]) -> List[LLMUsage]:
-    """The attempts of several calls: what to sum tokens over (a call's own counts leave out the models that declined)."""
+    """The attempts of several calls: what to sum tokens over (a call's own counts are only those of its last attempt)."""
     return [attempt for usage in usages for attempt in usage.attempts()]
 
 
 def _totals(usages: Sequence[LLMUsage]) -> Dict[str, object]:
     attempts = all_attempts(usages)
     return {
-        # Requests made. One that a model declined and another answered is one call and two attempts.
+        # One that a model declined and another answered, or that broke off and was sent again, is one call and two attempts.
         "calls": len(usages),
         "attempts": len(attempts),
         "models": sorted({a.model for a in attempts}),
