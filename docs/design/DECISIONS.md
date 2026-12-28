@@ -590,3 +590,13 @@ The tutoring design was read against Jane Street's open `socratic-tutor` agent s
 - "Harder" and "easier" commands. Difficulty follows the evidence, "A harder one" follows a clean problem, and an easier step is offered after a miss (`easierStep`).
 
 **Not measured.** No model call; this is app logic, covered by `practice-next.test.ts`, `practice-state.test.ts` and the e2e in `v31-practice.spec.ts`.
+
+## What a model call is billed at (2026-12-28)
+
+The price table in `ai-service/app/services/llm/usage.py` decides what each call takes from a student's daily allowance. It was checked against Anthropic's pricing page and three things were wrong.
+
+- **Sonnet 5.5 cache reads were billed at $0.20 per million tokens; the price is $0.10.** Practice tutoring and recall grading run on Sonnet, so students who reused a cached prompt were charged too much. Rows already in the ledger are not changed: an allowance lasts one day.
+- **Haiku 5.5 costs five times as much for a prompt over 100,000 tokens** (cache reads and writes count toward the length), and the table had only the lower price. With the default settings no Haiku call is known to be that long: the only calls allowed past that length are the course planner's, and they run on Opus. The higher price is there so the count stays right if the planner is ever set to Haiku.
+- **A reply from a fallback model is billed at that model's price.** When Opus 5.5 or Sonnet 5.5 declines a request, the API may answer with Opus 5, Opus 4.8 or Sonnet 5. They had no price, so such a reply was billed at the highest price in the table, which was below what the two Opus models cost.
+
+Known limit: when a model declines part way and another answers, the API also charges for the declined attempt, and the app counts only the one that answered. It is rare and the student is undercharged, not overcharged.
