@@ -12,7 +12,7 @@ test('each kind maps to its destination', () => {
     examples: '/courses/c1/topics/t1?view=examples&focus=k1&fade=full',
     done_for_now: '/courses/c1/topics/t1?view=quiz&difficulty=hard',
     fix_misconception: '/courses/c1/review/session?concept=k1',
-    prerequisite_drill: '/courses/c1/review/session?concept=k1',
+    prerequisite_drill: '/courses/c1/review/session?concept=k1&for=k2',
     review: '/courses/c1/review/session?topic=t1',
     transfer_quiz: '/courses/c1/topics/t1?view=quiz&difficulty=hard',
     mock_exam: '/courses/c1/exams/new?topics=t0,t1',

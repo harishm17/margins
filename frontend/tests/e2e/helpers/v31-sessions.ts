@@ -1,3 +1,4 @@
+import type { PrismaClient } from '@prisma/client'
 import { expect, type Page } from '@playwright/test'
 import { screenshotIfAsked } from './axe'
 import { withPrisma } from './db'
@@ -48,8 +49,16 @@ const shortAnswer = (text: string, conceptIds: string[]) => ({
   concept_ids: conceptIds,
 })
 
+/** A claim on `page` for a concept, on a passage its topic's reader shows (as an extraction stores it), so a pointer to it leads there. */
+async function claimOnPage(prisma: PrismaClient, concept: { id: string; topicId: string }, materialId: string, page: number, text: string) {
+  const chunkIndex = await prisma.materialChunk.count({ where: { materialId } })
+  const chunk = await prisma.materialChunk.create({ data: { materialId, chunkText: text, chunkIndex, pageStart: page, pageEnd: page } })
+  await prisma.topicChunkMapping.create({ data: { topicId: concept.topicId, chunkId: chunk.id, relevanceScore: 1 } })
+  await prisma.conceptClaim.create({ data: { conceptId: concept.id, text, quote: text, materialId, chunkId: chunk.id, pageStart: page, pageEnd: page, orderIndex: 0 } })
+}
+
 /**
- * Concepts for a topic, with the first claim of each on a chunk so a pointer has a page. A topic uses its
+ * Concepts for a topic, with the first claim of each on a passage so a pointer has a page. A topic uses its
  * concepts once its history is converted, so the switch is set too.
  */
 export async function seedConcepts(topicId: string, names: string[], options: { pages?: boolean } = {}): Promise<Record<string, string>> {
@@ -63,18 +72,7 @@ export async function seedConcepts(topicId: string, names: string[], options: { 
       ids[name] = concept.id
       if (options.pages !== false) {
         const material = await prisma.material.findFirstOrThrow({ where: { projectId: topic.projectId }, select: { id: true } })
-        await prisma.conceptClaim.create({
-          data: {
-            conceptId: concept.id,
-            text: `${name} is explained here.`,
-            quote: `${name} is explained here.`,
-            materialId: material.id,
-            chunkId: `chunk-${concept.id.slice(0, 8)}`,
-            pageStart: 10 + index,
-            pageEnd: 10 + index,
-            orderIndex: 0,
-          },
-        })
+        await claimOnPage(prisma, concept, material.id, 10 + index, `${name} is explained here.`)
       }
     }
     await prisma.topic.update({ where: { id: topicId }, data: { evidenceBackfilledAt: new Date() } })
@@ -138,22 +136,12 @@ async function expectNoLeftoverDialog(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
-/** A claim on a page for a concept, so a pointer to it names the page. */
+/** A claim on a page for a concept, on a passage its topic's reader shows, so a pointer to it names the page and leads there. */
 export async function addClaim(conceptId: string, projectId: string, page: number) {
   await withPrisma(async (prisma) => {
     const material = await prisma.material.findFirstOrThrow({ where: { projectId }, select: { id: true } })
-    await prisma.conceptClaim.create({
-      data: {
-        conceptId,
-        text: 'It is explained here.',
-        quote: 'It is explained here.',
-        materialId: material.id,
-        chunkId: `chunk-${conceptId.slice(0, 8)}`,
-        pageStart: page,
-        pageEnd: page,
-        orderIndex: 0,
-      },
-    })
+    const concept = await prisma.concept.findUniqueOrThrow({ where: { id: conceptId }, select: { id: true, topicId: true } })
+    await claimOnPage(prisma, concept, material.id, page, 'It is explained here.')
   })
 }
 

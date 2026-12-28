@@ -11,12 +11,12 @@ import { cache } from 'react'
 import { prisma } from '@/lib/db/prisma'
 import { conceptMastery, type ConceptKind } from './concept-mastery'
 import { dueConcepts, surrenderedDue, type EvidenceFact, type MemorySummary } from './due-concepts'
-import { pickWeakestPrerequisite } from './drill-select'
+import { pickWeakestPrerequisite, selectDrillItems } from './drill-select'
 import { itemKey } from './item-key'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState } from './level'
 import { stateFromMemoryRow } from './mastery'
 import { questionKey } from './question-key'
-import { toMissKind, toRung, type BankItem, type Difficulty, type DueConcept, type Mode } from './review-select'
+import { toMissKind, toRung, type BankItem, type Difficulty, type DueConcept, type MissingItems, type Mode } from './review-select'
 import { isRecord } from '@/lib/utils/is-record'
 
 type RawQuestion = Record<string, unknown>
@@ -250,6 +250,39 @@ export async function weakestPrerequisite(
     return drill ? [drill] : []
   })
   return pickWeakestPrerequisite(candidates)
+}
+
+/** What a drill on a concept serves now, with the weak prerequisite it opens on; null when the concept is not one of the course's. */
+export async function selectDrill(
+  context: ReviewContext,
+  input: { projectId: string; conceptId: string; served: BankItem[]; now: Date; timeZone: string }
+): Promise<{ items: BankItem[]; missing: MissingItems[]; prerequisiteId: string | null } | null> {
+  const { projectId, conceptId, served, now, timeZone } = input
+  const concept = asDrillConcept(context, conceptId, now)
+  if (!concept) return null
+  const prerequisite = await weakestPrerequisite(context, projectId, conceptId, now)
+  return { ...selectDrillItems({ concept, prerequisite, bank: context.bank, served, now, timeZone }), prerequisiteId: prerequisite?.conceptId ?? null }
+}
+
+/** An answer the model must grade (a short answer) cannot be graded while the AI is unavailable. */
+const needsModel = (question: RawQuestion | undefined) => !question || question.question_type === 'short_answer'
+
+/** The context with only the items that can be graded by rule: what a session can serve while the AI is unavailable. */
+export function ruleGradedOnly(context: ReviewContext): ReviewContext {
+  return { ...context, bank: context.bank.filter((item) => !needsModel(context.stored.get(item.itemKey)?.question)) }
+}
+
+/** Those of the concepts a drill can start on without the model: some question of it is written, not answered today, and graded by rule. */
+export async function drillsOnHand(input: { userId: string; projectId: string; conceptIds: string[]; now: Date; timeZone: string }): Promise<Set<string>> {
+  const { projectId, now, timeZone } = input
+  const out = new Set<string>()
+  if (input.conceptIds.length === 0) return out
+  const context = ruleGradedOnly(await loadReviewContext(input))
+  for (const conceptId of new Set(input.conceptIds)) {
+    const drill = await selectDrill(context, { projectId, conceptId, served: [], now, timeZone })
+    if (drill && drill.items.length > 0) out.add(conceptId)
+  }
+  return out
 }
 
 /** How many concepts a review session could draw on now (due by the concept's own schedule, or a surrendered step). */

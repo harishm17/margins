@@ -155,37 +155,49 @@ export async function loadTopicChunks(topic: OwnedTopic): Promise<Chunk[]> {
 }
 
 /** Where each chunk the reader shows sits, in reading order, without any text. */
-export type ChunkRef = { id: string; materialId: string; chunkIndex: number }
+export type ChunkRef = { id: string; materialId: string; chunkIndex: number; pageStart: number | null; pageEnd: number | null }
 
 /** The same chunks as `loadTopicChunks`, in the same order, as ids and positions only. */
 export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]> {
-  const topicId = topic.id
+  return (await loadChunkRefsOf([topic]))[0]
+}
+
+/** `loadTopicChunkRefs` for each of these topics, in the order given. The number of queries does not grow with the topics. */
+export async function loadChunkRefsOf(topics: OwnedTopic[]): Promise<ChunkRef[][]> {
   const sources = await prisma.topicSource.findMany({
-    where: { topicId, role: 'primary', material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } },
-    select: { materialId: true, chunkIndexStart: true, chunkIndexEnd: true },
+    where: { topicId: { in: topics.map((topic) => topic.id) }, role: 'primary', material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } },
+    select: { topicId: true, materialId: true, chunkIndexStart: true, chunkIndexEnd: true },
   })
-  const select = { id: true, materialId: true, chunkIndex: true, material: { select: { uploadedAt: true, uploadPosition: true } } } as const
-  let rows: { id: string; materialId: string; chunkIndex: number; material: { uploadedAt: Date; uploadPosition: number } }[]
-  if (sources.length > 0) {
-    rows = await prisma.materialChunk.findMany({
-      where: { OR: sources.map((s) => ({ materialId: s.materialId, chunkIndex: { gte: s.chunkIndexStart, lte: s.chunkIndexEnd } })) },
-      select,
-    })
-  } else {
-    const mapped = await prisma.topicChunkMapping.findMany({
-      where: { topicId, chunk: { material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } } },
-      orderBy: [{ relevanceScore: 'desc' }, { chunkId: 'asc' }],
-      take: MAPPED_LIMIT,
-      select: { chunk: { select } },
-    })
-    rows = mapped.map((m) => m.chunk)
-  }
-  const seen = new Set<string>()
-  return rows
-    .sort((a, b) => compareFiles({ ...a.material, id: a.materialId }, { ...b.material, id: b.materialId }) || a.chunkIndex - b.chunkIndex)
-    .filter((row) => !seen.has(row.id) && !!seen.add(row.id))
-    .slice(0, MAX_PASSAGES)
-    .map(({ id, materialId, chunkIndex }) => ({ id, materialId, chunkIndex }))
+  const unplanned = topics.filter((topic) => !sources.some((source) => source.topicId === topic.id))
+  const select = { id: true, materialId: true, chunkIndex: true, pageStart: true, pageEnd: true, material: { select: { uploadedAt: true, uploadPosition: true } } } as const
+  const [chunks, mapped] = await Promise.all([
+    sources.length === 0
+      ? []
+      : prisma.materialChunk.findMany({
+          where: { OR: sources.map((s) => ({ materialId: s.materialId, chunkIndex: { gte: s.chunkIndexStart, lte: s.chunkIndexEnd } })) },
+          select,
+        }),
+    unplanned.length === 0
+      ? []
+      : prisma.topicChunkMapping.findMany({
+          where: { topicId: { in: unplanned.map((topic) => topic.id) }, chunk: { material: { validationStatus: 'valid', role: { notIn: NON_CONTENT_ROLES } } } },
+          orderBy: [{ relevanceScore: 'desc' }, { chunkId: 'asc' }],
+          select: { topicId: true, chunk: { select } },
+        }),
+  ])
+  return topics.map((topic) => {
+    const ranges = sources.filter((source) => source.topicId === topic.id)
+    const rows =
+      ranges.length > 0
+        ? chunks.filter((chunk) => ranges.some((s) => s.materialId === chunk.materialId && s.chunkIndexStart <= chunk.chunkIndex && chunk.chunkIndex <= s.chunkIndexEnd))
+        : mapped.filter((row) => row.topicId === topic.id).slice(0, MAPPED_LIMIT).map((row) => row.chunk)
+    const seen = new Set<string>()
+    return rows
+      .sort((a, b) => compareFiles({ ...a.material, id: a.materialId }, { ...b.material, id: b.materialId }) || a.chunkIndex - b.chunkIndex)
+      .filter((row) => !seen.has(row.id) && !!seen.add(row.id))
+      .slice(0, MAX_PASSAGES)
+      .map(({ material: _, ...ref }) => ref)
+  })
 }
 
 /**
@@ -193,28 +205,40 @@ export async function loadTopicChunkRefs(topic: OwnedTopic): Promise<ChunkRef[]>
  * wanted chunk and the one before it, further back only while those were merged too). An id that is not in `refs` is left out.
  */
 export async function resolveMergedChunks(refs: ChunkRef[], wanted: Iterable<string>): Promise<Map<string, string>> {
-  const position = new Map(refs.map((ref, index) => [ref.id, index]))
+  return (await resolveMergedChunksOf([{ refs, wanted }]))[0]
+}
+
+/** `resolveMergedChunks` for several topics, each with its own chunks: their texts are read together. */
+export async function resolveMergedChunksOf(topics: { refs: ChunkRef[]; wanted: Iterable<string> }[]): Promise<Map<string, string>[]> {
   const texts = new Map<string, string>()
   const load = async (ids: string[]) => {
-    const missing = ids.filter((id) => !texts.has(id))
+    const missing = [...new Set(ids)].filter((id) => !texts.has(id))
     if (missing.length === 0) return
     for (const row of await prisma.materialChunk.findMany({ where: { id: { in: missing } }, select: { id: true, chunkText: true } })) texts.set(row.id, row.chunkText)
   }
-  const follows = (index: number) => index > 0 && refs[index - 1].materialId === refs[index].materialId && refs[index - 1].chunkIndex + 1 === refs[index].chunkIndex
-  const wantedIndexes = [...new Set(wanted)].flatMap((id) => (position.has(id) ? [position.get(id) as number] : []))
-  await load(wantedIndexes.flatMap((index) => (follows(index) ? [refs[index].id, refs[index - 1].id] : [])))
-  const resolved = new Map<string, string>()
-  for (const start of wantedIndexes) {
-    let index = start
-    // Step back while the chunk is only the repeated tail of the one before it.
-    while (follows(index)) {
-      await load([refs[index].id, refs[index - 1].id])
-      if (stripOverlap(texts.get(refs[index - 1].id) ?? '', texts.get(refs[index].id) ?? '').trim()) break
-      index -= 1
+  const follows = (refs: ChunkRef[], index: number) =>
+    index > 0 && refs[index - 1].materialId === refs[index].materialId && refs[index - 1].chunkIndex + 1 === refs[index].chunkIndex
+  const starts = topics.map(({ refs, wanted }) => {
+    const position = new Map(refs.map((ref, index) => [ref.id, index]))
+    return { refs, indexes: [...new Set(wanted)].flatMap((id) => position.get(id) ?? []) }
+  })
+  await load(starts.flatMap(({ refs, indexes }) => indexes.flatMap((index) => (follows(refs, index) ? [refs[index].id, refs[index - 1].id] : []))))
+  const out: Map<string, string>[] = []
+  for (const { refs, indexes } of starts) {
+    const resolved = new Map<string, string>()
+    for (const start of indexes) {
+      let index = start
+      // Step back while the chunk is only the repeated tail of the one before it.
+      while (follows(refs, index)) {
+        await load([refs[index].id, refs[index - 1].id])
+        if (stripOverlap(texts.get(refs[index - 1].id) ?? '', texts.get(refs[index].id) ?? '').trim()) break
+        index -= 1
+      }
+      resolved.set(refs[start].id, refs[index].id)
     }
-    resolved.set(refs[start].id, refs[index].id)
+    out.push(resolved)
   }
-  return resolved
+  return out
 }
 
 /**
