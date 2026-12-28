@@ -55,6 +55,8 @@ export function useReadingPlace(topicId: string, chunkIds: readonly string[], do
       window.clearTimeout(timer)
       timer = window.setTimeout(settle, SETTLE_MS)
     }
+    // The student may have scrolled while the saved place was still loading.
+    onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       window.clearTimeout(timer)
