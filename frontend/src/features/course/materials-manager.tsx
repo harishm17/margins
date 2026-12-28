@@ -867,7 +867,10 @@ export function MaterialsManager({
         if (!arrived) return
         void impact.then(async (counts) => {
           if (!(await removeKnown(target.id))) {
-            setNotice({ text: `Added ${file.name}, but ${target.filename} couldn't be removed. You can delete it from its menu.` })
+            const text = `Added ${file.name}, but ${target.filename} couldn't be removed. You can delete it from its menu.`
+            // The toast is seen wherever the page is scrolled to; the line under the files stays.
+            toast.error(text)
+            setNotice({ text })
             return
           }
           const builtTopics = target.topics.length > 0
@@ -913,13 +916,13 @@ export function MaterialsManager({
             let gone = true
             for (const match of waiting.find((item) => item.file === file)?.matches ?? []) gone = (await removeKnown(match.id)) && gone
             ;(gone ? replaced : stillThere).push(file.name)
+            const notRemoved = (names: string[]) => `Added ${names.join(', ')}, but an earlier copy couldn't be removed. You can delete it from its menu.`
+            if (!gone) toast.error(notRemoved([file.name]))
             // The counts are for all the repeated files together, so they are stated only when every earlier copy went.
             const kept = stillThere.length === 0 ? impactSentences(duplicateImpact) : []
             setNotice({
               text: [
-                ...(stillThere.length > 0
-                  ? [`Added ${stillThere.join(', ')}, but an earlier copy couldn't be removed. You can delete it from its menu.`]
-                  : []),
+                ...(stillThere.length > 0 ? [notRemoved(stillThere)] : []),
                 ...(replaced.length > 0 ? [`Replaced the earlier copy of ${replaced.join(', ')}.`] : []),
                 ...kept,
               ].join(' '),
