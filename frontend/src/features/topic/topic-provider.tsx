@@ -214,7 +214,8 @@ export function TopicProvider({
   })
   // The state below is in the context value, above a step whose code may still be on its way. An urgent change then makes
   // React put the step's text away for the placeholder, so everything the page does by itself here (jobs found, polled and
-  // finished, the preparation, the claims of a view) is a transition. Only what follows a press is urgent.
+  // finished, the preparation, the claims of a view) is a transition: until the step's code is here React holds the change
+  // back, and shows it with the step. Only what follows a press is urgent.
   // Every job of the topic that is running or has just finished, by the content type it writes.
   const [jobs, setJobs] = React.useState<Record<string, RunningJob>>({})
   const running = React.useMemo(() => runningByKind(jobs), [jobs])

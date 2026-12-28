@@ -110,7 +110,7 @@ export function createSessionCache(surface: DraftSurface, key: string, storage?:
         if (!raw) return null
         const entry = JSON.parse(raw) as Partial<CacheEntry>
         if (typeof entry.version !== 'number' || typeof entry.editedAt !== 'number') return null
-        return { value: entry.value ?? null, version: entry.version, editedAt: entry.editedAt, dirty: entry.dirty === true, ...(entry.tombstone ? { tombstone: true } : {}), ...(entry.keepNewer ? { keepNewer: true } : {}) }
+        return { value: entry.value ?? null, version: entry.version, editedAt: entry.editedAt, dirty: entry.dirty === true, ...(entry.tombstone ? { tombstone: true } : {}), ...(entry.keepNewer ? { keepNewer: true } : {}), ...(Array.isArray(entry.sent) ? { sent: entry.sent } : {}) }
       } catch {
         return null
       }

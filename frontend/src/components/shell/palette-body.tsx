@@ -62,8 +62,11 @@ function EntryText({ entry }: { entry: Entry }) {
 const headingClass =
   '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:text-fg-3'
 
-/** `early` is what was typed in the palette's stand-in box before this code was here; null when there was no such box. */
-export function PaletteBody({ early }: { early: string | null }) {
+/** Where the selection starts and ends. */
+export type Caret = [start: number, end: number]
+
+/** `early` is what was typed in the palette's stand-in box before this code was here, and `caretRef` its caret; `early` is null when there was no such box. */
+export function PaletteBody({ early, caretRef }: { early: string | null; caretRef: React.RefObject<Caret> }) {
   const { nav, overlays } = useShell()
   const router = useRouter()
   const params = useParams<{ courseId?: string }>()
@@ -76,7 +79,7 @@ export function PaletteBody({ early }: { early: string | null }) {
     const input = inputRef.current
     if (early === null || !input) return
     input.focus()
-    input.setSelectionRange(input.value.length, input.value.length)
+    input.setSelectionRange(...caretRef.current)
     // Once, as the palette takes over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

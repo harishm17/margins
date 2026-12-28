@@ -317,17 +317,22 @@ test('an answer being checked survives going to another idea, and is sent once',
   }
 })
 
+/** On a slow connection a box is on screen before its code: holds the code back until the returned function is called. */
+async function holdCode(page: Page): Promise<() => void> {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await released
+    await route.continue()
+  })
+  return release
+}
+
 test('an answer typed before the page is ready is kept, with a word still being composed', async ({ page }) => {
   await page.setViewportSize(DESKTOP)
   const { email, topicUrl, topicId } = await world(page, 'rc-early')
   await seedConcepts(email, topicId('Hash tables'))
-  // On a slow connection the box is on screen before its code: hold the code back until the answer is in.
-  let release = () => {}
-  const typed = new Promise<void>((resolve) => (release = resolve))
-  await page.route('**/_next/static/**/*.js', async (route) => {
-    await typed
-    await route.continue()
-  })
+  const release = await holdCode(page)
   await page.goto(`${topicUrl('Hash tables')}?view=recall`, { waitUntil: 'commit' })
   // The last word is still being composed, as in Japanese input, when the code arrives.
   await box(page).pressSequentially(`${ANSWER} `)
@@ -343,7 +348,9 @@ test('an answer typed before the page is ready is kept, with a word still being 
   await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
   // What was typed can still be taken back, and brought back.
   await page.keyboard.press('Control+z')
-  await expect(box(page)).not.toHaveValue(/にほん/)
+  await page.keyboard.press('Control+z')
+  await expect(box(page)).toHaveValue('')
+  await page.keyboard.press('Control+Shift+z')
   await page.keyboard.press('Control+Shift+z')
   await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
   await check.click()
@@ -494,3 +501,32 @@ test('teach-back of one concept grades that concept', async ({ page }) => {
   })
 })
 
+test('what is typed before the page is ready is saved as a draft, without another key', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  const { email, course, topicUrl, topicId } = await world(page, 'rc-early-draft')
+  await seedConcepts(email, topicId('Hash tables'))
+  const askUrl = `/courses/${course.courseId}/ask`
+  const question = page.getByRole('textbox', { name: 'Ask about your materials' })
+  const places = [
+    { surface: 'recall', url: `${topicUrl('Hash tables')}?view=recall`, field: box(page), text: ANSWER },
+    { surface: 'ask', url: askUrl, field: question, text: 'Why keep a list in each bucket?' },
+    // The box arrives with a question in it, and React writes that back as it takes the box over.
+    { surface: 'ask', url: `${askUrl}?q=${encodeURIComponent('Why chain?')}`, field: question, text: 'Why chain? And why not probe?', arrives: 'Why chain?' },
+  ]
+  for (const { surface, url, field, text, arrives = '' } of places) {
+    const release = await holdCode(page)
+    await page.goto(url, { waitUntil: 'commit' })
+    await expect(field).toHaveValue(arrives)
+    await field.press('End')
+    await field.pressSequentially(text.slice(arrives.length))
+    release()
+    await expect
+      .poll(() => withPrisma(async (prisma) => (await prisma.studyDraft.findFirst({ where: { surface, project: { id: course.courseId } }, orderBy: { updatedAt: 'desc' } }))?.payload), { message: `${url}: the draft` })
+      .toMatchObject({ text })
+    await expect(field).toHaveValue(text)
+    await page.unroute('**/_next/static/**/*.js')
+    // A visit without the link's question, so the text can only come from the draft.
+    await page.goto(url.split('?q=')[0])
+    await expect(field).toHaveValue(text)
+  }
+})

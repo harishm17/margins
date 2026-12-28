@@ -8,7 +8,7 @@ import { useReturnFocus } from '@/components/ui/return-focus'
 import { loadAuthClient } from '@/lib/auth/browser'
 import { whenIdle } from '@/lib/hooks/when-idle'
 import { cn } from '@/lib/utils'
-import type { PaletteBody } from './palette-body'
+import type { Caret, PaletteBody } from './palette-body'
 import { rememberId } from './palette-recent'
 import { PaletteHeader, paletteInput } from './palette-header'
 import { useOverlayOpen, useShell } from './shell-provider'
@@ -69,9 +69,20 @@ export function CommandPalette() {
 /** The palette, or its search box alone until the palette's code is here. Mounted while the dialog is open, so each opening starts empty. */
 function PaletteContent({ Body, failed }: { Body: typeof PaletteBody | null; failed: boolean }) {
   const [early, setEarly] = React.useState(Body ? null : '')
+  const caretRef = React.useRef<Caret>([0, 0])
+  const noteCaret = ({ currentTarget: { selectionStart, selectionEnd } }: React.SyntheticEvent<HTMLInputElement>) => {
+    caretRef.current = [selectionStart ?? 0, selectionEnd ?? 0]
+  }
   // Swapping the box would end a composition that is still open (Chinese, Japanese and Korean input).
   const [composing, setComposing] = React.useState(false)
-  if (Body && !composing) return <Body early={early} />
+  // A screen reader reads a change in a live region, not one that arrives with its text: the words come a moment later.
+  const message = failed ? 'Search did not load. Check your connection, then close this and try again.' : 'Loading your courses, topics and files.'
+  const [said, setSaid] = React.useState('')
+  React.useEffect(() => {
+    const timer = setTimeout(() => setSaid(message), 150)
+    return () => clearTimeout(timer)
+  }, [message])
+  if (Body && !composing) return <Body early={early} caretRef={caretRef} />
   return (
     <>
       <PaletteHeader>
@@ -82,14 +93,23 @@ function PaletteContent({ Body, failed }: { Body: typeof PaletteBody | null; fai
           autoCorrect="off"
           spellCheck={false}
           value={early ?? ''}
-          onChange={(event) => setEarly(event.target.value)}
+          onChange={(event) => {
+            noteCaret(event)
+            setEarly(event.target.value)
+          }}
+          onSelect={noteCaret}
           onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
+          onCompositionEnd={(event) => {
+            // Firefox sends the word's last input event after this one, when this box may be gone.
+            noteCaret(event)
+            setEarly(event.currentTarget.value)
+            setComposing(false)
+          }}
           {...paletteInput}
         />
       </PaletteHeader>
       <p role="status" className="px-3 py-8 text-center text-small text-fg-2">
-        {failed ? 'Search did not load. Check your connection, then close this and try again.' : 'Loading your courses, topics and files.'}
+        {said || '\u00a0'}
       </p>
     </>
   )

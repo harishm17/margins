@@ -241,9 +241,13 @@ test('clear deletes on the server, cancels pending saves, and a failed delete is
 /** The browser's own transport and cache against a server with one draft. `tab()` is a page in this tab, `phone()` one on another device. */
 function world() {
   const clock = fakeClock()
-  const w = { row: null as { payload: unknown; version: number; updatedAt: string } | null, deleteFails: false, replyLost: false, slowGet: null as Promise<void> | null }
+  const w = { row: null as { payload: unknown; version: number; updatedAt: string } | null, deleteFails: false, replyLost: false, slowGet: null as Promise<void> | null, held: {} as Record<string, Promise<void> | undefined> }
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
   const server = async (url: string, init?: RequestInit) => {
+    // The next request of a held method reaches the server late.
+    const held = w.held[init?.method ?? 'GET']
+    delete w.held[init?.method ?? 'GET']
+    if (held) await held
     if (init?.method === 'PUT') {
       const { payload, version } = JSON.parse(String(init.body)) as { payload: unknown; version: number }
       if ((w.row?.version ?? 0) !== version) return reply(409, { error: { details: { code: 'STALE_VERSION', draft: w.row } } })
@@ -286,7 +290,7 @@ function world() {
       return page
     }
   }
-  return Object.assign(w, { tab: device(), phone: device() })
+  return Object.assign(w, { tab: device(), phone: device(), advance: clock.advance })
 }
 /** Replies are read through real Response bodies, which take more than microtasks. */
 const flushed = async () => {
@@ -315,6 +319,46 @@ test('an answer graded after the page was left ends only the draft that page hel
     const kept = since === 'nothing' ? null : NEWER
     assert.deepEqual([w.row?.payload ?? null, back.shows], [kept, kept], since)
   }
+})
+
+test('text typed again right after a clear is a new draft, also when the page is reloaded at once', async () => {
+  // It was lost three ways. The save that was out when the box was cleared arrived after the new text was typed, so it looked newer.
+  // The delete arrived after the new text was saved. And without a reload, a clear that waited for a save took the new text too.
+  for (const late of ['PUT', 'DELETE'] as const) {
+    const w = world()
+    const page = w.tab()
+    await page.engine.start()
+    if (late === 'DELETE') await page.write(SENT.text)
+    let arrive = () => {}
+    w.held[late] = new Promise((resolve) => (arrive = resolve))
+    if (late === 'PUT') await page.write(SENT.text)
+    void page.engine.clear()
+    page.engine.set(NEWER)
+    page.leave()
+    await flushed()
+    await w.advance(50)
+    const back = w.tab()
+    if (late === 'PUT') arrive()
+    await flushed()
+    await back.engine.start()
+    arrive()
+    await flushed()
+    assert.deepEqual([w.row?.payload ?? null, back.shows], [NEWER, NEWER], `late ${late}`)
+  }
+
+  const w = world()
+  const page = w.tab()
+  await page.engine.start()
+  let arrive = () => {}
+  w.held.PUT = new Promise((resolve) => (arrive = resolve))
+  await page.write(SENT.text)
+  const cleared = page.engine.clear()
+  page.engine.set(NEWER)
+  arrive()
+  await cleared
+  await w.advance(800)
+  await flushed()
+  assert.deepEqual([w.row?.payload ?? null, page.shows], [NEWER, NEWER])
 })
 
 test('a delete that failed is finished on the next visit, and still leaves newer text alone', async () => {

@@ -473,15 +473,17 @@ test.describe('the reader', () => {
     await page.getByRole('button', { name: 'Cancel' }).click()
     await about.focus()
     await page.keyboard.press('Control+k')
-    await page.keyboard.type('3 ha')
+    await page.keyboard.type('3 hsh')
     const palette = page.getByRole('dialog', { name: 'Search and commands' })
-    await expect(palette.getByRole('textbox')).toHaveValue('3 ha')
+    await expect(palette.getByRole('textbox')).toHaveValue('3 hsh')
     await expect(page).toHaveURL(/view=read$/)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
 
-    // The list arrives: the same text, with the caret after it.
+    // The list arrives: the same text, with the caret where it was.
     await scripts.let('palette')
-    await expect(palette.getByRole('combobox')).toHaveValue('3 ha')
-    await page.keyboard.type('sh')
+    await expect(palette.getByRole('combobox')).toHaveValue('3 hsh')
+    await page.keyboard.type('a')
     await expect(palette.getByRole('combobox')).toHaveValue('3 hash')
     await expect(palette.getByRole('option', { name: /3 hash tables/ })).toBeVisible()
     await page.keyboard.press('Escape')
