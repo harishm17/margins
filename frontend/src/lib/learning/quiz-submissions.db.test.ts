@@ -134,6 +134,31 @@ dbTest('a failure part way through leaves nothing behind, and the retry applies 
   assert.deepEqual(await effects(w), { attempts: 1, signals: 1, schedules: 1, progress: { quizCompleted: true, quizScore: 100 } })
 })
 
+dbTest('a quiz applied while its topic is being merged keeps its attempt, on the topic it was merged into', async () => {
+  // The attempt was stored on the old topic after the merge had moved the others, and was deleted with it; the submission said applied
+  // (review of PR 144). The merge here has got as far as moving the attempts when the quiz is applied.
+  const w = await world()
+  const submission = await gradedSubmission(w)
+  const target = await prisma.topic.create({ data: { projectId: w.project.id, name: 'Target', orderIndex: 1, userConfirmed: true } })
+  let done = false
+  let applying: Promise<unknown> | undefined
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM topics WHERE project_id = ${w.project.id} ORDER BY id FOR NO KEY UPDATE`
+      applying = applyQuizSubmission(w.user.id, submission.id).finally(() => (done = true))
+      for (let waiting = false; !waiting && !done; ) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        ;[{ waiting }] = await tx.$queryRaw<[{ waiting: boolean }]>`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`
+      }
+      await tx.quizSubmission.updateMany({ where: { topicId: w.topic.id }, data: { topicId: target.id } })
+      await tx.topic.delete({ where: { id: w.topic.id } })
+    },
+    { timeout: 15_000 }
+  )
+  assert.ok(await applying)
+  assert.deepEqual(await effects({ ...w, topic: target }), { attempts: 1, signals: 1, schedules: 1, progress: { quizCompleted: true, quizScore: 100 } })
+})
+
 dbTest('the sweep applies what an earlier failure left unapplied, and only this student\'s', async () => {
   const w = await world()
   const other = await world()

@@ -31,6 +31,7 @@ import { nextWarmupDifficulty, offersTestOut, pickWarmupItem, WARMUP_LENGTH, typ
 import type { SourceRef } from '@/lib/topics/sources'
 import { isRecord } from '@/lib/utils/is-record'
 import { lockSession } from './session-lock'
+import { holdTopic } from '@/lib/topics/held-topic'
 
 type RawQuestion = Record<string, unknown>
 
@@ -251,17 +252,15 @@ export async function answerWarmup(input: { userId: string; topicId: string; ses
   if (!result) return { status: 'invalid', message: 'This question could not be graded.' }
 
   // Evidence first and idempotent (skipIfPresent): if the session update below is lost, the answer sent
-  // again writes nothing twice.
-  const topic = await ownedTopic(userId, topicId)
-  if (!topic) return { status: 'not_found' }
+  // again writes nothing twice. The answer is graded, so it is kept whatever became of the topic meanwhile.
   const known = new Set(
-    (await prisma.concept.findMany({ where: { id: { in: item.conceptIds }, projectId: topic.projectId, status: 'active' }, select: { id: true } })).map((c) => c.id)
+    (await prisma.concept.findMany({ where: { id: { in: item.conceptIds }, projectId: row.projectId, status: 'active' }, select: { id: true } })).map((c) => c.id)
   )
   // Both are a level-0 score on the warm-up source; the IDK one is written by the shared contract (no confidence, cue miss).
   const events = idk
     ? dontKnowEvidence({
         userId,
-        projectId: topic.projectId,
+        projectId: row.projectId,
         topicId,
         itemKey: item.itemKey,
         conceptIds: item.conceptIds.filter((id) => known.has(id)),
@@ -270,7 +269,7 @@ export async function answerWarmup(input: { userId: string; topicId: string; ses
         sessionKey: `warmup:${sessionId}`,
       }).filter((event) => event.conceptIds.length > 0)
     : buildGradedEvidence(
-        { userId, projectId: topic.projectId, source: 'warmup', sessionKey: `warmup:${sessionId}`, itemKeyOf: () => item.itemKey, topicOf: () => topicId },
+        { userId, projectId: row.projectId, source: 'warmup', sessionKey: `warmup:${sessionId}`, itemKeyOf: () => item.itemKey, topicOf: () => topicId },
         { questions: [item.question], answers: { '0': given as QuizAnswer }, graded: [{ ...result, question_index: 0 }], knownConceptIds: known }
       )
   if (events.length > 0) await recordEvidence(events, { timeZone, userId, skipIfPresent: true })
@@ -282,6 +281,8 @@ export async function answerWarmup(input: { userId: string; topicId: string; ses
 
   const state = await prisma.$transaction(
     async (tx) => {
+      // The topic before the session: a merge takes them in that order.
+      const heldId = await holdTopic(tx, topicId, { conceptIds: item.conceptIds })
       await lockSession(tx, sessionId)
       const fresh = await tx.itemSession.findFirst({ where: { id: sessionId, userId } })
       if (!fresh) return null
@@ -310,14 +311,14 @@ export async function answerWarmup(input: { userId: string; topicId: string; ses
         where: { id: sessionId },
         data: { results: asJson(freshMeta), answers: asJson(answers), ...(completedAt ? { completedAt } : {}) },
       })
-      if (completedAt) {
+      if (completedAt && heldId) {
         // The attempt sets warmupAt (spec §5.1); the first one stands.
         await tx.topicProgress.upsert({
-          where: { topicId_userId: { topicId, userId } },
-          create: { topicId, userId, warmupAt: completedAt, lastAccessedAt: completedAt },
+          where: { topicId_userId: { topicId: heldId, userId } },
+          create: { topicId: heldId, userId, warmupAt: completedAt, lastAccessedAt: completedAt },
           update: { lastAccessedAt: completedAt },
         })
-        await tx.topicProgress.updateMany({ where: { topicId, userId, warmupAt: null }, data: { warmupAt: completedAt } })
+        await tx.topicProgress.updateMany({ where: { topicId: heldId, userId, warmupAt: null }, data: { warmupAt: completedAt } })
       }
       return stateOf(updated)
     },
