@@ -19,6 +19,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections import Counter
+from itertools import groupby
 from pathlib import Path
 from typing import Iterator, List, Optional
 
@@ -67,6 +69,7 @@ from app.services.document_processor.vision_routing import (
 )
 from app.services.document_processor.parse_types import (
     EMPTY_PAGE_ALNUM_CHARS,
+    MAX_HEADING_CHARS,
     SUPPORTED_EXTENSIONS,
     ExtractedDocument,
     ExtractedFigure,
@@ -133,6 +136,72 @@ def _markdown_table(rows: List[List[str]]) -> str:
 TEXT_LAYER_SHARE = 0.5
 
 
+def _is_level(line: dict) -> bool:
+    return line["dir"][0] >= 0.99  # turned text is a watermark or an axis label
+
+
+def _heading_mark(line: dict, headers) -> str:
+    """The "## " of a text-layer line, or "": the level most of its letters have by font size. `headers` is the size
+    table of the whole document that the markdown read uses, so a heading has the same level on every page."""
+    if not _is_level(line):
+        return ""
+    letters: Counter = Counter()
+    for span in line["spans"]:
+        letters[headers.get_header_id(span)] += _alnum_count(span["text"])
+    mark, count = letters.most_common(1)[0] if letters else ("", 0)
+    return mark if count else ""
+
+
+def _is_monospaced(line: dict) -> bool:
+    return all(span["flags"] & pymupdf.TEXT_FONT_MONOSPACED for span in line["spans"] if span["text"].strip())
+
+
+def _drawn_late(line: dict, above: List[tuple]) -> bool:
+    """Whether a line sits above the text before it in its column: the label of a box, drawn after the page's text. The
+    text layer is in drawing order, so such a line is not where a reader meets it."""
+    left, top, right, bottom = line["bbox"]
+    before = next((box for box in reversed(above) if box[0] < right and left < box[2]), None)
+    return before is not None and (top + bottom) / 2 < before[1]
+
+
+def _layer_markdown(pdf_page, clip, headers) -> str:
+    """The text layer of a page as markdown: the words of `get_text()` in the same order, with what the fonts say.
+    A line in a heading size gets its heading mark (lines of one level in a row are one heading, as in the markdown
+    read), unless it is out of reading order (`_drawn_late`) or the heading would be longer than a heading can be: a page
+    set in large type keeps its lines. Monospaced lines are fenced as code, so a "# comment" is not a heading and code
+    set large is not one long heading; one such line alone in a block or beside other text keeps to the size rule or
+    stays as it is."""
+    runs: List[tuple[str, List[str]]] = []  # (heading mark or "", lines)
+    placed: List[tuple] = []  # the boxes of the lines so far, without turned text and late labels
+    for block in pdf_page.get_text("dict", clip=clip, flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]:
+        lines = [line for line in block.get("lines", []) if any(span["text"].strip() for span in line["spans"])]
+        for monospaced, group_lines in groupby(lines, key=_is_monospaced):
+            group = list(group_lines)
+            alone = len(lines) == 1
+            marks = []
+            for line in group:
+                mark = _heading_mark(line, headers) if not monospaced or alone else ""
+                late = bool(mark) and _drawn_late(line, placed)
+                marks.append("" if late else mark)
+                if not late and _is_level(line):
+                    placed.append(line["bbox"])
+            code = monospaced and not any(marks) and (alone or len(group) > 1)
+            texts = ["".join(span["text"] for span in line["spans"]) for line in group]
+            if code:
+                runs.append(("", ["```", *texts, "```"]))
+                continue
+            for mark, text in zip(marks, texts):
+                if runs and mark and runs[-1][0] == mark:
+                    runs[-1][1].append(text)
+                else:
+                    runs.append((mark, [text]))
+    out: List[str] = []
+    for mark, texts in runs:
+        title = " ".join(text.strip() for text in texts)
+        out += [mark + title] if mark and len(title) <= MAX_HEADING_CHARS else texts
+    return "\n".join(out)
+
+
 def _read_pdf_page(
     doc, index: int, headers, markdown: bool, figures: Optional[PdfFigureReader] = None,
     running: Optional[RunningText] = None,
@@ -157,8 +226,9 @@ def _read_pdf_page(
     layer_chars = _alnum_count(layer)
     if layer_chars >= EMPTY_PAGE_ALNUM_CHARS and _alnum_count(without_figures(text)) < TEXT_LAYER_SHARE * layer_chars:
         # The text layer in place of the markdown, with the figures after it.
+        clip = running.clip(index) if running is not None else None
         lines = [figure_line(figure.key, figure.caption) for figure in page_figures]
-        return "\n\n".join([layer] + lines), True, page_figures
+        return "\n\n".join([_normalize_text(_layer_markdown(doc[index], clip, headers))] + lines), True, page_figures
     return text, False, page_figures
 
 
