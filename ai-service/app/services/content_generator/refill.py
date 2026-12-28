@@ -16,37 +16,72 @@ from typing import Any, Awaitable, Callable, Dict, List, Sequence, Tuple
 
 # The comparison of two questions. frontend/src/lib/learning/question-key.ts has the same patterns: change both together.
 # Both test suites read tests/fixtures/question_pairs.json.
+# A longer text is compared as written, so that the patterns only ever run on a short one. Real questions are under 1,000.
+_LONGEST_READ = 5_000
 # Every line end becomes "\n" first: Python and JavaScript disagree on which characters end a line or are spaces.
 _LINE_END = re.compile(r"\r\n?|[\x1c-\x1f\x85\u2028\u2029]")
 _BYTE_ORDER_MARK = "\ufeff"
-# Fenced code (to its closing fence, or to the end) and inline code, each with a group, then maths, without one.
-_CODE_OR_MATHS = re.compile(
+# The spans the web app sets apart. Kept as written: fenced code (to its closing fence, or to the end), inline code, and an
+# escaped or leftover mark, which opens nothing. The third group is maths, by remark-math's rules: $ or $$ up to the next
+# run of the same length, with no blank line inside. A $ before a digit is money (math-text.ts) unless the span is tight
+# and on one line. \( and \[ are not maths there: a student reads them as text.
+_SPAN = re.compile(
     r"^[ \t]*(`{3,}|~{3,})[^\n`]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))"
-    r"|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)"
-    r"|\$\$[\s\S]+?\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]"
-    r"|(?<!\\)\$(?!\s)(?:\\.|[^$\n\\])+?(?<!\s)\$(?![0-9])",
+    r"|(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)"
+    r"|(\$\$(?!\$)(?:[^$\n]|\$(?!\$)|\n(?![ \t]*\n))+\$\$(?!\$)"
+    r"|\$(?=[0-9])(?:\\.|[^$\n\\])+(?<!\s)\$(?![$0-9])"
+    r"|\$(?![0-9]|[ \t\n]*\$)(?:\\[^\n]|[^$\n\\]|\\?\n(?![ \t]*\n))+\$(?![$0-9]))"
+    r"|\\[\\$`]|`+|\$+",
     re.MULTILINE,
 )
 _SPACE = re.compile(r"\s+")
-# Spacing in maths, which LaTeX ignores, after the three places where it does not: words in \text{}, the space that ends
-# a command before a letter (\sin x), and a forced space (a backslash and a space).
-_MATHS_SPACE = re.compile(r"\\(?:text[a-z]*|[mh]box)\s*\{[^{}]*\}|\\[A-Za-z]+\s+(?=[A-Za-z])|\\[\s\S]|\s+")
+# What KaTeX reads as one piece: \verb and a comment, both kept as written; the start of words, \text{; the space that
+# ends a command before a letter (\sin x) or a row before a bracket (\\ [1]); a forced space or another escape; a brace;
+# and plain spacing, which is a space, a tab or a line end and nothing else.
+_MATHS_PIECE = re.compile(
+    r"(\\verb\*([\s\S]).*?\2|\\verb([^*A-Za-z]).*?\3|%[^\n]*\n?)"
+    r"|(\\(?:text(?:rm|sf|tt|normal|bf|md|it|up)?|emph|[fhm]box|tag\*?))[ \t\n]*\{"
+    r"|(\\[A-Za-z]+[ \t\n]+(?=[A-Za-z])|\\\\[ \t\n]+(?=\[)|\\(?:[ \t\n]+|[\s\S]))"
+    r"|[{}]|[ \t\n]+"
+)
+_MATHS_SPACE = re.compile(r"[ \t\n]+")
 
 
 def _maths_as_seen(maths: str) -> str:
-    return _MATHS_SPACE.sub(lambda m: _SPACE.sub(" ", m.group()) if m.group().startswith("\\") else "", maths)
+    """The maths without the spacing LaTeX ignores. Words inside it, such as \\text{if on}, keep theirs."""
+    depth = 0  # How many braces deep in words. 0 is maths.
+
+    def seen(piece: re.Match) -> str:
+        nonlocal depth
+        written, _, _, words, spaced = piece.groups()
+        if written:
+            return written
+        if spaced:
+            return _MATHS_SPACE.sub(" ", spaced)
+        if words:
+            depth += 1
+            return words + "{"
+        if piece.group() in "{}":
+            if depth:
+                depth += 1 if piece.group() == "{" else -1
+            return piece.group()
+        return " " if depth else ""
+
+    return _MATHS_PIECE.sub(seen, maths)
 
 
 def question_key(question: Dict[str, Any]) -> str:
     """A question's text for telling whether two are the same one. Case counts everywhere (`X` and `x` are two names) and
     code is compared as written (indentation is part of Python). Spacing in prose is evened out, and spacing in maths
     counts only where a student sees it."""
-    text = _LINE_END.sub("\n", str(question.get("question_text") or "")).replace(_BYTE_ORDER_MARK, "")
+    raw = str(question.get("question_text") or "")
+    if len(raw) > _LONGEST_READ:
+        return raw
+    text = _LINE_END.sub("\n", raw).replace(_BYTE_ORDER_MARK, "")
     parts: List[str] = []
     end = 0
-    for span in _CODE_OR_MATHS.finditer(text):
-        is_code = span.group(1) or span.group(2)
-        parts += [_SPACE.sub(" ", text[end:span.start()]), span.group() if is_code else _maths_as_seen(span.group())]
+    for span in _SPAN.finditer(text):
+        parts += [_SPACE.sub(" ", text[end:span.start()]), _maths_as_seen(span.group()) if span.group(3) else span.group()]
         end = span.end()
     return "".join([*parts, _SPACE.sub(" ", text[end:])]).strip()
 
