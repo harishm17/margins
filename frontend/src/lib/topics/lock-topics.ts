@@ -9,3 +9,21 @@ import type { Prisma } from '@prisma/client'
 export async function lockCourseTopics(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, projectId: string): Promise<void> {
   await tx.$executeRaw`SELECT id FROM topics WHERE project_id = ${projectId} ORDER BY id FOR NO KEY UPDATE`
 }
+
+/** The same for a write that deletes or reorders units: the topics first (deleting a unit writes them), then the units. */
+export async function lockCourseUnits(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, projectId: string): Promise<void> {
+  await lockCourseTopics(tx, projectId)
+  await tx.$executeRaw`SELECT id FROM units WHERE project_id = ${projectId} ORDER BY id FOR NO KEY UPDATE`
+}
+
+/**
+ * For deleting whole courses, whose cascade takes the rows in no set order: everything another write of a course locks, in the
+ * order those writes use. Job rows come before the files, because a job that finishes marks itself done and then, in the same
+ * transaction, removes the files it replaced (job_runner.py, _complete). The course's own row, and the account's, come last.
+ */
+export async function lockCourses(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, projectIds: string[]): Promise<void> {
+  await tx.$executeRaw`SELECT id FROM processing_jobs WHERE project_id = ANY(${projectIds}) ORDER BY id FOR NO KEY UPDATE`
+  await tx.$executeRaw`SELECT id FROM materials WHERE project_id = ANY(${projectIds}) ORDER BY id FOR NO KEY UPDATE`
+  await tx.$executeRaw`SELECT id FROM topics WHERE project_id = ANY(${projectIds}) ORDER BY id FOR NO KEY UPDATE`
+  await tx.$executeRaw`SELECT id FROM units WHERE project_id = ANY(${projectIds}) ORDER BY id FOR NO KEY UPDATE`
+}

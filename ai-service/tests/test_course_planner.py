@@ -611,6 +611,12 @@ class TestActiveCourse:
         await run_extract(course)
         ids = sorted(topic["id"] for topic in await topics_of(db, course.project_id))
         assert len(ids) > 1
+        # The next plan drops this one before it writes any other, and its id is the last: without the lock on all of them first,
+        # the plan always has it in its hands when it gets to the topic that is held below.
+        await db.execute(
+            "INSERT INTO topics (id, project_id, name, order_index) VALUES ($1, $2, 'Left over from an old run', 99)",
+            stale := f"z-{course.project_id}", course.project_id,
+        )
         # Not planned from these files yet, as far as the job knows: the next run plans the same topics again.
         await add_file(db, course.project_id, "week2.pdf", lecture("Bayes", 3))
 
@@ -639,7 +645,7 @@ class TestActiveCourse:
                 while not await other.fetchval("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"):
                     assert not running.done(), "the plan did not wait"
                     await asyncio.sleep(0.02)
-                await other.execute("SELECT id FROM topics WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE NOWAIT", ids)
+                await other.execute("SELECT id FROM topics WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE NOWAIT", [*ids, stale])
         finally:
             await other.close()
         await running

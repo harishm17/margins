@@ -24,7 +24,7 @@
  */
 
 import type { Prisma } from '@prisma/client'
-import { lockCourseTopics } from '@/lib/topics/lock-topics'
+import { lockCourses, lockCourseTopics } from '@/lib/topics/lock-topics'
 
 export type Rule = 'keep-and-mark' | 're-anchor-by-text' | 'remove'
 export const RULES: readonly Rule[] = ['keep-and-mark', 're-anchor-by-text', 'remove']
@@ -374,9 +374,7 @@ export async function deleteMaterial(
  */
 export async function deleteCourse(tx: ProjectTx, course: { id: string; userId: string }): Promise<string[]> {
   const paths = await materialStoragePaths(tx, { projectId: course.id })
-  // The cascade takes the files and topics in no set order, so they are locked in the order every other write uses.
-  await tx.$executeRaw`SELECT id FROM materials WHERE project_id = ${course.id} ORDER BY id FOR UPDATE`
-  await lockCourseTopics(tx, course.id)
+  await lockCourses(tx, [course.id])
   await tx.project.delete({ where: { id: course.id } })
   const [{ queueFileDeletions }, { storedFolderPath }] = await Promise.all([import('@/lib/storage/pending-deletions'), import('@/lib/storage/files')])
   return queueFileDeletions(tx, [...paths, storedFolderPath(`${course.userId}/${course.id}/`)], 'project_deleted')

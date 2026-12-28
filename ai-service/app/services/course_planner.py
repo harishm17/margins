@@ -1098,6 +1098,8 @@ async def write_plan(job: PlanJob) -> Dict[str, int]:
         if stale:
             await conn.execute("DELETE FROM topics WHERE id = ANY($1::text[])", stale)
 
+        # The units after the topics, in id order too (lockCourseUnits in the web app's lib/topics/lock-topics.ts).
+        await conn.execute("SELECT id FROM units WHERE project_id = $1 ORDER BY id FOR NO KEY UPDATE", project_id)
         # Units: a full plan starts from a clean slate (nothing confirmed holds on to one); an
         # incremental one drops only the units its deleted topics emptied.
         if job.mode == "full":
