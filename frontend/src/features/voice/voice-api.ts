@@ -36,10 +36,21 @@ export type CreatedSession = Partial<VoiceSessionTerms> & {
   cloudSpeech?: boolean
 }
 
-export const getVoiceUsage = (signal?: AbortSignal) => apiFetch<VoiceUsage>('/api/voice/usage', { signal })
+/**
+ * The updates that close a session and are still on their way. The lobby can open before the server has them, and would
+ * then take the practice just ended for one open elsewhere, so what depends on open sessions waits for them.
+ */
+let closing: Promise<unknown> = Promise.resolve()
 
-export const createVoiceSession = (input: CreateSessionInput) =>
-  apiFetch<CreatedSession>('/api/voice/session', { method: 'POST', json: input })
+export async function getVoiceUsage(signal?: AbortSignal): Promise<VoiceUsage> {
+  await closing
+  return apiFetch<VoiceUsage>('/api/voice/usage', { signal })
+}
+
+export async function createVoiceSession(input: CreateSessionInput): Promise<CreatedSession> {
+  await closing
+  return apiFetch<CreatedSession>('/api/voice/session', { method: 'POST', json: input })
+}
 
 /**
  * What /api/voice/speech-token returns: the provider, the recognizer's address, a short-lived token and how long the
@@ -89,7 +100,7 @@ type SessionPatch = {
  * is closing (pagehide); a failed update never matters to the student, so errors are swallowed.
  */
 export function patchVoiceSession(patch: SessionPatch, options: { keepalive?: boolean } = {}): Promise<void> {
-  return fetch('/api/voice/session', {
+  const sent = fetch('/api/voice/session', {
     method: 'PATCH',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
@@ -99,6 +110,8 @@ export function patchVoiceSession(patch: SessionPatch, options: { keepalive?: bo
     () => undefined,
     () => undefined
   )
+  if (patch.status === 'ended' || patch.status === 'aborted') closing = Promise.all([closing, sent])
+  return sent
 }
 
 /** One turn's entry in the session metrics (the fields the metrics route accepts). */
