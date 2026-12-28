@@ -578,6 +578,8 @@ A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844
 
 **A late result moves only a student who is still there.** The reply in Ask, the check card after it and the grade of an answer take seconds to arrive. They scroll or take the keyboard only for the action the student just took, and not if the student has scrolled, typed or tapped since (`studentStays` in `lib/hooks/use-focus.ts`). An old conversation opens at its end, which stays in view while the replies are still being drawn, and not at an unanswered card further up.
 
+**A conversation follows its end until the student scrolls up.** Only a move up stops it, whether by wheel, touch, keys or the scroll bar. The distance to the end does not: a reply that grew by more than a few lines between a scroll and the news of that scroll looked the same as a student who had gone back to read, and the view stayed part way up. Scrolling down to near the end starts the following again.
+
 **One announcement for each change.** Where the keyboard moves to a new heading or result, a screen reader reads it because of that move. Such text is no longer a live region as well, because it was read twice ("Problem complete", the saved grade).
 
 **Review with nothing due has a way on.** It said "Nothing is due" with everything else folded away. It now ends with the same "Next today" row as every finished task.
@@ -590,6 +592,10 @@ A walk of the whole journey on the redesigned app, at 1440 by 900 and 390 by 844
 - Replacing a copy that is itself still waiting to replace another hands on what that one was to replace, so no old copy is left behind.
 - The page does not remove a row on its own. It says what the course's list says: "Replacing a.pdf. The earlier copy goes once the new one is read.", then "Replaced", or a warning that names the file that could not be read. With several files there is one line that covers each of them, and no toast that repeats it.
 - A file chosen twice in one go is uploaded once, and the page says so.
+- `replacesIds` lists what is still to be replaced. It is emptied in the transaction that deletes the copies, so the AI service's look for unfinished replacements, once a minute, reads the few files that are waiting and not every file that ever replaced one. A partial index holds just those. That look waits, without an error, until the database has the column: the AI service can start before the web app's deploy has added it.
+- A plan that an older instance makes while a deploy is under way can be built from both copies. The new instance then removes the earlier copy and does not plan again, because a plan costs money. The course is left as it is when a student deletes a file after its plan was made. Accepted.
+
+**One order for locks on a course's files and topics.** A write that touches several of them locks the files first and then the topics, each in id order. A plan wrote its topics in plan order while a past exam's map took them in id order. If the two met, Postgres could end the plan, and the job would run again and pay for the same model calls twice. The plan, the exam map, the ideas of a topic, a replaced file, and the web app's merge, move, confirm and delete (`lib/topics/lock-topics.ts`) now keep to the order. A write that follows paid calls is also tried up to three times on its own, with the result it already has.
 
 **Smaller ones.** An empty "Worth another try" is left out where it stands above other work (it stays in the margin of a wide screen). A single empty day on a rolling plan says "Nothing planned yet." and leaves the exam date to the row and the button that open it. The quiz's bottom bar stays one row on the last question. The topic hint on a new mock exam has the full width of a phone.
 
