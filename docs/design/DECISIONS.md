@@ -570,3 +570,12 @@ The price table in `ai-service/app/services/llm/usage.py` decides what each call
 - **A reply from a fallback model is billed at that model's price.** When Opus 5.5 or Sonnet 5.5 declines a request, the API may answer with Opus 5, Opus 4.8 or Sonnet 5. They had no price, so such a reply was billed at the highest price in the table, which was below what the two Opus models cost.
 
 Known limit: when a model declines part way and another answers, the API also charges for the declined attempt, and the app counts only the one that answered. It is rare and the student is undercharged, not overcharged.
+
+## Headings the PDF reader lost (2026-12-28)
+
+Two faults made a section of a PDF disappear from the chunk headings, so its text was filed under the section before it. Both were found when the retrieval eval's topics stopped matching.
+
+- **A heading right under a figure caption became the end of the caption.** The parser writes a heading on the line after the paragraph above it, with no blank line, and the caption reader took everything up to the next blank line. A heading is now always a block of its own, and a caption ends at the first line that starts another block (a heading, a list item, a table row, a quote or code). On 64 Biology 2e pages this gave back 5 headings; the same check on 92 Psychology 2e and 93 Python pages found none lost this way.
+- **A page read from its text layer had no headings.** This is the read used when the parser returns too little of a page, and what a student gets for such a page when its image cannot be read. Its lines now carry the heading level their font size has in the whole document, from the same table the normal read uses, so a level means the same on every page. Code is fenced by its monospaced font: before, a Python comment ("# Use float() ...") became a section title. The words and their order did not change on any of the pages checked.
+
+Bold text in the body size is still not a heading, as in the normal read, and the outline and structure tags are not used: the font sizes gave every section heading on the pages checked. Chunks already stored keep their old headings until the file is read again.
