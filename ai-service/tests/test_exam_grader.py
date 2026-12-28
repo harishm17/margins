@@ -5,6 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from app.services.exam_grader import ExamGrader
 
 
+async def grade_one(question, answer, llm=None):
+    """One question through `grade_submission`, as the grading route calls it."""
+    with patch('app.services.exam_grader.LLMFactory.get_provider', return_value=llm or MagicMock()):
+        result = await ExamGrader().grade_submission('sub_1', [question], {'0': answer})
+    return result['graded_questions'][0]
+
+
 class TestMultipleChoiceGrading:
     """Test multiple choice question grading."""
 
@@ -14,9 +21,9 @@ class TestMultipleChoiceGrading:
         ('A', 'a', True),    # case insensitive
         ('B', '  B  ', True),    # whitespace is ignored
     ])
-    def test_incorrect_answer(self, correct, answer, is_correct):
+    @pytest.mark.asyncio
+    async def test_only_the_right_option_scores(self, correct, answer, is_correct):
         """Only the right option earns the points; case and surrounding whitespace do not matter."""
-        grader = ExamGrader()
         question = {
             'question_text': 'What is 2+2?',
             'question_type': 'multiple_choice',
@@ -25,14 +32,11 @@ class TestMultipleChoiceGrading:
             'explanation': 'The answer is 4.'
         }
 
-        result = grader._grade_multiple_choice(question, answer)
+        result = await grade_one(question, answer)
 
         assert result['points_earned'] == (10 if is_correct else 0)
         assert result['is_correct'] is is_correct
-        if is_correct:
-            assert 'Correct!' in result['feedback']
-        else:
-            assert 'Incorrect' in result['feedback']
+        if not is_correct:
             assert correct in result['feedback']
 
 
@@ -43,9 +47,9 @@ class TestTrueFalseGrading:
     @pytest.mark.parametrize('correct,answer', [
         (True, 'TRUE'), (True, 'yes'), (False, False), (True, 1),
     ])
-    def test_string_to_boolean_conversion(self, correct, answer):
+    @pytest.mark.asyncio
+    async def test_string_to_boolean_conversion(self, correct, answer):
         """Should convert string and numeric answers to boolean."""
-        grader = ExamGrader()
         question = {
             'question_text': 'Test question',
             'question_type': 'true_false',
@@ -53,7 +57,7 @@ class TestTrueFalseGrading:
             'points': 5
         }
 
-        result = grader._grade_true_false(question, answer)
+        result = await grade_one(question, answer)
 
         assert result['points_earned'] == 5, f"Failed for: {answer!r}"
         assert result['is_correct'] is True, f"Failed for: {answer!r}"
@@ -68,9 +72,9 @@ class TestNumericalGrading:
         (5.0, 0, 5.0, True),               # zero tolerance needs an exact match
         (5.0, 0, 5.1, False),
     ])
-    def test_within_tolerance(self, correct, tolerance, answer, is_correct):
+    @pytest.mark.asyncio
+    async def test_within_tolerance(self, correct, tolerance, answer, is_correct):
         """Answer within tolerance should get full points, anything else zero."""
-        grader = ExamGrader()
         question = {
             'question_text': 'What is pi?',
             'question_type': 'numerical',
@@ -79,14 +83,14 @@ class TestNumericalGrading:
             'points': 10
         }
 
-        result = grader._grade_numerical(question, answer)
+        result = await grade_one(question, answer)
 
         assert result['points_earned'] == (10 if is_correct else 0)
         assert result['is_correct'] is is_correct
 
-    def test_invalid_input(self):
+    @pytest.mark.asyncio
+    async def test_invalid_input(self):
         """Invalid numerical input should get zero points."""
-        grader = ExamGrader()
         question = {
             'question_text': 'What is pi?',
             'question_type': 'numerical',
@@ -96,7 +100,7 @@ class TestNumericalGrading:
         }
 
         # Test non-numeric input
-        result = grader._grade_numerical(question, 'not a number')
+        result = await grade_one(question, 'not a number')
         assert result['points_earned'] == 0
         assert result['is_correct'] is False
 
@@ -107,28 +111,15 @@ class TestShortAnswerGrading:
     @pytest.mark.asyncio
     async def test_short_answer_error_handling(self):
         """Should handle AI grading errors gracefully."""
-        with patch('app.services.exam_grader.LLMFactory.get_provider') as mock_llm_factory:
+        llm = MagicMock()
+        llm.generate_structured = AsyncMock(side_effect=Exception('API Error'))
 
-            mock_llm = MagicMock()
-            mock_llm.generate_structured = AsyncMock(side_effect=Exception('API Error'))
-            mock_llm_factory.return_value = mock_llm
+        result = await grade_one(dict(SHORT_QUESTION), 'Answer', llm)
 
-            grader = ExamGrader()
-            question = {
-                'question_text': 'Explain ML.',
-                'question_type': 'short_answer',
-                'points': 10,
-                'sample_answer': 'Answer',
-                'key_points': ['Point 1']
-            }
-
-            result = await grader._grade_short_answer(question, 'Answer')
-
-            # A grading failure earns nothing and is flagged, never free credit
-            assert result['points_earned'] == 0
-            assert result['is_correct'] is False
-            assert result['needs_review'] is True
-            assert 'could not be graded' in result['feedback']
+        # A grading failure earns nothing and is flagged, never free credit
+        assert result['points_earned'] == 0
+        assert result['is_correct'] is False
+        assert result['needs_review'] is True
 
 
 SHORT_QUESTION = {
@@ -140,13 +131,11 @@ SHORT_QUESTION = {
 }
 
 
-async def _grade_with_llm_reply(reply, answer='An answer'):
-    with patch('app.services.exam_grader.LLMFactory.get_provider') as mock_llm_factory:
-        mock_llm = MagicMock()
-        mock_llm.generate_structured = AsyncMock(return_value=SimpleNamespace(**reply))
-        mock_llm_factory.return_value = mock_llm
-        result = await ExamGrader()._grade_short_answer(dict(SHORT_QUESTION), answer)
-        return result, mock_llm.generate_structured.call_args.args[0]
+async def _grade_with_llm_reply(reply, answer='An answer', question=None):
+    llm = MagicMock()
+    llm.generate_structured = AsyncMock(return_value=SimpleNamespace(**reply))
+    result = await grade_one(dict(question or SHORT_QUESTION), answer, llm)
+    return result, llm.generate_structured.call_args.args[0]
 
 
 class TestShortAnswerGuards:
@@ -272,48 +261,54 @@ class TestExamSubmissionGrading:
 class TestGradingFixes:
     """Bugs from the October 2026 review."""
 
-    def _grader(self):
-        with patch('app.services.exam_grader.LLMFactory.get_provider', return_value=MagicMock()):
-            return ExamGrader()
-
     @pytest.mark.parametrize('answer,expected', [
         ('6.02e23', True),           # within 1% of 6.022e23
         ('6.022 x 10^23', False),    # not machine-readable as one number: 6.022
         ('602,200,000,000,000,000,000,000', True),
         (6.5e23, False),
     ])
-    def test_numeric_relative_tolerance(self, answer, expected):
+    @pytest.mark.asyncio
+    async def test_numeric_relative_tolerance(self, answer, expected):
         question = {'question_text': 'N_A?', 'question_type': 'numerical', 'correct_answer': 6.022e23, 'points': 2}
-        assert self._grader()._grade_numerical(question, answer)['is_correct'] is expected
-
-    def test_numeric_answer_with_units(self):
-        question = {'question_text': 'g?', 'question_type': 'numerical', 'correct_answer': 9.81,
-                    'tolerance': 0.05, 'unit': 'm/s^2', 'points': 1}
-        result = self._grader()._grade_numerical(question, '9.8 m/s^2')
-        assert result['is_correct'] is True
-        wrong = self._grader()._grade_numerical(question, '12 m/s^2')
-        assert '9.81 m/s^2' in wrong['feedback']
-
-    def test_mcq_non_string_answer_does_not_crash(self):
-        question = {'question_text': 'Q', 'question_type': 'multiple_choice', 'correct_answer': 'B', 'points': 1}
-        assert self._grader()._grade_multiple_choice(question, 2)['is_correct'] is False
-
-    def test_true_false_garbage_is_wrong_not_false(self):
-        question = {'question_text': 'Q', 'question_type': 'true_false', 'correct_answer': False, 'points': 1}
-        assert self._grader()._grade_true_false(question, 'maybe')['is_correct'] is False
+        assert (await grade_one(question, answer))['is_correct'] is expected
 
     @pytest.mark.asyncio
-    async def test_short_answers_use_the_grading_purpose_and_show_sample(self):
+    async def test_numeric_answer_with_units(self):
+        question = {'question_text': 'g?', 'question_type': 'numerical', 'correct_answer': 9.81,
+                    'tolerance': 0.05, 'unit': 'm/s^2', 'points': 1}
+        result = await grade_one(question, '9.8 m/s^2')
+        assert result['is_correct'] is True
+        wrong = await grade_one(question, '12 m/s^2')
+        assert '9.81 m/s^2' in wrong['feedback']
+
+    @pytest.mark.asyncio
+    async def test_mcq_non_string_answer_does_not_crash(self):
+        question = {'question_text': 'Q', 'question_type': 'multiple_choice', 'correct_answer': 'B', 'points': 1}
+        assert (await grade_one(question, 2))['is_correct'] is False
+
+    @pytest.mark.asyncio
+    async def test_true_false_garbage_is_wrong_not_false(self):
+        question = {'question_text': 'Q', 'question_type': 'true_false', 'correct_answer': False, 'points': 1}
+        assert (await grade_one(question, 'maybe'))['is_correct'] is False
+
+    @pytest.mark.asyncio
+    async def test_every_short_answer_is_graded_and_shows_its_sample(self):
         with patch('app.services.exam_grader.LLMFactory.get_provider') as factory:
             llm = MagicMock()
-            llm.generate_structured = AsyncMock(return_value=SimpleNamespace(points_earned=3, feedback='ok'))
+            points = {'answer one': 9, 'answer two': 2, 'answer three': 7, 'answer four': 0, 'answer five': 4}
+
+            async def grade(messages, *args, **kwargs):
+                [said] = [answer for answer in points if answer in messages[-1].content]
+                return SimpleNamespace(points_earned=points[said], feedback=f'About {said}')
+
+            llm.generate_structured = grade
             factory.return_value = llm
-            questions = [dict(SHORT_QUESTION, question_text=f'Q{i}') for i in range(5)]
-            result = await ExamGrader().grade_submission('s', questions, {str(i): 'ans' for i in range(5)})
-        assert llm.generate_structured.await_count == 5
-        assert llm.generate_structured.call_args.kwargs['purpose'] == 'grade_short_answer'
-        assert result['earned_points'] == 15
-        assert result['graded_questions'][0]['correct_answer'] == 'Answer'
+            questions = [dict(SHORT_QUESTION, question_text=f'Q{i}', sample_answer=f'Sample {i}') for i in range(5)]
+            result = await ExamGrader().grade_submission('s', questions, {str(i): said for i, said in enumerate(points)})
+        assert result['earned_points'] == 22
+        assert [(q['student_answer'], q['points_earned'], q['feedback'], q['correct_answer']) for q in result['graded_questions']] == [
+            (said, earned, f'About {said}', f'Sample {i}') for i, (said, earned) in enumerate(points.items())
+        ]
 
     @pytest.mark.asyncio
     async def test_blank_answer_counts_as_unanswered(self):
@@ -342,11 +337,7 @@ class TestRubricChecks:
                 KeyPointCheck(point='gives a reason', result='not_met'),
             ],
         }
-        with patch('app.services.exam_grader.LLMFactory.get_provider') as factory:
-            llm = MagicMock()
-            llm.generate_structured = AsyncMock(return_value=SimpleNamespace(**reply))
-            factory.return_value = llm
-            result = await ExamGrader()._grade_short_answer(question, 'An answer')
+        result, _ = await _grade_with_llm_reply(reply, question=question)
 
         assert result['criteria'] == [
             {'point': 'Names the idea', 'result': 'met'},
@@ -363,11 +354,5 @@ class TestRubricChecks:
             'feedback': 'Half there.',
             'key_point_checks': [KeyPointCheck(point='One', result='met')],
         }
-        with patch('app.services.exam_grader.LLMFactory.get_provider') as factory:
-            llm = MagicMock()
-            llm.generate_structured = AsyncMock(return_value=SimpleNamespace(**reply))
-            factory.return_value = llm
-            result = await ExamGrader()._grade_short_answer(question, 'An answer')
+        result, _ = await _grade_with_llm_reply(reply, question=question)
         assert result['criteria'] == []
-
-

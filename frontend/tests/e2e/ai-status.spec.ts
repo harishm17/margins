@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/page-loads'
 import { endOutage, markAiAvailable, markAiUnavailable, withPrisma } from './helpers/db'
 import { signIn as testSignIn } from './helpers/auth'
-import { endStagedOutage, stageOutage } from './helpers/outage'
+import { stageOutage } from './helpers/outage'
 import { DEMO_EMAIL, demoIds } from './helpers/seed-demo'
 
 // The shared AI status (ai-service app/services/ai_status.py) and what students see while AI is
@@ -17,10 +17,7 @@ async function signIn(page: Page) {
 const markUnavailable = markAiUnavailable
 const markAvailable = markAiAvailable
 
-test.afterEach(async () => {
-  endStagedOutage()
-  await markAvailable()
-})
+test.afterEach(markAvailable)
 
 test('while AI is unavailable: a banner on every page, and AI actions are off with the reason', async ({ page }) => {
   await markUnavailable()

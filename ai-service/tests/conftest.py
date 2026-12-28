@@ -5,7 +5,6 @@ from pathlib import Path
 
 import asyncpg
 import pytest
-from fastapi.testclient import TestClient
 
 
 def _settings_names():
@@ -52,13 +51,6 @@ def _slots_on(monkeypatch):
     from app.services.llm import slot
 
     monkeypatch.setattr(slot, "_forced", True)
-
-
-@pytest.fixture
-def test_client():
-    """FastAPI test client."""
-    from app.main import app
-    return TestClient(app)
 
 
 # ---- A real Postgres for the job tests ----------------------------------------------------

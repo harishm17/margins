@@ -106,13 +106,15 @@ class TestNotesGeneration:
         with db, factory, pytest.raises(NoSourceMaterialError):
             await NotesGenerator().generate_notes("t1", "P", "d")
 
-    def test_postprocess_leaves_code_blocks_alone(self):
-        generator = NotesGenerator.__new__(NotesGenerator)
+    @pytest.mark.asyncio
+    async def test_the_tidying_leaves_code_blocks_alone(self):
         raw = (
             "Overview\nText [Citation: a.pdf p1] here\n\n\n\n"
-            "```python\ndef f():\n    return  1\n\n\n\n```\n1) a list item"
+            "```python\ndef f():\n    return  1\n\n\n\n```\n1) a list item\n\n" + "Plants capture light energy. " * 40
         )
-        cleaned = generator._postprocess_notes_markdown(raw)
+        db, factory = _patched(_llm(text=raw))
+        with db, factory:
+            cleaned = (await NotesGenerator().generate_notes("t1", "P", "d"))["content"]
         assert cleaned.startswith("## Overview\nText here")
         assert "    return  1\n\n\n\n```" in cleaned  # indentation and blank lines kept
         assert "1) a list item" in cleaned  # not turned into a heading
@@ -150,5 +152,3 @@ class TestExamplesGeneration:
         with db, factory, pytest.raises(LLMOutputError):
             await ExamplesGenerator().generate_examples("t1", "P", "d", ExampleType.SOLVED)
         assert llm.generate_structured.await_count == 2  # asked once more before giving up
-
-
