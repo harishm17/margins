@@ -78,7 +78,7 @@ test('third check success, second check on two options, and an IDK are level 1',
 test('a worked example that was only a fallback to an authored hint is not a surrender', () => {
   const afterFallback = { ...step, maxRung: 4 as const, workedDelivered: false }
   assert.deepEqual(practiceStepEvidence(afterFallback), { score: 0, assistance: 1 })
-  const base = { userId: 'u', projectId: 'p', topicId: 't', contentId: 'c', problemIndex: 0, conceptIdsOf: () => ['k'], newlyFinished: [0], sessionKey: 's' }
+  const base = { userId: 'u', projectId: 'p', topicId: 't', contentId: 'c', problemId: '0', conceptIdsOf: () => ['k'], newlyFinished: [0], sessionKey: 's' }
   const solved = { solvedSteps: [0], revealedSteps: [], attemptedSteps: [0], firstTrySteps: [] as number[], maxRungs: { 0: 4 }, missRungs: { 0: 0 } }
   const [fallback] = buildPracticeEvidence({ ...base, next: solved, detail: () => ({ workedDelivered: false }) })
   assert.deepEqual(fallback.metadata, { maxRung: 4 })
@@ -88,7 +88,7 @@ test('a worked example that was only a fallback to an authored hint is not a sur
 })
 
 test('an IDK step is recorded as a cue miss with the flag, no confidence and no misconception', () => {
-  const base = { userId: 'u', projectId: 'p', topicId: 't', contentId: 'c', problemIndex: 0, conceptIdsOf: () => ['k'], newlyFinished: [0], sessionKey: 's' }
+  const base = { userId: 'u', projectId: 'p', topicId: 't', contentId: 'c', problemId: '0', conceptIdsOf: () => ['k'], newlyFinished: [0], sessionKey: 's' }
   const [idk] = buildPracticeEvidence({
     ...base,
     next: { solvedSteps: [], revealedSteps: [0], attemptedSteps: [0], firstTrySteps: [], maxRungs: { 0: 1 }, missRungs: {} },
@@ -103,7 +103,7 @@ const finished = {
   projectId: 'p1',
   topicId: 't1',
   contentId: 'c1',
-  problemIndex: 0,
+  problemId: '0',
   conceptIdsOf: () => ['k1'],
   newlyFinished: [0],
   sessionKey: 'practice:c1:2026-11-02',
@@ -127,7 +127,7 @@ test('the moment of surrender writes a level-3 event with what the closing retes
     projectId: 'p1',
     topicId: 't1',
     contentId: 'c1',
-    problemIndex: 2,
+    problemId: '2',
     step: 1,
     conceptIds: ['k1', 'k2'],
     sessionKey: 'practice:c1:2026-11-02',
@@ -138,7 +138,7 @@ test('the moment of surrender writes a level-3 event with what the closing retes
   assert.equal(event.assistance, 3)
   assert.equal(event.score, 0)
   assert.deepEqual(event.conceptIds, ['k1', 'k2'])
-  assert.deepEqual(event.metadata, { maxRung: 5, surrendered: true, contentId: 'c1', problemIndex: 2, step: 1 })
+  assert.deepEqual(event.metadata, { maxRung: 5, surrendered: true, contentId: 'c1', problemId: '2', step: 1 })
   // A step without concepts writes nothing, like the other practice evidence.
-  assert.equal(buildSurrenderEvidence({ userId: 'u1', projectId: 'p1', topicId: 't1', contentId: 'c1', problemIndex: 0, step: 0, conceptIds: [], sessionKey: 's' }), null)
+  assert.equal(buildSurrenderEvidence({ userId: 'u1', projectId: 'p1', topicId: 't1', contentId: 'c1', problemId: '0', step: 0, conceptIds: [], sessionKey: 's' }), null)
 })

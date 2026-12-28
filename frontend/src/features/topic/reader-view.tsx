@@ -18,6 +18,7 @@ import type { MarginNoteView, ReaderCheckView, ReaderData, ReaderFile, ReaderPas
 import type { DetachedNoteView } from '@/lib/reader/detached-notes'
 import { DetachedNotes } from '@/features/notes/detached-notes'
 import { CompletionRow } from './completion-row'
+import { InstructionSeen } from './instruction-seen'
 import { MarginPanel } from './reader-margin'
 import { ReaderCheck } from './reader-check'
 import { useMarkComplete } from './use-mark-complete'
@@ -297,6 +298,8 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
 
   return (
     <div data-sheet="" className={topicSheet}>
+      {/* Opened at a pointer: an instruction event (spec 18.5) once a passage on the idea is on the page, never without one. */}
+      {focusConceptId && conceptFocus.size > 0 ? <InstructionSeen topicId={topicId} kind="pointer" conceptId={focusConceptId} /> : null}
       {questions.length > 0 ? (
         <div className={sheet.step.row}>
           <section aria-labelledby="read-to-answer" className={cn(sheet.step.print, 'mb-10')}>

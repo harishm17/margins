@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /**
  * The optional working box of a practice step. It is one line ("Your working (optional)") under the answer until it is wanted,
@@ -16,7 +16,12 @@ export async function workingBox(page: Page) {
  */
 export async function openMoreHelp(page: Page) {
   const toggle = page.getByRole('button', { name: /^(Get|More) help$/ }).locator('visible=true')
-  if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  // The server renders the button before its code has loaded: a click made then does nothing, and the step is gone for a moment
+  // before it is drawn again. So click until it is open.
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded', { timeout: 500 })) === 'false') await toggle.click({ timeout: 500 })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 500 })
+  }).toPass({ timeout: 15_000 })
 }
 
 /** How a topic stands (its progress, the next review, the best quiz) is behind "..." and "About this topic". */

@@ -10,6 +10,7 @@ test('kinds map to their destinations', () => {
     start: '/courses/c1/topics/t1',
     instruct: '/courses/c1/topics/t1?view=read&focus=k1#chunk-ch1',
     fix_misconception: '/courses/c1/review/session?concept=k1',
+    prerequisite_drill: '/courses/c1/review/session?concept=k1&for=k2',
     transfer_quiz: '/courses/c1/topics/t1?view=quiz&difficulty=hard',
     read: '/courses/c1/topics/t1?view=read',
     examples: '/courses/c1/topics/t1?view=examples&focus=k1&fade=full',

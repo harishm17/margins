@@ -24,7 +24,7 @@ function solvedAfter(events: Parameters<typeof applyTutorEvent>[1][]) {
     projectId: 'p',
     topicId: 't',
     contentId: 'c',
-    problemIndex: 0,
+    problemId: '0',
     conceptIdsOf: () => ['k'],
     newlyFinished: [0],
     next,

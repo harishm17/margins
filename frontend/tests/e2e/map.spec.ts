@@ -183,6 +183,7 @@ test.describe('knowledge map', () => {
     const chunkId = await withPrisma(async (prisma) => {
       const material = await prisma.material.findFirstOrThrow({ where: { projectId: w.courseId }, select: { id: true } })
       const chunk = await prisma.materialChunk.create({ data: { materialId: material.id, chunkText: 'A hash function maps a key to a bucket index.', chunkIndex: 0, pageStart: 4, pageEnd: 4 } })
+      await prisma.topicChunkMapping.create({ data: { topicId: w.topics['Hash tables'], chunkId: chunk.id, relevanceScore: 1 } })
       await prisma.conceptClaim.create({
         data: { conceptId, text: 'A hash function maps a key to a bucket index.', quote: 'x', materialId: material.id, chunkId: chunk.id, pageStart: 4, pageEnd: 4, orderIndex: 0 },
       })

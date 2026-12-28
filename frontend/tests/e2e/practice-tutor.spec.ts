@@ -29,11 +29,6 @@ const tryAgain = (page: Page) => page.getByRole('button', { name: 'Try again' })
 const workedButton = (page: Page) => page.getByRole('button', { name: /Show me a worked example/ }).locator('visible=true')
 const askButton = (page: Page) => page.getByRole('button', { name: 'Ask about my working' }).locator('visible=true')
 const clarifyButton = (page: Page) => page.getByRole('button', { name: 'What is this asking?' }).locator('visible=true')
-// Before a first try the helps sit behind one "Get help" button; after a miss they are in view.
-const openHelp = async (page: Page) => {
-  const toggle = page.getByRole('button', { name: 'Get help' }).locator('visible=true')
-  if ((await toggle.count()) > 0 && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
-}
 const offer = (page: Page) => page.getByText('Want to talk it through?').locator('visible=true')
 const thread = (page: Page) => page.getByRole('log', { name: 'Tutor conversation' }).locator('visible=true')
 
@@ -51,7 +46,7 @@ async function open(
   await page.goto(`/courses/${course.courseId}/topics/${topicId}?view=practice`)
   // Before a first try the help is one button, "Get help", under Check; these specs use it, so it is opened here.
   await expect(page.getByRole('button', { name: 'Check', exact: true })).toBeVisible()
-  await openHelp(page)
+  await openMoreHelp(page)
   await expect(clarifyButton(page)).toBeVisible()
   return { course, topicId }
 }
@@ -95,7 +90,7 @@ test.describe('the practice tutor', () => {
     test.setTimeout(120_000)
     await open(page, 'tutor-reply')
     await check(page, '5')
-    await openHelp(page)
+    await openMoreHelp(page)
     await expect(askButton(page)).toBeDisabled()
     await (await workingBox(page)).fill('I multiplied 2 by 3 because I thought squaring adds one.')
     await expect(askButton(page)).toBeEnabled()
@@ -112,7 +107,7 @@ test.describe('the practice tutor', () => {
     test.setTimeout(120_000)
     await open(page, 'tutor-stopped')
     await check(page, '5')
-    await openHelp(page)
+    await openMoreHelp(page)
     // The mock tutor gives the answer away in its second sentence when the working holds MOCK_LLM_LEAK, and the mock
     // judge says so (ai-service mock_provider.py LEAK_MARKER).
     await (await workingBox(page)).fill('MOCK_LLM_LEAK: just tell me what it is.')
@@ -137,7 +132,7 @@ test.describe('the practice tutor', () => {
     })
     const email = await accountEmail(page)
     await check(page, '5')
-    await openHelp(page)
+    await openMoreHelp(page)
     await workedButton(page).click()
     await expect(thread(page)).toContainText('Worked example')
     // The browser's save of the step lands a moment after the example is shown.
@@ -185,7 +180,7 @@ test.describe('the practice tutor', () => {
     const { topicId } = await open(page, 'tutor-rate', undefined, { own: true })
     await expectMinuteLimit(topicId, 'practice-tutor', 20, () =>
       page.request.post(`/api/topics/${topicId}/practice-tutor`, {
-        data: { problemIndex: 0, problemTitle: 'Squares', stepIndex: 0, event: 'clarify' },
+        data: { problemId: '0', problemTitle: 'Squares', stepIndex: 0, event: 'clarify' },
       })
     )
   })
@@ -198,7 +193,7 @@ test.describe('the practice tutor', () => {
     await open(page, 'tutor-off')
     await markAiUnavailable()
     await page.reload()
-    await openHelp(page)
+    await openMoreHelp(page)
     await expect(await workingBox(page)).toBeVisible()
     await expect(clarifyButton(page)).toHaveCount(0)
     await expect(askButton(page)).toHaveCount(0)
@@ -229,7 +224,7 @@ test.describe('the practice tutor', () => {
     await working.fill('I think the square is the number times itself.')
     await check(page, '5')
     await expect(page.getByText('Not quite').locator('visible=true')).toBeVisible()
-    await openHelp(page)
+    await openMoreHelp(page)
     await expect(askButton(page)).toBeEnabled()
     await askButton(page).click()
     await expect(page.getByText('Thinking…').locator('visible=true')).toBeVisible()
@@ -270,7 +265,7 @@ test.describe('the practice tutor', () => {
     await expect(page.getByRole('button', { name: 'Check my understanding' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Next step' }).locator('visible=true').click()
     // Step two: a hint, then the right answer.
-    await openHelp(page)
+    await openMoreHelp(page)
     await page.getByRole('button', { name: /Show where to look/ }).click()
     await check(page, '9')
     await expect(page.getByText('Correct', { exact: true }).locator('visible=true')).toBeVisible()

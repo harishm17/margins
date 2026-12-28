@@ -18,8 +18,9 @@ import type { MissKind } from './state'
 export type PracticeTutorEvent = 'check' | 'hint' | 'ask' | 'clarify' | 'show_worked' | 'dont_know' | 'reveal'
 
 export type PracticeTutorBody = {
-  problemIndex: number
-  problemTitle: string
+  problemId: string
+  /** The problem's title, sent when it goes by its position (`problemName`). */
+  problemTitle?: string
   stepIndex: number
   event: PracticeTutorEvent
   /** check: the answer the student gave. */

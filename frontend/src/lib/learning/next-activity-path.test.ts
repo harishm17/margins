@@ -27,10 +27,12 @@ function concept(id: string, overrides: Partial<TopicConceptState> = {}): TopicC
     band: 1,
     needsInstruction: false,
     easierStepSinceFail: false,
+    rereadSinceFail: false,
     latestGroupGoodToday: false,
     lastFailAt: null,
     firstClaim: null,
     prerequisiteWeak: false,
+    prerequisiteDrillOnHand: false,
     ...overrides,
   }
 }
@@ -42,6 +44,8 @@ function topic(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
     prepared: true,
     practiceDone: false,
     practiceWritten: true,
+    exampleConceptIds: null,
+    examplesFailedAt: null,
     warmupReady: true,
     warmupAt: null,
     readAt: null,
