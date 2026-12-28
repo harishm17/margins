@@ -2,7 +2,7 @@ import path from 'node:path'
 import { readFileSync } from 'node:fs'
 import { request, type APIRequestContext } from '@playwright/test'
 import { signInApi } from './auth'
-import { Deadline, failedJobs, json, waitForContent, waitForFiles, waitForJob, waitForTopics, within, type Json } from './course-jobs'
+import { Deadline, failedJobs, json, missingContent, waitForContent, waitForFiles, waitForJob, waitForTopics, within, type Json } from './course-jobs'
 import { withPrisma } from './db'
 
 /**
@@ -213,9 +213,14 @@ async function ensureStructure(api: APIRequestContext, courseId: string, deadlin
   }
 }
 
-async function ensureContent(api: APIRequestContext, courseId: string, wait: Wait) {
+/**
+ * The study content of the four topics. Asked for only when some is missing: on a course that is used again the request
+ * would also start a job for the math topic, which has no concepts and is in neither file, so that job always fails.
+ */
+async function ensureContent(api: APIRequestContext, courseId: string, topicIds: string[], wait: Wait) {
+  if ((await missingContent(topicIds, wait.deadline)).length === 0) return
   await json(await api.post(`/api/projects/${courseId}/generate-missing-content`), 'generate missing content')
-  await waitForContent(courseId, wait)
+  await waitForContent(courseId, topicIds, wait)
 }
 
 /** The student's graded quiz on the topic: the id of the attempt. */
@@ -413,10 +418,11 @@ export async function seedDemo(baseURL: string): Promise<DemoIds> {
     await ensureMaterials(api, course, wait)
     // Later runs find the math topic too; it is not one of the four mock-content topics.
     const found = (await ensureTopics(api, course, wait)).filter((topic) => topic.name !== MATH_TOPIC)
-    await ensureContent(api, course, wait)
+    const topicIds = found.map((topic) => topic.id as string)
+    await ensureContent(api, course, topicIds, wait)
     const results = {
       quizAttempt: await ensureQuizAttempt(api, found[0].id),
-      examSubmission: await ensureExam(api, course, found.map((topic) => topic.id), deadline),
+      examSubmission: await ensureExam(api, course, topicIds, deadline),
       chatAnswer: await ensureChat(api, course, deadline),
     }
     const mathTopic = await ensureMathTopic(api, course, deadline)
@@ -424,7 +430,7 @@ export async function seedDemo(baseURL: string): Promise<DemoIds> {
     await ensureStructure(api, course, deadline)
     const setupCourse = await ensureCourse(api, deadline, SETUP_COURSE, 'Reaction mechanisms and synthesis.')
     await verifyResults(course, found[0].id, results, deadline)
-    return { course, setupCourse, topics: found.map((topic) => topic.id as string), mathTopic }
+    return { course, setupCourse, topics: topicIds, mathTopic }
   } catch (error) {
     if (!deadline.over) throw error
     throw new Error(`the demo seed did not finish in its ${SEED_MS / 1000} s: ${error instanceof Error ? error.message : error}`, { cause: error })

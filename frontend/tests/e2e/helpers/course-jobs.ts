@@ -101,8 +101,14 @@ type Options = { deadline?: Deadline; earlierFailures?: ReadonlySet<string> }
 const ALONE_MS = 120_000
 
 /** The jobs of these types that are still running. Throws when one has failed, with every failed job in the message. */
-async function runningJobs(courseId: string, types: string[], deadline: Deadline, earlierFailures: ReadonlySet<string> = new Set()): Promise<Job[]> {
-  const jobs = await readJobs(courseId, types, deadline)
+async function runningJobs(
+  courseId: string,
+  types: string[],
+  deadline: Deadline,
+  earlierFailures: ReadonlySet<string> = new Set(),
+  counts: (job: Job) => boolean = () => true
+): Promise<Job[]> {
+  const jobs = (await readJobs(courseId, types, deadline)).filter(counts)
   const failed = jobs.filter((job) => job.status === 'failed' && !earlierFailures.has(job.id))
   if (failed.length > 0) throw new Error(failed.map((job) => `${describe(job)} failed: ${job.errorCode} ${job.errorMessage}`).join('\n'))
   return jobs.filter((job) => job.status === 'pending' || job.status === 'processing')
@@ -152,31 +158,38 @@ const STUDY_TYPES = ['section_notes', 'solved_examples', 'interactive_examples',
 /** A job's follow-up jobs are created within moments of its end. None for this long means that no more will come. */
 const CHAIN_GAP_MS = 20_000
 
-/** Waits until every confirmed topic of the course has all its study content: concepts, warm-up, notes, both example sets and quiz. */
-export async function waitForContent(courseId: string, { deadline = new Deadline(ALONE_MS), earlierFailures }: Options = {}) {
+/** What these topics still lack of their study content: concepts, warm-up, notes, both example sets and quiz. */
+export async function missingContent(topicIds: string[], deadline: Deadline): Promise<string[]> {
+  const topics = await withPrisma(
+    (prisma) =>
+      prisma.topic.findMany({
+        where: { id: { in: topicIds } },
+        select: {
+          name: true,
+          content: { select: { contentType: true } },
+          concepts: { where: { status: 'active' }, select: { id: true }, take: 1 },
+          topicQuizzes: { where: { kind: 'warmup' }, select: { id: true }, take: 1 },
+        },
+      }),
+    deadline.left()
+  )
+  if (topics.length !== topicIds.length) throw new Error(`${topics.length} of the ${topicIds.length} topics are in the database`)
+  return topics.flatMap((topic) => {
+    const present = new Set(topic.content.map((item) => item.contentType))
+    if (topic.concepts.length > 0) present.add('concepts')
+    if (topic.topicQuizzes.length > 0) present.add('warmup')
+    return ['concepts', 'warmup', ...STUDY_TYPES].filter((type) => !present.has(type)).map((type) => `${type} of ${topic.name}`)
+  })
+}
+
+/** Waits until these topics of the course have all their study content. The jobs of its other topics do not count. */
+export async function waitForContent(courseId: string, topicIds: string[], { deadline = new Deadline(ALONE_MS), earlierFailures }: Options = {}) {
   let idleSince: number | null = null
+  const ofTheseTopics = (job: Job) => topicIds.some((id) => job.targetKey?.startsWith(`content:${id}:`))
   await waitUntil(`the study content of course ${courseId}`, deadline, async () => {
-    const topics = await withPrisma(
-      (prisma) =>
-        prisma.topic.findMany({
-          where: { projectId: courseId, userConfirmed: true },
-          select: {
-            name: true,
-            content: { select: { contentType: true } },
-            concepts: { where: { status: 'active' }, select: { id: true }, take: 1 },
-            topicQuizzes: { where: { kind: 'warmup' }, select: { id: true }, take: 1 },
-          },
-        }),
-      deadline.left()
-    )
-    const missing = topics.flatMap((topic) => {
-      const present = new Set(topic.content.map((item) => item.contentType))
-      if (topic.concepts.length > 0) present.add('concepts')
-      if (topic.topicQuizzes.length > 0) present.add('warmup')
-      return ['concepts', 'warmup', ...STUDY_TYPES].filter((type) => !present.has(type)).map((type) => `${type} of ${topic.name}`)
-    })
-    const running = await runningJobs(courseId, ['generate_content'], deadline, earlierFailures)
-    if (topics.length > 0 && missing.length === 0 && running.length === 0) return { value: true }
+    const missing = await missingContent(topicIds, deadline)
+    const running = await runningJobs(courseId, ['generate_content'], deadline, earlierFailures, ofTheseTopics)
+    if (missing.length === 0 && running.length === 0) return { value: true }
     const waiting = `missing: ${missing.join(', ') || 'nothing'}; ${listed(running)}`
     idleSince = running.length > 0 ? null : (idleSince ?? Date.now())
     if (idleSince !== null && Date.now() - idleSince > CHAIN_GAP_MS) throw new Error(`the study content of course ${courseId} stopped being written (${waiting})`)
