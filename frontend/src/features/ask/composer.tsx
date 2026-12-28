@@ -123,7 +123,8 @@ export function Composer({
     })
   }, [subscribeAccepted, clearDraft])
   const ref = React.useRef<HTMLTextAreaElement>(null)
-  useEarlyTyping(ref)
+  const change = (event: React.ChangeEvent<HTMLTextAreaElement>) => setValue(event.target.value)
+  useEarlyTyping(ref, change)
 
   // After a reload with a send marker in the draft: did the server get that question? If it did, open its conversation and drop the
   // draft; if not, and the send is old enough to be lost, give the text back as unsent. Until then the box says it is checking.
@@ -215,7 +216,8 @@ export function Composer({
 
   React.useEffect(() => {
     const el = ref.current
-    if (!autoFocus || !el) return
+    // Already in it: the student began typing before the page was ready, and moving the caret would end an open composition.
+    if (!autoFocus || !el || document.activeElement === el) return
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
   }, [autoFocus])
@@ -259,7 +261,7 @@ export function Composer({
         maxLength={MAX_QUESTION_CHARS}
         disabled={disabled}
         placeholder={hasMessages ? 'Write your answer or ask a follow-up...' : 'Ask about your materials...'}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={change}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()

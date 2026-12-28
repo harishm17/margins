@@ -8,6 +8,7 @@ import { failsInOutage } from './helpers/outage'
 import { addContent, createCourse, quizQuestions, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 import { chooseConfidence } from './helpers/confidence'
 import { signIn } from './helpers/auth'
+import { framesPainted } from './helpers/settle'
 import { waitForFiles, waitForTopics } from './helpers/course-jobs'
 import { FIXTURE_PDF } from './helpers/seed-demo'
 
@@ -259,6 +260,35 @@ async function answerWarmup(page: Page, choice: number, confidence: string | nul
   else await expect(page.getByRole('heading', { name: 'Ready to read' })).toBeVisible()
 }
 
+/**
+ * A slow connection, file by file: every script of the page waits until its group is let through. A group is named by words
+ * that only its file holds; `rest` is every other file. `let` fails when no file has those words any more.
+ */
+async function holdScripts(page: Page, groups: Record<string, string>) {
+  const gates = Object.fromEntries(
+    [...Object.keys(groups), 'rest'].map((name) => {
+      let open = () => {}
+      const opened = new Promise<void>((resolve) => (open = resolve))
+      return [name, { open, opened, files: 0 }]
+    })
+  )
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    const response = await route.fetch()
+    const code = await response.text()
+    const gate = gates[Object.keys(groups).find((name) => code.includes(groups[name])) ?? 'rest']
+    gate.files += 1
+    await gate.opened
+    // The page may have closed meanwhile.
+    await route.fulfill({ response, body: code }).catch(() => {})
+  })
+  return {
+    let: async (name: string) => {
+      await expect.poll(() => gates[name].files, { message: `a script of the group "${name}"` }).toBeGreaterThan(0)
+      gates[name].open()
+    },
+  }
+}
+
 /** Opens the reader and waits for the passages' text (the markdown loads as its own chunk, behind a skeleton). */
 async function openReader(page: Page, url: string) {
   await page.goto(url)
@@ -384,6 +414,79 @@ test.describe('the reader', () => {
     await expect(page.locator('[data-passage]')).toHaveCount(4)
     for (const text of ['Open addressing probes', 'Chaining keeps every colliding entry', 'the table is rebuilt with more buckets']) await expect(page.getByText(text)).toBeVisible()
     await expect(page.getByText(/One passage is marked Focus here/)).toBeVisible()
+  })
+
+  // The server's text was put away for the grey placeholder when anything above it changed before its code was here (2026-12-28).
+  test('the passages stay on screen while their code is still on its way', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { topicUrl } = await readerWorld(page, 'rd-stay')
+    const scripts = await holdScripts(page, { step: 'data-passage', markdown: 'remark' })
+    await page.goto(`${topicUrl}?view=read`, { waitUntil: 'commit' })
+    const text = page.locator('[data-passage] .md')
+    await expect(text).toHaveCount(4)
+    await expect(text.first()).toBeVisible()
+    // From here on, every moment without all four passages, or with a placeholder in the step, is counted.
+    await page.evaluate(() => {
+      const panel = document.querySelector('[data-tab-panel]') as HTMLElement
+      const look = () => {
+        const shown = [...panel.querySelectorAll('[data-passage] .md')].filter((element) => element.getClientRects().length > 0).length
+        if (shown < 4 || panel.querySelector('[class*="animate-shimmer"]')) panel.dataset.lost = String(Number(panel.dataset.lost ?? 0) + 1)
+      }
+      new MutationObserver(look).observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+    })
+    const stayed = () => expect(page.locator('[data-tab-panel]')).not.toHaveAttribute('data-lost')
+
+    // The page's own code: the top bar fills its slots, and the topic has no notes, so their jobs are started and followed.
+    const polled = page.waitForResponse((response) => /\/api\/jobs\/[0-9a-f-]{36}$/.test(response.url()))
+    await scripts.let('rest')
+    await polled
+    await stayed()
+    await page.keyboard.press('Control+k')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await stayed()
+
+    // The step's code, without the Markdown code its passages need: the step renders again when its questions open.
+    await scripts.let('step')
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Show 1' }).click({ timeout: 500 })
+      await expect(page.getByRole('button', { name: 'Hide', exact: true })).toBeVisible({ timeout: 500 })
+    }).toPass()
+    await stayed()
+
+    await scripts.let('markdown')
+    await page.waitForLoadState('load')
+    await framesPainted(page)
+    await stayed()
+    await expect(text).toHaveCount(4)
+  })
+
+  // The digits and brackets are the page's own shortcuts: they used to go there while the palette's list loaded.
+  test('keys typed right after Ctrl K go to the palette, not to the page', async ({ page }) => {
+    await page.setViewportSize(DESKTOP)
+    const { topicUrl } = await readerWorld(page, 'rd-palette', { topicName: '3 hash tables' })
+    const scripts = await holdScripts(page, { palette: 'Show commands' })
+    await Promise.all([page.goto(`${topicUrl}?view=read`), scripts.let('rest')])
+    const about = page.getByRole('button', { name: /^Add a note on passage 1/ })
+    await about.click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await about.focus()
+    await page.keyboard.press('Control+k')
+    await page.keyboard.type('3 ha')
+    const palette = page.getByRole('dialog', { name: 'Search and commands' })
+    await expect(palette.getByRole('textbox')).toHaveValue('3 ha')
+    await expect(page).toHaveURL(/view=read$/)
+
+    // The list arrives: the same text, with the caret after it.
+    await scripts.let('palette')
+    await expect(palette.getByRole('combobox')).toHaveValue('3 ha')
+    await page.keyboard.type('sh')
+    await expect(palette.getByRole('combobox')).toHaveValue('3 hash')
+    await expect(palette.getByRole('option', { name: /3 hash tables/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette).toHaveCount(0)
+    await expect(about).toBeFocused()
   })
 
   test('reader joins chunks without repeating the overlap, with page dividers and the original', async ({ page }) => {

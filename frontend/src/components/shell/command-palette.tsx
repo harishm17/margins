@@ -8,30 +8,36 @@ import { useReturnFocus } from '@/components/ui/return-focus'
 import { loadAuthClient } from '@/lib/auth/browser'
 import { whenIdle } from '@/lib/hooks/when-idle'
 import { cn } from '@/lib/utils'
+import type { PaletteBody } from './palette-body'
 import { rememberId } from './palette-recent'
-import { useShell } from './shell-provider'
+import { PaletteHeader, paletteInput } from './palette-header'
+import { useOverlayOpen, useShell } from './shell-provider'
 
 /**
  * Ctrl or Cmd K. Topics, courses and actions from the nav index the layout already loaded. The list (and cmdk with it) is on
  * every page and rarely the reason for the visit, so it loads once the page is idle, or at once when the palette is asked
- * for; the dialog opens with it, so focus lands in the search box as before.
+ * for. The dialog does not wait for it: a search box of its own takes the keys meanwhile, which would otherwise reach the
+ * page's shortcuts, and hands its text over.
  */
 export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen } = useShell()
-  const [Body, setBody] = React.useState<React.ComponentType | null>(null)
+  const { overlays } = useShell()
+  const open = useOverlayOpen('palette')
+  const [Body, setBody] = React.useState<typeof PaletteBody | null>(null)
+  const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
     if (Body) return
     const load = () => {
       void loadAuthClient().catch(() => {})
-      return import('./palette-body').then(
+      setFailed(false)
+      // It fails offline, or in a tab from before a deploy: the next Ctrl K tries again.
+      void import('./palette-body').then(
         (module) => setBody(() => module.PaletteBody),
-        // Offline, or a tab from before a deploy: the next Ctrl K tries again.
-        () => setPaletteOpen(false)
+        () => setFailed(true)
       )
     }
-    if (paletteOpen) void load()
+    if (open) load()
     else return whenIdle(load)
-  }, [Body, paletteOpen, setPaletteOpen])
+  }, [Body, open])
   const pathname = usePathname()
   // Opened from the keyboard, it has no trigger for Radix to give the focus back to.
   const returnFocus = useReturnFocus()
@@ -40,7 +46,7 @@ export function CommandPalette() {
     if (topicId) rememberId(`topic:${topicId}`)
   }, [pathname])
   return (
-    <DialogPrimitive.Root open={paletteOpen && Body !== null} onOpenChange={setPaletteOpen}>
+    <DialogPrimitive.Root open={open} onOpenChange={(next) => overlays.set('palette', next)}>
       <DialogPrimitive.Portal>
         <DialogOverlay />
         <DialogPrimitive.Content
@@ -53,9 +59,38 @@ export function CommandPalette() {
           )}
         >
           <DialogPrimitive.Title className="sr-only">Search and commands</DialogPrimitive.Title>
-          {Body ? <Body /> : null}
+          <PaletteContent Body={Body} failed={failed} />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  )
+}
+
+/** The palette, or its search box alone until the palette's code is here. Mounted while the dialog is open, so each opening starts empty. */
+function PaletteContent({ Body, failed }: { Body: typeof PaletteBody | null; failed: boolean }) {
+  const [early, setEarly] = React.useState(Body ? null : '')
+  // Swapping the box would end a composition that is still open (Chinese, Japanese and Korean input).
+  const [composing, setComposing] = React.useState(false)
+  if (Body && !composing) return <Body early={early} />
+  return (
+    <>
+      <PaletteHeader>
+        <input
+          type="text"
+          aria-label="Search and commands"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          value={early ?? ''}
+          onChange={(event) => setEarly(event.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          {...paletteInput}
+        />
+      </PaletteHeader>
+      <p role="status" className="px-3 py-8 text-center text-small text-fg-2">
+        {failed ? 'Search did not load. Check your connection, then close this and try again.' : 'Loading your courses, topics and files.'}
+      </p>
+    </>
   )
 }

@@ -317,7 +317,7 @@ test('an answer being checked survives going to another idea, and is sent once',
   }
 })
 
-test('an answer typed before the page is ready is kept', async ({ page }) => {
+test('an answer typed before the page is ready is kept, with a word still being composed', async ({ page }) => {
   await page.setViewportSize(DESKTOP)
   const { email, topicUrl, topicId } = await world(page, 'rc-early')
   await seedConcepts(email, topicId('Hash tables'))
@@ -329,9 +329,24 @@ test('an answer typed before the page is ready is kept', async ({ page }) => {
     await route.continue()
   })
   await page.goto(`${topicUrl('Hash tables')}?view=recall`, { waitUntil: 'commit' })
-  await box(page).fill(ANSWER)
+  // The last word is still being composed, as in Japanese input, when the code arrives.
+  await box(page).pressSequentially(`${ANSWER} `)
+  const keyboard = await page.context().newCDPSession(page)
+  await keyboard.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+  await box(page).evaluate((element) => element.addEventListener('compositionend', () => (element.dataset.ended = '')))
   release()
-  await card(page).getByRole('button', { name: 'Check', exact: true }).click()
+  const check = card(page).getByRole('button', { name: 'Check', exact: true })
+  await expect(check).toBeEnabled()
+  await expect(box(page)).not.toHaveAttribute('data-ended')
+  await keyboard.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 })
+  await keyboard.send('Input.insertText', { text: 'にほん' })
+  await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
+  // What was typed can still be taken back, and brought back.
+  await page.keyboard.press('Control+z')
+  await expect(box(page)).not.toHaveValue(/にほん/)
+  await page.keyboard.press('Control+Shift+z')
+  await expect(box(page)).toHaveValue(`${ANSWER} にほん`)
+  await check.click()
   await expect(card(page).getByRole('region', { name: 'Feedback on your answer' })).toBeVisible()
 })
 

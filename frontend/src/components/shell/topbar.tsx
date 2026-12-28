@@ -57,7 +57,7 @@ function Breadcrumbs({ crumbs, mobile }: { crumbs: Crumb[]; mobile: MobileContex
  * page's actions. What is in it sits in the same frame as the page under it (components/shell/page.tsx).
  */
 export function Topbar() {
-  const { nav, setMobileNavOpen, attemptActive } = useShell()
+  const { nav, overlays, attemptActive } = useShell()
   const override = usePageCrumbs()
   const pathname = usePathname()
   useSidebarForPage(pathname)
@@ -89,7 +89,7 @@ export function Topbar() {
         label="Open menu"
         icon={<List />}
         className="-ml-2 lg:hidden"
-        onClick={() => setMobileNavOpen(true)}
+        onClick={() => overlays.set('nav', true)}
       />
       <IconButton
         label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

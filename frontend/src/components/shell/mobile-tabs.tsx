@@ -70,7 +70,7 @@ function MoreRow({ href, icon: Icon, label }: { href: string; icon: React.Elemen
  * button opens "Courses and account" (switch course, search, theme, account); topic trees live on the Topics page. Hidden from 1024px, where the sidebar takes over.
  */
 export function MobileTabs() {
-  const { nav, setMobileNavOpen, attemptActive } = useShell()
+  const { nav, overlays, attemptActive } = useShell()
   const params = useParams<{ courseId?: string }>()
   const pathname = usePathname()
   const [moreOpen, setMoreOpen] = React.useState(false)
@@ -165,7 +165,7 @@ export function MobileTabs() {
               type="button"
               onClick={() => {
                 setMoreOpen(false)
-                setMobileNavOpen(true)
+                overlays.set('nav', true)
               }}
               className="flex min-h-12 items-center gap-3 rounded-control px-3 text-left text-body-strong text-fg hover:bg-surface-2"
             >
