@@ -48,7 +48,7 @@ test('one-line notes keep LaTeX that starts with n: \\neq and \\nu were cut into
     // Not written by line: no line of its own for the closing $$, two rows on a line, or maths in a sentence.
     [String.raw`$$\nu = 3 \\\n x = 1$$`, '$$\\nu = 3 \\\\\n x = 1$$'],
     [String.raw`$$\n\mu = 2 \\ \nu = 3\n$$`, '$$\n\\mu = 2 \\\\ \\nu = 3\n$$'],
-    [String.raw`Here $\nu = 1\n$ and ${'``'}a${'`'}\n${'``'}.`, 'Here $\\nu = 1\n$ and ``a`\\n``.'],
+    [String.raw`Here $\nu = 1\n$ and ${'``'}\n${'`'}a${'``'}.`, 'Here $\\nu = 1\n$ and ``\\n`a``.'],
     // An escaped backslash before "n" is no line break: code lost its "\\n" to one.
     [
       String.raw`Write \\n for a new line:\n${'```'}python\nprint("c\\n")\n${'```'}\nDone.`,

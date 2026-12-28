@@ -70,7 +70,7 @@ const SPACES = /[ \t]*/y
  * line break in it that cannot be a command. `$$\nu = 1\n$$` is about u, and `$$\nu = 1$$` about the Greek letter. After a
  * space (`\\ \nu`) only the environment is proof enough: a `$$` block may hold two rows on one line.
  */
-function breakMaths(maths: string, display = false): string {
+function breakMaths(maths: string): string {
   const block = { byLine: false }
   const open = [block]
   const out: string[] = []
@@ -99,7 +99,7 @@ function breakMaths(maths: string, display = false): string {
     if (atRowStart) unsure.push({ at: out.length - 1, inside: open[open.length - 1] })
     done = after
   }
-  block.byLine = display && lastBreak >= 0 && maths.slice(lastBreak).trim() === ''
+  block.byLine = lastBreak >= 0 && maths.slice(lastBreak).trim() === '' // never for maths in a sentence, which ends with its $
   for (const { at, inside } of unsure) if (!inside.byLine) out[at] = '\\n'
   return out.join('') + maths.slice(done)
 }
@@ -107,7 +107,7 @@ function breakMaths(maths: string, display = false): string {
 const breakProse = (text: string): string =>
   text.replace(PIECE, (found, ...rest) => {
     const { ticks, display, inline } = rest[rest.length - 1] as { ticks?: string; display?: string; inline?: string }
-    if (display !== undefined) return `$$${breakMaths(display, true)}$$`
+    if (display !== undefined) return `$$${breakMaths(display)}$$`
     if (inline !== undefined) return breakMaths(inline)
     // Three backticks in the middle of a line were meant as a code block.
     if (ticks !== undefined) return ticks.length < 3 ? found : found.replace(WRITTEN_BREAK, '\n')

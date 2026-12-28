@@ -65,7 +65,7 @@ describe('joinBrokenLists', () => {
   // showed the rest of the notes as code (review of 2026-12-28).
   cases.push(
     { name: 'a block on the line of its item, indented into it', text: '1. ```python\n   x = 1\n   ```\n2. Next.\n\n## Head' },
-    { name: 'an item that names a fence', text: '- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\nText.\n```\ncode\n```' },
+    { name: 'an item that names a fence', text: '- ``` opens a block\n- ~~~old~~~ wording\n- ```\n- ~~~\n\n- ``` opens a block\nand ends one.\n```\ncode\n```\n\n- ~~~\n- a line of tildes\n\n~~~\ncode\n~~~' },
     { name: 'a block that its item never closes', text: '1. ```python\n   x = 1\n2. Next.\n```\ncode\n```' },
     {
       name: 'a block on the line of its item, at the margin',

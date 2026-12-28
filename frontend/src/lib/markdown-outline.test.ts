@@ -15,5 +15,5 @@ test('extractOutline skips code fences and deeper headings', () => {
     { id: 'key-concepts', text: 'Key concepts', level: 2 },
   ])
   // A fence with text after it closes nothing.
-  assert.deepEqual(extractOutline('```\n``` still code\n## not a heading\n```\n# Next').map((item) => item.text), ['Next'])
+  assert.deepEqual(extractOutline('```\n``` still code\n## not a heading\n```\n   ```\n## not a heading\n```\n# Next').map((item) => item.text), ['Next'])
 })
