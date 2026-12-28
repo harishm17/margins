@@ -14,26 +14,39 @@ stored beside the original and to count toward the floor. So a refill's question
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Sequence, Tuple
 
-# Fenced code (to its closing fence, or to the end), inline code and maths, where spacing can carry meaning.
-# frontend/src/lib/learning/question-key.ts has the same pattern: change both together.
-_VERBATIM = re.compile(
+# The comparison of two questions. frontend/src/lib/learning/question-key.ts has the same patterns: change both together.
+# Both test suites read tests/fixtures/question_pairs.json.
+# Every line end becomes "\n" first: Python and JavaScript disagree on which characters end a line or are spaces.
+_LINE_END = re.compile(r"\r\n?|[\x1c-\x1f\x85\u2028\u2029]")
+_BYTE_ORDER_MARK = "\ufeff"
+# Fenced code (to its closing fence, or to the end) and inline code, each with a group, then maths, without one.
+_CODE_OR_MATHS = re.compile(
     r"^[ \t]*(`{3,}|~{3,})[^\n`]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))"
     r"|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)"
     r"|\$\$[\s\S]+?\$\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]"
-    r"|(?<!\\)\$(?!\s)(?:\\.|[^$\n\\])+?(?<!\s)\$(?!\d)",
+    r"|(?<!\\)\$(?!\s)(?:\\.|[^$\n\\])+?(?<!\s)\$(?![0-9])",
     re.MULTILINE,
 )
 _SPACE = re.compile(r"\s+")
+# Spacing in maths, which LaTeX ignores, after the three places where it does not: words in \text{}, the space that ends
+# a command before a letter (\sin x), and a forced space (a backslash and a space).
+_MATHS_SPACE = re.compile(r"\\(?:text[a-z]*|[mh]box)\s*\{[^{}]*\}|\\[A-Za-z]+\s+(?=[A-Za-z])|\\[\s\S]|\s+")
+
+
+def _maths_as_seen(maths: str) -> str:
+    return _MATHS_SPACE.sub(lambda m: _SPACE.sub(" ", m.group()) if m.group().startswith("\\") else "", maths)
 
 
 def question_key(question: Dict[str, Any]) -> str:
-    """A question's text for telling whether two are the same one. Only spacing in prose is evened out: case counts
-    everywhere (`X` and `x` are two names), and code and maths are compared as written (indentation is part of Python)."""
-    text = str(question.get("question_text") or "")
+    """A question's text for telling whether two are the same one. Case counts everywhere (`X` and `x` are two names) and
+    code is compared as written (indentation is part of Python). Spacing in prose is evened out, and spacing in maths
+    counts only where a student sees it."""
+    text = _LINE_END.sub("\n", str(question.get("question_text") or "")).replace(_BYTE_ORDER_MARK, "")
     parts: List[str] = []
     end = 0
-    for span in _VERBATIM.finditer(text):
-        parts += [_SPACE.sub(" ", text[end:span.start()]), span.group()]
+    for span in _CODE_OR_MATHS.finditer(text):
+        is_code = span.group(1) or span.group(2)
+        parts += [_SPACE.sub(" ", text[end:span.start()]), span.group() if is_code else _maths_as_seen(span.group())]
         end = span.end()
     return "".join([*parts, _SPACE.sub(" ", text[end:])]).strip()
 
