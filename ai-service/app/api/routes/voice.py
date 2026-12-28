@@ -21,7 +21,7 @@ from app.api.disconnect import run_unless_disconnected
 from app.config import settings
 from app.errors import error_body, describe_exception, public_message
 from app.prompt_revision import prompts_v2
-from app.db.connection import execute_one, execute_update
+from app.db.connection import execute_one, execute_update, json_value
 from app.services import ai_status
 from app.services.billing import billed
 from app.services.ownership import NotOwnedError, assert_owns
@@ -393,7 +393,7 @@ async def generate_concept_drill(
             inputs_hash,
         )
         if stored is not None:
-            questions = json.loads(stored["questions"]) if isinstance(stored["questions"], str) else stored["questions"]
+            questions = json_value(stored["questions"])
             return {"questions": questions, "total": len(questions)}
 
     messages, schema = drill_request(topic_label, payload.difficulty, payload.count, payload.notes, concepts)

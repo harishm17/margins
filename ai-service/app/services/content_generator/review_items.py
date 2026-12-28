@@ -12,7 +12,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any, Dict, List, Sequence
 
-from app.db.connection import UTC_NOW, execute_in_transaction, execute_query
+from app.db.connection import UTC_NOW, execute_in_transaction, execute_query, json_value
 from app.services.llm import untrusted
 from app.services.concepts.validate import MIN_LINK_CONFIDENCE
 from app.services.content_generator.context import (
@@ -36,7 +36,7 @@ from app.services.content_generator.quiz import (
     RULE_IN_EXCERPTS,
     SOURCE_EXCERPTS_RULE,
 )
-from app.services.content_generator.refill import refill_figures
+from app.services.content_generator.refill import question_key, refill_figures
 from app.services.content_generator.support_check import check_support
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
@@ -160,10 +160,6 @@ def _asked_identity(request: Dict[str, Any], known: Dict[str, Dict[str, Any]], p
     return "|".join([known[request["concept_id"]]["name"], request["mode"], request["difficulty"], *(f'{t["name"]}: {t["summary"]}' for t in twins)])
 
 
-def _normalised_text(item: Dict[str, Any]) -> str:
-    return " ".join(str(item.get("question_text") or "").lower().split())
-
-
 def _asked_for(items: List[Dict[str, Any]], wanted: List[Dict[str, Any]],
                partners: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     """The items that are what a request asked for. The primary concept is a requested one, the mode
@@ -229,8 +225,7 @@ async def _bank_texts(topic_id: str) -> set:
     )
     texts = set()
     for row in rows:
-        questions = json.loads(row["questions"]) if isinstance(row["questions"], str) else row["questions"]
-        texts.update(_normalised_text(q) for q in questions or [] if isinstance(q, dict))
+        texts.update(question_key(q) for q in json_value(row["questions"]) or [] if isinstance(q, dict))
     return texts
 
 
@@ -328,7 +323,7 @@ async def generate_review_items(topic_id: str, requests: Sequence[Dict[str, Any]
         per_request: Dict[tuple, int] = {}
         for item in candidates:
             key = (item["concept_ids"][0], item["mode"], item["difficulty"])
-            text = _normalised_text(item)
+            text = question_key(item)
             if text in texts or per_request.get(key, 0) >= ITEMS_PER_CONCEPT:
                 continue
             texts.add(text)

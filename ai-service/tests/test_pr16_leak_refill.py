@@ -134,6 +134,27 @@ class TestWarmupRefill:
                 await generate_warmup(world.topic_id)
 
 
+    async def test_a_refill_that_repeats_a_kept_question_does_not_count_or_store_it(self, db, world):  # noqa: F811
+        """Found in the review of PR #132: a model that wrote the kept questions again filled the bank with them, so the
+        stored warm-up asked two of its four questions twice."""
+        first = WarmupSet(questions=[_bare(0), _bare(1), _bare(2), _choice(8, "medium"), _choice(9, "hard")])
+        shouted = _choice(9, "hard")
+        shouted.question_text = "  QUESTION   9 "
+        llm = _warmup_llm([])
+        llm.generate_structured = AsyncMock(side_effect=[first, WarmupSet(questions=[_choice(8, "medium"), shouted])])
+        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
+            with pytest.raises(LLMOutputError, match="2 usable questions of 5"):  # under the floor of 3: not served
+                await generate_warmup(world.topic_id)
+
+        # With one new question among the repeats the set reaches the floor, and each question is in it once.
+        second = WarmupSet(questions=[_choice(8, "medium"), _choice(10, "easy"), _choice(10, "easy")])
+        llm.generate_structured = AsyncMock(side_effect=[first, second])
+        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
+            result = await generate_warmup(world.topic_id)
+        assert [q["question_text"] for q in result["questions"]] == ["Question 10", "Question 8", "Question 9"]
+        assert result["refilled"] == 1 and result["short_by"] == 2
+
+
 def _mcq(text, answer="B"):
     return GeneratedQuestion(
         question_type="multiple_choice", question_text=text,

@@ -31,11 +31,13 @@ class ExamProvider(MockProvider):
         super().__init__()
         self.only_bad_for = only_bad_for
         self.bad_first = bad_first
+        self.asked = []  # the topic of each request for questions
 
     async def generate_structured(self, messages, schema, **kwargs):
         prompt = "\n".join(m.content for m in messages)
         if issubclass(schema, QuestionSet):
             name = "Topic 1" if 'on "Topic 1"' in prompt else "Topic 2"
+            self.asked.append(name)
             if name == self.only_bad_for:
                 return QuestionSet(questions=[question(f"{name} bad")])
             good = [question(f"{name} good {n}") for n in range(2)]
@@ -72,8 +74,28 @@ async def test_exam_spare_covers_a_dropped_question_in_a_small_quota():
 
 
 async def test_exam_fails_when_a_topic_ends_with_no_supported_question():
+    provider = ExamProvider(only_bad_for="Topic 2")
     with pytest.raises(LLMOutputError, match="Topic 2"):
-        await run_exam(ExamProvider(only_bad_for="Topic 2"))
+        await run_exam(provider)
+    assert sorted(provider.asked) == ["Topic 1", "Topic 2", "Topic 2"]  # only the empty topic is asked for again
+
+
+async def test_an_exam_refill_that_repeats_a_kept_question_does_not_add_it():
+    """The same fault as the warm-up's (PR #132 review), in the exam's own merge of a topic's refill."""
+
+    class Repeating(MockProvider):
+        async def generate_structured(self, messages, schema, **kwargs):
+            if not issubclass(schema, QuestionSet):
+                prompt = "\n".join(m.content for m in messages)
+                ids = re.findall(r'<item id="(\d+)"', prompt)
+                return SupportReport(items=[verdict(int(i), True, citations=((1, "learns patterns"),)) for i in ids])
+            name = "Topic 1" if 'on "Topic 1"' in "\n".join(m.content for m in messages) else "Topic 2"
+            return QuestionSet(questions=[question(f"{name} only")])  # the same one question, however often it is asked
+
+    # Three a topic, so one question is under a topic's floor and each topic is refilled. With the repeats counted there
+    # were four questions, enough to serve an exam that asked two of them twice.
+    with pytest.raises(LLMOutputError, match="2 usable questions of 6"):
+        await run_exam(Repeating(), total=6)
 
 
 async def test_mismatched_ids_do_not_record_a_provider_failure():

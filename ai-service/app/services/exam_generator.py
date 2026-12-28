@@ -27,7 +27,7 @@ from app.services.content_generator.context import (
     resolve_concept_ids,
 )
 from app.services.content_generator.quiz import APPLICATION_RULES, DIFFICULTY_GUIDANCE, QUESTION_FORMAT_RULES, minimum_usable
-from app.services.content_generator.refill import refill_figures
+from app.services.content_generator.refill import new_questions, refill_figures
 from app.services.content_generator.support_check import check_support
 from app.services.exam_style import project_style_profile, style_guidance
 from app.services.llm.base import LLMError, LLMMessage, LLMOutputError
@@ -324,7 +324,7 @@ Difficulty: {difficulty}. {guidance}
             short = {t: n - have.get(t, 0) for t, n in type_counts.items() if n > have.get(t, 0)}
             more, more_dropped = await ask(with_spares(short), do_not_repeat_block(questions))
             dropped += more_dropped
-            return questions + more
+            return questions + new_questions(questions, more)
 
         refilled = 0
         if len(questions) < minimum_usable(wanted):

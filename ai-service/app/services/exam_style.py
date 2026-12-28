@@ -19,7 +19,7 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence
 
-from app.db.connection import execute_one, execute_query, execute_update
+from app.db.connection import execute_one, execute_query, execute_update, json_value
 from app.services.llm import LLMFactory, untrusted
 from app.services.llm.base import LLMMessage
 from app.services.llm.schemas import EXAM_QUESTION_KINDS, ExamStyleProfile, ExamStyleProfileV2
@@ -177,16 +177,6 @@ async def extract_style_profile(exam_text: str, filename: str, material_id: str 
 # Merging and the prompt
 
 
-def _json_value(value: Any) -> Any:
-    """A jsonb column as asyncpg returns it (text); text that is not JSON reads as nothing."""
-    if not isinstance(value, str):
-        return value
-    try:
-        return json.loads(value)
-    except ValueError:
-        return None
-
-
 def _round_robin(lists: Sequence[Sequence[str]], limit: int) -> List[str]:
     seen = set()
     merged: List[str] = []
@@ -204,7 +194,7 @@ def merge_profiles(profiles: Sequence[Any]) -> Optional[Dict[str, Any]]:
     Counts add up, shares are averaged by question count, lists are interleaved so every exam
     is represented, and a convention that any exam has (labelled parts) counts.
     """
-    usable = [p for p in (_json_value(p) for p in profiles) if isinstance(p, dict)]
+    usable = [p for p in (json_value(p) for p in profiles) if isinstance(p, dict)]
     if not usable:
         return None
     if len(usable) == 1:
