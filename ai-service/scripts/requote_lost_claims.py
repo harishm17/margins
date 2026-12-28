@@ -62,15 +62,19 @@ async def main(args: argparse.Namespace) -> int:
         return 0
 
     model = resolve_model("requote_concepts").model
-    input_tokens = 0
     concept_count = 0
+    estimate = 0.0  # added up call by call: a long prompt can have its own price
     for topic in topics:
-        concept_count += len(topic["concepts"])
-        input_tokens += await estimate_prompt_tokens(topic["id"])
+        concepts = len(topic["concepts"])
+        concept_count += concepts
+        estimate += estimate_cost_usd(
+            LLMUsage(
+                model=model,
+                input_tokens=await estimate_prompt_tokens(topic["id"]),
+                output_tokens=concepts * OUTPUT_TOKENS_PER_CONCEPT,
+            )
+        )
         print(f"topic {topic['id']} ({topic['name']}), course {topic['project_id']}: {', '.join(topic['concepts'])}")
-    estimate = estimate_cost_usd(
-        LLMUsage(model=model, input_tokens=input_tokens, output_tokens=concept_count * OUTPUT_TOKENS_PER_CONCEPT)
-    )
     print(f"\n{concept_count} concepts in {len(topics)} topics. One model call per topic on {model}: about ${estimate:.2f}.")
     if not args.yes:
         print("No model call made. Re-run with --yes to spend that and print the quotes; add --write to store them.")

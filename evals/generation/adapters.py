@@ -228,7 +228,7 @@ class MeteredProvider(LLMProvider):
         return self.tracker.reserve(self.kind, self._model_id(purpose), purpose, prompt_tokens)
 
     async def _metered(self, call, messages, purpose, schema, raw_of):
-        from app.services.llm.usage import track_llm_usage
+        from app.services.llm.usage import all_attempts, track_llm_usage
 
         token, estimate = self._gate(messages, purpose, schema)
         started = time.perf_counter()
@@ -241,7 +241,8 @@ class MeteredProvider(LLMProvider):
                 error = exc
         latency = time.perf_counter() - started
         cost = sum(app_cost(u) for u in usages) * self.price_factor
-        output_tokens = sum(u.output_tokens for u in usages)
+        attempts = all_attempts(usages)
+        output_tokens = sum(a.output_tokens for a in attempts)
         self.tracker.settle(token, self._model_id(purpose), purpose, cost, output_tokens if error is None else None)
         record = (
             {
@@ -251,11 +252,11 @@ class MeteredProvider(LLMProvider):
                 "latency_s": round(latency, 2),
                 "estimate_usd": round(estimate, 5),
                 "cost_usd": round(cost, 6),
-                "input_tokens": sum(u.input_tokens for u in usages),
+                "input_tokens": sum(a.input_tokens for a in attempts),
                 "output_tokens": output_tokens,
-                "cache_read_input_tokens": sum(u.cache_read_input_tokens for u in usages),
-                "cache_creation_input_tokens": sum(u.cache_creation_input_tokens for u in usages),
-                "response_models": sorted({u.model for u in usages}),
+                "cache_read_input_tokens": sum(a.cache_read_input_tokens for a in attempts),
+                "cache_creation_input_tokens": sum(a.cache_creation_input_tokens for a in attempts),
+                "response_models": sorted({a.model for a in attempts}),
                 "request": request_summary(messages, schema),
                 "error":f"{type(error).__name__}: {error}" if error else None,
                 "raw_output": raw_of(result) if error is None else None,
@@ -290,8 +291,8 @@ class MeteredProvider(LLMProvider):
     async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
         """A streamed turn (the practice tutor's reply, the voice coach), metered like any other call and settled when the
         stream ends however it ends. A caller may stop reading early on purpose; the model was paid for the input and what it
-        had written, which the app's usage record may not carry for a cut stream, so such a call is settled at its estimate
-        when it reported none."""
+        had written, which a cut stream had not reported yet (the output count comes at the end), so such a call is settled at
+        its estimate or what it reported, whichever is more."""
         texts = [system, json.dumps(messages), json.dumps(tools)]
         prompt = [LLMMessage(role="system", content=text) for text in texts]
         token, estimate = self._gate(prompt, purpose)
@@ -300,7 +301,7 @@ class MeteredProvider(LLMProvider):
         written: List[str] = []
         first_text: Optional[float] = None  # seconds from the request to the model's first words
         stopped_early = True
-        from app.services.llm.usage import track_llm_usage
+        from app.services.llm.usage import all_attempts, track_llm_usage
 
         with track_llm_usage() as usages, pinned_model(self.spec):
             try:
@@ -322,9 +323,10 @@ class MeteredProvider(LLMProvider):
             finally:
                 latency = time.perf_counter() - started
                 cost = sum(app_cost(u) for u in usages) * self.price_factor
-                if stopped_early and not usages:
-                    cost = estimate * self.price_factor
-                output_tokens = sum(u.output_tokens for u in usages)
+                if stopped_early:
+                    cost = max(cost, estimate * self.price_factor)
+                attempts = all_attempts(usages)
+                output_tokens = sum(a.output_tokens for a in attempts)
                 self.tracker.settle(token, self._model_id(purpose), purpose, cost, output_tokens if error is None and not stopped_early else None)
                 record = {
                     "purpose": purpose,
@@ -334,11 +336,11 @@ class MeteredProvider(LLMProvider):
                     "first_text_s": round(first_text, 2) if first_text is not None else None,
                     "estimate_usd": round(estimate, 5),
                     "cost_usd": round(cost, 6),
-                    "input_tokens": sum(u.input_tokens for u in usages),
+                    "input_tokens": sum(a.input_tokens for a in attempts),
                     "output_tokens": output_tokens,
-                    "cache_read_input_tokens": sum(u.cache_read_input_tokens for u in usages),
-                    "cache_creation_input_tokens": sum(u.cache_creation_input_tokens for u in usages),
-                    "response_models": sorted({u.model for u in usages}),
+                    "cache_read_input_tokens": sum(a.cache_read_input_tokens for a in attempts),
+                    "cache_creation_input_tokens": sum(a.cache_creation_input_tokens for a in attempts),
+                    "response_models": sorted({a.model for a in attempts}),
                     "request": request_summary(prompt, None),
                     "stopped_early": stopped_early,
                     "error": f"{type(error).__name__}: {error}" if error else None,

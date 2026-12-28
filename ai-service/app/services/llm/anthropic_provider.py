@@ -1,10 +1,15 @@
 """Claude (Anthropic API) provider."""
+import asyncio
 import base64
 import logging
+import random
 import re
-from typing import Any, AsyncGenerator, Dict, List, Optional, Type
+from collections import deque
+from contextlib import asynccontextmanager
+from typing import Any, AsyncGenerator, AsyncIterator, Deque, Dict, List, Optional, Type
 
 import anthropic
+import httpx2
 from anthropic import AsyncAnthropic
 from pydantic import ValidationError
 
@@ -12,7 +17,6 @@ from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
     AnswerEvent,
-    AnswerReset,
     AnswerText,
     Excerpt,
     ImagePart,
@@ -37,7 +41,9 @@ from app.services.llm.base import (
 )
 from app.prompt_revision import prompts_v2
 from app.services.document_processor.figures import FIGURE_NOTE, has_figure_marker
+from app.services.llm.anthropic_usage import ReplyUsage, message_usage
 from app.services.llm.caps import STREAM_ABOVE
+from app.services.llm.held import is_reply_held
 from app.services.llm.limiter import call_limit
 from app.services.llm.models import resolve_model
 from app.services.llm.usage import estimate_cost_usd, note_partial_usage, record_usage
@@ -95,18 +101,9 @@ def _to_request_messages(
 
 
 def _final_text(content: List[Any]) -> str:
-    """Text written by the model that produced the answer.
-
-    When a server-side fallback runs, the declined model's partial output comes before
-    the `fallback` block; only the text after the last one is the answer.
-    """
-    start = 0
-    for index, block in enumerate(content):
-        if getattr(block, "type", None) == "fallback":
-            start = index + 1
-    return "".join(
-        block.text for block in content[start:] if getattr(block, "type", None) == "text"
-    ).strip()
+    """The text of a reply. Text before a `fallback` block counts: when a model declines part way through a stream, the
+    fallback model goes on from the text already written (docs/design/DECISIONS.md, "When a model declines part way")."""
+    return "".join(block.text for block in content if getattr(block, "type", None) == "text").strip()
 
 
 # Excerpts are sent as several text blocks, one paragraph each, because Claude cites whole
@@ -254,9 +251,24 @@ def _content_block_param(block: Any) -> Optional[Dict[str, Any]]:
     if kind == "redacted_thinking":
         return {"type": "redacted_thinking", "data": block.data}
     if kind == "fallback":
-        return None
+        return {"type": "fallback", "from": {"model": block.from_.model}, "to": {"model": block.to.model}}
     dump = getattr(block, "model_dump", None)
     return dump(exclude_none=True) if dump else None
+
+
+def _turn_content(content: List[Any]) -> List[Dict[str, Any]]:
+    """A reply's blocks to append to the conversation. Of what a model wrote before it declined only the text stays:
+    the fallback model read nothing else, so a tool that model called is not run and its thinking is not sent back.
+    Every `fallback` block keeps its place: the API reads the thinking after it against that place.
+    https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses"""
+    handover = max((i for i, block in enumerate(content) if getattr(block, "type", None) == "fallback"), default=-1)
+    kept = [block for i, block in enumerate(content) if i > handover or getattr(block, "type", None) in ("text", "fallback")]
+    return [param for param in map(_content_block_param, kept) if param is not None]
+
+
+def _has_fallback_block(messages: List[Dict[str, Any]]) -> bool:
+    contents = [message.get("content") for message in messages]
+    return any(isinstance(block, dict) and block.get("type") == "fallback" for content in contents if isinstance(content, list) for block in content)
 
 
 # The longest wait we pass on to the dispatcher, whatever the API asked for.
@@ -278,11 +290,25 @@ def _retry_after(exc: anthropic.APIStatusError) -> Optional[float]:
     return None
 
 
+# An error sent inside a stream comes with the stream's own status, 200; its type says what went wrong. These are the
+# server's trouble, like a 5xx.
+_UNAVAILABLE_TYPES = frozenset({"overloaded_error", "api_error", "timeout_error"})
+
+# The wait before a request is sent again after an error inside its stream: the SDK's own, for errors before a stream.
+_RETRY_FIRST_SECONDS = 0.5
+_RETRY_MOST_SECONDS = 8.0
+
+
+def _retry_wait(exc: anthropic.APIStatusError, retries: int) -> float:
+    backoff = min(_RETRY_FIRST_SECONDS * 2**retries, _RETRY_MOST_SECONDS) * (1 - 0.25 * random.random())
+    return _retry_after(exc) or backoff
+
+
 def _cost_text(cost: Optional[float]) -> str:
     return "?" if cost is None else "%.5f" % cost
 
 
-def _translate_api_error(exc: anthropic.APIError) -> Exception:
+def _translate_api_error(exc: anthropic.APIError | httpx2.TransportError) -> LLMError:
     """Map SDK exceptions to the provider-neutral errors the job handlers classify.
 
     A rate limit (429) or overload (529, 5xx) that survived the SDK's own retries is transient:
@@ -293,7 +319,8 @@ def _translate_api_error(exc: anthropic.APIError) -> Exception:
     detail = f"{type(exc).__name__}: {exc}"
     if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
         return LLMAuthError(detail=detail)
-    if isinstance(exc, anthropic.RateLimitError):
+    kind = getattr(exc, "type", None)
+    if isinstance(exc, anthropic.RateLimitError) or kind == "rate_limit_error":
         error: LLMError = LLMRateLimitError(detail=detail)
         error.retry_after = _retry_after(exc)
         return error
@@ -304,7 +331,7 @@ def _translate_api_error(exc: anthropic.APIError) -> Exception:
     if isinstance(exc, anthropic.APIConnectionError):  # includes APITimeoutError
         return LLMUnavailableError(detail=detail)
     if isinstance(exc, anthropic.APIStatusError):
-        if exc.status_code >= 500:  # includes 529 overloaded
+        if exc.status_code >= 500 or kind in _UNAVAILABLE_TYPES:  # includes 529 overloaded
             error = LLMUnavailableError(detail=detail)
             error.retry_after = _retry_after(exc)
             return error
@@ -324,6 +351,29 @@ class AnthropicProvider(LLMProvider):
 
     def model_for(self, purpose: str) -> Optional[str]:
         return resolve_model(purpose).model
+
+    @asynccontextmanager
+    async def _stream(self, params: Dict[str, Any], purpose: str, *, held: bool) -> AsyncIterator["_MeteredStream"]:
+        """Every streamed call. However it ends (finished, failed, cut off, cancelled or closed by its reader), what the
+        reply said it used is recorded once, on the way out. `held`: nobody sees any of the reply before it has ended."""
+        stream = _MeteredStream(self.client, params, purpose, held=held)
+        try:
+            async with call_limit():
+                try:
+                    await stream.open()
+                    yield stream
+                finally:
+                    await stream.close()
+        except (anthropic.APIError, httpx2.TransportError, LLMUnavailableError) as exc:
+            # The SDK passes on a connection lost while the reply is read as the HTTP client's own error.
+            error = exc if isinstance(exc, LLMError) else _translate_api_error(exc)
+            error.usage = stream.usage() if stream.reported else None
+            if error is exc:
+                raise
+            raise error from exc
+        finally:
+            if stream.reported:
+                record_usage(stream.usage())
 
     async def _create(
         self,
@@ -359,33 +409,21 @@ class AnthropicProvider(LLMProvider):
             params["betas"] = [_SERVER_FALLBACK_BETA]
             params["fallbacks"] = "default"
 
-        try:
-            async with call_limit():
-                if max_tokens > STREAM_ABOVE:
-                    # A non-streamed request this long can outlast the HTTP timeout (only v2 caps are this high).
-                    # Its events go through _partial_usage, so a stream cut off part way is billed for what it used.
-                    partial: Optional[LLMUsage] = None
-                    async with self.client.beta.messages.stream(**params) as stream:
-                        async for event in stream:
-                            partial = _partial_usage(event, partial, model, purpose)
-                        response = await stream.get_final_message()
-                    request_id = getattr(stream, "request_id", None)
-                else:
+        if max_tokens > STREAM_ABOVE:
+            # A non-streamed request this long can outlast the HTTP timeout (only v2 caps are this high).
+            async with self._stream(params, purpose, held=True) as stream:
+                async for _ in stream:
+                    pass
+                response = await stream.final_message()
+            usage, request_id = stream.usage(), stream.request_id
+        else:
+            try:
+                async with call_limit():
                     response = await self.client.beta.messages.create(**params)
-                    request_id = getattr(response, "_request_id", None)
-        except anthropic.APIError as exc:
-            raise _translate_api_error(exc) from exc
-
-        usage = LLMUsage(
-            model=response.model or model,
-            purpose=purpose,
-            input_tokens=response.usage.input_tokens or 0,
-            output_tokens=response.usage.output_tokens or 0,
-            cache_read_input_tokens=response.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=response.usage.cache_creation_input_tokens or 0,
-        )
-        record_usage(usage)
-        cost = estimate_cost_usd(usage)
+            except anthropic.APIError as exc:
+                raise _translate_api_error(exc) from exc
+            usage, request_id = message_usage(response, model, purpose), getattr(response, "_request_id", None)
+            record_usage(usage)
         logger.info(
             "llm call purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s cost_usd=%s "
             "request_id=%s",
@@ -398,7 +436,7 @@ class AnthropicProvider(LLMProvider):
             usage.output_tokens / max_tokens,  # the share of the cap used: near 1.0 means the cap is too tight
             usage.cache_read_input_tokens,
             usage.cache_creation_input_tokens,
-            _cost_text(cost),
+            _cost_text(estimate_cost_usd(usage)),
             request_id,
         )
 
@@ -480,7 +518,6 @@ class AnthropicProvider(LLMProvider):
             params["fallbacks"] = "default"
 
         refs = [excerpt.ref for excerpt in excerpts]
-        partial: Optional[LLMUsage] = None
         text_parts: List[str] = []
         written = 0
         citations: List[AnswerCitation] = []
@@ -498,45 +535,28 @@ class AnthropicProvider(LLMProvider):
             pending.clear()
             return settled
 
-        try:
-            async with call_limit(), self.client.beta.messages.stream(**params) as stream:
-                async for event in stream:
-                    partial = _partial_usage(event, partial, model, purpose)
-                    kind = getattr(event, "type", None)
-                    if kind == "content_block_start":
-                        for citation in settle():
-                            yield citation
-                        if event.content_block.type == "fallback":
-                            # The declined model's partial answer is void.
-                            text_parts, written, citations = [], 0, []
-                            yield AnswerReset()
-                    elif kind == "content_block_stop":
-                        for citation in settle():
-                            yield citation
-                    elif kind == "content_block_delta":
-                        delta = event.delta
-                        if delta.type == "text_delta" and delta.text:
-                            text_parts.append(delta.text)
-                            written += len(delta.text)
-                            yield AnswerText(text=delta.text)
-                        elif delta.type == "citations_delta":
-                            pending.append(delta.citation)
-                for citation in settle():
-                    yield citation
-                final = await stream.get_final_message()
-        except anthropic.APIError as exc:
-            raise _translate_api_error(exc) from exc
+        async with self._stream(params, purpose, held=is_reply_held()) as stream:
+            async for event in stream:
+                kind = getattr(event, "type", None)
+                if kind == "content_block_start":
+                    for citation in settle():
+                        yield citation
+                elif kind == "content_block_stop":
+                    for citation in settle():
+                        yield citation
+                elif kind == "content_block_delta":
+                    delta = event.delta
+                    if delta.type == "text_delta" and delta.text:
+                        text_parts.append(delta.text)
+                        written += len(delta.text)
+                        yield AnswerText(text=delta.text)
+                    elif delta.type == "citations_delta":
+                        pending.append(delta.citation)
+            for citation in settle():
+                yield citation
+            final = await stream.final_message()
 
-        usage = LLMUsage(
-            model=final.model or model,
-            purpose=purpose,
-            input_tokens=final.usage.input_tokens or 0,
-            output_tokens=final.usage.output_tokens or 0,
-            cache_read_input_tokens=final.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=final.usage.cache_creation_input_tokens or 0,
-        )
-        record_usage(usage)
-        cost = estimate_cost_usd(usage)
+        usage = stream.usage()
         logger.info(
             "llm stream purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s "
             "excerpts=%s citations=%s cost_usd=%s request_id=%s",
@@ -551,8 +571,8 @@ class AnthropicProvider(LLMProvider):
             usage.cache_creation_input_tokens,
             len(excerpts),
             len(citations),
-            _cost_text(cost),
-            getattr(final, "_request_id", None),
+            _cost_text(estimate_cost_usd(usage)),
+            stream.request_id,
         )
 
         stop_reason = final.stop_reason or ""
@@ -608,31 +628,20 @@ class AnthropicProvider(LLMProvider):
         if _supports_server_fallback(model):
             params["betas"] = [_SERVER_FALLBACK_BETA]
             params["fallbacks"] = "default"
+        elif _has_fallback_block(messages):
+            # The conversation began on another model. The API takes its `fallback` blocks only with the beta.
+            params["betas"] = [_SERVER_FALLBACK_BETA]
 
-        partial: Optional[LLMUsage] = None
-        try:
-            async with call_limit(), self.client.beta.messages.stream(**params) as stream:
-                async for event in stream:
-                    partial = _partial_usage(event, partial, model, purpose)
-                    if getattr(event, "type", None) != "content_block_delta":
-                        continue
-                    delta = event.delta
-                    if delta.type == "text_delta" and delta.text:
-                        yield TurnText(text=delta.text)
-                final = await stream.get_final_message()
-        except anthropic.APIError as exc:
-            raise _translate_api_error(exc) from exc
+        async with self._stream(params, purpose, held=is_reply_held()) as stream:
+            async for event in stream:
+                if getattr(event, "type", None) != "content_block_delta":
+                    continue
+                delta = event.delta
+                if delta.type == "text_delta" and delta.text:
+                    yield TurnText(text=delta.text)
+            final = await stream.final_message()
 
-        usage = LLMUsage(
-            model=final.model or model,
-            purpose=purpose,
-            input_tokens=final.usage.input_tokens or 0,
-            output_tokens=final.usage.output_tokens or 0,
-            cache_read_input_tokens=final.usage.cache_read_input_tokens or 0,
-            cache_creation_input_tokens=final.usage.cache_creation_input_tokens or 0,
-        )
-        record_usage(usage)
-        cost = estimate_cost_usd(usage)
+        usage = stream.usage()
         logger.info(
             "llm turn purpose=%s model=%s stop=%s in=%s out=%s cap=%s share=%.2f cache_read=%s cache_write=%s "
             "tools=%s cost_usd=%s request_id=%s",
@@ -646,8 +655,8 @@ class AnthropicProvider(LLMProvider):
             usage.cache_read_input_tokens,
             usage.cache_creation_input_tokens,
             len(tools),
-            _cost_text(cost),
-            getattr(final, "_request_id", None),
+            _cost_text(estimate_cost_usd(usage)),
+            stream.request_id,
         )
 
         stop_reason = final.stop_reason or ""
@@ -670,7 +679,7 @@ class AnthropicProvider(LLMProvider):
             error.usage = usage
             raise error
 
-        content = [param for param in map(_content_block_param, final.content) if param is not None]
+        content = _turn_content(final.content)
         tool_uses = [block for block in content if block["type"] == "tool_use"]
         has_text = any(block["type"] == "text" and block["text"].strip() for block in content)
         if not tool_uses and not has_text:
@@ -682,27 +691,103 @@ class AnthropicProvider(LLMProvider):
         yield TurnDone(stop_reason=stop_reason, content=content, usage=usage)
 
 
-def _partial_usage(event: Any, seen: Optional[LLMUsage], model: str, purpose: str) -> Optional[LLMUsage]:
-    """What a stream has said about its usage so far: the input tokens come with its first event (message_start), the
-    output tokens as message_delta events report them. Reported to the billing scope, so a stream that is cut off is
-    billed for what it used (the final figures replace this when the stream completes)."""
-    kind = getattr(event, "type", None)
-    if kind == "message_start":
-        start = event.message
-        seen = LLMUsage(
-            model=getattr(start, "model", None) or model,
-            purpose=purpose,
-            input_tokens=start.usage.input_tokens or 0,
-            output_tokens=start.usage.output_tokens or 0,
-            cache_read_input_tokens=getattr(start.usage, "cache_read_input_tokens", 0) or 0,
-            cache_creation_input_tokens=getattr(start.usage, "cache_creation_input_tokens", 0) or 0,
-        )
-    elif kind == "message_delta" and seen is not None:
-        seen = seen.model_copy(update={"output_tokens": getattr(event.usage, "output_tokens", 0) or seen.output_tokens})
-    else:
-        return seen
-    note_partial_usage(seen)
-    return seen
+class _MeteredStream:
+    """The events of one streamed reply, and what the reply is billed for.
+
+    An overload, a rate limit or a server error that arrives inside the stream is met as the SDK meets one that arrives
+    before it: the request is sent again after a wait, up to the client's `max_retries`. That stops once any of the reply
+    has been shown, because a second reply would not go on from the first. So events are kept back until the first text
+    (until the end, when the reply is `held`), and a request sent again drops the ones kept from the request before it.
+
+    A stream that ends without message_stop is taken as cut off: the SDK's own final message is then only what had arrived."""
+
+    def __init__(self, client: Any, params: Dict[str, Any], purpose: str, *, held: bool) -> None:
+        self._client = client
+        self._params = params
+        self._purpose = purpose
+        self._held = held
+        self._retries = 0
+        self._shown = False
+        self._waiting: Deque[Any] = deque()
+        self._reply = ReplyUsage(params["model"], purpose)
+        # The attempts of the requests that broke off before this one.
+        self._broken_off: List[LLMUsage] = []
+        self._request: Any = None
+
+    async def open(self) -> None:
+        # The SDK's retries and ours share one limit.
+        client = self._client.with_options(max_retries=self._client.max_retries - self._retries) if self._retries else self._client
+        request = client.beta.messages.stream(**self._params)
+        self._sdk = await request.__aenter__()
+        self._request = request
+        self._events = self._sdk.__aiter__()
+
+    async def close(self) -> None:
+        request, self._request = self._request, None
+        if request is not None:
+            await request.__aexit__(None, None, None)
+
+    def __aiter__(self) -> "_MeteredStream":
+        return self
+
+    async def __anext__(self) -> Any:
+        while not self._shown:
+            event = await self._read()
+            self._waiting.append(event)
+            self._shown = self._reply.complete or (not self._held and _is_text(event))
+        return self._waiting.popleft() if self._waiting else await self._read()
+
+    async def _read(self) -> Any:
+        while True:
+            try:
+                event = await self._events.__anext__()
+                break
+            except StopAsyncIteration:
+                if self._reply.complete:
+                    raise
+                raise LLMUnavailableError(detail="The stream ended without message_stop") from None
+            except anthropic.APIStatusError as exc:
+                transient = isinstance(_translate_api_error(exc), (LLMUnavailableError, LLMRateLimitError))
+                if self._shown or not transient or self._retries >= self._client.max_retries:
+                    raise
+                await self._send_again(exc)
+        if self._reply.read_event(event) and self._reply.reported:
+            note_partial_usage(self.usage())
+        return event
+
+    async def _send_again(self, exc: anthropic.APIStatusError) -> None:
+        if self._reply.reported:
+            self._broken_off += self._reply.usage().attempts()
+        self._reply = ReplyUsage(self._params["model"], self._purpose)
+        self._waiting.clear()
+        await self.close()
+        wait = _retry_wait(exc, self._retries)
+        self._retries += 1
+        logger.warning("event=llm_stream_retry purpose=%s error=%s retry=%s wait_s=%.1f", self._purpose or "-", exc.type, self._retries, wait)
+        await asyncio.sleep(wait)
+        await self.open()
+
+    async def final_message(self) -> Any:
+        """The whole reply, once the events have all been read."""
+        return await self._sdk.get_final_message()
+
+    @property
+    def reported(self) -> bool:
+        return self._reply.reported or bool(self._broken_off)
+
+    def usage(self) -> LLMUsage:
+        """What the call is billed for so far: every attempt of every request it sent."""
+        current = [] if self._broken_off and not self._reply.reported else self._reply.usage().attempts()
+        *earlier, last = self._broken_off + current
+        return last.model_copy(update={"earlier": earlier})
+
+    @property
+    def request_id(self) -> Optional[str]:
+        return getattr(self._sdk, "request_id", None)
+
+
+def _is_text(event: Any) -> bool:
+    return getattr(event, "type", None) == "content_block_delta" and event.delta.type == "text_delta" and bool(event.delta.text)
 
 
 def _to_answer_citation(citation: Any, refs: List[str], offset: int) -> Optional[AnswerCitation]:

@@ -73,7 +73,7 @@ def make_teach_meter(adapters, stop: Dict[str, str]):
 
         async def stream_turn(self, *, system, messages, tools, max_tokens=800, purpose="voice"):
             from app.services.llm.base import LLMMessage
-            from app.services.llm.usage import track_llm_usage
+            from app.services.llm.usage import all_attempts, track_llm_usage
 
             texts = [system, json.dumps(messages), json.dumps(tools)]
             token, estimate = self._gate([LLMMessage(role="system", content=text) for text in texts], purpose)
@@ -96,7 +96,8 @@ def make_teach_meter(adapters, stop: Dict[str, str]):
                 except Exception as exc:  # recorded, then raised
                     error = exc
             cost = sum(adapters.app_cost(u) for u in usages)
-            output_tokens = sum(u.output_tokens for u in usages)
+            attempts = all_attempts(usages)
+            output_tokens = sum(a.output_tokens for a in attempts)
             self.tracker.settle(token, self._model_id(purpose), purpose, cost, output_tokens if error is None else None)
             record = {
                 "purpose": purpose,
@@ -106,7 +107,7 @@ def make_teach_meter(adapters, stop: Dict[str, str]):
                 "first_sentence_s": first_sentence_s,
                 "estimate_usd": round(estimate, 5),
                 "cost_usd": round(cost, 6),
-                "input_tokens": sum(u.input_tokens for u in usages),
+                "input_tokens": sum(a.input_tokens for a in attempts),
                 "output_tokens": output_tokens,
                 "error": f"{type(error).__name__}: {error}" if error else None,
             }
@@ -446,7 +447,7 @@ def stored_history(messages: List[Dict[str, Any]], limits: Dict[str, int]) -> Li
             cleaned.append(message)
             continue
         blocks = [block for block in content if block.get("type") not in ("thinking", "redacted_thinking")]
-        if blocks:
+        if any(block.get("type") != "fallback" for block in blocks):
             cleaned.append({"role": message["role"], "content": blocks})
     if "high" in limits:
         if len(cleaned) <= limits["high"]:
