@@ -67,18 +67,26 @@ export function Conversation({
   const contentRef = React.useRef<HTMLDivElement>(null)
   const stickRef = React.useRef(true)
   const drawingRef = React.useRef(false)
-  // How far down the messages were when last looked at: by this component, or in the last scroll event.
+  // How far down the messages were, and how far down they could go, when last looked at: here, or in the last scroll event.
   const topRef = React.useRef(0)
+  const endRef = React.useRef(0)
+  // How far the student has moved up since the following last started. It adds up over many small moves.
+  const movedUpRef = React.useRef(0)
   const isSheet = variant === 'sheet'
 
   const empty = messages.length === 0 && !live && !loadingThread && !loadError
   const noMaterials = !hasMaterials && empty
   const liveLength = live?.answer.text.length ?? 0
 
+  const follow = React.useCallback(() => {
+    stickRef.current = true
+    movedUpRef.current = 0
+  }, [])
+
   // Another conversation starts at its own end, wherever the last one was left.
   React.useEffect(() => {
-    if (loadingThread) stickRef.current = true
-  }, [loadingThread])
+    if (loadingThread) follow()
+  }, [follow, loadingThread])
 
   // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
   const toEnd = React.useCallback(() => {
@@ -86,6 +94,7 @@ export function Conversation({
     if (!el || !stickRef.current) return
     el.scrollTop = el.scrollHeight
     topRef.current = el.scrollTop
+    endRef.current = el.scrollHeight - el.clientHeight
   }, [])
   React.useEffect(() => {
     toEnd()
@@ -119,23 +128,30 @@ export function Conversation({
 
   // Only the student moves the messages up, whatever they do it with (wheel, touch, keys, the scroll bar), so a move up is what
   // stops the following. The distance to the end does not: the event for a scroll made here comes a moment later, and by then
-  // the reply may have grown. Being put back at the end by a box that got taller is not a move up either.
+  // the reply may have grown. Being put back at the end by messages that got shorter, or a box that got taller, is not a move
+  // up either. A drag can be slower than a pixel for each event, and the reply puts the end back in view between them, so what
+  // counts is the sum of the moves.
   const onScroll = () => {
     const el = scrollRef.current
     if (!el) return
     const end = el.scrollHeight - el.clientHeight
     const top = Math.min(el.scrollTop, end)
-    const before = topRef.current
+    const moved = top - topRef.current
+    const putBack = end - top <= 1 && end < endRef.current
     topRef.current = top
-    if (end - top <= 1) stickRef.current = true
-    else if (top < before - 1) stickRef.current = false
-    else if (top > before + 1 && end - top < NEAR_BOTTOM) stickRef.current = true
+    endRef.current = end
+    if (moved < 0 && !putBack) {
+      movedUpRef.current -= moved
+      if (movedUpRef.current > 1) stickRef.current = false
+    } else if (putBack || (moved > 0 && end - top < NEAR_BOTTOM)) {
+      follow()
+    }
   }
 
   // Set by a question asked here, so a conversation that was only opened moves nothing.
   const staysRef = React.useRef<(() => boolean) | null>(null)
   const ask = (question: string, requestId?: string) => {
-    stickRef.current = true
+    follow()
     staysRef.current = studentStays()
     void send(question, requestId)
   }
@@ -229,6 +245,7 @@ export function Conversation({
                     message={message}
                     disabled={sending || !!blocked}
                     onRetry={() => {
+                      follow()
                       staysRef.current = studentStays()
                       retry(message.id)
                     }}

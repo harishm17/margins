@@ -221,6 +221,7 @@ const LONG_REPLY = Array.from({ length: 30 }, (_, index) => `Paragraph ${index +
 
 /** Where the messages and the page are scrolled to. */
 const messagesBox = (page: Page) => page.locator('[data-ask-messages]')
+const belowTheView = (page: Page) => messagesBox(page).evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop)
 const scrolledTo = (page: Page) => messagesBox(page).evaluate((box) => [box.scrollTop, window.scrollY])
 
 /** Waits until nothing has scrolled for half a second, so a smooth scroll that starts late is seen too. */
@@ -475,7 +476,7 @@ test.describe('attempt-first Ask', () => {
     await push({ type: 'text', delta: LONG_REPLY })
     await expect(messagesBox(page)).toHaveAttribute('data-grown', '3')
     await scrollingDone(page)
-    expect(await messagesBox(page).evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop)).toBeLessThanOrEqual(1)
+    expect(await belowTheView(page)).toBeLessThanOrEqual(1)
     await messagesBox(page).evaluate((box) => box.querySelectorAll('article').forEach((article) => (article.style.minHeight = '')))
     await expect(page.getByText('Paragraph 30 of the reply.')).toBeInViewport()
 
@@ -519,6 +520,58 @@ test.describe('attempt-first Ask', () => {
     expect(await scrolledTo(page)).toEqual(writing)
     expect(await page.evaluate(() => (window as unknown as { __told: number }).__told)).toBe(1)
     await expect(composer(page)).toBeFocused()
+  })
+
+  // Try again wrote the new reply below the view, and a drag of a pixel at a time was put back at the end by every piece of the
+  // reply (review of PR 133).
+  test('Try again follows the new reply after a small scroll up, and a very slow scroll up stops the following', async ({ page }) => {
+    await signIn(page, DEMO_EMAIL)
+    await holdChatStream(page)
+    await page.goto(`${course}/ask`, { waitUntil: 'networkidle' })
+    const push = (event: unknown) => page.evaluate((e) => (window as unknown as { __chat: { push: (x: unknown) => void } }).__chat.push(e), event)
+    const open = () => page.evaluate(() => Boolean((window as unknown as { __chat?: unknown }).__chat))
+    const route = { type: 'route', intent: 'understand', has_attempt: true, wants_answer: false, concepts: ['Load factor'], concept_ids: [], broad: false, degraded: false }
+    const ask = async (question: string) => {
+      await page.evaluate(() => delete (window as unknown as { __chat?: unknown }).__chat)
+      await say(page, question, { demo: false })
+      await expect.poll(open).toBe(true)
+      await push(route)
+    }
+    const close = () => page.evaluate(() => (window as unknown as { __chat: { close: () => void } }).__chat.close())
+    await ask('Explain load factor: keys over buckets')
+    await push({ type: 'text', delta: LONG_REPLY })
+    await push({ type: 'done', text: LONG_REPLY, sources: [], marks: [], retrieved: 1, stop_reason: 'end_turn' })
+    await close()
+    await settled(page)
+    await ask('Explain load factor again: keys over buckets')
+    await push({ type: 'error', code: 'CHAT_FAILED', message: '', retryable: true })
+    await close()
+    const again = page.getByRole('button', { name: 'Try again' })
+    await expect(again).toBeInViewport({ ratio: 1 })
+    await scrollingDone(page)
+
+    const box = (await messagesBox(page).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + 40)
+    await page.mouse.wheel(0, -12)
+    await expect.poll(() => belowTheView(page)).toBeGreaterThan(1)
+    await page.evaluate(() => delete (window as unknown as { __chat?: unknown }).__chat)
+    await again.click()
+    await expect.poll(open).toBe(true)
+    await push(route)
+    await push({ type: 'text', delta: LONG_REPLY })
+    await expect(page.getByText('Paragraph 30 of the reply.')).toHaveCount(2)
+    await scrollingDone(page)
+    expect(await belowTheView(page)).toBeLessThanOrEqual(1)
+
+    await page.mouse.move(box.x + box.width / 2, box.y + 40)
+    for (let piece = 1; piece <= 4; piece++) {
+      await page.mouse.wheel(0, -1)
+      await page.waitForTimeout(100)
+      await push({ type: 'text', delta: `\n\nPiece ${piece} of the rest.` })
+      await expect(page.getByText(`Piece ${piece} of the rest.`)).toBeAttached()
+    }
+    await scrollingDone(page)
+    expect(await belowTheView(page)).toBeGreaterThan(20)
   })
 
   test('a long old conversation opens at its end once it has drawn, not at a check card further up, and the page does not scroll past it', async ({ page }) => {
