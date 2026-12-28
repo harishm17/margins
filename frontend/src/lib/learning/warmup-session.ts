@@ -29,6 +29,8 @@ import { buildReview, toStoredResults, type QuizReviewItem } from './quiz-review
 import { itemKey } from './item-key'
 import { nextWarmupDifficulty, offersTestOut, pickWarmupItem, WARMUP_LENGTH, type WarmupDifficulty, type WarmupResult } from './warmup-bracket'
 import type { SourceRef } from '@/lib/topics/sources'
+import { isRecord } from '@/lib/utils/is-record'
+import { lockSession } from './session-lock'
 
 type RawQuestion = Record<string, unknown>
 
@@ -50,8 +52,6 @@ type GradedWarmup = {
 
 type Meta = { topicId: string; total: number; order: number[]; graded: Record<string, GradedWarmup> }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
-
 function readMeta(value: unknown): Meta {
   const base: Meta = { topicId: '', total: WARMUP_LENGTH, order: [], graded: {} }
   if (!isRecord(value)) return base
@@ -66,9 +66,6 @@ function readMeta(value: unknown): Meta {
 const readItems = (value: unknown): WarmupItem[] => (Array.isArray(value) ? (value.filter(isRecord) as unknown as WarmupItem[]) : [])
 
 const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
-
-const lockSession = (tx: Prisma.TransactionClient, sessionId: string) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`item_session:${sessionId}`}))`
 
 // ------------------------------------------------------------------------------------------ the state
 
@@ -179,8 +176,6 @@ export async function loadWarmupState(userId: string, topicId: string): Promise<
   const bank = await loadBank(topicId)
   return bank.length > 0 ? { status: 'ready', total: Math.min(WARMUP_LENGTH, bank.length) } : { status: 'none' }
 }
-
-export type StartResult = { status: 'ok'; state: WarmupState } | { status: 'not_found' }
 
 /**
  * Starts the warm-up: the first question is medium. A warm-up already begun is picked up where it was, and a

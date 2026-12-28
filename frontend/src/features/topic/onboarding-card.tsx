@@ -8,7 +8,8 @@ import { apiFetch } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 import { useTopic } from './topic-provider'
 import { useTopicView } from './use-topic-view'
-import { cardSeenBefore, isCardClosed, markCardClosed, markCardOpen, rememberCardSeen, saveCardClosed, subscribeNever } from './onboarding-state'
+import { cardSeenBefore, isCardClosed, markCardClosed, markCardOpen, rememberCardSeen, saveCardClosed } from './onboarding-state'
+import { subscribeNever } from '@/lib/utils/subscribe-never'
 
 /**
  * The one-time card on the first topic a student opens (spec §5): Margins asks for an attempt before it

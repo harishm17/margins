@@ -48,17 +48,6 @@ export async function cutOffText(scope: Page | Locator): Promise<string[]> {
   })
 }
 
-/** SW1: buttons that are busy (aria-busy or a spinner) and show no text. */
-export async function blankBusyButtons(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('button')]
-      .filter((button) => button.offsetParent !== null)
-      .filter((button) => button.getAttribute('aria-busy') === 'true' || button.querySelector('.animate-spin') !== null)
-      .filter((button) => (button.innerText ?? '').trim() === '')
-      .map((button) => button.getAttribute('aria-label') ?? button.outerHTML.slice(0, 80))
-  )
-}
-
 /**
  * SW1 for a whole workflow: from now on, every button that turns busy with no visible text is recorded, however
  * briefly (a replayed answer can come back within a frame, so sampling would miss it). Returns a reader.
@@ -121,13 +110,6 @@ export async function textProblems(page: Page, where: string, ideas: string[]): 
     unrendered: (await unrendered(page)).map((problem) => `${where}: ${problem}`),
     concepts: misusedConcepts(main.replace(/\s+/g, ' '), ideas).map((problem) => `${where}: ${problem}`),
   }
-}
-
-/** Every status region's text, for waits: SW7 wants each wait to have an accessible status. */
-export async function statusTexts(page: Page): Promise<string[]> {
-  return page.locator('[role=status]:visible, [aria-live]:visible').evaluateAll((nodes) =>
-    nodes.map((node) => (node.textContent ?? '').trim().replace(/\s+/g, ' ')).filter(Boolean)
-  )
 }
 
 /** SW7: a wait that says about how long it takes. */

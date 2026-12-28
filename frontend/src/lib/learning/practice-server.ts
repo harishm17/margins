@@ -26,7 +26,7 @@ import {
 } from './practice-evidence'
 import { gateHelp } from '@/lib/tutor/state'
 import { studentTimeZone } from './student-time-zone'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 /** A finished practice problem is "right" for scheduling the next review at this score or better. */
 export const PRACTICE_PASS_SCORE = 0.5
@@ -442,7 +442,7 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
   const rows = await prisma.tutorState.findMany({
     where: { userId, scope: 'practice', scopeKey: { startsWith: `${practice.contentId}:` }, checks: { gte: 1 }, checkedCorrect: false },
   })
-  const today = localDayKey(now, timeZone)
+  const today = localDay(now, timeZone)
   let settled = 0
   for (const row of rows) {
     const [, problemId, stepPart] = row.scopeKey.split(':')
@@ -450,7 +450,7 @@ export async function settleOpenMisses(userId: string, topicId: string, timeZone
     const step = Number(stepPart)
     const problem = practice.problems[problemIndex]
     if (!problem?.steps[step]) continue
-    const old = localDayKey(row.updatedAt, timeZone) < today
+    const old = localDay(row.updatedAt, timeZone) < today
     try {
       settled += await prisma.$transaction(
         async (tx) => {
@@ -562,11 +562,5 @@ export function practiceRowProgress(
 
 /** The evidence session of a practice topic page on the student's local day (spec §5.6). */
 export function practiceSessionKey(contentId: string, timeZone: string, now: Date = new Date()): string {
-  return `practice:${contentId}:${localDayKey(now, timeZone)}`
-}
-
-/** The student's local calendar day, as yyyy-mm-dd. */
-function localDayKey(at: Date, timeZone: string): string {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  return `practice:${contentId}:${localDay(now, timeZone)}`
 }

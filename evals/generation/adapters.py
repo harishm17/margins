@@ -700,30 +700,11 @@ def question_drop_reason(raw: Dict[str, Any]) -> Optional[str]:
     return "other"
 
 
-def _hint_leak_with_number_words_judged(problem: str, steps: List[Dict[str, Any]]) -> bool:
-    """`hint_leak` (schemas.py) with the tutor's `prose_words_to_judge`: an answer that is only a number word or
-    yes/no is not matched as text. A problem `hint_leak` drops but this keeps was dropped for a word form alone
-    (finding 99)."""
-    from app.services.llm.schemas import step_hints
-    from app.services.tutor.leak import string_leak
-
-    for index, step in enumerate(steps):
-        seen = problem + "\n" + "\n".join(str(s.get("question", "")) for s in steps[: index + 1])
-        for hint in step_hints(step):
-            if not hint:
-                continue
-            for target in steps[index:]:
-                answers = [target["correct_answer"], *target.get("acceptable_answers", [])]
-                answers += [o["text"] for o in target.get("options", []) if o["id"] == target["correct_answer"]]
-                if string_leak(hint, answers, target.get("tolerance"), problem=seen, prose_words_to_judge=True):
-                    return True
-    return False
-
-
 def problem_drop_reason(content_type: str, raw: Dict[str, Any]) -> Optional[str]:
     """Why the app drops this solved example or practice problem as the model wrote it, or None when it keeps it:
     unusable (no title, statement or steps), step_unusable (a practice step normalized() rejects, such as one without
-    exactly three hints), hint_leak, or hint_leak_word_form (a hint matched only by a number word; finding 99)."""
+    exactly three hints) or hint_leak. A hint that only names an answer as a number word is kept here: the app's leak judge
+    reads it (finding 99)."""
     from pydantic import ValidationError
     from app.services.llm.schemas import InteractiveExample, SolvedExample, hint_leak
 
@@ -743,7 +724,7 @@ def problem_drop_reason(content_type: str, raw: Dict[str, Any]) -> Optional[str]
         return "step_unusable"
     problem = f"{example.title}\n{example.problem_statement}"
     if hint_leak(problem, steps):
-        return "hint_leak" if _hint_leak_with_number_words_judged(problem, steps) else "hint_leak_word_form"
+        return "hint_leak"
     return "other"
 
 

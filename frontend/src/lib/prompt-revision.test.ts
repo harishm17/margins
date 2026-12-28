@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { checkPromptAreas, promptsV2 } from './prompt-revision'
+import { checkPromptAreas, promptsV2, retiredAreasListed } from './prompt-revision'
 
 describe('promptsV2', () => {
   it('is off when the variable is empty or missing', () => {
@@ -11,7 +11,7 @@ describe('promptsV2', () => {
 
   it('is on for a listed area, in any case and with spaces', () => {
     assert.equal(promptsV2('voice', 'voice'), true)
-    assert.equal(promptsV2('voice', 'tutor, Voice'), true)
+    assert.equal(promptsV2('voice', 'ingest, Voice'), true)
     assert.equal(promptsV2('ingest', 'voice'), false)
   })
 
@@ -26,10 +26,16 @@ describe('promptsV2', () => {
 
   it('a misspelt area in the variable is an error at start, not an area quietly left on v1', () => {
     // Whole-PR review of #90: PROMPTS_V2=voise was ignored.
-    assert.throws(() => checkPromptAreas('tutor, voise'), /voise/)
-    assert.doesNotThrow(() => checkPromptAreas(' Tutor, ALL ,'))
-    // The retired areas production's variable may still list are accepted and ignored.
-    assert.doesNotThrow(() => checkPromptAreas('generation,support,tutor,grading,ask,voice'))
+    assert.throws(() => checkPromptAreas('ingest, voise'), /voise/)
+    assert.doesNotThrow(() => checkPromptAreas(' Ingest, ALL ,'))
     assert.doesNotThrow(() => checkPromptAreas(undefined))
+  })
+
+  it('a retired area in the variable still starts the server and changes nothing', () => {
+    // A deployment set up while `tutor` was switchable must not fail at start; the name is reported, not obeyed.
+    assert.doesNotThrow(() => checkPromptAreas('voice, Tutor'))
+    assert.equal(promptsV2('voice', 'voice, Tutor'), true)
+    assert.equal(promptsV2('ingest', 'voice, Tutor'), false)
+    assert.deepEqual(retiredAreasListed('voice, Tutor'), ['tutor'])
   })
 })

@@ -1,4 +1,5 @@
 import { parseSources } from '@/lib/topics/sources'
+import { isRecord } from '@/lib/utils/is-record'
 import type {
   ExamplesContent,
   NotesContent,
@@ -17,7 +18,6 @@ import type {
 
 type Raw = Record<string, unknown>
 
-const isRecord = (value: unknown): value is Raw => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): string => (typeof value === 'string' ? value : value == null ? '' : String(value))
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 const strings = (value: unknown): string[] =>

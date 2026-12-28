@@ -5,7 +5,7 @@
  */
 
 import type { InstructionKind, ItemAnswerInput } from './evidence-types'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 
 /**
  * A concept needs instruction when its latest retrieval failed (an Again group, or an IDK) and nothing has shown the idea
@@ -14,11 +14,6 @@ import { localDateParts } from './study-plan-time'
 export function needsInstruction(derived: { lastFailAt: Date | null; lastInstructionAt: Date | null }): boolean {
   if (derived.lastFailAt === null) return false
   return derived.lastInstructionAt === null || derived.lastInstructionAt.getTime() < derived.lastFailAt.getTime()
-}
-
-const localDay = (at: Date, timeZone: string): string => {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 /**

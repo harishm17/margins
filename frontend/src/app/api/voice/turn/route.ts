@@ -297,7 +297,7 @@ async function handlePost(request: NextRequest) {
               preRunMs = performance.now() - stepStarted
               preRan = true
             }
-            // The step built the reply itself (VOICE_GRADER_LED): it is said as it stands and the model is not called.
+            // The step built the reply itself: it is said as it stands and the model is not called.
             const outcome = appReply ? appSaid(startMessages, appReply.text, appReply.sessionComplete, send) : await runTurn(
               {
                 async openModel(messages, callNumber) {

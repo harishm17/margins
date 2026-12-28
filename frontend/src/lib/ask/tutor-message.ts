@@ -5,6 +5,7 @@
  * Pure: no database, no React.
  */
 import type { CheckGrade } from '@/lib/reader/checks'
+import { isRecord } from '@/lib/utils/is-record'
 
 export const ASK_INTENTS = ['lookup', 'logistics', 'understand', 'solve', 'check_answer', 'other'] as const
 export type AskIntent = (typeof ASK_INTENTS)[number]
@@ -15,7 +16,6 @@ export const WORKED_EXAMPLE_REQUEST =
 
 const GRADES: readonly CheckGrade[] = ['got_it', 'partly', 'missed']
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '') : [])
 

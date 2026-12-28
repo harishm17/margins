@@ -8,7 +8,7 @@ import { stateFromMemoryRow } from './mastery'
 import { asQuestionList } from './quiz-questions'
 import { inferStages } from './stage-inference'
 import { newestAttempts, writtenGapConcepts } from './explainer-server'
-import { localDateParts } from './study-plan-time'
+import { localDay } from './study-plan-time'
 import { studentTimeZone } from './student-time-zone'
 import { UNKNOWN_BAND_INPUTS, bandInputsFromState, conceptBand } from './level'
 import { activityWithHref, type NextActivity, type TopicConceptState, type TopicLearningState } from './next-activity'
@@ -19,6 +19,7 @@ import { warmupPriorByConcept } from './warmup-bracket'
 import { latestWarmupResults } from './warmup-session'
 import { drillsOnHand } from './review-bank'
 import { conceptPassages } from '@/lib/reader/concept-passages'
+import { isRecord } from '@/lib/utils/is-record'
 
 /**
  * Gathers the state the next-activity cascade reads (spec §8.1) for one student and one topic.
@@ -27,9 +28,6 @@ import { conceptPassages } from '@/lib/reader/concept-passages'
  * the same switch that moves its mastery onto concepts (lib/learning/mastery.ts). Before that, and for a
  * topic whose extraction failed or has not run, `concepts` is empty and the cascade keeps the old path.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 const latest = (dates: (Date | null | undefined)[]): Date | null =>
   dates.reduce<Date | null>((best, date) => (date && (!best || date > best) ? date : best), null)
@@ -122,11 +120,6 @@ async function weakestPrerequisites(userId: string, edges: PrerequisiteEdge[], n
   return out
 }
 
-const localDayKey = (at: Date, timeZone: string): string => {
-  const { year, month, day } = localDateParts(at, timeZone)
-  return `${year}-${month}-${day}`
-}
-
 /**
  * The concepts that had an easier step after their last fail (spec 8.1, rule 7): a worked example delivered on them
  * (an instruction event of that kind), or a drill on them, or on a prerequisite for them, started after `lastFailAt` and
@@ -197,7 +190,7 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
   // The drills rule 7 may offer.
   const drillOf = new Map([...lastFails.keys()].flatMap((id) => (weakest.get(id)?.weak && !easier.has(id) ? [[id, weakest.get(id)!.id] as const] : [])))
   const onHand = await drillsOnHand({ userId, projectId: rows[0].projectId, conceptIds: [...drillOf.values()], now, timeZone })
-  const today = localDayKey(now, timeZone)
+  const today = localDay(now, timeZone)
   return rows.map((concept) => {
     const memory = memoryOf.get(concept.id)
     const replayed = states.get(concept.id) ?? null
@@ -230,7 +223,7 @@ async function loadConcepts(userId: string, topicId: string, now: Date, timeZone
         replayed.latestGrade !== null &&
         replayed.latestGrade >= Rating.Good &&
         replayed.level0Scores.length > 0 &&
-        localDayKey(replayed.level0Scores[replayed.level0Scores.length - 1].at, timeZone) === today,
+        localDay(replayed.level0Scores[replayed.level0Scores.length - 1].at, timeZone) === today,
       lastFailAt: replayed?.lastFailAt ?? null,
       firstClaim: firstClaim.get(concept.id) ?? null,
       weakestPrerequisiteId: weakest.get(concept.id)?.id ?? null,

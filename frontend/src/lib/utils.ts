@@ -7,7 +7,6 @@ const twMerge = extendTailwindMerge({
   extend: {
     theme: {
       text: [
-        'display-xl',
         'hero',
         'section',
         'question',
@@ -26,7 +25,6 @@ const twMerge = extendTailwindMerge({
         'caption',
         'reading',
         'reading-h2',
-        'reading-h3',
         'code',
       ],
       radius: ['chip', 'control', 'card'],

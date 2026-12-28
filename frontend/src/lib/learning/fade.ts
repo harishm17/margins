@@ -4,7 +4,6 @@
 
 import type { CheckGrade } from '@/lib/reader/checks'
 import type { Band } from './level'
-import { knownCorrect, type WarmupResult } from './warmup-bracket'
 
 /**
  * - `full`: every step shown, each step's "why" behind a guess;
@@ -41,17 +40,8 @@ export function fadeFor(start: FadeLevel, previousGrades: CheckGrade[][]): FadeL
   return LEVELS[at]
 }
 
-/**
- * The share of warm-up answers that were right and not guesses; null without a finished warm-up. A right answer marked
- * Guessing counts as wrong: luck says nothing about what the student knows (spec 5.1).
- */
-export function warmupScoreOf(results: WarmupResult[] | null): number | null {
-  if (!results || results.length === 0) return null
-  return results.filter(knownCorrect).length / results.length
-}
-
 /** Whether each step's "why" waits for the student's guess: at `full`, on every example. */
-export function hidesWhy(level: FadeLevel, _exampleIndex: number): boolean {
+export function hidesWhy(level: FadeLevel): boolean {
   return level === 'full'
 }
 

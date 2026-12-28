@@ -30,8 +30,10 @@ test('the questions got wrong in the last two attempts are the ones to retry', (
 
 test('a question missed first and answered right later is no longer missed', () => {
   const newest = attempt([q('Same question'), q('Other')], true, true)
-  const older = attempt([q('same  QUESTION'), q('Third')], false, false)
+  const older = attempt([q(' Same  question'), q('Third')], false, false)
   assert.deepEqual(missedQuestions([newest, older]).map((item) => item.question.question_text), ['Third'])
+  // Two names that differ only in case are two questions (PR #132, second review): the miss on X stays.
+  assert.equal(missedQuestions([attempt([q('What is `x`?')], true), attempt([q('What is `X`?')], false)]).length, 1)
   // A question missed twice appears once.
   assert.equal(missedQuestions([attempt([q('Q')], false), attempt([q('Q')], false)]).length, 1)
 })

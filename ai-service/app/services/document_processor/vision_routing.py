@@ -35,7 +35,6 @@ TEXT_READ_SHORT = "text_read_short"
 MATH = "math"
 TABLE = "table"
 
-REASONS = (PICTURE_PAGE, NO_TEXT_LAYER, SPARSE_TEXT_LAYER, TEXT_READ_SHORT, MATH, TABLE)
 SCAN_REASONS = frozenset({PICTURE_PAGE, NO_TEXT_LAYER, SPARSE_TEXT_LAYER})
 
 # One picture covering at least this share of a slide (or of a Word page's text area) is the page.

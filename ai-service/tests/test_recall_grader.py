@@ -231,7 +231,7 @@ async def test_pointers_name_the_page_and_never_state_the_claim():
 
 @pytest.mark.asyncio
 async def test_a_spoken_answer_gets_the_question_to_ask_aloud_for_each_open_claim_and_none_that_says_the_claim(monkeypatch):
-    """The voice coach (VOICE_GRADER_LED) says `probe` as it stands, so it carries a question only where one can be said."""
+    """The voice coach says `probe` as it stands, so it carries a question only where one can be said."""
     graded = result(
         [
             verdict("cl-1", "incorrect", "they collide", misconception="Thinks a collision loses the key.", pointer="Where does the second key go?"),

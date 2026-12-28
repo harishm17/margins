@@ -22,7 +22,7 @@ from app.services.content_generator.context import (
     resolve_concept_ids,
 )
 from app.services.content_generator.quiz import OPTION_SIMILARITY_RULE
-from app.services.content_generator.refill import refill_figures, refill_wanted
+from app.services.content_generator.refill import refill_figures
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.caps import output_cap
@@ -167,7 +167,7 @@ Difficulty: {difficulty_level}. {guidance}
         with llm_slot("solved_examples", **fields, attempt=1):
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="solved_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
-        if refill_wanted(len(examples), 1):
+        if not examples:
             examples = await self._refill(
                 messages, schema, cap, "solved_examples", examples, count, lambda e: e.stored(), fields
             )
@@ -240,7 +240,7 @@ Difficulty: {difficulty_level}. {guidance}
             result = await self.llm.generate_structured(messages, schema, max_tokens=cap, purpose="interactive_examples")
         examples = [stored for example in result.examples if (stored := example.stored()) is not None]
         examples = await _clear_word_form_hints(examples)
-        if refill_wanted(len(examples), 1):
+        if not examples:
             examples = await self._refill(
                 messages, schema, cap, "interactive_examples", examples, count, lambda e: e.stored(), fields
             )
@@ -255,7 +255,7 @@ Difficulty: {difficulty_level}. {guidance}
 
 
 async def _clear_word_form_hints(examples: List[Dict]) -> List[Dict]:
-    """With LEAK_WORD_FORMS_TO_JUDGE, a problem whose only hint matches are number words ("add the two numbers" for 2)
+    """A problem whose only hint matches are number words ("add the two numbers" for 2)
     is kept unless the leak judge says the hint gives the answer away (finding 99). Until PR 5's gate reads
     generated sets, this judge is the only reader of such a hint."""
     kept: List[Dict] = []

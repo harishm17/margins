@@ -26,7 +26,7 @@ from app.services.content_generator.context import (
     resolve_concept_ids,
 )
 from app.services.content_generator.quiz import CHOICE_RULES, RULE_IN_EXCERPTS, SOURCE_EXCERPTS_RULE, minimum_usable
-from app.services.content_generator.refill import refill_figures, refill_once, refill_wanted
+from app.services.content_generator.refill import refill_figures, refill_once
 from app.services.content_generator.support_check import check_support
 from app.services.llm.base import LLMMessage, LLMOutputError
 from app.services.llm.factory import LLMFactory
@@ -132,7 +132,7 @@ async def generate_warmup(topic_id: str) -> Dict:
     supported, dropped = await ask(WARMUP_QUESTIONS, WARMUP_MIX)
     questions = _usable_bank(supported)
     refilled = 0
-    if refill_wanted(len(questions), minimum_usable(WARMUP_QUESTIONS)):
+    if len(questions) < minimum_usable(WARMUP_QUESTIONS):
         # Finding 102: ask once for the questions the checks removed, at the levels the bank lacks.
         async def regenerate(missing: int) -> List[Dict]:
             have = [q["difficulty"] for q in questions]

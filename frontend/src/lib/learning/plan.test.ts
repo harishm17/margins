@@ -9,7 +9,6 @@ import {
   learnMinutesLeft,
   learnOrder,
   QUICK_PASS_MINUTES,
-  localDay,
   weekStart,
   type DoneToday,
   type Plan,
@@ -17,6 +16,7 @@ import {
   type PlanItem,
   type PlanTopic,
 } from './plan'
+import { localDay } from './study-plan-time'
 
 // Wednesday 21 October 2026, 15:00 UTC (8:00 in Los Angeles, 11:00 in New York).
 const NOW = new Date('2026-10-21T15:00:00Z')

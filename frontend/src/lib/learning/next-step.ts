@@ -1,8 +1,8 @@
 import { readyToStudy, type CourseSetup } from '../course-setup'
-import { addDays, daysBetween, localDay, REVIEW_MINUTES, type Plan } from './plan'
+import { addDays, daysBetween, REVIEW_MINUTES, type Plan } from './plan'
 import { dayLabel, upNextFromPlan, type DescribedPlanItem } from './plan-copy'
 import { reviewSessionHref } from './review-links'
-import { zonedTimeToUtc } from './study-plan-time'
+import { localDay, zonedTimeToUtc } from './study-plan-time'
 import { etaOf } from './task-time'
 
 /**

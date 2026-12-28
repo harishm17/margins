@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearDraft, draftKey, markRecallAbandoned, openDraft, parseRecallPayload, readDraft, writeText } from './recall-draft'
+import { clearDraft, draftKey, markRecallAbandoned, openDraft, parseRecallPayload, readDraft } from './recall-draft'
 
 class FakeStorage implements Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'> {
   private map = new Map<string, string>()
@@ -21,13 +21,15 @@ class FakeStorage implements Pick<Storage, 'getItem' | 'setItem' | 'removeItem' 
   }
 }
 
-test('a draft keeps the text a student wrote until the answer is graded', () => {
+/** A draft as an older version of the page left it in the tab. */
+const store = (storage: FakeStorage, cardKey: string, draft: { text: string; abandoned: boolean; voice: boolean }) =>
+  storage.setItem(draftKey('t1', cardKey), JSON.stringify(draft))
+
+test('a stored draft is read back until the answer is graded', () => {
   const storage = new FakeStorage()
   assert.deepEqual(readDraft(storage, 't1', 'o0'), { text: '', abandoned: false, voice: false, open: false })
-  writeText(storage, 't1', 'o0', 'A hash table maps keys', false)
+  store(storage, 'o0', { text: 'A hash table maps keys', abandoned: false, voice: false })
   assert.deepEqual(readDraft(storage, 't1', 'o0'), { text: 'A hash table maps keys', abandoned: false, voice: false, open: true })
-  // A 503 keeps the draft: it is read back as it was written.
-  assert.equal(readDraft(storage, 't1', 'o0').text, 'A hash table maps keys')
   clearDraft(storage, 't1', 'o0')
   assert.equal(readDraft(storage, 't1', 'o0').open, false)
 })
@@ -35,14 +37,12 @@ test('a draft keeps the text a student wrote until the answer is graded', () => 
 test('opening the reader abandons every open card of the topic and no other', () => {
   const storage = new FakeStorage()
   openDraft(storage, 't1', 'o0')
-  writeText(storage, 't1', 'o1', 'something', true)
+  store(storage, 'o1', { text: 'something', abandoned: false, voice: true })
   openDraft(storage, 't2', 'o0')
   assert.equal(markRecallAbandoned(storage, 't1'), 2)
   assert.equal(readDraft(storage, 't1', 'o0').abandoned, true)
-  assert.equal(readDraft(storage, 't1', 'o1').abandoned, true)
-  // Typing on afterwards does not clear it, and the voice flag survives.
-  writeText(storage, 't1', 'o1', 'something more', true)
-  assert.deepEqual(readDraft(storage, 't1', 'o1'), { text: 'something more', abandoned: true, voice: true, open: true })
+  // The text and the voice flag survive.
+  assert.deepEqual(readDraft(storage, 't1', 'o1'), { text: 'something', abandoned: true, voice: true, open: true })
   assert.equal(readDraft(storage, 't2', 'o0').abandoned, false)
 })
 

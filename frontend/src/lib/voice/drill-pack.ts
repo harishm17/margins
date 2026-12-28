@@ -14,6 +14,7 @@ import { dedupeQuestions, topicQuizQuestions, type TopicWithContent } from './qu
 
 import { rankWeakestTopics } from '@/server/queries/voice-rank'
 import { SPRINT_MAX_QUESTIONS, SPRINT_QUESTIONS_PER_TOPIC, type SprintPreview } from './sprint-size'
+import { readErrorCode } from '@/lib/ai-service/error-code'
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000'
 const MAX_NOTES_CHARS = 24000
@@ -46,15 +47,6 @@ export class DrillGenerationError extends Error {
   constructor(readonly code: string) {
     super(`Drill generation failed: ${code}`)
     this.name = 'DrillGenerationError'
-  }
-}
-
-async function errorCodeOf(response: Response): Promise<string | null> {
-  try {
-    const body = (await response.json()) as { error_code?: unknown }
-    return typeof body.error_code === 'string' ? body.error_code : null
-  } catch {
-    return null
   }
 }
 
@@ -92,7 +84,7 @@ const buildConceptQuestionsFromNotes = async (
   }
 
   if (!response.ok) {
-    const code = await errorCodeOf(response)
+    const code = await readErrorCode(response)
     // A half-set voice flag is refused, and the student is told to try again shortly.
     if (response.status === 409 && code === PROMPTS_MISMATCH) throw new PromptsMismatchError()
     // Any other failure is a failure, said as one: an empty list here read as "this topic has no quiz".

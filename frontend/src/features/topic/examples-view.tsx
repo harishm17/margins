@@ -231,7 +231,7 @@ function ExampleCard({
   }, [begun, index, level, onEngage])
   const fade: FadedControls = {
     hidden: hiddenSteps(level, index, example.steps.length),
-    hideWhy: hidesWhy(level, index),
+    hideWhy: hidesWhy(level),
     level,
     done,
     drafts,

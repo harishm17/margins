@@ -39,13 +39,6 @@ export function citeHref(marker: number): string {
   return `${CITE_HREF_PREFIX}${marker}`
 }
 
-/** The marker number in an in-text link target, or null for any other link. */
-export function markerFromHref(href: string | undefined | null): number | null {
-  if (!href || !href.startsWith(CITE_HREF_PREFIX)) return null
-  const value = Number(href.slice(CITE_HREF_PREFIX.length))
-  return Number.isInteger(value) && value > 0 ? value : null
-}
-
 /**
  * Put `[n](#cite-n)` links into the answer at each mark.
  *

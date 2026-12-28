@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { AUTHORED_HINT_RUNG, type Rung } from '@/lib/learning/practice-evidence'
 import { applyTutorEvent, nextCheckedAnswer, nextChecks, type CheckCounts, type TutorEvent } from './state'
+import { isUniqueViolation } from '@/lib/db/errors'
 
 export type TutorScope = 'practice' | 'ask' | 'voice' | 'reader'
 
@@ -25,7 +26,7 @@ export type StoredTutorState = CheckCounts & {
   conceptIds: string[]
   /** The answer the server graded as right (the latest), the only one a reply may confirm. */
   checkedAnswer: string | null
-  /** The student said "I don't know" on this step (set by `recordTutorEvent`; `saveTutorState` leaves it alone). */
+  /** The student said "I don't know" on this step (set by `recordTutorEvent`). */
   dontKnow?: boolean
 }
 
@@ -69,8 +70,6 @@ const fromRow = (row: Prisma.TutorStateGetPayload<object>): StoredTutorState => 
   dontKnow: row.dontKnowAt !== null,
 })
 
-const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
-
 /** The stored state, or a fresh one when this conversation has none yet. */
 export async function getTutorState(userId: string, scope: TutorScope, scopeKey: string): Promise<StoredTutorState> {
   const row = await prisma.tutorState.findUnique({ where: { userId_scope_scopeKey: { userId, scope, scopeKey } } })
@@ -95,31 +94,6 @@ const dataOf = (state: StoredTutorState, existing: Prisma.TutorStateGetPayload<o
     revealed: state.revealed || maxRung >= 4 || !!existing?.revealed,
     conceptIds: state.conceptIds,
     checkedAnswer: state.checkedAnswer ?? existing?.checkedAnswer ?? null,
-  }
-}
-
-/**
- * Writes the state, keeping `revealed` once set and the highest rung and hint count from falling.
- * Two first saves of one conversation can race on the unique key; the loser retries once as an update.
- */
-export async function saveTutorState(
-  userId: string,
-  scope: TutorScope,
-  scopeKey: string,
-  state: StoredTutorState
-): Promise<StoredTutorState> {
-  const where = { userId_scope_scopeKey: { userId, scope, scopeKey } }
-  const write = () =>
-    prisma.$transaction(async (tx) => {
-      const existing = await tx.tutorState.findUnique({ where })
-      const data = dataOf(state, existing)
-      return tx.tutorState.upsert({ where, create: { userId, scope, scopeKey, ...data }, update: data })
-    })
-  try {
-    return fromRow(await write())
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error
-    return fromRow(await write())
   }
 }
 

@@ -78,8 +78,17 @@ class TestQuizGenerator:
 
     @pytest.mark.asyncio
     async def test_too_few_usable_questions_fail(self):
-        with pytest.raises(LLMOutputError, match="1 usable questions of 10"):
-            await _run([_mcq()], question_count=10)
+        # One good question, then, asked for the nine missing, only ones with an answer that is not an option.
+        llm = MagicMock()
+        llm.generate_structured = AsyncMock(side_effect=[
+            QuestionSet(questions=[_mcq()]),
+            QuestionSet(questions=[_mcq(text=f"Bad key {n}", answer="E") for n in range(9)]),
+        ])
+        with stub_topic_context(CHUNKS), \
+             patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm), \
+             pytest.raises(LLMOutputError, match="1 usable questions of 10"):
+            await QuizGenerator().generate_quiz("t1", "ML", "desc", question_count=10)
+        assert llm.generate_structured.await_count == 2
 
     @pytest.mark.asyncio
     async def test_no_chunks_is_not_retryable(self):

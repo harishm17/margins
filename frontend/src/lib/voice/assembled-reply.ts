@@ -25,9 +25,6 @@
 import type { AssessedClaim, Plan } from '@/lib/voice/teach-back'
 import type { PlaceUnit } from '@/lib/topics/sources'
 
-/** VOICE_GRADER_LED=true: graded teach-back turns are answered with the reply built here when one can be built. Off by default. */
-export const graderLedVoice = (): boolean => process.env.VOICE_GRADER_LED === 'true'
-
 export type SpokenNext = { done: true } | { done: false; prompt: string }
 
 export type ReplyFacts = {

@@ -79,7 +79,7 @@ const EMPTY: StoredTutorState = {
   checkedAnswer: null,
 }
 
-const pickChecks = (state: CheckCounts) => ({
+export const pickChecks = (state: CheckCounts) => ({
   checks: state.checks,
   wrongChecks: state.wrongChecks,
   lastCheckWrong: state.lastCheckWrong,

@@ -1,6 +1,6 @@
 'use client'
 
-import { asTitle } from '@/lib/format'
+import { asTitle, pluralize } from '@/lib/format'
 import { pointerText, pointersNotShown } from '@/lib/topics/sources'
 import * as React from 'react'
 import Link from 'next/link'
@@ -302,7 +302,7 @@ export function ReviewSession({ courseId, topicId, conceptId, forConceptId, sess
                 {/* The size of the commitment first; a drill also says what it is for. */}
                 <Note
                   heading="p"
-                  title={`${session.short ? `${SHORT_SESSION_NAME} · ` : session.kind === 'drill' ? 'One idea that needs another look · ' : ''}About ${itemMinutes(total, 'up')} minutes · ${plural(total, 'question')}`}
+                  title={`${session.short ? `${SHORT_SESSION_NAME} · ` : session.kind === 'drill' ? 'One idea that needs another look · ' : ''}About ${itemMinutes(total, 'up')} minutes · ${pluralize(total, 'question')}`}
                 >
                   {session.closingRetests ? 'Anything you miss comes back once at the end.' : null}
                 </Note>
@@ -641,8 +641,6 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, asi
   )
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 /** The topic of the first question that was missed, or null when nothing was missed: where the student goes to look at it again. */
 function missedTopic(session: SessionView): { id: string; name: string } | null {
   for (const item of session.items) {
@@ -697,9 +695,9 @@ function Summary({ courseId, session, summary, conceptId, forConceptId }: { cour
             {session.kind === 'drill' ? 'Drill done' : 'Review done'}
           </h1>
           <p className="mt-1.5 text-body text-fg-2">
-            You got {summary.correct} of {plural(summary.total, 'question')} right
+            You got {summary.correct} of {pluralize(summary.total, 'question')} right
             {summary.retests.total > 0
-              ? `, then ${summary.retests.correct} of ${plural(summary.retests.total, 'fresh retest')} right.`
+              ? `, then ${summary.retests.correct} of ${pluralize(summary.retests.total, 'fresh retest')} right.`
               : '.'}
           </p>
           <div aria-live="polite" className="mt-1 empty:hidden">

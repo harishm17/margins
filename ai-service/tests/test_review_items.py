@@ -142,9 +142,11 @@ class TestReviewItems:
         assert len(json.loads((await _bank(db, twins.topic_id))[0]["questions"])) == 2
 
     async def test_nothing_usable_fails_and_stores_nothing(self, db, twins):
-        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=_llm([_choice(1, "unknown")])):
+        llm = _llm([_choice(1, "unknown")])
+        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
             with pytest.raises(LLMOutputError):
                 await generate_review_items(twins.topic_id, [_request([twins.concepts[0]])])
+        assert llm.generate_structured.await_count == 2  # asked once more before giving up
         assert await _bank(db, twins.topic_id) == []
 
 class TestManyConcepts:

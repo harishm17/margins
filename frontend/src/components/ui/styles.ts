@@ -21,8 +21,6 @@ export const touchInlineHit =
   'relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-[""]'
 /** A link that stands on its own line or beside other links (not inside a sentence): a real 44px box under a coarse pointer. */
 export const touchStandaloneLink = 'pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center'
-/** Entry text is 16px on a phone, so iOS does not zoom the page when a field gets focus. */
-export const phoneEntryText = 'max-sm:text-[16px]'
 
 /** A row in a menu or list box. */
 export const menuItem =
