@@ -1,5 +1,6 @@
 """PR 1.6: finding 99 (a number word in a hint is not a hard leak) and finding 102 (a short set is refilled once)."""
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -156,22 +157,15 @@ class TestWarmupRefill:
         assert result["refilled"] == 1 and result["short_by"] == 2
 
 
-def _loop(indent, gap="\n\n"):
-    return f"What does this print?{gap}```python\nfor i in range(2):\n    n += i\n{indent}print(n)\n```"
+# Pairs that a refill, the review bank and the retry quiz must take for one question or for two. The first ones were found
+# in the reviews of PR #132. frontend/src/lib/learning/question-key.test.ts reads the same list.
+_PAIRS = json.loads((Path(__file__).parent / "fixtures" / "question_pairs.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("kept, other, same", [
-    # Found in the second review of PR #132: these pairs were taken for one question, so a valid refill was thrown away.
-    ("Is `X` bound after this line?", "Is `x` bound after this line?", False),
-    ("Find $P(X)$.", "Find $P(x)$.", False),
-    (_loop(""), _loop("    "), False),
-    ("What does `'a  b'.split(' ')` return?", "What does `'a b'.split(' ')` return?", False),
-    # Spacing in the prose around code and maths still does not make a new question.
-    (_loop(""), "  " + _loop("", gap="\n") + "\n", True),
-    ("With \\$5 to spend,  what is $x$?", "With \\$5 to\nspend, what is $x$? ", True),
-])
-def test_which_refilled_questions_count_as_repeats(kept, other, same):
-    assert len(new_questions([{"question_text": kept}], [{"question_text": other}])) == (0 if same else 1)
+@pytest.mark.parametrize("pair", _PAIRS, ids=lambda pair: pair["why"])
+def test_which_refilled_questions_count_as_repeats(pair):
+    added = new_questions([{"question_text": pair["a"]}], [{"question_text": pair["b"]}])
+    assert len(added) == (0 if pair["same"] else 1)
 
 
 def _mcq(text, answer="B"):
