@@ -164,13 +164,13 @@ jobs:
   e2e:
     # Playwright against the real stack: Postgres with pgvector, the AI service on the mock LLM (no
     # API calls) and the production build of the web app. scripts/e2e-stack.sh starts both services.
-    # Split across three runners, each with three stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
+    # Split across four runners, each with two stacks and databases (scripts/e2e-ci.sh). The limit stays at 40: a
     # timed-out run on main makes Railway skip the deploy, and a slow runner once cut a 25-minute limit short.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     timeout-minutes: 40
     env:
       DATABASE_URL: postgresql://dev:devpass@localhost:5432/margins
@@ -249,7 +249,7 @@ jobs:
       - name: Everything the specs need is ready
         wait-all:
       - name: Playwright
-        run: scripts/e2e-ci.sh test ${{ matrix.shard }} 3
+        run: scripts/e2e-ci.sh test ${{ matrix.shard }} 4
       - name: Upload the Playwright reports and the service logs
         if: failure()
         uses: actions/upload-artifact@v4

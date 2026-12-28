@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One CI runner's share of the Playwright specs, on three stacks side by side: most of a spec's time is waiting for a
-# page or a job, so one stack leaves the runner idle. The stacks share the production build and nothing else: each has
+# One CI runner's share of the Playwright specs, on two stacks side by side: most of a spec's time is waiting for a
+# page or a job, so one stack leaves the runner idle. With three, some specs took twice as long. The stacks share the production build and nothing else: each has
 # its own database, ports, uploads and logs (scripts/e2e-stack.sh), and its own demo course (global-setup.ts).
 #
 # Every spec file in frontend/tests/e2e goes to exactly one stack: the longest file first, each to the stack with the
@@ -8,16 +8,16 @@
 # at the usual pace, 15 a second, and still runs. The times only need to be roughly right: write them again with
 # `seconds` when the stacks finish far apart.
 #
-#   scripts/e2e-ci.sh migrate              migrate every stack's database (created when missing)
-#   scripts/e2e-ci.sh test <n> <runners>   start the stacks and run runner n's specs
+#   scripts/e2e-ci.sh migrate              migrate the two databases (created when missing)
+#   scripts/e2e-ci.sh test <n> <runners>   start both stacks and run runner n's specs
 #   scripts/e2e-ci.sh files <n> <stacks>   the spec files of stack n of all the runners' stacks
 #   scripts/e2e-ci.sh seconds <run id>     each spec file's time in that CI run, for scripts/e2e-seconds.txt
 #
-# DATABASE_URL names the first database; the others are the same name with _2 and _3. Each stack's logs, HTML report and traces
+# DATABASE_URL names the first database; the second is the same name with _2. Each stack's logs, HTML report and traces
 # are in E2E_CI_DIR (e2e-ci in the repo)/<stack>.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STACKS=3
+STACKS=2
 
 # The settings of stack $1, for its services and for Playwright.
 use_stack() {

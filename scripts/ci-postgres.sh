@@ -9,7 +9,7 @@ set -euo pipefail
 
 docker run -d --name postgres -p 5432:5432 \
   -e POSTGRES_DB=margins -e POSTGRES_USER=dev -e POSTGRES_PASSWORD=devpass \
-  pgvector/pgvector:pg18 -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c max_connections=300
+  pgvector/pgvector:pg18 -c fsync=off -c full_page_writes=off -c synchronous_commit=off
 
 # Over TCP: while the image creates the database it runs a first server on the socket only, and then stops it.
 for _ in $(seq 1 150); do
