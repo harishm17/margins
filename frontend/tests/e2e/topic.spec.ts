@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from './helpers/page-loads'
 import { signIn } from './helpers/auth'
 import { withPrisma } from './helpers/db'
+import { waitForFiles, waitForTopics } from './helpers/course-jobs'
 import { FIXTURE_PDF } from './helpers/seed-demo'
 import { chooseConfidence } from './helpers/confidence'
 import { newQuestionsButton } from './helpers/quiz-results'
@@ -38,22 +39,10 @@ async function createCourse(page: Page) {
     { data: readFileSync(pdfPath), headers: { 'content-type': 'application/pdf' } }
   )
   expect(upload.ok()).toBeTruthy()
-  await expect
-    .poll(
-      async () => {
-        const body = await (await page.request.get(`/api/projects/${courseId}/materials`)).json()
-        return body.materials.map((item: { validationStatus: string }) => item.validationStatus).join()
-      },
-      { timeout: 120_000 }
-    )
-    .toBe('valid')
-  // Topic finding starts by itself once the file is chunked and ends by marking the course
-  // "topics pending". Let it finish first, or it would undo the confirmation below.
-  await expect
-    .poll(async () => (await (await page.request.get(`/api/projects/${courseId}/topics`)).json()).topics.length, {
-      timeout: 120_000,
-    })
-    .toBeGreaterThan(0)
+  await waitForFiles(page.request, courseId, 1)
+  // Topic finding starts by itself once the file is chunked. Let it finish first: the confirmation below is
+  // refused while it is still running.
+  await waitForTopics(page.request, courseId)
   const ids: string[] = []
   for (const name of TOPICS) {
     const topic = await page.request.post(`/api/projects/${courseId}/topics`, {
@@ -62,7 +51,7 @@ async function createCourse(page: Page) {
     expect(topic.ok()).toBeTruthy()
     ids.push((await topic.json()).topic.id as string)
   }
-  await page.request.post(`/api/projects/${courseId}/topics/confirm`)
+  expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
   return { courseId, ids }
 }
 
@@ -71,7 +60,6 @@ test.describe.configure({ mode: 'serial' })
 let course: { courseId: string; ids: string[] } | null = null
 
 test('the study path: write, read, practise, take a quiz', async ({ page }) => {
-  test.skip(!existsSync(pdfPath), `needs ${pdfPath}`)
   test.setTimeout(300_000)
 
   await signIn(page, email)
