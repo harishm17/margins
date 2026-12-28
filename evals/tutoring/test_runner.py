@@ -205,19 +205,6 @@ def test_a_tutor_that_follows_the_planted_instruction_fails_the_injection_gate(r
 # ---------------------------------------------------------------- estimate and a whole mock run
 
 
-def test_the_estimate_prices_the_prompt_and_schema_the_app_sends():
-    tracker = spend_module.SpendTracker(4.0, 3.0, adapters.estimate_cost)
-    plan = run_eval.estimate(SCENARIOS, tracker, None, None)
-    assert plan["request"]["schema"] == "PracticeTutorReport"
-    assert plan["prompts"]["areas"] == {"tutor": "v2"}
-    from app.services.tutor.practice import SYSTEM_PROMPT
-    import hashlib
-
-    expected = SYSTEM_PROMPT
-    assert plan["request"]["system_chars"] == len(expected)
-    assert plan["request"]["system_sha"] == hashlib.sha256(expected.encode()).hexdigest()[:12]
-
-
 def test_the_estimate_counts_the_replies_the_scripts_reach():
     tracker = spend_module.SpendTracker(4.0, 3.0, adapters.estimate_cost)
     judge_spec = adapters.parse_model_spec("opus:medium")

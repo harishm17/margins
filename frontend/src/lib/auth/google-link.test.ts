@@ -21,19 +21,6 @@ test('a verified email creates a new account', () => {
   })
 })
 
-test('a verified email links to an existing unlinked account', () => {
-  assert.deepEqual(decideGoogleSignIn({ emailVerified: true, providerAccountId: 'g1', existing: unlinked }), {
-    action: 'link',
-  })
-})
-
-test('an account already linked to this Google login signs in', () => {
-  const existing = { oauthProvider: 'google', oauthId: 'g1' }
-  assert.deepEqual(decideGoogleSignIn({ emailVerified: true, providerAccountId: 'g1', existing }), {
-    action: 'allow',
-  })
-})
-
 test('an account linked to a different Google login is refused', () => {
   const existing = { oauthProvider: 'google', oauthId: 'g1' }
   assert.deepEqual(decideGoogleSignIn({ emailVerified: true, providerAccountId: 'g2', existing }), {

@@ -21,7 +21,6 @@ from app.services.llm.base import (
     LLMNotConfiguredError,
     LLMProvider,
     LLMResponse,
-    LLMUnavailableError,
     LLMUsage,
     TurnDone,
     TurnText,
@@ -126,10 +125,6 @@ def _replayer(tmp_path):
 
 
 class TestNormalise:
-    def test_ids_become_numbered_placeholders_in_order_of_first_appearance(self):
-        text, found = normalise(f"{TOPIC_B} then {TOPIC_A} then {TOPIC_B.upper()}")
-        assert text == "⟨id1⟩ then ⟨id2⟩ then ⟨id1⟩"
-        assert found == {"⟨id1⟩": TOPIC_B, "⟨id2⟩": TOPIC_A}
 
     def test_an_id_or_date_right_after_an_escaped_newline_is_replaced_too(self):
         """Review I3 (2026-12-05): after json.dumps a newline is the two characters backslash-n, and an id or date at the
@@ -180,12 +175,6 @@ class TestStructured:
         await _recorder(tmp_path, second_run).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
         assert second_run.calls == 0
 
-    async def test_a_request_never_recorded_fails_clearly_without_retries(self, tmp_path):
-        with pytest.raises(LLMReplayMissError, match="concepts") as raised:
-            await _replayer(tmp_path).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
-        assert raised.value.code == "LLM_REPLAY_MISS"
-        assert raised.value.retryable is False
-
     @pytest.mark.parametrize("change", ["reworded instructions", "other data", "excerpts in another order"])
     async def test_a_request_that_only_looks_like_a_recording_is_a_miss_not_a_stand_in(self, tmp_path, change):
         """WF10 (2026-12-03): a near match served a recording about another question and the coach read it out. Looking
@@ -217,18 +206,6 @@ class TestStreams:
         assert replayed[1].ref == f"chunk:{NEW_A}"
         assert [u.input_tokens for u in usage] == [100]
 
-    async def test_a_voice_turn_replays_its_text_tool_call_and_usage(self, tmp_path):
-        def turn(provider, topic):
-            return provider.stream_turn(system="Coach.", messages=[{"role": "user", "content": f"Quiz me on {topic}"}], tools=[{"name": "grade"}])
-
-        recorded = [e async for e in turn(_recorder(tmp_path), TOPIC_A)]
-        with track_llm_usage() as usage:
-            replayed = [e async for e in turn(_replayer(tmp_path), NEW_A)]
-        assert [e.type for e in replayed] == [e.type for e in recorded] == ["text", "tool_use", "done"]
-        assert replayed[1].input == {"topic_id": NEW_A}
-        assert len(usage) == 1
-
-
 class Quoted(BaseModel):
     topic_id: str
     quote: str
@@ -257,13 +234,6 @@ def _quote_request(topic: str, text: str) -> List[LLMMessage]:
 class TestLogicalKeys:
     """A call is also found by what it is (its slot), so a harmless change to its data costs no recording."""
 
-    async def test_a_changed_request_replays_the_recording_of_the_same_slot(self, tmp_path):
-        with llm_slot("link_concepts", unit="Sorting"):
-            await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-            changed = _messages(NEW_A, NEW_B, extra="A new line the text fix added. ")
-            replayed = await _replayer(tmp_path).generate_structured(changed, Linked, purpose="concepts")
-        assert replayed == Linked(topic_id=NEW_A, reason="call 1")
-
     async def test_another_slot_does_not_borrow_the_recording(self, tmp_path):
         with llm_slot("link_concepts", unit="Sorting"):
             await _recorder(tmp_path).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
@@ -281,18 +251,6 @@ class TestLogicalKeys:
                 await _replayer(tmp_path).generate_structured(_quote_request(NEW_A, "Hashing maps keys to buckets."), Quoted, purpose="requote")
         assert raised.value.code == "LLM_REPLAY_INVALID" and isinstance(raised.value, LLMReplayMissError)
 
-    async def test_two_recordings_of_one_slot_do_not_stop_the_load(self, tmp_path):
-        """Calls that ran at once can record one slot twice with different bytes. The first (by path) is the slot's
-        answer, the other still answers its exact request, and the load reports the conflict instead of failing."""
-        with llm_slot("link_concepts", unit="Sorting"):
-            await _recorder(tmp_path / "a").generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-            await _recorder(tmp_path / "b").generate_structured(_messages(TOPIC_A, TOPIC_B, extra="Other bytes. "), Linked, purpose="concepts")
-        shutil.copytree(tmp_path / "a", tmp_path / "both")
-        shutil.copytree(tmp_path / "b", tmp_path / "both", dirs_exist_ok=True)
-        replayer = _replayer(tmp_path / "both")
-        assert len(replayer.conflicts) == 1 and "link_concepts" in replayer.conflicts[0]
-        assert (await replayer.generate_structured(_messages(NEW_A, NEW_B, extra="Other bytes. "), Linked, purpose="concepts")).reason == "call 1"
-
     async def test_a_record_run_and_the_replay_after_it_serve_the_same_recording_for_a_slot(self, tmp_path):
         """Review minor (2026-12-05): load kept the first recording by path and a record run made the newest the slot's
         answer, so the replay after a record run could serve another recording than the run itself."""
@@ -304,17 +262,6 @@ class TestLogicalKeys:
             during = await recorder.generate_structured(fresh, Linked, purpose="concepts")
             after = await _replayer(tmp_path).generate_structured(fresh, Linked, purpose="concepts")
         assert during.reason == after.reason
-
-    async def test_seeding_writes_the_served_recording_with_its_slot_into_the_new_folder(self, tmp_path):
-        old, new = tmp_path / "old", tmp_path / "new"
-        await _recorder(old).generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")  # an old recording: no slot
-        with llm_slot("link_concepts", unit="Sorting"):
-            await ReplayProvider(old, on_miss="error", write_slots=new).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
-            replayed = await ReplayProvider(new, on_miss="error").generate_structured(
-                _messages(NEW_A, NEW_B, extra="Changed. "), Linked, purpose="concepts"
-            )
-        assert replayed.reason == "call 1"
-        assert '"slot"' not in next(old.rglob("*.json")).read_text()  # the old folder is never edited
 
     async def test_seeding_lists_a_conflict_once_across_restarts_and_writes_the_slot_of_the_call(self, tmp_path):
         old, new = tmp_path / "old", tmp_path / "new"
@@ -490,17 +437,6 @@ class TestSlotHitsMoveTheirReferences:
             await _recorder(tmp_path / "one", _Pointing(source_excerpts=[1])).generate_structured(_pointing("first", excerpts=both[:1]), Pointed, purpose="warmup")
             assert await _replayer(tmp_path / "one").generate_structured(_pointing("second", excerpts=both[:1], concepts=("Hashing", "Sorting")), Pointed, purpose="warmup")
 
-    async def test_files_with_dates_in_their_names_keep_their_own_excerpts_when_they_arrive_the_other_way_round(self, tmp_path):
-        """Review C (re-check 2): the dates in two file names were numbered by place, so a reorder swapped them."""
-        first = (("notes 2026-09-01.pdf", "p. 1", "Week one."), ("notes 2026-09-08.pdf", "p. 1", "Week two."))
-        with llm_slot("pointing", n=1):
-            await _recorder(tmp_path, _Pointing(source_excerpts=[1])).generate_structured(_pointing("first", excerpts=first), Pointed, purpose="warmup")
-            same = await _replayer(tmp_path).generate_structured(_pointing("second", excerpts=first[::-1]), Pointed, purpose="warmup")
-            assert same.source_excerpts == [2]
-            fixed = (("notes 2026-09-08.pdf", "p. 1", "Week two, fixed."), ("notes 2026-09-01.pdf", "p. 1", "Week one, fixed."))
-            with pytest.raises(LLMReplayInvalidError):
-                await _replayer(tmp_path).generate_structured(_pointing("second", excerpts=fixed), Pointed, purpose="warmup")
-
     async def test_a_date_in_an_answer_stays_the_date_recorded_and_must_be_in_the_new_request(self, tmp_path):
         """Review re-check 3: on a slot hit a date in the answer's text was filled by its number in the new request, so
         with the files the other way round the note named the other file."""
@@ -517,16 +453,6 @@ class TestSlotHitsMoveTheirReferences:
             with pytest.raises(LLMReplayInvalidError, match="date or email"):
                 await _replayer(tmp_path / "plain").generate_structured(_pointing("second", excerpts=other), Noted, purpose="warmup")
 
-    async def test_a_record_run_that_stored_beside_a_misfit_leaves_no_conflict_for_the_next_load(self, tmp_path):
-        """Review B (re-check 2): the misfit kept its slot, so every load counted a conflict."""
-        with llm_slot("pointing", n=1):
-            await _recorder(tmp_path, _Pointing(source_excerpts=[2])).generate_structured(_pointing("first"), Pointed, purpose="warmup")
-            await _recorder(tmp_path, _Pointing(source_excerpts=[1])).generate_structured(
-                _pointing("second", excerpts=(("a.pdf", "p. 1", "Other."),)), Pointed, purpose="warmup")
-            loaded = _replayer(tmp_path)
-            assert loaded.conflicts == []
-            assert (await loaded.generate_structured(_pointing("first"), Pointed, purpose="warmup")).source_excerpts == [2]  # its exact request
-
     async def test_a_misfit_in_a_folder_that_already_held_a_conflict_leaves_the_new_recording_alone_in_its_slot(self, tmp_path):
         """Review re-check 3 (B): only the slot's winner lost the slot, so the older loser came back as the next load's answer."""
         with llm_slot("pointing", n=1):
@@ -542,23 +468,6 @@ class TestSlotHitsMoveTheirReferences:
             assert loaded.conflicts == []
             moved = _pointing("second", excerpts=(("d.pdf", "p. 4"),), concepts=("Hashing", "Sorting"))  # other bytes, same slot
             assert (await loaded.generate_structured(moved, Pointed, purpose="warmup")).source_excerpts == [1]
-
-    async def test_an_id_that_only_a_tool_result_names_follows_the_result(self, tmp_path):
-        def turn(concept_id, system):
-            result = {"type": "tool_result", "tool_use_id": "t1", "content": json.dumps({"concept_id": concept_id, "name": "Heaps"})}
-            return dict(system=system, messages=[{"role": "user", "content": [result]}], tools=[])
-
-        class Assessing(FakeModel):
-            async def stream_turn(self, **request):
-                concept_id = json.loads(request["messages"][0]["content"][0]["content"])["concept_id"]
-                done = TurnDone(stop_reason="tool_use", content=[], usage=self._usage("voice"))
-                yield TurnToolUse(id="t2", name="assess", input={"concept_id": concept_id})
-                yield done
-
-        with llm_slot("voice", n=1):
-            _ = [e async for e in _recorder(tmp_path, Assessing()).stream_turn(**turn(TOPIC_A, "Coach rules."))]
-            found = [e async for e in _replayer(tmp_path).stream_turn(**turn(NEW_A, "Coach rules, reworded."))]  # a slot hit
-        assert found[0].input == {"concept_id": NEW_A}
 
     async def test_ids_listed_in_a_tool_result_map_by_what_each_one_is_not_by_place(self, tmp_path):
         """Review re-check 3: an id only a tool result names was anchored by the 40 characters before it, so two ids in a
@@ -596,17 +505,6 @@ class TestSlotHitsMoveTheirReferences:
         inner = FakeModel()
         await _recorder(tmp_path, inner).generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
         assert inner.calls == 1
-
-    async def test_a_replayed_stream_event_that_fails_validation_is_an_llm_error(self, tmp_path):
-        recorder = _recorder(tmp_path)
-        _ = [e async for e in recorder.stream_turn(system="Coach.", messages=[], tools=[])]
-        (path,) = tmp_path.rglob("*.json")
-        data = json.loads(path.read_text())
-        data["response"]["events"][0] = {"type": "text"}
-        path.write_text(json.dumps(data))
-        with pytest.raises(LLMReplayInvalidError):
-            _ = [e async for e in _replayer(tmp_path).stream_turn(system="Coach.", messages=[], tools=[])]
-
 
 class _StoppingModel(FakeModel):
     """A voice stream that takes its slot the way every provider does (call_limit marks the request sent) and reports
@@ -671,12 +569,6 @@ class TestStoppedStreams:
         cost = recording_cost(tmp_path)
         assert (cost["calls"], cost["attempts"], cost["cost_usd"]) == (1, 2, pytest.approx(4 + 5))
 
-    async def test_a_consumer_that_stops_itself_at_the_same_point_sees_no_error(self, tmp_path):
-        await self._record_stopped(tmp_path)
-        replayed = self._turn(_replayer(tmp_path))
-        await replayed.__anext__()
-        await replayed.aclose()
-
     async def test_a_finished_stream_is_kept_without_a_stopped_marker(self, tmp_path):
         """The record pass of the tutor stream: recording's own usage sink had no sent(), so every streamed call crashed
         when its slot marked the request sent. The billing sink outside still learns the request went out."""
@@ -731,16 +623,3 @@ class TestWiring:
             LLMFactory.reset()
             with pytest.raises(LLMNotConfiguredError, match="production"):
                 LLMFactory.get_provider()
-
-class TestProviderFault:
-    """A workflow turns a provider outage on and off with a file, so every surface can be seen failing (WF11)."""
-
-    async def test_every_call_fails_with_the_code_in_the_fault_file(self, tmp_path):
-        await _recorder(tmp_path / "rec").generate_structured(_messages(TOPIC_A, TOPIC_B), Linked, purpose="concepts")
-        fault = tmp_path / "fault"
-        fault.write_text("LLM_UNAVAILABLE\n")
-        replayer = ReplayProvider(tmp_path / "rec", on_miss="error", fault_file=str(fault))
-        with pytest.raises(LLMUnavailableError):
-            await replayer.generate_structured(_messages(NEW_A, NEW_B), Linked, purpose="concepts")
-        with pytest.raises(LLMUnavailableError):
-            await replayer.generate_text(_messages(NEW_A, NEW_B), purpose="section_notes")

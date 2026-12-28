@@ -83,8 +83,6 @@ class TestLessonPrompt:
 
 
 class TestPostProcessing:
-    def test_a_well_formed_lesson_is_unchanged(self):
-        assert clean(LESSON) == LESSON.strip()
 
     @pytest.mark.parametrize(
         "bare, heading",

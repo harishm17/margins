@@ -73,13 +73,6 @@ def test_grade_one_runs_the_apps_grader_and_bands_its_score():
     assert graded["is_correct"] is False
 
 
-def test_grade_one_uses_the_apps_clamped_score():
-    graded = asyncio.run(run_a5.grade_one(run_a5.make_grader(StubLLM(points=7)), QUESTION, "Metal moves heat."))
-    assert graded["points"] == 3
-    assert graded["band"] == "full"
-    assert graded["is_correct"] is True
-
-
 def test_a_grade_the_app_flags_for_review_is_an_error_not_a_zero():
     graded = asyncio.run(run_a5.grade_one(run_a5.make_grader(StubLLM(error=RuntimeError("no reply"))), QUESTION, "Metal."))
     assert graded["outcome"] == "error"

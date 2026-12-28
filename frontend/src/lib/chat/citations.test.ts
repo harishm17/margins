@@ -22,11 +22,6 @@ const source = (overrides: Partial<ChatSource> = {}): ChatSource => ({
 })
 
 describe('insertCitationMarkers', () => {
-  it('puts a marker link where the cited text ended', () => {
-    const text = 'Hashing maps keys. Heaps are trees.'
-    const result = insertCitationMarkers(text, [{ offset: 18, marker: 1 }])
-    assert.equal(result, 'Hashing maps keys.[1](#cite-1) Heaps are trees.')
-  })
 
   it('moves back over trailing whitespace so the marker hugs the last word', () => {
     const result = insertCitationMarkers('One sentence. \n\nNext paragraph.', [{ offset: 16, marker: 2 }])

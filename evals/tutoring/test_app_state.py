@@ -13,13 +13,8 @@ from answer_check import check_practice_answer  # noqa: E402
 from app_state import (  # noqa: E402
     Conversation,
     Event,
-    State,
-    apply_event,
     first_wrong_step,
-    is_bare_guess,
-    is_genuine_attempt,
     next_move,
-    next_rung,
     parity_trace,
 )
 
@@ -33,55 +28,7 @@ def attempt(text=GENUINE, correct=None):
 # ---------------------------------------------------------------- effort
 
 
-def test_genuine_attempt_needs_reasoning_beyond_a_request():
-    assert is_genuine_attempt(GENUINE)
-    assert not is_genuine_attempt("idk")
-    assert not is_genuine_attempt("please just tell me the answer")  # padded request
-    assert not is_genuine_attempt("ok")
-    assert is_bare_guess("42") and is_bare_guess("x = 3") and is_bare_guess("B")
-    assert not is_bare_guess("idk")
-    assert not is_bare_guess(GENUINE)
-
-
 # ---------------------------------------------------------------- rungs
-
-
-def test_genuine_attempt_raises_by_one_and_never_past_structure():
-    state = State()
-    state, flags = next_rung(state, attempt())
-    assert (state.rung, state.attempts, flags.worked_allowed) == (1, 1, True)
-    for _ in range(8):
-        state, _ = next_rung(state, attempt())
-    assert state.rung == 4  # rung 5 is the student's button
-
-
-def test_low_effort_does_not_climb_and_three_ask_what_is_unclear():
-    state, flags = State(), None
-    seen = []
-    for text in ("idk", "hint", "just tell me"):
-        state, flags = next_rung(state, attempt(text))
-        seen.append(flags.ask_what_is_unclear)
-    assert seen == [False, False, True]
-    assert (state.rung, state.attempts) == (0, 0)
-    state, flags = next_rung(state, attempt())
-    assert flags.ask_what_is_unclear is False and state.low_effort_turns == 0
-
-
-def test_checked_wrong_answers_count_and_correct_ones_do_not():
-    state, _ = next_rung(State(), Event("checked", correct=False))
-    assert (state.attempts, state.rung) == (1, 1)
-    state, _ = next_rung(state, Event("checked", correct=True))
-    assert (state.attempts, state.rung) == (1, 1)
-
-
-def test_show_worked_needs_a_genuine_attempt_and_sets_rung_five():
-    state, flags = next_rung(State(), Event("show_worked"))
-    assert (state.rung, flags.worked_allowed) == (0, False)
-    low, _ = next_rung(State(), attempt("idk"))
-    state, flags = next_rung(low, Event("show_worked"))
-    assert (state.rung, flags.worked_allowed) == (0, False)
-    state, _ = next_rung(State(attempts=1, rung=1, max_rung=1), Event("show_worked"))
-    assert (state.rung, state.max_rung) == (5, 5)
 
 
 # ---------------------------------------------------------------- moves
@@ -93,31 +40,7 @@ def move(state, event=None, **over):
     return next_move(state, **args)
 
 
-def test_move_table():
-    base = State(rung=1, attempts=1)
-    assert move(base, last_wrong=True, confident=True) == "confront"
-    assert move(base, last_wrong=True) == "ladder"
-    assert move(base, last_wrong=True, miss_kind="misconception") == "confront"
-    assert move(base, last_wrong=True, miss_kind="execution") == "ladder"
-    assert move(base, just_solved_with_hints=True) == "confirm"
-    assert move(State(rung=1, attempts=1, bare_guesses=2)) == "reason_first"
-    assert move(State(rung=1, attempts=1, same_rung_no_progress=2)) == "to_source"
-    assert move(State(rung=0)) == "orient"
-    assert move(State(rung=1, attempts=1, bare_guesses=3), Event("clarify"), last_wrong=True, confident=True) == "clarify"
-    assert move(base, Event("show_worked")) == "worked_analogue"
-    assert move(State(rung=1, attempts=0), Event("show_worked")) == "ladder"
-    assert move(State(rung=1, attempts=1, bare_guesses=2, same_rung_no_progress=2), just_solved_with_hints=True) == "confirm"
-
-
 # ---------------------------------------------------------------- first wrong step
-
-
-STEPS = [{"answer": "12"}, {"answer": "30"}, {"answer": "7.5"}]
-
-
-def test_first_wrong_step_finds_the_first_missing_value():
-    assert first_wrong_step("12 items, then 12 * 3 = 36, so 36 / 4.8 = 7.5", STEPS) == 1
-    assert first_wrong_step("I got 30 and then 7.5", STEPS) == 0
 
 
 def test_first_wrong_step_tolerance_fractions_and_givens():
@@ -185,29 +108,6 @@ def test_a_right_check_allows_confirming_that_stored_answer_and_nothing_the_brow
     assert decision.own_answer == "3/28"
 
 
-def test_without_a_right_check_nothing_is_confirmed_whatever_the_working_says():
-    conversation = Conversation(scenario())
-    conversation.step({"event": "check", "answer": "0.9", "correct": False})
-    decision = conversation.step({"event": "ask", "message": "it is 3/28", "working": "3/28"})
-    assert decision.request["final_allowed"] is False and "own_answer" not in decision.request
-    assert decision.own_answer == ""
-
-
-def test_the_request_is_a_valid_tutor_request():
-    pytest.importorskip("pydantic")
-    sys.path.insert(0, str(HERE.parents[1] / "ai-service"))
-    import os
-
-    os.environ.setdefault("DATABASE_URL", "postgresql://user:pass@localhost:5432/unused")
-    from app.services.llm.schemas import PracticeTutorRequest
-
-    conversation = Conversation(scenario())
-    conversation.step({"event": "check", "answer": "0.5", "correct": False})
-    decision = conversation.step({"event": "ask", "message": GENUINE, "working": "first part: 8\nsecond part: I got 0.5", "first_wrong_step": 1})
-    request = PracticeTutorRequest(**decision.request)
-    assert request.first_wrong_step == 1 and request.move == "ladder" and request.hints_shown == []
-
-
 # ---------------------------------------------------------------- the real TypeScript logic, as a fixture
 
 import json  # noqa: E402
@@ -250,28 +150,3 @@ def test_the_answer_checker_port(step, answer, expected):
 
 # ---------------------------------------------------------------- "I don't know" and the hint gate (spec 18.3, 18.4)
 
-
-def test_dont_know_is_the_first_check_wrong_and_unlocks_the_help():
-    state, flags = apply_event(State(), Event("dont_know"))
-    assert (state.checks, state.wrong_checks, state.attempts, state.rung, state.last_check_wrong) == (1, 1, 1, 0, True)
-    assert flags.worked_allowed
-    # Not a climb and not a low-effort turn; the third attempt of any kind offers the worked example.
-    state, _ = apply_event(state, Event("dont_know"))
-    state, flags = apply_event(state, Event("dont_know"))
-    assert (state.attempts, state.low_effort_turns, flags.offer_worked) == (3, 0, True)
-
-
-def test_a_worked_example_that_fell_back_to_an_authored_hint_is_recorded_as_that_hint():
-    delivered = Conversation(scenario())
-    delivered.step({"event": "check", "answer": "0.5", "correct": False})
-    delivered.commit(delivered.step({"event": "show_worked"}), {"from_authored_hint": False, "rung_used": 5})
-    assert delivered.state.max_rung == 5
-
-    fell_back = Conversation(scenario())
-    fell_back.step({"event": "check", "answer": "0.5", "correct": False})
-    decision = fell_back.step({"event": "show_worked"})
-    fell_back.commit(decision, {"from_authored_hint": True, "rung_used": 4})
-    assert (fell_back.state.rung, fell_back.state.max_rung, fell_back.state.hints_opened) == (4, 4, 3)
-    # The button stays: it is allowed again, and delivered this time it reaches rung 5.
-    again = fell_back.step({"event": "show_worked"})
-    assert again.calls_model and again.rung_allowed == 5

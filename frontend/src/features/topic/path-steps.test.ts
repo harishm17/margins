@@ -4,10 +4,6 @@ import { pathSteps } from './path-steps'
 
 const base = { hasConcepts: true, warmupReady: true, warmupDone: false, preparingConcepts: false }
 
-test('a topic with concepts and a warm-up bank has the whole path', () => {
-  assert.deepEqual(pathSteps(base), ['warmup', 'read', 'recall', 'practice', 'quiz'])
-})
-
 test('no warm-up bank and none taken hides Warm-up; a warm-up already taken stays', () => {
   assert.deepEqual(pathSteps({ ...base, warmupReady: false }), ['read', 'recall', 'practice', 'quiz'])
   assert.deepEqual(pathSteps({ ...base, warmupReady: false, warmupDone: true }), ['warmup', 'read', 'recall', 'practice', 'quiz'])

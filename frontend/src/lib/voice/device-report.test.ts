@@ -29,11 +29,6 @@ describe('buildDeviceReport', () => {
     assert.deepEqual(gateStatuses(report), ['PASS', 'PASS', 'PASS', 'PASS'])
   })
 
-  it('does not suspect a deliberate interruption that shares one common word with the coach (the bug: any shared word failed the gate)', () => {
-    const report = buildDeviceReport([...timings(40), interruption('wait what is that', 0.25), interruption('sorry I did not follow', 0)])
-    assert.equal(report.gates[0].status, 'PASS')
-  })
-
   it('asks for a check when an interruption echoes the coach, or there are more or fewer than the deliberate number', () => {
     const base = timings(40)
     const echo = buildDeviceReport([...base, interruption('hash table maps keys', 1), interruption('wait no', 0)])

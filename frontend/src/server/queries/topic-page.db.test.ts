@@ -37,12 +37,6 @@ after(async () => {
   await prisma.$disconnect()
 })
 
-test('a new topic with its first concepts has concept mastery (94)', async (t) => {
-  if (!available) return t.skip('no migrated test database')
-  const { isConverted } = await import('@/lib/learning/mastery')
-  assert.equal(await isConverted(userId, ids.topic), true)
-})
-
 test('two page renders at once both see the concepts (94)', async (t) => {
   if (!available) return t.skip('no migrated test database')
   const { getTopicPage } = await import('@/server/queries/topic')

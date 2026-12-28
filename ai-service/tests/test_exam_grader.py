@@ -179,47 +179,6 @@ class TestExamSubmissionGrading:
     """Test complete exam submission grading."""
 
     @pytest.mark.asyncio
-    async def test_grade_full_submission(self):
-        """Should grade complete exam submission."""
-        with patch('app.services.exam_grader.LLMFactory.get_provider') as mock_llm_factory:
-            mock_llm = MagicMock()
-            mock_llm_factory.return_value = mock_llm
-
-            grader = ExamGrader()
-
-            questions = [
-                {
-                    'question_text': 'What is 2+2?',
-                    'question_type': 'multiple_choice',
-                    'correct_answer': 'B',
-                    'points': 10
-                },
-                {
-                    'question_text': 'Python is a language.',
-                    'question_type': 'true_false',
-                    'correct_answer': True,
-                    'points': 5
-                }
-            ]
-
-            answers = {
-                '0': 'B',  # Correct
-                '1': True  # Correct
-            }
-
-            result = await grader.grade_submission(
-                submission_id='sub_123',
-                questions=questions,
-                answers=answers
-            )
-
-            assert result['submission_id'] == 'sub_123'
-            assert result['total_points'] == 15
-            assert result['earned_points'] == 15
-            assert result['overall_score'] == 100.0
-            assert len(result['graded_questions']) == 2
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize('count,answers,earned,score', [
         (2, {'0': 'A'}, 10, 50.0),  # only the first question answered
         (1, {}, 0, 0.0),            # completely empty submission

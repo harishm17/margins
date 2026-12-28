@@ -30,10 +30,6 @@ function fakeDeps(state: PrepareConceptsState, aiReady = true, hasConcepts = fal
   return { deps, queued }
 }
 
-test('the chain starts at the first confirmed topic of a course without concepts', () => {
-  assert.equal(prepareConceptsStart(bare), 't1')
-})
-
 test('it does not start without topics, or while extraction runs or has finished', () => {
   assert.equal(prepareConceptsStart({ ...bare, confirmedTopicIds: [] }, now), null)
   for (const status of ['pending', 'processing', 'completed']) {

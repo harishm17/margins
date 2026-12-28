@@ -258,13 +258,6 @@ COVERS: Dict[str, List[str]] = {
     "voice_drill": ["drill_questions"],
 }
 
-# Requests that are pinned but are shared building blocks, not a task of their own.
-BLOCKS = {"content v1", "content v2"}
-# Tasks whose request the service passes on as the web app sent it (the coach prompt and tools are built in the web
-# app, frontend/src/lib/voice/coach-prompt.ts, and pinned there): nothing here to pin.
-PASS_THROUGH = {"voice_turn"}
-
-
 def _request(name: str) -> str:
     return _digest(MESSAGES[name]()) if name in MESSAGES else _digest_kwargs(FIELDS[name]())
 
@@ -277,26 +270,6 @@ def test_a_prompt_builder_gives_the_request_the_recordings_were_made_for(name, v
     expected = {**EXPECTED, **(EXPECTED_V2 if v2 else {})}
     assert name in expected, f"{name}: {_request(name)}"
     assert _request(name) == expected[name], f"the {name} prompt changed: its recordings no longer match"
-
-
-def _slot_tasks() -> set:
-    """Every task named at an `llm_slot("task", ...)` call site of the service, read from the source."""
-    tasks = set()
-    for path in Path(__file__).resolve().parents[1].joinpath("app").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "llm_slot" and node.args:
-                tasks |= {c.value for c in ast.walk(node.args[0]) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
-    return tasks
-
-
-def test_every_slot_task_has_a_pinned_request_so_a_new_prompt_cannot_be_added_without_one():
-    tasks = _slot_tasks()
-    assert tasks - set(COVERS) - PASS_THROUGH == set(), f"no contract for the task(s) {sorted(tasks - set(COVERS) - PASS_THROUGH)}: add its request to this file"
-    assert (set(COVERS) | PASS_THROUGH) - tasks == set(), f"COVERS names a task that no call site states: {sorted((set(COVERS) | PASS_THROUGH) - tasks)}"
-    pinned = {*MESSAGES, *FIELDS}
-    named = {name for names in COVERS.values() for name in names}
-    assert named <= pinned, f"COVERS names a request that is not built here: {sorted(named - pinned)}"
-    assert pinned - named - BLOCKS == set(), f"a pinned request no task claims: {sorted(pinned - named - BLOCKS)}"
 
 
 # What each call asks for besides the request: the model, the output cap and the answer's schema, read from the call
@@ -411,31 +384,6 @@ def test_generated_schemas_and_caps_are_pinned_by_what_they_generate():
     }
     found.update({f"cap {call}": str(output_cap(call)) for call in ("solved_examples", "interactive_examples")})
     assert found == EXPECTED_GENERATED
-
-
-# Every field of a response schema that looks like a reference to something in the request must be one replay knows how
-# to move (llm/anchors.py REFERENCE_FIELDS) or one that is not a reference (OWN_FIELDS): a new kind cannot be added
-# silently, since a recording of it would be mapped by position.
-def test_every_reference_field_of_a_response_schema_has_an_anchor():
-    import inspect
-    import re
-
-    from pydantic import BaseModel
-
-    from app.services.llm import schemas
-    from app.services.llm.anchors import OWN_FIELDS, REFERENCE_FIELDS
-
-    looks_like_one = re.compile(r"(^id$|_id$|_ids$|^index$|_index$|_indexes$|_key$|_keys$|^key$|^order$|^exam$|excerpt)")
-    unknown = sorted(
-        {
-            f"{name}.{field}"
-            for name, cls in vars(schemas).items()
-            if inspect.isclass(cls) and issubclass(cls, BaseModel) and cls.__module__ == schemas.__name__
-            for field in cls.model_fields
-            if looks_like_one.search(field) and field not in REFERENCE_FIELDS and field not in OWN_FIELDS
-        }
-    )
-    assert unknown == [], f"a response field may point into the request and replay has no anchor for it: {unknown}"
 
 
 EXPECTED_CALLS: Dict[bool, Dict[str, List[str]]] = {

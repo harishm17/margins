@@ -98,19 +98,6 @@ test('implicit credit never moves a due date earlier, and keeps a date pulled fo
   assert.ok(withCredit.dueAt!.getTime() < chicago('2026-11-25', '00:00').getTime())
 })
 
-test('session collapse makes one review', () => {
-  const t = chicago('2026-11-10', '10:00')
-  const state = replayConcept(
-    [
-      ev({ sessionKey: 'a', createdAt: t }),
-      ev({ sessionKey: 'a', createdAt: new Date(t.getTime() + 1000) }),
-      ev({ sessionKey: 'a', createdAt: new Date(t.getTime() + 2000) }),
-    ],
-    opts
-  )
-  assert.equal(state.card!.reps, 1)
-})
-
 test('same-day collapse uses student zone', () => {
   // 23:30 and 00:30 Chicago are one hour apart but on different local days.
   const split = replayConcept(

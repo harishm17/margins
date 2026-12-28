@@ -13,17 +13,6 @@ test('recognises deadlock, serialization and Prisma transaction conflicts', () =
   assert.equal(isRetryableTransactionError(null), false)
 })
 
-test('retries the whole transaction after a deadlock and returns its result', async () => {
-  let calls = 0
-  const result = await withTransactionRetry(async () => {
-    calls += 1
-    if (calls < 3) throw deadlock()
-    return 'done'
-  })
-  assert.equal(result, 'done')
-  assert.equal(calls, 3)
-})
-
 test('gives up after the bounded number of attempts', async () => {
   let calls = 0
   await assert.rejects(

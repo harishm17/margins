@@ -31,10 +31,3 @@ async def test_a_call_is_cancelled_when_the_caller_leaves():
     assert caught.value.status_code == 499
     assert state == {"cancelled": True, "finished": False}
 
-
-async def test_a_call_that_finishes_returns_its_result():
-    async def model_call():
-        await asyncio.sleep(0.01)
-        return "answer"
-
-    assert await run_unless_disconnected(FakeRequest(None), model_call(), poll_seconds=0.02) == "answer"

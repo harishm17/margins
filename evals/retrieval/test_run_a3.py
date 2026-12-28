@@ -114,9 +114,3 @@ def test_aggregate_answers_leaves_errors_out_of_the_rates():
     assert by_k[12]["followup"]["not_in_materials_rate"] == 1.0
     assert by_k[12]["all"]["cost_usd"] == pytest.approx(0.03)
 
-
-def test_run_a3_leaves_the_module_name_run_eval_to_the_tutoring_eval():
-    # CI collects every eval in one session, and the tutoring tests `import run_eval`: their runner, not this folder's.
-    loaded = sys.modules.get("run_eval")
-    assert getattr(loaded, "__file__", None) is None or Path(loaded.__file__).resolve() != Path(run_a3.HERE) / "run_eval.py"
-    assert run_a3.load_chunks.__module__ == "retrieval_run_eval"

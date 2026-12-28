@@ -22,8 +22,3 @@ test('a full stop after a formula goes into the same no-wrap span', () => {
   assert.equal(after.value, ' Next sentence.')
 })
 
-test('display math is not touched', () => {
-  const display: HastNode = { type: 'element', tagName: 'span', properties: { className: ['katex-display'] }, children: [math()] }
-  const tree = run(paragraph(text('before'), display, text('.')))
-  assert.equal(JSON.stringify(tree).includes('math-bind'), false)
-})

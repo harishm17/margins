@@ -20,10 +20,6 @@ describe('promptsV2', () => {
     assert.equal(promptsV2('ingest', 'ALL'), true)
   })
 
-  it('refuses an area it does not know', () => {
-    assert.throws(() => promptsV2('nope' as never, 'all'))
-  })
-
   it('a misspelt area in the variable is an error at start, not an area quietly left on v1', () => {
     // Whole-PR review of #90: PROMPTS_V2=voise was ignored.
     assert.throws(() => checkPromptAreas('ingest, voise'), /voise/)

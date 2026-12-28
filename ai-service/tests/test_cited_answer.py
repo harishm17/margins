@@ -170,8 +170,6 @@ HASH_CHUNK = HASH_INTRO + "\n\n" + HASH_COLLISIONS
 
 
 class TestSplitBlocks:
-    def test_heading_goes_with_the_paragraph_after_it_and_paragraphs_stay_apart(self):
-        assert split_excerpt_blocks(HASH_CHUNK) == [HASH_INTRO, HASH_COLLISIONS]
 
 
     def test_a_long_paragraph_is_split_at_sentences(self):

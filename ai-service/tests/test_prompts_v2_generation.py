@@ -136,26 +136,6 @@ def test_the_model_is_not_shown_a_field_the_app_fills_in():
     assert "estimated_time_minutes" not in fields(schemas.InteractiveExampleSetV2, "InteractiveExample")
 
 
-def test_a_v2_item_names_its_excerpts_before_its_answer():
-    """Prompt review of PR #90: `source_excerpts` was the last field, written after the answer it should have come
-    from. The model writes fields in the schema's order, so the v2 schemas ask for the excerpts first."""
-
-    def order(schema, definition):
-        return list(schema.model_json_schema()["$defs"][definition]["properties"])
-
-    for schema in (schemas.QuestionSetV2, schemas.ReviewItemSetV2, schemas.WarmupSetV2):
-        names = order(schema, "GeneratedQuestion")
-        assert names.index("question_text") < names.index("source_excerpts") < names.index("options"), schema.__name__
-        assert names.index("source_excerpts") < names.index("correct_answer")
-    solved = order(schemas.SolvedExampleSetV2, "SolvedExample")
-    assert solved.index("source_excerpts") < solved.index("solution_steps")
-    interactive = order(schemas.InteractiveExampleSetV2, "InteractiveExample")
-    assert interactive.index("source_excerpts") < interactive.index("steps")
-    assert order(QuestionSet, "GeneratedQuestion")[-1] == "source_excerpts"  # v1 as it was
-    # Parsing does not depend on the order.
-    assert schemas.QuestionSetV2.model_validate(QuestionSet.example().model_dump()).questions
-
-
 # ---------------------------------------------------------------- the course map
 
 

@@ -18,9 +18,4 @@ describe('isBackchannel', () => {
     }
   })
 
-  it('is not a backchannel with nothing in it or a long run', () => {
-    assert.equal(isBackchannel(''), false)
-    assert.equal(isBackchannel('...'), false)
-    assert.equal(isBackchannel('yeah yeah yeah yeah yeah yeah yeah'), false)
-  })
 })

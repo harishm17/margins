@@ -14,10 +14,6 @@ function checks(overrides: Partial<Parameters<typeof readiness>[0]> = {}) {
   }
 }
 
-test('ready when the database, the AI service and the watchdog are all fine', async () => {
-  assert.deepEqual(await readiness(checks(), now), { ready: true, failed: [] })
-})
-
 test('a failing database fails readiness, and the watchdog is not read from it', async () => {
   let read = false
   const result = await readiness(

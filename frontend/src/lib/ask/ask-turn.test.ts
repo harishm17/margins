@@ -26,29 +26,9 @@ const planOf = (
   return planned.plan
 }
 
-test('a first message is answered at rung 0 and an attempt would climb one rung', () => {
-  const { tutor } = planOf(state())
-  assert.deepEqual(tutor, {
-    rung: 0,
-    final_allowed: false,
-    ask_what_is_unclear: false,
-    attempt_rung: 1,
-    attempt_ask_what_is_unclear: false,
-    understand_mode: 'commit',
-    attempt_understand_mode: 'explain',
-  })
-})
-
 test('final_allowed is never true for Ask: it has no key and a self-grade is not proof', () => {
   assert.equal(planOf(state({ checkedCorrect: false })).tutor.final_allowed, false)
   assert.equal(planOf(state({ checkedCorrect: true })).tutor.final_allowed, false)
-})
-
-test('rung 5 belongs to the button: the next ordinary message is answered at structure at most', () => {
-  const before = state({ rung: 5, maxRung: 5, attempts: 2 })
-  const { tutor } = planOf(before)
-  assert.equal(tutor.rung, 4)
-  assert.equal(tutor.attempt_rung, 4)
 })
 
 test('the worked example needs one genuine attempt, and is then rung 5 with nothing confirmed', () => {

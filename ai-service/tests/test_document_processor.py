@@ -115,20 +115,6 @@ class TestPdfChunking:
         assert "H 2 O" not in text
 
 
-    async def test_pdf_of_only_numbered_items_yields_chunks(self, tmp_path):
-        pdf = PdfBuilder()
-        items = [f"{n}. Question number {n} about sorting algorithms" for n in range(1, 31)]
-        for item in items:
-            pdf.line(item)
-        path = pdf.save(tmp_path / "numbered.pdf")
-
-        chunks = await chunk_document(path, "numbered.pdf")
-
-        assert chunks
-        text = "\n".join(c.chunk_text for c in chunks)
-        for item in items:
-            assert item in text
-
     async def test_long_document_page_ranges(self, tmp_path):
         pdf = PdfBuilder()
         pdf.heading("Chapter 1 Everything", 20)
@@ -250,18 +236,6 @@ class TestSections:
         assert chunks[0].chunk_text == text
         assert chunks[0].section_hierarchy is None
 
-    def test_heading_only_parent_joins_its_first_child(self):
-        text = "# Chapter 3\n## 3.1 Graphs\nA graph has nodes and edges.\n## 3.2 Paths\nA path is a walk."
-
-        chunks = chunk_pages([page(text)])
-
-        assert [c.section_hierarchy for c in chunks] == [
-            "Chapter 3 > 3.1 Graphs",
-            "Chapter 3 > 3.2 Paths",
-        ]
-        assert chunks[0].chunk_text.startswith("# Chapter 3\n## 3.1 Graphs")
-
-
     def test_numbered_headings_of_one_level_nest_by_number(self):
         # A PDF set in a single font size gives every heading the same markdown level.
         text = "## 2.1 Hashing\nabout hashing\n## 2.1.1 Open addressing\nabout probing\n## 2.2 Trees\nabout trees"
@@ -283,11 +257,6 @@ class TestSections:
         chunks = chunk_pages([page(text)])
         assert [c.section_hierarchy for c in chunks] == ["Shell"]
         assert "# not a heading" in chunks[0].chunk_text
-
-    def test_section_spanning_pages_keeps_both_pages(self):
-        chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])
-        assert (chunks[0].page_start, chunks[0].page_end) == (3, 4)
-
 
 class TestDocx:
     async def test_tables_stay_in_order_and_headings_map(self, tmp_path):

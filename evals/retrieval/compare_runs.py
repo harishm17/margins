@@ -76,7 +76,7 @@ def main() -> int:
         moved.append((abs(recall_change) + abs(ndcg_change), topic_id, b, a, recall_change, ndcg_change))
     moved.sort(reverse=True)
     out += [
-        f"## Topics that moved most (app retrieval)",
+        "## Topics that moved most (app retrieval)",
         "",
         "| Topic | recall before | recall after | nDCG before | nDCG after | first rank before | first rank after |",
         "|---|---|---|---|---|---|---|",

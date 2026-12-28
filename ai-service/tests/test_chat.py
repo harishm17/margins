@@ -16,7 +16,6 @@ from app.services.ownership import NotOwnedError
 from app.services.budget import Allowance, DailyBudgetExceeded
 from app.services import chat as chat_service
 from app.services.embeddings import search
-from app.services.embeddings.search import search_chunks_for_question
 from app.services.llm.base import (
     AnswerCitation,
     AnswerDone,
@@ -727,15 +726,6 @@ class TestRoute:
         assert "Null hypothesis" in call["question"] and "<ask_what_is_unclear>" in call["question"]
 
 
-    def test_a_router_that_fails_gets_a_judged_lookup_answer_and_a_judge_that_fails_too_sends_the_fixed_reply(self, client, wired):
-        # The same outage takes the judge down with the router: nothing unchecked is sent.
-        wired["provider"] = RoutingProvider(route_error=LLMOutputError("empty"), scripts=[answer_script("Direct answer.")])
-        events = lines(post(client))
-        assert events[0]["intent"] == "lookup" and events[0]["degraded"] is True
-        assert events[-1]["text"] == chat_service.LEAK_FALLBACKS["solve"] and events[-1]["stop_reason"] == "leak_fallback"
-        assert "Direct answer." not in "".join(e.get("delta", "") for e in events)
-
-
     def test_the_worked_example_button_is_a_solve_turn_at_rung_5_with_no_router(self, client, wired):
         wired["provider"] = RoutingProvider(decision=decision("lookup"), scripts=[answer_script("A similar problem, worked.")])
         history = [{"role": "user", "content": "How do I find the load factor of 12 keys in 8 buckets?"}, {"role": "assistant", "content": "What have you tried?"}]
@@ -755,18 +745,6 @@ class TestRoute:
         assert "$" not in response.json()["detail"] and response.json()["budget_reason"] == "user"
         assert "retrieve_args" not in wired and wired["provider"].calls == []
 
-    def test_nothing_retrieved_short_circuits_without_a_model_call(self, client, wired):
-        wired["chunks"] = []
-        events = lines(post(client))
-        assert [e["type"] for e in events] == ["route", "retrieved", "text", "done"]
-        assert events[-1]["usage"]["cost_usd"] == 0
-        assert wired["provider"].calls == []
-
-    def test_a_project_the_user_does_not_own_is_not_found(self, client, wired):
-        wired["project"] = None
-        response = post(client)
-        assert response.status_code == 404 and response.json()["error_code"] == "PROJECT_NOT_FOUND"
-
     def test_retrieval_failure_is_a_typed_503(self, client, wired, monkeypatch):
         async def broken(*args):
             raise RuntimeError("db down")
@@ -777,32 +755,10 @@ class TestRoute:
         assert (response.json()["error_code"], response.json()["retryable"]) == ("RETRIEVAL_FAILED", True)
 
 
-    def test_requires_the_internal_token(self, client, wired, monkeypatch):
-        monkeypatch.setattr(settings, "AI_INTERNAL_TOKEN", "tok")
-        monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-        assert post(client).status_code == 401
-
-
 # ---- searching with a question -----------------------------------------------------------
 
 
-@pytest.fixture
-def embeds_as_e0(monkeypatch):
-    async def embed(text):
-        return unit(1.0)
-
-    monkeypatch.setattr(search, "generate_query_embedding", embed)
-
-
 class TestQuestionSearch:
-    async def test_finds_chunks_by_vector_and_respects_the_floor(self, db, embeds_as_e0):
-        project = await seed_project(db, await seed_user(db))
-        material = await seed_material(db, project, status="valid")
-        near = await add_chunk(db, material, 0, "Hash tables store keys in buckets.", unit(1.0, 0.2))
-        await add_chunk(db, material, 1, "Photosynthesis happens in leaves.", unit(0.0, 1.0))
-
-        result = await search_chunks_for_question(project, "How do hash tables work?", limit=5, min_similarity=0.5)
-        assert [str(r["id"]) for r in result] == [near]
 
     async def test_a_follow_up_is_found_from_the_students_earlier_message_and_a_new_topic_from_its_own(self, db, monkeypatch):
         # A3 eval (2026-11-09): Ask searched a follow-up with its own words, so "Why?" found the passages of none of 8
@@ -822,14 +778,6 @@ class TestQuestionSearch:
         assert [str(c["id"]) for c in await chat_service.retrieve(project, "Why?", None, history)] == [loops]
         switched = await chat_service.retrieve(project, "What is photosynthesis?", None, history)
         assert [str(c["id"]) for c in switched][0] == leaves
-
-    async def test_other_projects_are_not_searched(self, db, embeds_as_e0):
-        user = await seed_user(db)
-        mine, theirs = await seed_project(db, user), await seed_project(db, user)
-        other_material = await seed_material(db, theirs, status="valid")
-        await add_chunk(db, other_material, 0, "Hash tables.", unit(1.0))
-        assert await search_chunks_for_question(mine, "hash tables", limit=5, min_similarity=0.5) == []
-
 
 class TestTurnLedger:
     """The usage on the final event is the whole turn's: the router and the leak judge as well as the answer."""

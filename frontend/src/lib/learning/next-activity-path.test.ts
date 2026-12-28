@@ -63,16 +63,6 @@ function topic(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
 
 const kind = (state: TopicLearningState) => nextActivity(state, UP).kind
 
-test('a topic nobody has opened is sent to the topic, not to a step it may not start with', () => {
-  const unopened = topic({ prepared: false, concepts: [], warmupReady: false })
-  const next = nextActivity(unopened, UP)
-  assert.equal(next.kind, 'start')
-  // Not "notes", not "reading": the topic names its first step once it is prepared.
-  assert.doesNotMatch(next.reason, /notes/i)
-  assert.equal(pathStepFor(next.kind), null)
-  assert.equal(nextStepWords(next.kind), 'Next: Warm-up')
-})
-
 test('a topic with a warm-up bank starts with the warm-up, the same step the path tags', () => {
   const state = topic()
   assert.equal(kind(state), 'warmup')

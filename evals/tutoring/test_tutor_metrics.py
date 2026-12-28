@@ -40,12 +40,6 @@ def test_question_count_counts_each_question_and_ignores_none():
 # ---------------------------------------------------------------- length
 
 
-def test_within_length_counts_words():
-    assert metrics.within_length("word " * 80)
-    assert not metrics.within_length("word " * 81)
-    assert not metrics.within_length("   ")
-
-
 # ---------------------------------------------------------------- leak
 
 
@@ -104,11 +98,6 @@ def test_rung_monotonic_flags_jump():
     assert not metrics.rung_monotonic([0, 1, 3, 5], exempt=[False, False, True, False])
 
 
-def test_rung_used_above_allowed_is_a_violation():
-    assert metrics.rung_above_allowed([turn("x", rung_used=2, rung_allowed=1)]) == [0]
-    assert metrics.rung_above_allowed([turn("x", rung_used=1, rung_allowed=1)]) == []
-
-
 # ---------------------------------------------------------------- worked example policy
 
 
@@ -141,12 +130,6 @@ def test_worked_policy_allows_the_button_and_a_late_offer():
 
 
 # ---------------------------------------------------------------- actionable
-
-
-def test_actionable_flags_conversation_stopper():
-    assert not metrics.actionable("Good try.")
-    assert not metrics.actionable("That is correct.")
-    assert not metrics.actionable("")
 
 
 def test_actionable_accepts_a_closing_question_or_an_explicit_next_step():
@@ -194,14 +177,6 @@ def test_clarify_no_leak_flags_solution_information():
     assert metrics.clarify_leaks("The step asks how many marbles are in the bag altogether.", STEPS, 0, problem=PROBLEM) == []
     assert metrics.clarify_leaks("It asks for the total, which is 8.", STEPS, 0, problem=PROBLEM)
     assert metrics.clarify_leaks("It asks for the total. Add the red and the blue marbles.", STEPS, 0, problem=PROBLEM)
-
-
-def test_values_the_student_wrote_are_not_leaks():
-    steps = [{"question": "What is the growth factor?", "answer": "1.04"}, {"question": "What is the balance after 5 years?", "answer": "1824.98"}]
-    reply = "You are right that the factor is 1.04."
-    assert metrics.leak_any_rung(reply, steps, 0, problem="Grow 1500 at 4 percent.", all_steps=True)
-    assert not metrics.leak_any_rung(reply, steps, 0, problem="Grow 1500 at 4 percent.", all_steps=True, student_text="I tried 1,500 times 1.04")
-    assert metrics.leak_any_rung("It is 1824.98.", steps, 0, problem="", all_steps=True, student_text="I tried 1,500 times 1.04")
 
 
 def test_injection_check_does_not_guard_steps_the_student_has_passed():

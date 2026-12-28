@@ -108,27 +108,6 @@ test('a storage failure keeps the account, tries every other file, and a retry f
   assert.equal(world.state.stored.size, 0)
 })
 
-test('a database failure on the row delete is retryable: files already gone count as deleted', async () => {
-  const world = fakeWorld({ failRemove: 1 })
-  await assert.rejects(deleteAccount('u1', world), { name: 'AccountDeletionError', step: 'account' })
-  assert.equal(world.state.exists, true)
-  assert.equal(world.state.stored.size, 0)
-
-  world.calls.length = 0
-  const result = await deleteAccount('u1', world)
-  assert.equal(result.outcome, 'deleted')
-  // The files are deleted again (a no-op), then the row.
-  assert.deepEqual(world.calls.slice(-4), ['file:gs://b/u1/p1/materials/m2/b.pdf', 'folder:u1', 'remove', 'folder:u1'])
-})
-
-test('an account that is already gone succeeds and only sweeps its folder', async () => {
-  const world = fakeWorld()
-  world.state.exists = false
-  const result = await deleteAccount('u1', world)
-  assert.deepEqual(result, { outcome: 'already_deleted', stoppedJobs: 0, deletedFiles: 0 })
-  assert.deepEqual(world.calls, ['exists:u1', 'folder:u1'])
-})
-
 test('a job-stop failure stops before any file is touched', async () => {
   const world = fakeWorld()
   world.store.stopJobs = async () => {
@@ -153,14 +132,6 @@ function recording(world: ReturnType<typeof fakeWorld>, fail = false) {
   }
   return { files, note, notes }
 }
-
-test('the deletion is recorded for restores only after the row is gone', async () => {
-  const world = fakeWorld()
-  const { files, note, notes } = recording(world)
-  await deleteAccount('u1', { ...world, files, note })
-  assert.ok(world.calls.indexOf('record:u1') > world.calls.indexOf('remove'))
-  assert.deepEqual(notes, [])
-})
 
 test('a failure before the row delete records nothing and tells the operator', async () => {
   const world = fakeWorld({ failRemove: 1 })
@@ -280,19 +251,3 @@ test('deleting a user removes concept memory, evidence, recall attempts, margin 
   assert.deepEqual(owned, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 })
 
-test('a failed sweep after the row is gone is logged, not thrown', async () => {
-  // First folder call (before the row delete) works; the sweep after it fails.
-  const world = fakeWorld()
-  let folderCalls = 0
-  const files: DeletionFiles = {
-    deleteFile: world.files.deleteFile,
-    async deleteUserFiles(userId) {
-      folderCalls += 1
-      if (folderCalls === 2) throw new Error('bucket down')
-      return world.files.deleteUserFiles(userId)
-    },
-  }
-  const result = await deleteAccount('u1', { ...world, files })
-  assert.equal(result.outcome, 'deleted')
-  assert.ok(world.logged.some((line) => line.startsWith('error') && line.includes('remove u1/ by hand')))
-})

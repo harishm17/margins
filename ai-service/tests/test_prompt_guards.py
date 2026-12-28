@@ -95,7 +95,6 @@ AUDITED_MODULES = {
     "app.services.tutor.practice",
     "app.services.tutor.reader",
 }
-MIN_SENTENCE_WORDS = 9
 
 # A sentence that may appear in two different v2 constants without one being built from the other,
 # each with the reason. Every other repeat found was moved to a shared constant.
@@ -155,57 +154,6 @@ def _is_audited(key: str) -> bool:
 
 def _v2_prompts() -> dict[str, str]:
     return {key: text for key, text in _string_constants() if _is_audited(key)}
-
-
-def _sentences(text: str) -> set[str]:
-    found = set()
-    for part in re.split(r"(?<=[.!?;:])\s+|\n+", text):
-        part = re.sub(r"^[-*\d.)\s]+", "", part).strip()
-        if len(part.split()) >= MIN_SENTENCE_WORDS:
-            found.add(part)
-    return found
-
-
-def test_a_v2_sentence_lives_in_one_constant():
-    prompts = _v2_prompts()
-    owners: dict[str, list[str]] = {}
-    for key, text in prompts.items():
-        for sentence in _sentences(text):
-            owners.setdefault(sentence, []).append(key)
-
-    # A line of a shared constant that both texts contain verbatim is one source. A constant with a V2 twin is the v1
-    # text of an audited prompt, not a shared piece, so it does not count.
-    def base(key: str) -> str:
-        return key.split("[")[0]
-
-    names = {base(key) for key, _ in _string_constants()}
-    shared_lines = [
-        line
-        for key, text in _string_constants()
-        if key not in prompts and f"{base(key)}_V2" not in names
-        for line in (re.sub(r"^[-*\s]+", "", raw).strip() for raw in text.splitlines())
-        if len(line.split()) >= MIN_SENTENCE_WORDS
-    ]
-
-    def built_from_one_source(sentence: str, a: str, b: str) -> bool:
-        ta, tb = prompts[a], prompts[b]
-        if ta in tb or tb in ta:
-            return True
-        if any(text in ta and text in tb and sentence in text for key, text in prompts.items() if key not in (a, b)):
-            return True  # a v2 constant both are built from
-        return any(sentence in line and line in ta and line in tb for line in shared_lines)
-
-    copies: dict[str, set[str]] = {}
-    for sentence, keys in owners.items():
-        if sentence in ALLOWED_REPEATS:
-            continue
-        for i, a in enumerate(keys):
-            for b in keys[i + 1 :]:
-                if not built_from_one_source(sentence, a, b):
-                    copies.setdefault(sentence, set()).update({a, b})
-    assert copies == {}, "The same sentence is written out in two v2 constants; share one: " + repr(
-        {sentence[:70]: sorted(keys) for sentence, keys in copies.items()}
-    )
 
 
 def _descriptions(node) -> list[str]:

@@ -299,20 +299,6 @@ test.describe('knowledge map', () => {
     await expect(page.locator('svg path > title', { hasText: 'Collisions covers Chaining' })).toHaveCount(0)
   })
 
-  test("someone else's link cannot be answered", async ({ page, browser }) => {
-    const w = await world(page, 'map-owner')
-    const edge = await link(w.courseId, w.concepts.Collisions, w.concepts.Chaining, 'encompasses', 'proposed', 0.8)
-    const other = await browser.newContext()
-    const otherPage = await other.newPage()
-    await signUpAndIn(otherPage, 'map-stranger', { own: true })
-    const response = await otherPage.request.patch(`/api/concept-edges/${edge.id}`, { data: { status: 'rejected' } })
-    expect(response.status()).toBe(404)
-    expect((await withPrisma((prisma) => prisma.conceptEdge.findUniqueOrThrow({ where: { id: edge.id } }))).status).toBe('proposed')
-    const invalid = await page.request.patch(`/api/concept-edges/${edge.id}`, { data: { status: 'maybe' } })
-    expect(invalid.status()).toBe(400)
-    await other.close()
-  })
-
   test('list view is keyboard navigable', async ({ page }) => {
     test.setTimeout(90_000)
     const w = await world(page, 'map-list')

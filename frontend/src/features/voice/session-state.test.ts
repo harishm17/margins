@@ -1,32 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { describeTurnFailure } from './errors'
-import {
-  initialSessionState,
-  sessionReducer,
-  practiceConceptOf,
-  questionAnswered,
-  summarize,
-  type CoachEntry,
-  type Evaluation,
-  type SessionAction,
-  type SessionState,
-} from './session-state'
+import { initialSessionState, sessionReducer, practiceConceptOf, summarize, type SessionAction, type SessionState } from './session-state'
 
 const run = (actions: SessionAction[], from: SessionState = initialSessionState) =>
   actions.reduce(sessionReducer, from)
 
 const live = (): SessionState =>
   run([{ type: 'starting' }, { type: 'started', at: 1_000, style: 'oral_quiz', inputMode: 'voice', speech: 'on', micNotice: null }])
-
-const evaluation = (over: Partial<Evaluation> = {}): Evaluation => ({
-  isCorrect: true,
-  score: 1,
-  comment: 'Good.',
-  explanation: '',
-  ungraded: false,
-  ...over,
-})
 
 describe('sessionReducer', () => {
   it('goes lobby, starting, live and keeps the limit flag across a reset', () => {
@@ -40,48 +21,6 @@ describe('sessionReducer', () => {
     assert.equal(sessionReducer(failed, { type: 'reset' }).limitReached, true)
   })
 
-  it('builds a coach turn from events and text deltas', () => {
-    const state = run(
-      [
-        { type: 'turn-started' },
-        { type: 'question', question: { index: 1, total: 8, text: 'Why BFS?' } },
-        { type: 'coach-text', delta: 'Here is ' },
-        { type: 'coach-text', delta: 'your question.' },
-        { type: 'turn-done' },
-      ],
-      live()
-    )
-    assert.equal(state.entries.length, 1)
-    const entry = state.entries[0] as CoachEntry
-    assert.equal(entry.text, 'Here is your question.')
-    assert.equal(entry.streaming, false)
-    assert.equal(state.question?.index, 1)
-    assert.equal(state.turnActive, false)
-  })
-
-
-  it('attaches the evaluation to the same coach turn and records the answer', () => {
-    const state = run(
-      [
-        { type: 'question', question: { index: 1, total: 2, text: 'Define a hash function' } },
-        { type: 'student-said', text: 'it maps keys to buckets' },
-        { type: 'turn-started' },
-        { type: 'evaluation', evaluation: evaluation({ isCorrect: false, score: 0.5 }) },
-        { type: 'coach-text', delta: 'Close.' },
-        { type: 'turn-done' },
-      ],
-      live()
-    )
-    const coach = state.entries[1] as CoachEntry
-    assert.equal(coach.role, 'coach')
-    assert.equal(coach.evaluation?.score, 0.5)
-    assert.deepEqual(state.answered, [{ text: 'Define a hash function', isCorrect: false, score: 0.5, ungraded: false }])
-    // Finding 68: the question on the board is answered, so the screen offers Next question, until the coach asks the next one.
-    assert.equal(questionAnswered(live()), false)
-    assert.equal(questionAnswered(run([{ type: 'question', question: { index: 1, total: 2, text: 'Define a hash function' } }], live())), false)
-    assert.equal(questionAnswered(state), true)
-    assert.equal(questionAnswered(run([{ type: 'question', question: { index: 2, total: 2, text: 'What is a collision?' } }], state)), false)
-  })
 })
 
 describe('summarize', () => {

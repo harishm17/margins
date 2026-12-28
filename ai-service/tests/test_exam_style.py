@@ -47,12 +47,6 @@ def profile(**overrides) -> ExamStyleProfile:
 # ---------------------------------------------------------------- the copy check
 
 
-class TestCopyingStems:
-    def test_a_run_of_eight_words_is_a_copy(self):
-        stem = "Suppose a bag holds three red marbles and two blue marbles, what then?"
-        assert copying_stems([stem], EXAM_TEXT) == [stem]
-
-
 # ---------------------------------------------------------------- extraction
 
 

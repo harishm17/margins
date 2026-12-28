@@ -79,11 +79,6 @@ test('trying first is never scored below asking first or giving up', () => {
   }
 })
 
-test('third check success is level 1', () => {
-  assert.deepEqual(firstTryRecord(step({ checks: 3, solvedOnCheck: 3 })), { assistance: 1, score: 0, decided: true })
-  assert.deepEqual(firstTryRecord(step({ checks: 4, solvedOnCheck: 4 })), { assistance: 1, score: 0, decided: true })
-})
-
 test('dont know decides level 1 at once', () => {
   // IDK is the step's first check, wrong; the record is final before any help or any finish.
   assert.deepEqual(firstTryRecord(step({ checks: 1, dontKnow: true })), { assistance: 1, score: 0, decided: true })

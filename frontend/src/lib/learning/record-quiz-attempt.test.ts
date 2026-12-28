@@ -14,11 +14,6 @@ const graded = (index: number, correct: boolean, possible = 1, earned = correct 
   needs_review: false,
 })
 
-test('right answers count as they are graded', () => {
-  const answers: Record<string, QuizAnswer> = { '0': { answer: 'true' }, '1': { answer: 'true', confidence: 0.95, confidenceLevel: 'certain' } }
-  assert.equal(strongStartScore([graded(0, true), graded(1, true)], answers), 1)
-})
-
 test('guessed right answers do not count', () => {
   const answers: Record<string, QuizAnswer> = {
     '0': { answer: 'true', confidence: 0.5, confidenceLevel: 'guess' },

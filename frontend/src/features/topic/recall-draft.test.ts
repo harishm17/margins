@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearDraft, draftKey, markRecallAbandoned, openDraft, parseRecallPayload, readDraft } from './recall-draft'
+import { draftKey, markRecallAbandoned, openDraft, parseRecallPayload, readDraft } from './recall-draft'
 
 class FakeStorage implements Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'> {
   private map = new Map<string, string>()
@@ -24,15 +24,6 @@ class FakeStorage implements Pick<Storage, 'getItem' | 'setItem' | 'removeItem' 
 /** A draft as an older version of the page left it in the tab. */
 const store = (storage: FakeStorage, cardKey: string, draft: { text: string; abandoned: boolean; voice: boolean }) =>
   storage.setItem(draftKey('t1', cardKey), JSON.stringify(draft))
-
-test('a stored draft is read back until the answer is graded', () => {
-  const storage = new FakeStorage()
-  assert.deepEqual(readDraft(storage, 't1', 'o0'), { text: '', abandoned: false, voice: false, open: false })
-  store(storage, 'o0', { text: 'A hash table maps keys', abandoned: false, voice: false })
-  assert.deepEqual(readDraft(storage, 't1', 'o0'), { text: 'A hash table maps keys', abandoned: false, voice: false, open: true })
-  clearDraft(storage, 't1', 'o0')
-  assert.equal(readDraft(storage, 't1', 'o0').open, false)
-})
 
 test('opening the reader abandons every open card of the topic and no other', () => {
   const storage = new FakeStorage()

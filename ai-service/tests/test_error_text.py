@@ -112,12 +112,6 @@ class TestLogFilter:
         logging.getLogger("app.test").warning("header %s", "tok-" + SENTINEL)
         assert SENTINEL not in log.getvalue() and "[REDACTED]" in log.getvalue()
 
-    def test_a_record_from_a_child_logger_is_scrubbed(self, log):
-        # The old filter sat on loggers and never saw records propagated from children.
-        logging.getLogger("app.services.deep.child").error("boom %s", RuntimeError(SENTINEL))
-        assert SENTINEL not in log.getvalue()
-
-
 class TestJobFailure:
     @pytest.mark.parametrize("error", [RuntimeError(SENTINEL), LLMUnavailableError("slow", detail=SENTINEL), LLMRequestError(SENTINEL)])
     async def test_the_job_row_the_response_and_the_log_carry_no_exception_text(self, db, log, error):

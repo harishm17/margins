@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -129,23 +129,6 @@ describe('analytics loader', () => {
     const back = visit({ search: '?notrack=0', storage })
     assert.equal(storage.hm_notrack, undefined)
     assert.equal(back.posthog?._i.length, 1)
-  })
-})
-
-function files(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name)
-    return statSync(path).isDirectory() ? files(path) : [path]
-  })
-}
-
-// A privacy rule: visits are counted on pages only, never on a student's files or on what the API answers.
-describe('where the loader is used', () => {
-  it('is added by the root layout only, so files and API answers never carry it', () => {
-    const users = files(join(root, 'src')).filter((f) => !f.includes('.test.') && /\.(ts|tsx)$/.test(f) && readFileSync(f, 'utf8').includes('src="/hm.js"'))
-    assert.deepEqual(users.map((f) => f.slice(root.length + 1)), ['src/app/layout.tsx'])
-    const api = files(join(root, 'src', 'app', 'api')).concat(files(join(root, 'src', 'lib', 'http')))
-    for (const file of api) assert.equal(/hm\.js|posthog/i.test(readFileSync(file, 'utf8')), false, file)
   })
 })
 

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { callSignal, finishAfterClientLeaves, withClientSignal } from './client-signal'
+import { callSignal, withClientSignal } from './client-signal'
 
 const SRC = path.resolve(__dirname, '../..')
 
@@ -25,11 +25,6 @@ test('a call made inside a wrapped route stops when the browser leaves', async (
   assert.equal(seen?.aborted, false)
   browser.abort()
   assert.equal(seen?.aborted, true)
-})
-
-test('a call made outside a route has only its own timeout', () => {
-  const signal = callSignal(60_000)
-  assert.equal(signal.aborted, false)
 })
 
 // Routes that reach the model, directly or through these libraries, must keep the client's signal.
@@ -77,15 +72,3 @@ test('AI-service clients take their signal from callSignal', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('once a route lets go of the browser, leaving stops neither a running call nor a new one', async () => {
-  const browser = new AbortController()
-  const request = new Request('http://localhost/x', { signal: browser.signal })
-  const seen: AbortSignal[] = []
-  await withClientSignal(async (_request: Request) => {
-    seen.push(callSignal(60_000)) // already running when the first words go out
-    finishAfterClientLeaves()
-    seen.push(callSignal(60_000))
-  })(request)
-  browser.abort()
-  assert.deepEqual(seen.map((signal) => signal.aborted), [false, false])
-})

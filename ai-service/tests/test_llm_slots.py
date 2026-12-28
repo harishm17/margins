@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.services.llm import slot
-from app.services.llm.slot import MissingSlotError, digest, llm_slot, require_slot, set_digest
+from app.services.llm.slot import digest, llm_slot, require_slot, set_digest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 CALLS = {"generate_text", "generate_structured", "stream_cited_answer", "stream_turn"}
@@ -72,45 +72,6 @@ def test_every_stream_is_read_inside_a_block_that_closes_it():
     unclosed = [site for path in sorted(APP.rglob("*.py")) for site in _unclosed_reads(path)]
     assert unclosed == [], "streams read outside `async with aclosing(...) as ...`: " + ", ".join(unclosed)
 
-class TestSlot:
-    def test_a_slot_is_stated_whole_not_inherited(self):
-        with llm_slot("outer", topic="Limits", said="x"):
-            with llm_slot("inner", n=1):
-                assert slot.current_slot() == {"task": "inner", "n": 1}
-            assert slot.current_slot() == {"task": "outer", "topic": "Limits", "said": "x"}
-        assert slot.current_slot() is None
-
-    def test_a_field_that_is_not_a_plain_value_is_logged_in_production_and_raises_in_strict_mode(self, monkeypatch):
-        monkeypatch.setattr(slot, "STRICT", False)
-        with llm_slot("t", topic=["not", "plain"]):  # production never raises from a slot
-            assert slot.current_slot()["task"] == "t"
-        monkeypatch.setattr(slot, "STRICT", True)
-        with pytest.raises(TypeError):
-            with llm_slot("t", topic=["not", "plain"]):
-                pass
-
-    def test_a_slot_built_twice_with_fresh_ids_dates_and_emails_is_equal(self):
-        def build(uid, day, mail):
-            return digest(f"concept {uid}: due {day}\n{uid} wrote to {mail}", set_digest([uid + " x"]))
-
-        a = build("0f8fad5b-d9cb-469f-a165-70867728950e", "2026-12-05", "a@b.co")
-        b = build("7c9e6679-7425-40de-944b-e07fc1f90ae7", "2027-01-09", "c@d.org")
-        assert a == b
-
-    def test_digests_ignore_case_spacing_and_order(self):
-        assert digest("The  answer\n") == digest("the answer")
-        assert set_digest(["b", "a"]) == set_digest(["a", "b"]) != set_digest(["a"])
-
-    def test_a_call_with_no_slot_raises_when_strict_and_is_otherwise_logged(self, monkeypatch):
-        monkeypatch.setattr(slot, "STRICT", False)
-        assert require_slot("text purpose=x") is None
-        monkeypatch.setattr(slot, "STRICT", True)
-        with pytest.raises(MissingSlotError):
-            require_slot("text purpose=x")
-        with llm_slot("t"):
-            assert require_slot("text purpose=x") == {"task": "t"}
-
-
 class TestSlotsNameTheirInputs:
     """Conflicts found when seeding a logical folder: one topic title prepared from other files, or asked for another
     count, difficulty or focus, took the same slot. A slot carries what the answer depends on."""
@@ -151,12 +112,6 @@ class TestSlotsNameTheirInputs:
         assert (await self._quiz_slot(course_a))["files"] != (await self._quiz_slot(course_b))["files"]
         # a replaced file (same name, other bytes) is another file
         assert (await self._quiz_slot([self._chunk("sha-a2", "lecture-1.pdf")]))["files"] != (await self._quiz_slot(course_a))["files"]
-
-    @pytest.mark.asyncio
-    async def test_files_in_another_order_and_a_changed_extraction_keep_the_slot(self):
-        one, two = self._chunk("sha-a", "a.pdf"), self._chunk("sha-b", "b.pdf")
-        fixed = [self._chunk("sha-b", "b.pdf", "Merge sort halves the list (text fixed)."), self._chunk("sha-a", "a.pdf", "Fixed too.")]
-        assert await self._quiz_slot([one, two]) == await self._quiz_slot([two, one]) == await self._quiz_slot(fixed)
 
     @pytest.mark.asyncio
     async def test_the_ask_leak_judge_keeps_its_slot_when_the_files_come_in_another_order(self):

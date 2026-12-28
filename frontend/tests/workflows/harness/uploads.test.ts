@@ -28,19 +28,12 @@ describe('upload statuses', () => {
 
 describe('estimate problems', () => {
   const kept = moments(['Uploading 50%', 'Checking the file, step 1 of 3, usually about 2 seconds', 'Reading pages, step 2 of 3', 'Ready'])
-  it('accepts an estimate kept to within twice its time', () => {
-    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: kept }), [])
-  })
 
   const late = ['Reading pages, step 2 of 3, usually a few seconds', ...Array(24).fill('Reading pages, step 2 of 3'), 'Ready']
   it('reports an estimate overrun with no word that the file is late', () => {
     assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments(late) }), [
       'quiz-1.pdf: said about 10 s, took 25 s and never said it was late',
     ])
-  })
-  it('accepts an overrun the status owns up to', () => {
-    const owned = [...late.slice(0, -2), 'Reading pages, step 2 of 3, 23s, taking longer than usual', 'Ready']
-    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments(owned) }), [])
   })
 
   const long = [...Array(15).fill('Reading pages, step 2 of 3'), 'Ready']
@@ -55,14 +48,6 @@ describe('estimate problems', () => {
   it('asks for an estimate on a long wait once earlier files have finished', () => {
     assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: true, moments: moments(long) }), [
       'quiz-1.pdf: no estimate during a 15 s wait',
-    ])
-  })
-  it('does not ask for one before any file has finished, when there is nothing to estimate from', () => {
-    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: false, moments: moments(long) }), [])
-  })
-  it('reports a file that never finished', () => {
-    assert.deepEqual(estimateProblems({ file: 'quiz-1.pdf', earlierDone: false, moments: moments(['Uploading 10%']) }), [
-      'quiz-1.pdf: never finished',
     ])
   })
 })

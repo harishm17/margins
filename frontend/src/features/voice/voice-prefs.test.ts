@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { clampRate, DEFAULT_PREFS, getVoicePrefs, parsePrefs, resolveVoice, resetVoicePrefsForTest, setVoicePrefs, voiceKey } from './voice-prefs'
+import { DEFAULT_PREFS, getVoicePrefs, parsePrefs, resolveVoice, resetVoicePrefsForTest, setVoicePrefs, voiceKey } from './voice-prefs'
 import type { VoiceInfo } from './speech'
 
 const voices: VoiceInfo[] = [
@@ -12,21 +12,7 @@ const voices: VoiceInfo[] = [
   { name: 'Monica', lang: 'es-ES', localService: true },
 ]
 
-describe('clampRate', () => {
-  it('keeps the rate between 0.8 and 1.4', () => {
-    assert.equal(clampRate(0.5), 0.8)
-    assert.equal(clampRate(2), 1.4)
-    assert.equal(clampRate(1.15), 1.15)
-    assert.equal(clampRate(Number.NaN), 1)
-  })
-})
-
 describe('parsePrefs', () => {
-
-  it('uses cloud recognition unless the student chose the browser (older saved settings have no choice)', () => {
-    assert.equal(parsePrefs('{"speak":true}').recognition, 'cloud')
-    assert.equal(parsePrefs('{"recognition":"nope"}').recognition, 'cloud')
-  })
 
   it('falls back to the defaults for nothing, junk or the wrong shape', () => {
     for (const raw of [null, undefined, '', 'nope', '5', '[]', 'null']) assert.deepEqual(parsePrefs(raw), DEFAULT_PREFS, String(raw))

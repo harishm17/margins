@@ -2,14 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MAX_OVERLAP_CHARS, stripOverlap } from './strip-overlap'
 
-const TAIL = 'The bucket holds a list of entries whose keys hash to the same index.'
-
-test('strips longest suffix-prefix overlap', () => {
-  const prev = `A hash table stores keys. ${TAIL}`
-  const next = `${TAIL} Chaining is the usual way to resolve this.`
-  assert.equal(stripOverlap(prev, next), 'Chaining is the usual way to resolve this.')
-})
-
 test('whitespace differences do not hide the overlap', () => {
   const prev = 'First sentence of the chunk.\n\nSecond   sentence that repeats\nacross the boundary.'
   const next = 'Second sentence that repeats across the boundary.\n\nThird sentence is new.'

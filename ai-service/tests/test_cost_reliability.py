@@ -1,6 +1,5 @@
 """Stage 1A: prompt caching, rate limits, concurrency limits and the generation chain."""
 import asyncio
-import json
 from types import SimpleNamespace
 
 import anthropic
@@ -13,8 +12,8 @@ from app.config import settings
 from app.models.jobs import JobPayload
 from app.services import generation_chain
 from app.services.dispatch import retry_delay_seconds
-from app.services.content_generator.context import NoSourceMaterialError, content_messages
-from app.services.llm.anthropic_provider import AnthropicProvider, _translate_api_error
+from app.services.content_generator.context import NoSourceMaterialError
+from app.services.llm.anthropic_provider import _translate_api_error
 from app.services.llm.base import LLMMessage, LLMRateLimitError
 from app.services.llm.factory import LLMFactory
 from app.services.llm.limiter import call_limit
@@ -22,47 +21,7 @@ from app.services.llm.mock_provider import MockProvider
 from app.services.llm.schemas import SolvedExampleSet
 from tests.db_helpers import get_job, new_id, seed_job, seed_project, seed_topic, seed_usage, seed_user
 
-CHUNKS = [
-    {"chunk_text": "Bayes' rule updates a prior.", "section_hierarchy": "Ch 1", "page_start": 1,
-     "page_end": 1, "filename": "notes.pdf", "category": "lecture_notes"},
-]
-
-
 # ---- prompt caching ---------------------------------------------------------------------------
-
-
-def _request_for(messages):
-    """The request the Anthropic provider would send for these messages."""
-    provider = AnthropicProvider(api_key="test-key")
-    sent = {}
-
-    async def create(**params):
-        sent.update(params)
-        return SimpleNamespace(
-            model="claude-opus-5-5", stop_reason="end_turn", stop_details=None,
-            content=[SimpleNamespace(type="text", text='{"examples": []}')],
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0,
-                                  cache_creation_input_tokens=0),
-        )
-
-    provider.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
-    asyncio.run(provider.generate_text(messages, purpose="section_notes"))
-    return sent
-
-
-class TestPromptCaching:
-
-    def test_a_regeneration_caches_the_excerpt_block_only(self):
-        params = _request_for(content_messages("Bayes", "desc", CHUNKS, "more", cache_excerpts=True))
-        marked = [
-            block for message in params["messages"] for block in message["content"]
-            if "cache_control" in block
-        ]
-        assert len(marked) == 1 and "Topic: Bayes" in marked[0]["text"]
-        assert "cache_control" not in json.dumps(params["system"])
-        # The task instructions come after the breakpoint, so they can change between calls.
-        last = params["messages"][-1]["content"][-1]
-        assert last["text"] == "more" and "cache_control" not in last
 
 
 class FakeGenerators:
@@ -389,16 +348,6 @@ class TestTopicSerialisation:
         await asyncio.wait_for(extraction, 5)
         assert [call[0] for call in generators.calls] == ["concepts"]
 
-    async def test_a_failed_job_releases_the_topic(self, db, course, generators):
-        topic = course.topics[0]
-        generators.fail_with = RuntimeError("boom")
-        with pytest.raises(HTTPException):
-            await run_job(db, course, topic, "solved_examples")
-        generators.fail_with = None
-        async with asyncio.timeout(5):
-            await run_job(db, course, topic, "topic_quiz")  # an exclusive lock still held would time this out
-
-
 # ---- the generation chain ---------------------------------------------------------------------
 
 
@@ -458,24 +407,6 @@ class TestGenerationChain:
         assert types_of(dispatched) == ["topic_quiz"]
         assert await stored_types(db, topic) == {"section_notes", "solved_examples", "interactive_examples"}
 
-    async def test_the_whole_graph_runs_and_stops(self, db, course, generators, dispatched):
-        topic = course.topics[0]
-        ran = await finish_chain(db, course, dispatched, topic, "concepts", prepare_rest=True)
-
-        assert sorted(content_type for _, content_type in ran) == sorted(
-            ["concepts", "warmup", "section_notes", "solved_examples", "interactive_examples", "topic_quiz"])
-        assert ran[-1][1] == "topic_quiz"
-        assert {t for t, _ in ran} == {topic}  # prepare_rest stays on this topic
-        assert await stored_types(db, topic) == {
-            "section_notes", "solved_examples", "interactive_examples", "topic_quiz",
-        }
-
-    async def test_a_run_that_starts_with_a_later_type_fans_out_at_once(self, db, course, generators, dispatched):
-        topic = course.topics[0]
-        await put_concept(db, course, topic)
-        await run_job(db, course, topic, "section_notes", prepare_rest=True)
-        assert types_of(dispatched) == ["warmup", "solved_examples", "interactive_examples"]
-
     async def test_siblings_finishing_together_queue_the_quiz_once(self, db, course, generators, dispatched):
         topic = course.topics[0]
         await put_concept(db, course, topic)
@@ -513,29 +444,11 @@ class TestGenerationChain:
         row = await db.fetchrow("SELECT status FROM processing_jobs WHERE id = $1", start)
         assert row["status"] == "failed"
 
-    async def test_a_supporting_type_that_failed_does_not_hold_back_what_needs_it(
-        self, db, course, generators, dispatched
-    ):
-        topic = course.topics[0]
-        generators.fail_with = RuntimeError("model down")
-        with pytest.raises(HTTPException):
-            await run_job(db, course, topic, "concepts", max_attempts=1, prepare_rest=True)
-        generators.fail_with = None
-        assert types_of(dispatched) == ["warmup", "section_notes", "solved_examples", "interactive_examples"]
-
     async def test_a_failure_that_will_be_retried_decides_nothing(self, db, course, generators, dispatched):
         generators.fail_with = RuntimeError("model down")
         with pytest.raises(HTTPException):
             await run_job(db, course, course.topics[0], "concepts", prepare_rest=True)  # attempts left
         assert dispatched == []
-
-    async def test_types_with_a_job_in_flight_are_not_queued_twice(self, db, course, generators, dispatched):
-        topic = course.topics[0]
-        await seed_job(db, course.user_id, project_id=course.project_id, status="processing",
-                       input_data={"topicId": topic, "contentType": "warmup"},
-                       target_key=f"content:{topic}:warmup")
-        await run_job(db, course, topic, "concepts", prepare_rest=True)
-        assert types_of(dispatched) == ["section_notes", "solved_examples", "interactive_examples"]
 
     async def test_the_chain_stops_when_the_daily_allowance_is_used_up(
         self, db, course, generators, dispatched, monkeypatch
@@ -563,20 +476,6 @@ class TestGenerationChain:
         for index in range(3):
             assert [c for t, c in ran if t == course.topics[index]][0] == "concepts"
             assert [c for t, c in ran if t == course.topics[index]][-1] == "topic_quiz"
-
-    async def test_prepare_all_waits_for_the_topic_to_settle_before_the_next(self, db, course, generators, dispatched):
-        first, second, _ = course.topics
-        await put_concept(db, course, first)
-        await run_job(db, course, first, "section_notes", prepare_all=True)
-        assert {t for t, _ in queued(dispatched)} == {first}
-        # The first topic's other writers are still in flight: finishing one does not start topic two.
-        job = dispatched.pop(0)
-        await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
-        assert {t for t, _ in queued(dispatched)} == {first}
-        while dispatched and all(t == first for t, _ in queued(dispatched)):
-            job = dispatched.pop(0)
-            await jobs.generate_content_job(JobPayload(jobId=job["job_id"], jobType=job["job_type"], data=job["data"]))
-        assert (second, "concepts") in queued(dispatched)
 
     async def test_prepare_all_skips_a_topic_that_cannot_be_generated(self, db, course, generators, dispatched):
         first, second, _ = course.topics

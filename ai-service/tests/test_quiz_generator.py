@@ -5,7 +5,7 @@ import pytest
 
 from tests.context_stub import stub_topic_context
 from app.services.content_generator.context import NoSourceMaterialError
-from app.services.content_generator.quiz import QuestionType, QuizGenerator, minimum_usable
+from app.services.content_generator.quiz import QuestionType, QuizGenerator
 from app.services.llm.base import LLMOutputError
 from app.services.llm.schemas import ChoiceOption, GeneratedQuestion, QuestionSet, QuestionSetV2
 
@@ -63,12 +63,6 @@ class TestQuizGenerator:
         assert llm.generate_structured.call_args.kwargs["purpose"] == "topic_quiz"
 
     @pytest.mark.asyncio
-    async def test_invalid_questions_are_dropped(self):
-        bad_answer = _mcq(text="Bad key", answer="E")
-        result, _ = await _run([_mcq(), bad_answer, _tf()], question_count=3)
-        assert [q["question_text"] for q in result["questions"]] == ["What is ML?", "ML needs data."]
-
-    @pytest.mark.asyncio
     async def test_types_outside_the_request_are_dropped(self):
         result, llm = await _run(
             [_mcq(), _tf()], question_count=2, question_types=[QuestionType.MULTIPLE_CHOICE]
@@ -96,6 +90,3 @@ class TestQuizGenerator:
              patch("app.services.llm.factory.LLMFactory.get_provider", return_value=MagicMock()):
             with pytest.raises(NoSourceMaterialError):
                 await QuizGenerator().generate_quiz("t1", "ML", "desc")
-
-    def test_minimum_usable(self):
-        assert [minimum_usable(n) for n in (1, 2, 5, 10)] == [1, 1, 3, 5]

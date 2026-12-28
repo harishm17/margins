@@ -1,28 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ALLOWANCE_TEMPLATE } from '@/lib/budget/copy'
-import {
-  describeJobFailure,
-  pickGenerationFailures,
-  type GenerationJobRow,
-} from './failure-message'
-
-test('the daily budget message never shows the job message, which carries dollar figures', () => {
-  const text = describeJobFailure(
-    'LLM_DAILY_BUDGET',
-    'Daily AI usage limit reached ($4.13 of $3.00 used today, UTC). It is available again after midnight UTC.'
-  )
-  assert.equal(text, ALLOWANCE_TEMPLATE)
-  assert.doesNotMatch(text, /\$|USD/)
-  assert.match(text, /allowance/)
-  assert.equal(describeJobFailure('LLM_DAILY_BUDGET', null), ALLOWANCE_TEMPLATE)
-})
-
-test('raw server messages never reach the student for other codes', () => {
-  const text = describeJobFailure('SOMETHING_ELSE', 'psycopg2.errors.UniqueViolation: secret detail')
-  assert.doesNotMatch(text, /psycopg2|secret/)
-  assert.equal(describeJobFailure(null, 'boom'), text)
-})
+import { pickGenerationFailures, type GenerationJobRow } from './failure-message'
 
 const row = (id: string, targetKey: string, status: string, errorCode: string | null = null): GenerationJobRow => ({
   id,

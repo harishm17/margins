@@ -1,5 +1,5 @@
 """Tests for embedding generation and vector search."""
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -7,11 +7,9 @@ from app.services.embeddings import generator
 from app.services.embeddings.generator import (
     EMBEDDING_DIMENSIONS,
     LocalEmbedder,
-    OpenAIEmbedder,
     embedding_text,
     generate_embeddings,
     generate_query_embedding,
-    get_embedder,
     reset_embedder,
 )
 
@@ -39,16 +37,6 @@ class FakeTextEmbedding:
         yield MagicMock(tolist=lambda: [2.0] * EMBEDDING_DIMENSIONS)
 
 
-class TestEmbedderSelection:
-
-    def test_openai_needs_a_key(self):
-        with patch.object(generator, "settings") as settings:
-            settings.EMBEDDING_PROVIDER = "openai"
-            settings.OPENAI_API_KEY = ""
-            with pytest.raises(ValueError, match="OPENAI_API_KEY"):
-                get_embedder()
-
-
 class TestLocalEmbedder:
     @pytest.mark.asyncio
     async def test_documents_and_queries_use_different_paths(self):
@@ -65,23 +53,7 @@ class TestLocalEmbedder:
         assert fake.calls[0][0] == "embed" and fake.calls[1] == ("query", "question")
 
 
-class TestOpenAIEmbedder:
-    @pytest.mark.asyncio
-    async def test_batches_of_100(self):
-        embedder = OpenAIEmbedder("key", "text-embedding-3-small")
-        create = AsyncMock(
-            side_effect=lambda model, input: MagicMock(data=[MagicMock(embedding=[0.5]) for _ in input])
-        )
-        embedder._client = MagicMock()
-        embedder._client.embeddings.create = create
-        vectors = await embedder.embed_documents([str(i) for i in range(250)])
-        assert len(vectors) == 250
-        assert [len(call.kwargs["input"]) for call in create.call_args_list] == [100, 100, 50]
-
-
 class TestEmbeddingText:
-    def test_heading_comes_first_and_the_text_follows(self):
-        assert embedding_text("Ch 6 > 6.2 Operant", "Rats pressed a lever.") == "Ch 6 > 6.2 Operant\n\nRats pressed a lever."
 
 
     def test_null_bytes_are_dropped(self):

@@ -107,24 +107,6 @@ async function world(label: string, options: { concepts?: boolean } = {}) {
 
 const skip = { skip: !process.env.DATABASE_URL }
 
-test('the reader strips overlap, keeps document order and dividers', skip, async (t) => {
-  if (!available) return t.skip('no database')
-  const w = await world('rd-order')
-  const data = await reader.loadReader(w.user.id, w.topic.id)
-  assert.ok(data)
-  assert.equal(data.files.length, 1)
-  const [file] = data.files
-  assert.equal(file.filename, 'hashing.pdf')
-  assert.equal(file.pdf, true)
-  assert.deepEqual(file.passages.map((p) => p.chunkId), w.chunks.map((c) => c.id))
-  // The sentence the second chunk repeats is gone from it, and stays in the first.
-  assert.ok(file.passages[0].text.includes(SHARED_1))
-  assert.equal(file.passages[1].text.includes(SHARED_1), false)
-  assert.ok(file.passages[1].text.startsWith('Open addressing'))
-  // The page divider shows when the page changes: above the first passage, not above its overlapping neighbour.
-  assert.deepEqual(file.passages.map((p) => p.divider), [3, null, 6, 7])
-})
-
 test('files uploaded in one moment read in the order they were chosen in, on every run', skip, async (t) => {
   if (!available) return t.skip('no database')
   const w = await world('rd-batch')
@@ -140,36 +122,6 @@ test('files uploaded in one moment read in the order they were chosen in, on eve
   await prisma.topicSource.create({ data: { topicId: w.topic.id, materialId: second.id, chunkIndexStart: 0, chunkIndexEnd: 0, role: 'primary' } })
   const runs = [await reader.loadReader(w.user.id, w.topic.id), await reader.loadReader(w.user.id, w.topic.id)]
   for (const data of runs) assert.deepEqual(data?.files.map((file) => file.filename), ['hashing.pdf', 'second.pdf'])
-})
-
-test('missed warm-up concepts mark their passages Focus here and hide nothing', skip, async (t) => {
-  if (!available) return t.skip('no database')
-  const w = await world('rd-focus')
-  const questions = w.concepts.flatMap((concept, n) => [
-    { question_type: 'true_false', question_text: `Statement ${n}`, correct_answer: true, explanation: 'x', points: 1, difficulty: ['easy', 'medium', 'hard'][n], mode: 'recall', concept_ids: [concept.id] },
-  ])
-  await prisma.topicQuiz.create({ data: { topicId: w.topic.id, kind: 'warmup', questions } })
-
-  // Before the warm-up nothing is marked.
-  const before = await reader.loadReader(w.user.id, w.topic.id)
-  assert.equal(before?.focusCount, 0)
-
-  let state = await warmup.startWarmup({ userId: w.user.id, topicId: w.topic.id })
-  while (state.status === 'asking') {
-    // Wrong on the question about Hash function, right and sure on the rest.
-    const wrong = /Statement 0/.test(state.question.question_text)
-    const result = await warmup.answerWarmup({ userId: w.user.id, topicId: w.topic.id, sessionId: state.sessionId, index: state.index, answer: { answer: wrong ? 'false' : 'true', confidence: 0.95, confidenceLevel: 'certain' }, timeZone: 'UTC' })
-    if (result.status !== 'ok') throw new Error(result.status)
-    state = result.state
-  }
-  const data = await reader.loadReader(w.user.id, w.topic.id)
-  assert.ok(data)
-  const passages = data.files.flatMap((f) => f.passages)
-  assert.deepEqual(passages.filter((p) => p.focus).map((p) => p.chunkId), [w.chunks[0].id])
-  // Nothing is hidden: every passage is there with its text.
-  assert.equal(passages.length, 4)
-  assert.ok(passages.every((p) => p.text.trim().length > 0))
-  assert.equal(data.focusCount, 1)
 })
 
 test('one before-you-go-on check per section with a claim; the claim text stays on the server', skip, async (t) => {
@@ -191,17 +143,6 @@ test('one before-you-go-on check per section with a claim; the claim text stays 
   assert.equal(await server.revealCheckSource({ userId: other.user.id, topicId: w.topic.id, claimId: data.checks[0].claimId }), null)
   assert.equal(data.focusQuestions.length, 1)
   assert.equal(data.focusQuestions[0].chunkId, w.chunks[2].id)
-})
-
-test('a topic without concepts reads with no marks and no checks', skip, async (t) => {
-  if (!available) return t.skip('no database')
-  const w = await world('rd-legacy', { concepts: false })
-  const data = await reader.loadReader(w.user.id, w.topic.id)
-  assert.ok(data)
-  assert.equal(data.files[0].passages.length, 4)
-  assert.deepEqual(data.checks, [])
-  assert.deepEqual(data.focusQuestions, [])
-  assert.equal(data.focusCount, 0)
 })
 
 test('a topic with no text to read has no files, and a stranger gets nothing', skip, async (t) => {

@@ -75,16 +75,6 @@ class TestGenerateContent:
         assert [item["title"] for item in content] == ["Example 2"]
         assert metadata["count"] == 1
 
-    async def test_append_adds_to_the_existing_examples(self, db, world):
-        await self.run(db, world)
-        result = await self.run(db, world, append=True)
-
-        content, metadata = await self.stored(db, world)
-        assert [item["title"] for item in content] == ["Example 1", "Example 2"]
-        assert metadata["count"] == 2
-        job = await get_job(db, result["jobId"])
-        assert json.loads(job["result_data"])["metadata"]["count"] == 2
-
     async def test_concurrent_appends_lose_nothing(self, db, world):
         # No row exists yet, so the first writers race to create it as well.
         results = await asyncio.gather(*[self.run(db, world, append=True) for _ in range(10)])

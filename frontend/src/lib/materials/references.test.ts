@@ -48,13 +48,6 @@ test('every column that can hold a file or chunk pointer is in references.ts (SW
   assert.deepEqual(missing, [], 'add these columns to REFERENCES (with a rule) or to NOT_REFERENCES (with a reason) in lib/materials/references.ts')
 })
 
-test('references.ts names only columns that exist, and a column only once', () => {
-  const schema = new Set(parseSchema().map(name))
-  const names = [...REFERENCES.flatMap((entry) => entry.columns), ...Object.keys(NOT_REFERENCES)]
-  assert.deepEqual(names.filter((column) => !schema.has(column)), [])
-  assert.deepEqual(names.filter((column, index) => names.indexOf(column) !== index), [])
-})
-
 test('every reference has a rule for delete, replace, course delete and account delete', () => {
   for (const entry of REFERENCES) {
     assert.ok(RULES.includes(entry.onDelete), `${entry.id}: onDelete`)

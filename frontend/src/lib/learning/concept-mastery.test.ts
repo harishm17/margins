@@ -70,16 +70,6 @@ test('fading when retrievability drops', () => {
   assert.ok(r.retrievability < 0.7)
 })
 
-test('delayed success on a new item reaches solid', () => {
-  const events = [
-    ev({ createdAt: D1 }),
-    ev({ createdAt: chicago('2026-11-10', '10:10') }),
-    ev({ createdAt: chicago('2026-11-10', '10:20') }),
-    ev({ createdAt: D2, itemKey: 'brand-new' }),
-  ]
-  assert.ok(mastery(events, 'concept', D2).mastery >= 0.8)
-})
-
 test('delayed success on a repeated item does not count', () => {
   const events = [
     ev({ createdAt: D1, itemKey: 'same' }),

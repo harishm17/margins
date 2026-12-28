@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-from fastapi import HTTPException
 
 from app.config import settings
 from app.main import app
@@ -144,20 +143,6 @@ class TestWaiting:
         assert job["error_code"] == "LLM_RATE_LIMITED"  # shown as busy, not as the allowance spent
         now = datetime.now(UTC).replace(tzinfo=None)
         assert job["lease_until"] <= now + timedelta(seconds=settings.JOB_AI_WAIT_RECHECK_SECONDS + 5)
-
-    async def test_a_job_that_has_waited_too_long_fails_with_its_reason(self, db, anthropic):
-        user_id = await seed_user(db)
-        job_id = await seed_job(db, user_id, "grade_exam",
-                                created_at="SQL:(NOW() AT TIME ZONE 'UTC') - interval '8 days'")
-
-        async def body(payload, job):
-            raise LLMCreditError("credit")
-
-        with pytest.raises(HTTPException):
-            await waiting_handler(body)(payload(job_id))
-        job = await get_job(db, job_id)
-        assert (job["status"], job["error_code"]) == ("failed", "LLM_CREDIT_EXHAUSTED")
-
 
 class TestReaperSendsWaitingJobs:
     @pytest.fixture

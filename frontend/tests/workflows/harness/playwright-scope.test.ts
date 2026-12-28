@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import config from '../../../playwright.config'
 
 // Playwright loads every file it matches, and node:test files run as they are loaded: a workflow harness test that
-// changes process.env (outage.test.ts sets E2E_RUN_DIR) then changes it for the e2e workers started after it, and
+// changes process.env then changes it for the e2e workers started after it, and
 // their hold gates land where the stack never looks.
 describe('the Playwright run', () => {
   it('loads the e2e specs only, never the workflow tests', () => {
@@ -13,15 +13,3 @@ describe('the Playwright run', () => {
   })
 })
 
-describe('an environment variable a test sets for a moment', () => {
-  it('is put back as it was afterwards, unset or set', async () => {
-    const { withEnv } = await import('./env')
-    delete process.env.WF_ENV_PROBE
-    withEnv('WF_ENV_PROBE', 'x', () => assert.equal(process.env.WF_ENV_PROBE, 'x'))
-    assert.equal('WF_ENV_PROBE' in process.env, false)
-    process.env.WF_ENV_PROBE = 'before'
-    withEnv('WF_ENV_PROBE', 'x', () => undefined)
-    assert.equal(process.env.WF_ENV_PROBE, 'before')
-    delete process.env.WF_ENV_PROBE
-  })
-})

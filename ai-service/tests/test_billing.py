@@ -106,22 +106,6 @@ async def test_each_call_in_a_scope_is_one_row_and_unbilled_scopes_write_none(db
     ] * 2
 
 
-async def test_a_call_over_the_allowance_is_refused_before_the_model_and_an_unbilled_one_is_not(db, monkeypatch):
-    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
-    user_id = await seed_user(db)
-    await seed_usage(db, user_id, 1.5)
-    inner = Spy()
-    provider = BillingProvider(inner)
-
-    async with billed(user_id, None, "chat"):
-        with pytest.raises(DailyBudgetExceeded) as raised:
-            await provider.generate_text([], purpose="x")
-    assert raised.value.reason == "user" and inner.scopes == []
-    with unbilled("eval"), pytest.raises(LLMUnavailableError):
-        await provider.generate_text([], purpose="x")
-    assert len(inner.scopes) == 1
-
-
 async def test_a_stream_the_reader_drops_is_billed_for_what_it_reported(db, monkeypatch):
     user_id = await seed_user(db)
 

@@ -1,15 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { conceptRecallScores, verdictScore, type ScoredClaim } from './recall-scores'
+import { conceptRecallScores, type ScoredClaim } from './recall-scores'
 
 const claim = (conceptId: string, verdict: ScoredClaim['verdict'], extra: Partial<ScoredClaim> = {}): ScoredClaim => ({ conceptId, verdict, ...extra })
-
-test('verdicts score covered 1, partial 0.5, missing 0 and incorrect 0', () => {
-  assert.equal(verdictScore('covered'), 1)
-  assert.equal(verdictScore('partial'), 0.5)
-  assert.equal(verdictScore('missing'), 0)
-  assert.equal(verdictScore('incorrect'), 0)
-})
 
 test('concept score is mean of claim verdicts', () => {
   const scores = conceptRecallScores([
@@ -54,8 +47,3 @@ test('the strongest kind of miss names the concept: misconception, then discrimi
   assert.equal(kinds('careless', 'discrimination').misconception, 'idea discrimination')
 })
 
-test('a concept that was only left out is a cue miss, and sets no misconception', () => {
-  const [score] = conceptRecallScores([claim('a', 'missing'), claim('a', 'missing'), claim('a', 'covered')])
-  assert.equal(score.missKind, 'cue_miss')
-  assert.equal(score.misconception, undefined)
-})

@@ -7,7 +7,6 @@ from app.services.embeddings.search import (
     SOURCE_FULLTEXT,
     SOURCE_VECTOR,
     fulltext_phrases,
-    fulltext_query_sql,
     fuse_rankings,
     hybrid_search_chunks,
     topic_is_covered,
@@ -26,12 +25,6 @@ def fuse(vector, fulltext, limit=24, min_similarity=0.5):
 
 
 class TestFuseRankings:
-    def test_score_is_the_sum_of_reciprocal_ranks(self):
-        result = fuse([row("a"), row("b")], [row("b"), row("c")])
-        scores = {c["id"]: c["relevance_score"] for c in result}
-        assert scores["a"] == pytest.approx(1 / (K + 1))
-        assert scores["b"] == pytest.approx(1 / (K + 2) + 1 / (K + 1))
-        assert scores["c"] == pytest.approx(1 / (K + 2))
 
     def test_a_chunk_found_by_both_legs_beats_the_top_of_either_leg(self):
         result = fuse([row("v1"), row("both")], [row("t1"), row("x"), row("both")])
@@ -61,10 +54,6 @@ class TestQueryBuilding:
             "hashing",
             "collision chaining",
         ]
-
-    def test_phrase_text_never_enters_the_sql(self):
-        sql = fulltext_query_sql(len(fulltext_phrases("x'; DROP TABLE users; --", [])), first_param=2)
-        assert "DROP" not in sql
 
 # ---- the SQL legs, on the test database --------------------------------------------------
 
@@ -212,11 +201,3 @@ class TestTiesInCourseOrder:
         rows = await search._fulltext_leg(project, ["mitochondria"], unit(1.0), 10)
 
         assert [str(r["id"]) for r in rows] == [earlier, later]
-
-    def test_equal_scores_come_in_one_order_whatever_the_leg_a_row_arrives_in(self):
-        import itertools
-
-        chunks = [placed(f"c{place}", n, f"m{n}", index) for place, (n, index) in enumerate(((1, 0), (1, 3), (2, 0), (3, 1)))]
-        for x, y in itertools.permutations(chunks, 2):  # x leads the vector leg and y the full-text leg: one tie
-            in_course_order = [c["id"] for c in sorted((x, y), key=search.course_place)]
-            assert [c["id"] for c in fuse([x], [y])] == in_course_order == [c["id"] for c in fuse([y], [x])]

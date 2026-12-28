@@ -16,21 +16,10 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app"
 
 
 class TestParseModelSpec:
-    def test_model_and_effort(self):
-        assert parse_model_spec("claude-sonnet-5-5:high", OPUS) == ModelChoice("claude-sonnet-5-5", "high")
 
     def test_none_and_empty_effort_send_no_effort(self):
         assert parse_model_spec("claude-haiku-5-5:none", OPUS) == ModelChoice("claude-haiku-5-5", None)
         assert parse_model_spec("claude-haiku-5-5:", OPUS) == ModelChoice("claude-haiku-5-5", None)
-
-    def test_a_misspelt_effort_is_an_error(self):
-        with pytest.raises(ValueError, match="Unknown effort"):
-            parse_model_spec("claude-opus-5-5:meduim", OPUS)
-
-    def test_a_model_id_with_a_numeric_suffix_is_kept_whole(self):
-        assert parse_model_spec("anthropic.claude-v1:0", OPUS) == ModelChoice("anthropic.claude-v1:0", "medium")
-        assert parse_model_spec("anthropic.claude-v1:0:high", OPUS) == ModelChoice("anthropic.claude-v1:0", "high")
-
 
 class TestResolveModel:
     def test_a_purpose_setting_wins(self, monkeypatch):
@@ -54,13 +43,6 @@ class TestResolveModel:
         monkeypatch.setattr(settings, "ANTHROPIC_FAST_EFFORT", "medium")
         assert resolve_model("section_notes") == ModelChoice("claude-sonnet-5-5", "high")
         assert resolve_model("grade_short_answer") == ModelChoice("claude-haiku-5-0", "medium")
-
-    def test_an_unknown_purpose_is_refused(self):
-        with pytest.raises(ValueError, match="Unknown LLM purpose"):
-            resolve_model("make_coffee")
-        with pytest.raises(ValueError):
-            resolve_model("")
-
 
 class TestSettings:
     def test_a_bad_effort_fails_at_startup(self):

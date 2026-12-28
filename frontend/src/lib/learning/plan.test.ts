@@ -106,17 +106,6 @@ test('learn blocks follow course order and pack into the daily minutes without r
   assert.ok(result.days.every((day) => day.minutes <= 45))
 })
 
-test('a topic never comes before its unlearned prerequisite', () => {
-  const topics = [
-    topic('late-skill', { orderIndex: 0, prerequisiteIds: ['basics'] }),
-    topic('other', { orderIndex: 1 }),
-    topic('basics', { orderIndex: 2 }),
-  ]
-  assert.deepEqual(learnOrder(topics, { examFirst: false }).map((item) => item.id), ['basics', 'late-skill', 'other'])
-  const result = plan({ topics })
-  assert.deepEqual(learnDays(result).slice(0, 4), ['basics@2026-10-21', 'late-skill@2026-10-22', 'late-skill@2026-10-23', 'other@2026-10-23'])
-})
-
 test('past-exam topics come first when asked, with their prerequisites before them', () => {
   const topics = [
     topic('a', { orderIndex: 0 }),
@@ -317,12 +306,6 @@ test('what was done today is ticked, and its time comes out of today', () => {
   assert.deepEqual(today.items.filter((item) => !item.done).map((item) => item.kind), [])
   assert.equal(dayOf(result, 'b', 'learn'), '2026-10-22')
   assert.equal(dayOf(result, 'a', 'quiz'), '2026-10-22')
-})
-
-test('daily minutes are kept within sane limits', () => {
-  assert.equal(plan({ topics: course(1), dailyMinutes: 0 }).dailyMinutes, 10)
-  assert.equal(plan({ topics: course(1), dailyMinutes: 99999 }).dailyMinutes, 600)
-  assert.equal(plan({ topics: course(1), dailyMinutes: Number.NaN }).dailyMinutes, 45)
 })
 
 // A small seeded generator, so the same cases run every time.

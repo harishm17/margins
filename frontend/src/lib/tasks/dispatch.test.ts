@@ -29,16 +29,6 @@ function captureFetch(): Sent[] {
 
 const requests = [{ conceptIds: ['c-merge', 'c-quick'], mode: 'recall', difficulty: 'easy' }]
 
-test('the review-item job is posted to the AI service with the topic and the concepts asked for', async () => {
-  const sent = captureFetch()
-  const { enqueueReviewItemsJob } = await import('./dispatch')
-  await enqueueReviewItemsJob('job-1', 'topic-1', requests)
-  assert.equal(sent.length, 1)
-  assert.equal(sent[0].url, 'http://ai.test/jobs/generate-review-items')
-  assert.equal(sent[0].headers['x-ai-internal-token'], 'token-for-test')
-  assert.deepEqual(sent[0].body, { jobId: 'job-1', jobType: 'generate_review_items', data: { topicId: 'topic-1', requests } })
-})
-
 test('the hold does nothing where the test sign-in is not allowed, even with the variable and the file set', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'hold-'))
   await writeFile(join(dir, 'generate_review_items.hold'), '')

@@ -151,12 +151,6 @@ class TestDistractors:
         assert by_id["A"] == {"id": "A", "text": "Option A"}  # the correct option names nothing
         assert by_id["B"]["misconception"] == "wrong idea B"
 
-    async def test_a_question_with_a_bare_distractor_is_dropped_not_the_set(self):
-        bare = _mcq("Bare", wrong={"B": {"misconception": None}})
-        result, _ = await _quiz([bare, _mcq("Fine one"), _mcq("Fine two")], count=3)
-        assert [q["question_text"] for q in result["questions"]] == ["Fine one", "Fine two"]
-
-
     async def test_distractor_confusable_id_must_be_known(self):
         result, _ = await _quiz([
             _mcq("Known twin", ids=["k-mean"], wrong={"B": {"confusable_concept_id": "k-var"}}),

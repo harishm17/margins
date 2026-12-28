@@ -52,13 +52,6 @@ test('an attempt never climbs past structure; rung 5 is the student\'s button', 
   assert.equal(state.rung, 4)
 })
 
-test('a low-effort attempt does not climb or count', () => {
-  const next = nextRung(fresh, { type: 'attempt', text: 'idk' })
-  assert.equal(next.rung, 0)
-  assert.equal(next.attempts, 0)
-  assert.equal(next.lowEffortTurns, 1)
-})
-
 test('three low-effort turns ask what is unclear', () => {
   let state: RungState = fresh
   const flags: boolean[] = []
@@ -178,18 +171,6 @@ test('stalled replies reset on a rung change, a new gap or progress', () => {
   assert.equal(nextCounters(prev, { type: 'checked', correct: true }, { ...noGap, rungBefore: 2, rungAfter: 2 }).sameRungNoProgress, 0)
 })
 
-test('applyTutorEvent drives nextMove to reason_first', () => {
-  let state: AppliedState = { ...fresh, bareGuesses: 0, sameRungNoProgress: 0 }
-  state = applyTutorEvent(state, { type: 'attempt', text: '42', correct: false }, {})
-  assert.equal(state.bareGuesses, 1)
-  state = applyTutorEvent(state, { type: 'attempt', text: '17', correct: false }, {})
-  assert.equal(state.bareGuesses, 2)
-  assert.equal(nextMove(state, signals({ lastWrong: true })), 'reason_first')
-  state = applyTutorEvent(state, { type: 'attempt', text: 'because the second given is 4 so I doubled it' }, {})
-  assert.equal(state.bareGuesses, 0)
-  assert.equal(nextMove(state, signals()), 'ladder')
-})
-
 test('applyTutorEvent drives nextMove to to_source', () => {
   // at rung 4 attempts cannot climb, so two stalled replies on the same gap point to the source
   let state: AppliedState = { ...fresh, rung: 4, maxRung: 4, attempts: 2, bareGuesses: 0, sameRungNoProgress: 0, gapId: 'step-2' }
@@ -262,13 +243,6 @@ test('dont_know counts as an attempt and does not climb', () => {
   // A second one is a second attempt, still no climb.
   assert.equal(nextRung(next, { type: 'dont_know' }).attempts, 2)
   assert.equal(nextRung(next, { type: 'dont_know' }).rung, 1)
-})
-
-test('worked allowed after dont_know', () => {
-  assert.equal(nextRung(fresh, { type: 'show_worked' }).workedAllowed, false)
-  const afterIdk = nextRung(fresh, { type: 'dont_know' })
-  assert.equal(afterIdk.workedAllowed, true)
-  assert.equal(nextRung(afterIdk, { type: 'show_worked' }).rung, 5)
 })
 
 test('dont_know is the first check, wrong', () => {

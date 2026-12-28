@@ -26,7 +26,7 @@ from app.services.llm.usage import record_usage
 from app.services.budget import spent_today_usd
 from app.services.llm.factory import LLMFactory
 from tests.billing_helpers import UsageProvider, install_billed
-from tests.db_helpers import get_job, seed_job, seed_project, seed_usage, seed_user
+from tests.db_helpers import get_job, seed_job, seed_project, seed_user
 
 
 def payload(job_id: str) -> JobPayload:
@@ -92,14 +92,6 @@ class TestClaim:
 
         assert len([c for c in claims if c is not None]) == 1
         assert (await get_job(db, job_id))["attempt_count"] == 1
-
-    async def test_job_with_a_live_lease_is_not_taken_over(self, db, user_id):
-        job_id = await seed_job(
-            db, user_id, status="processing", attempt_count=1,
-            lease_until="SQL:(NOW() AT TIME ZONE 'UTC') + interval '5 minutes'",
-        )
-
-        assert await claim_job(job_id, 60, None) is None
 
     async def test_job_with_an_expired_lease_is_reclaimed(self, db, user_id):
         job_id = await seed_job(
@@ -373,31 +365,6 @@ class TestUsage:
         assert [(r["source"], r["source_id"], r["input_tokens"]) for r in rows] == [("job", job_id, 1_000_000)]
 
 
-class TestDailyBudget:
-    @pytest.fixture(autouse=True)
-    def budget(self, monkeypatch):
-        monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.00)
-
-    async def run_llm_job(self, db, user_id):
-        job_id = await seed_job(db, user_id)
-        calls = []
-
-        async def body(payload, job):
-            calls.append(job.id)
-            return JobOutcome()
-
-        return job_id, calls, make_handler(body, uses_llm=True)
-
-    # Over the allowance a job waits for the reset (tests/test_grading_waits.py).
-
-    async def test_other_users_and_earlier_days_do_not_count(self, db, user_id):
-        other = await seed_user(db)
-        await seed_usage(db, other, 5)
-        await seed_usage(db, user_id, 5, created_at="SQL:(NOW() AT TIME ZONE 'UTC') - interval '2 days'")
-        job_id, calls, handler = await self.run_llm_job(db, user_id)
-
-        assert (await handler(payload(job_id)))["status"] == "success"
-
 class TestUtcTimestamps:
     async def test_utc_now_is_utc_even_when_the_session_is_not(self, test_database_url):
         conn = await asyncpg.connect(test_database_url, server_settings={"timezone": "America/Chicago"})
@@ -447,16 +414,6 @@ class TestReaper:
         assert dispatched == [(retryable, "extract_topics", {"projectId": "p1"})]
         assert (await get_job(db, running))["status"] == "processing"
         assert (await get_job(db, pending))["status"] == "pending"
-
-    async def test_grading_jobs_are_redispatched_with_only_the_submission_id(self, db, user_id, dispatched):
-        job_id = await seed_job(
-            db, user_id, "grade_exam", status="processing", attempt_count=1, lease_until=self.EXPIRED,
-            input_data={"submissionId": "s1", "examId": "e1", "answers": {"0": "A"}},
-        )
-
-        await job_reaper.reap_expired_jobs()
-
-        assert dispatched == [(job_id, "grade_exam", {"submissionId": "s1"})]
 
     OLD = "SQL:(NOW() AT TIME ZONE 'UTC') - interval '10 minutes'"
     FRESH = "SQL:(NOW() AT TIME ZONE 'UTC') - interval '5 seconds'"

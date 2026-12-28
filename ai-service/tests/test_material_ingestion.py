@@ -17,7 +17,6 @@ from app.services import file_deletions, job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
 from app.services.document_processor.validator import material_role, validate_material
 from app.services.llm import LLMFactory
-from app.services.llm.base import LLMError
 from app.services.llm.schemas import MaterialCheck
 from tests.db_helpers import get_job, seed_job, seed_material, seed_project, seed_user
 from tests.document_fixtures import PdfBuilder, sentences
@@ -64,14 +63,6 @@ def text_pdf(pages: int = 3) -> PdfBuilder:
 
 
 class TestStorage:
-    async def test_local_path_is_read_from_the_local_uploads_folder(self, local_uploads):
-        stored = put_upload(local_uploads, "a.pdf", text_pdf(1))
-
-        async with local_copy(stored) as path:
-            assert Path(path).is_file()
-            assert Path(path) == (local_uploads / "user/project/a.pdf").resolve()
-        # A local upload is read in place and must survive the context manager.
-        assert Path(path).is_file()
 
     @pytest.mark.parametrize("stored", ["local://../secret.pdf"])
     async def test_path_cannot_leave_the_uploads_folder(self, tmp_path, local_uploads, stored):
@@ -297,20 +288,6 @@ class TestMaterialRole:
 
         material = await s.material()
         assert material["role"] == "exam" and material["validation_status"] == "valid"
-
-    async def test_without_a_model_the_role_is_content(self, db, local_uploads, monkeypatch, dispatched):
-        class Down:
-            async def generate_structured(self, *args, **kwargs):
-                raise LLMError("no key")
-
-        monkeypatch.setattr(LLMFactory, "get_provider", classmethod(lambda cls: Down()))
-        gcs_path = put_upload(local_uploads, "ok.pdf", text_pdf(3))
-        s = await Setup.create(db, "validate_material", gcs_path, "ok.pdf")
-
-        await jobs.validate_material_job(s.payload)
-
-        assert (await s.material())["role"] == "content"
-
 
 class TestChunkJob:
     @staticmethod

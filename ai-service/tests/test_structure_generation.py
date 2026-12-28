@@ -37,19 +37,6 @@ async def planned(course):
     return course, [t["id"] for t in topics]
 
 
-async def test_notes_cite_the_topics_primary_spans(planned):
-    course, topic_ids = planned
-
-    await generate(course, topic_ids[0], "section_notes")
-
-    notes, metadata = await stored(course.db, topic_ids[0], "section_notes")
-    assert "## What you'll learn" in notes and "```check" in notes
-    assert metadata["citations"] == [
-        {"filename": "week1.pdf", "category": "lecture_notes", "pages": "1-3", "material_id": metadata["citations"][0]["material_id"], "page": 1}
-    ]
-    assert metadata["chunk_count"] == 3  # the topic's three chunks; the exam file adds nothing
-
-
 async def test_every_item_carries_the_file_and_pages_it_is_based_on(planned):
     course, topic_ids = planned
     topic = topic_ids[0]

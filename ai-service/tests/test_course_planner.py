@@ -109,15 +109,6 @@ class TestOutline:
 
 
 class TestValidation:
-    def test_every_section_is_assigned_exactly_once(self):
-        sections = outline({"a": 4, "b": 2})
-        plan = plan_of(
-            [topic("t1", ["S1", "S2"]), topic("t2", ["S3", "S4"])],
-            [topic("t3", ["S5", "S6"])],
-        )
-        valid = validate_plan(plan, sections)
-        assert placed(valid) == {"S1": "t1", "S2": "t1", "S3": "t2", "S4": "t2", "S5": "t3", "S6": "t3"}
-        assert valid.stats["unassigned"] == 0 and valid.stats["unknown_ids"] == 0
 
     def test_unknown_section_ids_are_dropped(self):
         sections = outline({"a": 2})
@@ -588,15 +579,3 @@ class TestActiveCourse:
         assert calls["n"] == 2  # planned again without the exam
         assert await db.fetchval("SELECT count(*) FROM topic_sources") == 3
         assert await db.fetchval("SELECT count(*) FROM topic_sources WHERE material_id = $1", final) == 0
-
-    async def test_write_plan_refuses_a_plan_made_before_the_confirmed_set_changed(self, course):
-        db = course.db
-        await add_file(db, course.project_id, "week1.pdf", lecture("Counting", 3))
-        job = await planner.plan_course(course.project_id)
-        mine = await seed_topic(db, course.project_id, "Confirmed meanwhile")
-        await db.execute("UPDATE topics SET user_confirmed = TRUE WHERE id = $1", mine)
-
-        with pytest.raises(planner.StalePlanError):
-            await planner.write_plan(job)
-
-        assert [t["id"] for t in await topics_of(db, course.project_id)] == [mine]

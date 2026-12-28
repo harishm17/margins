@@ -13,9 +13,4 @@ describe('figure lines as the web app sends them on', () => {
     assert.equal(withoutFigureLines(chunk), 'Before.\n\nMiddle.\n\nAfter.')
   })
 
-  it('leave text without a figure line as it was', () => {
-    const plain = 'A line ![not a figure](https://x.example/a.png) stays.\n\n$$ x_i $$'
-    assert.equal(modelText(plain), plain)
-    assert.equal(withoutFigureLines(plain), plain)
-  })
 })

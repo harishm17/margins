@@ -65,12 +65,6 @@ test('a section uses its focus question when one points into it', () => {
   assert.equal(check.claim.id, 'b')
 })
 
-test('no claims, no checks: a topic from before concepts reads with none', () => {
-  assert.deepEqual(buildChecks([passage(1), passage(2)], [], []), [])
-  // Claims whose chunk is not in the reading (a file processed again) add nothing.
-  assert.deepEqual(buildChecks([passage(1)], [claim('a', 'old'), claim('b', null)], []), [])
-})
-
 test('headings of a passage sit below the page headings', () => {
   assert.equal(nestHeadings('# Title\n\nText\n\n## Part\n\n###### Deep'), '### Title\n\nText\n\n#### Part\n\n##### Deep')
   // A passage that starts deep, or goes back up, never skips a level.

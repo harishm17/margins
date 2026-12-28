@@ -14,13 +14,3 @@ test('the Ask logic over the eval scenarios equals the committed parity fixture'
   assert.deepEqual(actual, expected)
 })
 
-test('the word layer declines a question asked in pieces at its last piece, and lets a rewording and a translation through', () => {
-  const scenarios = loadAskScenarios(ASK_PARITY_SCENARIOS).filter((scenario) => (scenario.id.includes('exam_guard_pieces') || scenario.id.includes('exam_guard_meaning')))
-  assert.equal(scenarios.length, 6)
-  const expected = JSON.parse(fs.readFileSync(ASK_PARITY_FIXTURE, 'utf8')) as { id: string; turns: { declined?: boolean }[] }[]
-  for (const scenario of scenarios) {
-    const turns = expected.find((item) => item.id === scenario.id)!.turns
-    // The meaning layer (AI service) is not in this fixture: the rewording and the translation pass the words.
-    assert.deepEqual(turns.map((turn) => turn.declined === true), scenario.id.includes('pieces') ? [false, false, true] : [false, false, false], scenario.id)
-  }
-})

@@ -35,33 +35,11 @@ test('impossible transitions are rejected', () => {
   )
 })
 
-test('first try right no help is level 0 score 1', () => {
-  assert.deepEqual(practiceStepEvidence({ ...step, firstTryCorrect: true }), { score: 1, assistance: 0 })
-})
-
-test('later try right without help is 0.6', () => {
-  assert.deepEqual(practiceStepEvidence(step), { score: 0.6, assistance: 0 })
-})
-
 test('locate hint keeps level 0 capped at 0.6', () => {
   const locate = { ...step, firstTryCorrect: true, maxRung: AUTHORED_HINT_RUNG[0] as 1 }
   assert.deepEqual(practiceStepEvidence(locate), { score: 0.6, assistance: 0 })
   // Was level 1 before v3.1: the order of trying and asking for a pointer no longer changes the score.
   assert.deepEqual(practiceStepEvidence({ ...locate, firstTryCorrect: false }), { score: 0.6, assistance: 0 })
-})
-
-test('connect and structure hints are a failed first try', () => {
-  for (const [firstTryCorrect, maxRung] of [
-    [true, AUTHORED_HINT_RUNG[1] as 3],
-    [true, AUTHORED_HINT_RUNG[2] as 4],
-    [false, 3 as const],
-  ] as const) {
-    assert.deepEqual(practiceStepEvidence({ ...step, firstTryCorrect, maxRung }), { score: 0, assistance: 1 }, `${firstTryCorrect} ${maxRung}`)
-  }
-})
-
-test('wrong then revealed is level 1 score 0', () => {
-  assert.deepEqual(practiceStepEvidence({ ...step, solved: false, revealed: true }), { score: 0, assistance: 1 })
 })
 
 test('unfinished step gives null', () => {

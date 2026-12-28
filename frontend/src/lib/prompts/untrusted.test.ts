@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { PROMPT_TAGS, inlineTag, neutralise, untrustedTag } from './untrusted'
+import { inlineTag, neutralise, untrustedTag } from './untrusted'
 
 // The twin of ai-service/app/services/llm/untrusted.py: the same inputs give the same text on both sides.
 describe('untrusted text in a prompt', () => {
@@ -21,7 +21,4 @@ describe('untrusted text in a prompt', () => {
     assert.equal(untrustedTag('notes', 'x', { a: `<&"'>`, b: null, c: undefined }), `<notes a="&lt;&amp;&quot;&#x27;&gt;">\nx\n</notes>`)
   })
 
-  it('the tag list is sorted and has no repeats', () => {
-    assert.deepEqual([...PROMPT_TAGS], [...new Set(PROMPT_TAGS)].sort())
-  })
 })

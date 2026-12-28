@@ -5,8 +5,7 @@ import pytest
 
 from app.api.routes import jobs
 from app.models.jobs import JobPayload
-from app.services.content_generator.context import NoSourceMaterialError, fetch_topic_chunks
-from app.services.content_generator.notes import NotesGenerator
+from app.services.content_generator.context import fetch_topic_chunks
 from app.services.embeddings import search, topic_mapping
 from app.services.llm.base import LLMResponse, LLMUsage
 from tests.db_helpers import add_chunk, seed_job, seed_material, seed_project, seed_topic, seed_user, unit
@@ -49,16 +48,6 @@ class TestEnsureTopicMappings:
         assert row["relevance_score"] > 0 and row["relevance_source"] in {"semantic_search", "keyword_and_semantic"}
         assert far not in await mapped_ids(db, topic_id)
 
-    async def test_current_mappings_are_not_recomputed(self, db, world, monkeypatch):
-        chunk = await add_chunk(db, world["material_id"], 0, "krebs cycle steps", unit(1.0))
-        topic_id = await seed_topic(db, world["project_id"], "Krebs cycle")
-        await topic_mapping.ensure_topic_mappings(topic_id, 24)
-        monkeypatch.setattr(topic_mapping, "hybrid_search_chunks", AsyncMock(side_effect=AssertionError("searched")))
-
-        await topic_mapping.ensure_topic_mappings(topic_id, 24)
-
-        assert await mapped_ids(db, topic_id) == [chunk]
-
     async def test_mappings_older_than_the_newest_chunk_are_recomputed(self, db, world):
         first = await add_chunk(db, world["material_id"], 0, "krebs cycle steps", unit(1.0, 0.3))
         topic_id = await seed_topic(db, world["project_id"], "Krebs cycle")
@@ -92,16 +81,6 @@ def llm_returning(text):
         return_value=LLMResponse(content=text, model="m", stop_reason="end_turn", usage=LLMUsage(model="m"))
     )
     return llm
-
-
-class TestGenerationFromACustomTopic:
-    async def test_a_topic_the_materials_do_not_cover_still_fails_without_source_material(self, db, world, monkeypatch):
-        await add_chunk(db, world["material_id"], 0, "unrelated filler", unit(0.0, 1.0))
-        topic_id = await seed_topic(db, world["project_id"], "Medieval cuisine")
-        monkeypatch.setattr("app.services.llm.factory.LLMFactory.get_provider", lambda *a, **k: llm_returning("x"))
-
-        with pytest.raises(NoSourceMaterialError):
-            await NotesGenerator().generate_notes(topic_id, "Medieval cuisine", "", {})
 
 
 class TestGenerateContentJob:

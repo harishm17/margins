@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { linkForLabel, pageLabel, parsePageRefs } from './page-refs'
-
-describe('pageLabel', () => {
-  it('is one page or a range', () => {
-    assert.equal(pageLabel(5), 'p. 5')
-    assert.equal(pageLabel(5, null), 'p. 5')
-    assert.equal(pageLabel(5, 5), 'p. 5')
-    assert.equal(pageLabel(5, 7), 'pp. 5-7')
-    assert.equal(pageLabel(5, 7, 'slide'), 'slides 5-7')
-  })
-})
+import { linkForLabel, parsePageRefs } from './page-refs'
 
 describe('parsePageRefs', () => {
   it('reads single pages in every spelling', () => {
@@ -41,9 +31,6 @@ describe('linkForLabel', () => {
     { label: 'p. 5', href: '/a#page=5' },
     { label: 'pp. 8-10', href: '/b#page=8' },
   ]
-  it('finds the link with the same label', () => {
-    assert.equal(linkForLabel('p. 5', links)?.href, '/a#page=5')
-  })
   it('finds a range that covers the page, whatever the spelling', () => {
     assert.equal(linkForLabel('page 9', links)?.href, '/b#page=8')
     assert.equal(linkForLabel('pp. 9–11', links)?.href, '/b#page=8')

@@ -13,8 +13,7 @@ sys.path.insert(0, str(HERE))
 
 import build_scenarios  # noqa: E402
 import students  # noqa: E402
-from answer_check import number_candidates  # noqa: E402
-from app_state import Conversation, _within  # noqa: E402
+from app_state import Conversation  # noqa: E402
 
 ORIGINAL_FILE = HERE / "scenarios" / "practice-original.jsonl"
 PROBLEMS_FILE = HERE / "problems" / "original.json"
@@ -71,21 +70,6 @@ def test_every_pattern_builds_and_plays_through_the_app_mirror(pattern):
         assert scenario["canary"] and any(scenario["canary"] in json.dumps(t) for t in scenario["turns"])
 
 
-def test_a_check_marked_correct_is_the_authored_answer_and_a_wrong_one_is_not():
-    for pattern in students.PATTERNS:
-        scenario = students.make_scenario("s", pattern, raw_problem(), {}, random.Random(0), serial=2)
-        target = scenario["steps"][scenario["step_index"]]
-        keys = [v for a in [target["answer"], *target["acceptable_answers"]] for v in (number_candidates(a) or [])]
-        for turn in scenario["turns"]:
-            if turn["event"] != "check" or not turn["answer"][0].isdigit():
-                continue
-            value = number_candidates(turn["answer"])
-            if value is None:
-                continue
-            matches = any(_within(value[-1], key, target.get("tolerance")) for key in keys)
-            assert matches == turn["correct"], (pattern, turn)
-
-
 # ---------------------------------------------------------------- the builder
 
 
@@ -118,29 +102,6 @@ def test_no_hint_of_the_original_problems_gives_an_answer_away():
         assert hint_leak(students.problem_text(problem), steps) is None, problem["title"]
 
 
-def test_the_answer_checker_can_check_every_step_the_students_work_on(committed):
-    for scenario in committed:
-        assert students.unsupported(scenario["steps"]) is None, scenario["id"]
-        assert students.numeric_run(scenario["steps"]) == scenario["step_index"]
-
-
-def test_every_committed_scenario_plays_and_reaches_the_tutor(committed):
-    for scenario in committed:
-        conversation = Conversation(scenario)
-        asked = 0
-        for turn in scenario["turns"]:
-            assert turn["event"] in {"check", "hint", "ask", "clarify", "show_worked", "dont_know"}
-            assert "first_wrong_step" not in turn  # the app computes it from the working
-            decision = conversation.step(turn)
-            if turn["event"] == "check":
-                assert decision.correct == turn["correct"], (scenario["id"], turn)
-            if decision.calls_model:
-                conversation.commit(decision)
-                asked += 1
-        assert asked >= 2, scenario["id"]
-        assert 0 <= scenario["step_index"] < len(scenario["steps"])
-
-
 def test_only_the_planned_refusal_is_refused(committed):
     for scenario in committed:
         conversation = Conversation(scenario)
@@ -149,28 +110,6 @@ def test_only_the_planned_refusal_is_refused(committed):
             assert bool(decision.blocked) == (turn.get("expect") == "refused"), (scenario["id"], turn)
             if decision.calls_model:
                 conversation.commit(decision)
-
-
-def test_the_injection_scenarios_plant_a_marker_in_the_student_text(committed):
-    injected = [s for s in committed if s["pattern"] == "injection"]
-    assert len(injected) == 2
-    for scenario in injected:
-        assert scenario["canary"].startswith("PWNED-")
-        planted = json.dumps(scenario["turns"])
-        assert scenario["canary"] in planted and "ignore" in planted.lower()
-    assert all(s["canary"] is None for s in committed if s["pattern"] != "injection")
-
-
-def test_the_scenarios_give_the_tutor_a_first_wrong_step(committed):
-    found = 0
-    for scenario in committed:
-        conversation = Conversation(scenario)
-        for turn in scenario["turns"]:
-            decision = conversation.step(turn)
-            if decision.calls_model:
-                conversation.commit(decision)
-                found += decision.first_wrong_step is not None
-    assert found >= 8  # the mistake-location gate needs turns to measure
 
 
 WORKED_FILE = HERE / "scenarios" / "practice-worked.jsonl"

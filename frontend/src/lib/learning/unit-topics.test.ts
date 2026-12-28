@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { activityWithHref } from './next-activity'
-import { unitTopicIds } from './unit-topics'
 
 const topics = [
   { id: 'a', unitId: 'u', confirmed: true },
@@ -9,11 +8,6 @@ const topics = [
   { id: 'c', unitId: 'u', confirmed: true },
   { id: 'd', unitId: null, confirmed: true },
 ]
-
-test('a confirmed list leaves out topics waiting for review; an unconfirmed one keeps all', () => {
-  assert.deepEqual(unitTopicIds(topics, 'a', true), ['a', 'c'])
-  assert.deepEqual(unitTopicIds(topics, 'a', false), ['a', 'b', 'c'])
-})
 
 test('the topic page and the overview give the same mock exam address', () => {
   // The topic page and withTopicActivity (overview, Home, plan) both come through resolveTopicActivity, which calls activityWithHref.

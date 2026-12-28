@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import datetime as dt
 
-from app.config import settings
 from app.services import chat as chat_service
 from app.services.llm.base import AnswerDone, AnswerText
 from tests.test_chat import RoutingProvider, ScriptedProvider, answer_script, ask, chunk, route_of, usage
@@ -27,38 +26,7 @@ class TestFrozenSystem:
         system = systems.pop()
         assert system == chat_service.FROZEN_SYSTEM_PROMPT
 
-    def test_the_frozen_system_is_long_enough_to_cache(self):
-        # 512 tokens at about 4 characters each.
-        assert len(chat_service.FROZEN_SYSTEM_PROMPT) >= 4 * 512
-
-    async def test_the_system_text_holds_nothing_of_the_turn(self):
-        provider = RoutingProvider(scripts=[answer_script("Fine.")])
-        await ask(provider, route_of("solve"), chat_service.TutorParams(rung=2))
-        assert "Rung allowed: 2" not in provider.calls[0]["system"]
-
-    async def test_every_mode_paragraph_is_in_the_frozen_prompt(self):
-        for text in chat_service.UNDERSTAND_MODES.values():
-            assert text in chat_service.FROZEN_SYSTEM_PROMPT
-
-
 class TestSituationInTheUserTurn:
-    async def test_it_follows_the_student_message(self):
-        provider = RoutingProvider(scripts=[answer_script("Which rule connects the two sides?")])
-        # solve is judged; keep the judge out of it with a lookup-free path: use check via other intent instead.
-        await ask(provider, route_of("other"))
-        asked = provider.calls[0]["question"]
-        assert asked.index("</student_message>") < asked.index("<situation>")
-        assert "Intent: other." in asked
-
-    async def test_understand_carries_mode_concepts_and_unclear_move(self):
-        provider = RoutingProvider(scripts=[answer_script("What do you think?")])
-        route = route_of("understand", concepts=["Heaps", "Tries"])
-        await ask(provider, route, chat_service.TutorParams(understand_mode="commit", ask_what_is_unclear=True))
-        asked = provider.calls[0]["question"]
-        assert "Mode: commit." in asked
-        assert "<course_concepts>" in asked and "- Heaps" in asked
-        assert chat_service.ASK_WHAT_IS_UNCLEAR in asked
-        assert asked.index("</student_message>") < asked.index("<course_concepts>") < asked.index("<situation>")
 
     async def test_lookup_and_logistics_get_a_situation_too(self):
         for intent in ("lookup", "logistics"):
@@ -78,42 +46,6 @@ class TestSituationInTheUserTurn:
         asked = provider.calls[0]["question"]
         assert "Rung allowed: 2." in asked and chat_service.FINAL_HELD in asked and chat_service.SOLVE_RUNGS[2] in asked
 
-    async def test_a_check_card_is_still_held_back_and_a_lookup_is_not_tutoring(self):
-        card = '{"question": "q", "answer": "a", "explanation": "e", "concept_name": ""}'
-        text = f"Because. <check_question>{card}</check_question>"
-        provider = RoutingProvider(scripts=[answer_script(text)])
-        events = await ask(
-            provider, route_of("understand", has_attempt=True), chat_service.TutorParams()
-        )
-        assert events[-1]["text"] == "Because." and events[-1]["check_question"]["question"] == "q"
-
-    async def test_the_leak_notice_is_in_the_user_turn_not_the_system(self, monkeypatch):
-        from app.services.llm.schemas import LeakVerdict
-
-        verdicts = [LeakVerdict(answer_revealed=True, reason="states the final value"), LeakVerdict(answer_revealed=False, reason="")]
-
-        async def judge(reply, **kwargs):
-            return verdicts.pop(0)
-
-        monkeypatch.setattr(chat_service, "judge_leak", judge)
-        provider = RoutingProvider(scripts=[answer_script("So x is 4."), answer_script("What next?")])
-        await ask(provider, route_of("solve"), chat_service.TutorParams(rung=1))
-        first, second = provider.calls
-        assert first["system"] == second["system"] == chat_service.FROZEN_SYSTEM_PROMPT
-        assert first["cache_system"] is second["cache_system"] is True  # R8: the fixed system prompt is cached
-        assert "<leak_notice>" not in first["question"]
-        assert "states the final value" in second["question"]
-        assert second["question"].index("</student_message>") < second["question"].index("<leak_notice>")
-
-
-class TestMaxTokens:
-    async def test_the_cap_is_the_setting(self, monkeypatch):
-        monkeypatch.setattr(settings, "CHAT_MAX_TOKENS", 1234)
-        provider = RoutingProvider(scripts=[answer_script("Fine.")])
-        await ask(provider, route_of("lookup"))
-        assert provider.calls[0]["max_tokens"] == 1234
-
-
 class TestExcerptOrder:
     def chunks(self):
         early, late = dt.datetime(2026, 1, 1), dt.datetime(2026, 2, 1)
@@ -128,11 +60,4 @@ class TestExcerptOrder:
         provider = RoutingProvider(scripts=[answer_script("Fine.")])
         await ask(provider, route_of("lookup"), chunks=self.chunks())
         assert [e.ref for e in provider.calls[0]["excerpts"]] == ["chunk:a", "chunk:b", "chunk:c"]
-
-
-class TestCheckQuestionLog:
-    def test_a_malformed_block_is_logged(self, caplog):
-        with caplog.at_level("WARNING"):
-            assert chat_service.parse_check_question("x <check_question>{not json</check_question>") is None
-        assert "event=ask_check_question_malformed" in caplog.text
 

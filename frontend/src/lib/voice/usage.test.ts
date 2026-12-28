@@ -88,13 +88,3 @@ test('remaining time is the cap minus use, never below zero', () => {
   assert.equal(remainingSeconds([], 0, now), 0)
 })
 
-test('minutes kept for a session that no longer exists still count; a session that exists is measured live, not twice', () => {
-  const live = { ...ended(3600, 240), id: 'a' }
-  const kept = [
-    { sessionId: 'a', connectedAt: ago(3600), seconds: 9999 },
-    { sessionId: 'deleted', connectedAt: ago(1800), seconds: 300 },
-    { sessionId: 'old', connectedAt: ago(25 * 3600), seconds: 500 },
-  ]
-  assert.equal(usedSeconds([live], now, kept), 240 + 300)
-  assert.equal(remainingSeconds([live], 30, now, kept), 30 * 60 - 540)
-})

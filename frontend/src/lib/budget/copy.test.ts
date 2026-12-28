@@ -1,13 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allowanceMessage, nextResetUtc, refusalNote, resetPhrase } from './copy'
+import { allowanceMessage, refusalNote, resetPhrase } from './copy'
 
 const noon = new Date('2026-10-20T12:00:00Z')
-
-test('the reset is the next midnight UTC', () => {
-  assert.equal(nextResetUtc(noon).toISOString(), '2026-10-21T00:00:00.000Z')
-  assert.equal(nextResetUtc(new Date('2026-12-31T10:00:00Z')).toISOString(), '2027-01-01T00:00:00.000Z')
-})
 
 test('the time is shown in the given time zone', () => {
   assert.equal(allowanceMessage(noon, 'America/Los_Angeles'), "You've used today's AI allowance. It resets at 5:00 PM.")

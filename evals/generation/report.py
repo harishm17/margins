@@ -70,7 +70,7 @@ def render_markdown(summary: Dict[str, Any]) -> str:
     # ---------------------------------------------------------------- cost
     lines += ["## Cost and latency", "", "Cost uses the app's own price table (`usage.py`) on the token counts the API reported. "
               "A topic's cost is the sum of the mean cost of each content type, so the 12-topic projection is for one set of all "
-              f"the types generated here, times 12. Latency is wall time of the app's generator call.", ""]
+              "the types generated here, times 12. Latency is wall time of the app's generator call.", ""]
     header = ["Model", "Per topic", "Projected, 12 topics", *[TYPE_LABELS.get(t, t) for t in types], "Seconds per topic", "Total spent"]
     rows = []
     for slug, m in models.items():

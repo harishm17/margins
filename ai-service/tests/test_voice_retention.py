@@ -54,7 +54,7 @@ async def seed_evidence(db, user_id, project_id, topic_id, session_id, when):
     concept_id = new_id()
     await db.execute(
         "INSERT INTO concepts (id, project_id, topic_id, name, summary, kind, order_index) "
-        f"VALUES ($1, $2, $3, 'C', 's', 'concept', 0)",
+        "VALUES ($1, $2, $3, 'C', 's', 'concept', 0)",
         concept_id, project_id, topic_id,
     )
     event_id = new_id()
