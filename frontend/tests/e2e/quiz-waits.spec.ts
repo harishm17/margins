@@ -10,7 +10,6 @@ import { addContent, addMaterial, createCourse, createEmptyCourse, signIn, ZONE 
 // an exam's do, and it is graded and applied (mastery, review date, plan) once the AI is back.
 // The outage is staged (helpers/outage.ts): every model call fails as out of credit until the test ends it.
 
-// Each test signs in as its own account: the learning-loop specs share one, and a course made here would change what Home continues.
 test.use({ timezoneId: ZONE })
 
 test.beforeEach(async ({ page }) => applyScreenSize(page))

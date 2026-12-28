@@ -32,13 +32,13 @@ async function jobCount(topicId: string, type = 'section_notes'): Promise<number
 
 async function createCourse(page: Page) {
   const course = await page.request.post('/api/projects', { data: { name: `Topic course ${stamp}` } })
-  expect(course.ok()).toBeTruthy()
+  await expect(course).toBeOK()
   const courseId = (await course.json()).project.id as string
   const upload = await page.request.post(
     `/api/projects/${courseId}/materials?category=lecture_notes&filename=algorithms.pdf`,
     { data: readFileSync(pdfPath), headers: { 'content-type': 'application/pdf' } }
   )
-  expect(upload.ok()).toBeTruthy()
+  await expect(upload).toBeOK()
   await waitForFiles(page.request, courseId, 1)
   // Topic finding starts by itself once the file is chunked. Let it finish first: the confirmation below is
   // refused while it is still running.
@@ -48,10 +48,10 @@ async function createCourse(page: Page) {
     const topic = await page.request.post(`/api/projects/${courseId}/topics`, {
       data: { name, description: `About ${name}.` },
     })
-    expect(topic.ok()).toBeTruthy()
+    await expect(topic).toBeOK()
     ids.push((await topic.json()).topic.id as string)
   }
-  expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
+  await expect(await page.request.post(`/api/projects/${courseId}/topics/confirm`)).toBeOK()
   return { courseId, ids }
 }
 

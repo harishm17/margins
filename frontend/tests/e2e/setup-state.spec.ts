@@ -134,7 +134,7 @@ test('failed topic finding, topics added by hand, then Confirm finishes setup ev
   const materialId = await withPrisma(async (prisma) =>
     (await prisma.material.findFirstOrThrow({ where: { projectId: courseId }, select: { id: true } })).id
   )
-  expect((await page.request.delete(`/api/materials/${materialId}`)).ok()).toBeTruthy()
+  await expect(await page.request.delete(`/api/materials/${materialId}`)).toBeOK()
   await page.goto('/home')
   await expect(upNext(page)).toContainText('Upload materials')
   await page.goto(`${base}/plan`)

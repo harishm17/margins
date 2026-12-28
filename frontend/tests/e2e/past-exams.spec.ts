@@ -63,7 +63,7 @@ test('a past exam gets a style profile and the new-exam form offers to match it'
   )
   expect(map).toMatchObject({ version: 1, questions: expect.any(Array) })
   expect((map as { questions: unknown[] }).questions.length).toBeGreaterThan(0)
-  expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
+  await expect(await page.request.post(`/api/projects/${courseId}/topics/confirm`)).toBeOK()
 })
 
 test('the form shows "Match my past exams" on, and the choice reaches the exam job', async ({ page }) => {

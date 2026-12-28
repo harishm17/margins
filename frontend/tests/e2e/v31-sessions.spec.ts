@@ -132,7 +132,7 @@ test.describe('S1: quiz drafts, save and finish later, retake rule, I do not kno
     const again = await page.request.post(`/api/topics/${w.topics.Graphs}/quiz-attempts`, {
       data: { quizSetId: setId, answers: { '0': 'true', '1': 'true', '2': 'true' } },
     })
-    expect(again.ok()).toBeTruthy()
+    await expect(again).toBeOK()
     const later = await withPrisma((prisma) => prisma.evidenceEvent.findMany({ where: { topicId: w.topics.Graphs, source: 'quiz', assistance: 2 } }))
     expect(later.length).toBeGreaterThan(0)
     expect(later.every((event) => (event.metadata as Record<string, unknown>).repeat === 'same_day')).toBe(true)

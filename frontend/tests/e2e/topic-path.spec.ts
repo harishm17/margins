@@ -637,14 +637,14 @@ test.describe('the first entry of a topic', () => {
       data: readFileSync(FIXTURE_PDF),
       headers: { 'content-type': 'application/pdf' },
     })
-    expect(upload.ok()).toBeTruthy()
+    await expect(upload).toBeOK()
     await waitForFiles(page.request, courseId, 1)
     // Topic finding starts by itself; the confirmation below is refused while it is still running.
     await waitForTopics(page.request, courseId)
     const topic = await page.request.post(`/api/projects/${courseId}/topics`, { data: { name: 'Graph traversal', description: 'Breadth-first and depth-first search.' } })
-    expect(topic.ok()).toBeTruthy()
+    await expect(topic).toBeOK()
     const topicId = (await topic.json()).topic.id as string
-    expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
+    await expect(await page.request.post(`/api/projects/${courseId}/topics/confirm`)).toBeOK()
     await markIntroSeen(email)
     const base = `/courses/${courseId}/topics/${topicId}`
 
