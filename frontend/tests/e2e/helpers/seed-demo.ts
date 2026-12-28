@@ -163,18 +163,21 @@ async function ensureMaterials(api: APIRequestContext, courseId: string) {
 
 async function ensureTopics(api: APIRequestContext, courseId: string): Promise<Json[]> {
   if ((await topics(api, courseId)).length === 0) {
-    // Extraction usually starts on its own once the last file is chunked; start it if it did not.
+    // Extraction usually starts on its own once the last file is chunked; start it if it did not. That is looked at
+    // only every 3 seconds: between two jobs none is active, and asking then could start a second extraction.
+    let lookAtJobs = 0
     await waitFor(
       async () => {
         if ((await topics(api, courseId)).length > 0) return true
+        if (Date.now() < lookAtJobs) return false
         if ((await activeJobs(api, courseId, 'extract_topics,chunk_material')).length === 0) {
           await api.post(`/api/projects/${courseId}/extract-topics`)
         }
+        lookAtJobs = Date.now() + 3000
         return false
       },
       'topics to be found',
-      300_000,
-      3000
+      300_000
     )
   }
   let found = await topics(api, courseId)
