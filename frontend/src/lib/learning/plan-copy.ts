@@ -1,3 +1,4 @@
+import { formatDueLabel } from '@/lib/format'
 import { masteryPercent } from '@/lib/mastery'
 import { EXAM_DAY_REVIEWS, FINAL_DAY_REVIEWS, MIN_PART_MINUTES, type Plan, type PlanItem } from './plan'
 import { questionsForMinutes, snapMinutes } from '../exams/form-defaults'
@@ -83,8 +84,7 @@ function reviewReason(item: PlanItem): string {
   // Nothing to say at 0%: a topic with no answers of its own yet is ranked as 0 too.
   const mastery = item.mastery ? `topic progress ${percent(item.mastery)}` : null
   if (late) {
-    const days = Number(late[1])
-    const when = days === 1 ? 'Due yesterday' : `Due ${days} days ago`
+    const when = formatDueLabel(Number(late[1]))
     return mastery ? `${when}, ${mastery}.` : `${when}.`
   }
   if (item.note === 'One of your weakest topics') return mastery ? `One of your weakest topics, ${mastery}.` : 'One of your weakest topics.'

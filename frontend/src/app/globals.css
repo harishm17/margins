@@ -15,8 +15,8 @@
 :root {
   color-scheme: light;
 
-  --canvas: oklch(0.985 0.002 255);
-  --surface: oklch(0.997 0.001 255);
+  --canvas: oklch(1 0 0);
+  --surface: oklch(1 0 0);
   --surface-2: oklch(0.968 0.003 255);
   --surface-3: oklch(0.94 0.004 255);
   --border: oklch(0.915 0.004 255);

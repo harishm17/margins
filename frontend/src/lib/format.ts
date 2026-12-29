@@ -54,12 +54,13 @@ export function formatRelative(value: DateInput, now: DateInput = new Date()): s
   return relative.format(Math.round(diff / DAY), 'day')
 }
 
-/** A review due by the end of today: "Due today", or "Due 2 days ago" once it is a day or more late. */
-export function formatDueLabel(dueAt: DateInput, now: DateInput = new Date()): string {
-  const lateBy = toDate(now).getTime() - toDate(dueAt).getTime()
-  if (lateBy < DAY) return 'Due today'
-  const days = Math.floor(lateBy / DAY)
-  return days === 1 ? 'Due yesterday' : `Due ${days} days ago`
+/**
+ * "Due today", "Due yesterday", "Due 2 days ago", from the calendar days a review is late in the student's zone
+ * (`daysOverdue`). It takes days and not a date, so no screen counts them its own way.
+ */
+export function formatDueLabel(daysLate: number): string {
+  if (daysLate <= 0) return 'Due today'
+  return daysLate === 1 ? 'Due yesterday' : `Due ${daysLate} days ago`
 }
 
 /** A timer: "41:07", or "1:05:09" past an hour. */

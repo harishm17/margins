@@ -101,10 +101,10 @@ export type PhoneStep = {
 
 /**
  * The path on a phone: one line, "Step 2 of 5: Read", that opens the five steps in a sheet, instead of a five-tab strip
- * that takes a row of the screen on every step. On a tool (Examples, Explainer, Voice) it names the tool and still opens the
- * steps. The list has the same links and marks as the wide screen's path, and is named "Topic path".
+ * that takes a row of the screen on every step. The tools (Examples, Explainer, Voice) stand under the steps as "Study aids";
+ * on one of them the line names it. The list has the same links and marks as the wide screen's path, and is named "Topic path".
  */
-export function PhonePath({ steps, view, className }: { steps: PhoneStep[]; view: string; className?: string }) {
+export function PhonePath({ steps, view, base, className }: { steps: PhoneStep[]; view: string; /** The topic's own address. */ base: string; className?: string }) {
   const [open, setOpen] = React.useState(false)
   const at = steps.findIndex((step) => step.id === view)
   const label = at >= 0 ? `Step ${at + 1} of ${steps.length}: ${VIEW_LABELS[steps[at].id]}` : VIEW_LABELS[view as keyof typeof VIEW_LABELS] ?? 'Topic'
@@ -151,6 +151,25 @@ export function PhonePath({ steps, view, className }: { steps: PhoneStep[]; view
                 </li>
               ))}
             </ol>
+            <h3 id="study-aids" className="mt-3 border-t border-border px-2 pb-1 pt-4 text-small font-medium text-fg-2">
+              Study aids
+            </h3>
+            <ul aria-labelledby="study-aids" className="flex flex-col">
+              {TOOL_VIEWS.map((id) => (
+                <li key={id}>
+                  <SheetClose asChild>
+                    <Link
+                      href={`${base}?view=${id}`}
+                      scroll={false}
+                      aria-current={id === view ? 'page' : undefined}
+                      className="flex min-h-12 items-center rounded-control px-2 text-body text-fg hover:bg-surface-2 aria-[current=page]:bg-surface-2 aria-[current=page]:font-medium"
+                    >
+                      {VIEW_LABELS[id]}
+                    </Link>
+                  </SheetClose>
+                </li>
+              ))}
+            </ul>
           </nav>
         </SheetContent>
       </Sheet>

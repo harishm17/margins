@@ -24,7 +24,7 @@ import { RegenerateDialog } from './generation-ui'
 import { TopicAbout, type TopicAboutProps } from './topic-about'
 import { useTopic } from './topic-provider'
 import { useTopicView } from './use-topic-view'
-import { CONTENT_KINDS, TOOL_VIEWS, VIEW_LABELS, type ContentKind, type ViewId } from './types'
+import { CONTENT_KINDS, type ContentKind, type ViewId } from './types'
 
 export type TopicNeighbourLink = { id: string; name: string }
 
@@ -114,8 +114,7 @@ export function TopicHeading({ name }: { name: string }) {
 
 /**
  * The top bar's actions for a topic: "Ask about this" (opens the Ask sheet scoped to the topic) and one menu with everything that is
- * not the step itself: the topic's numbers and what it covers, its neighbours, rewriting its content, and rename. A phone, which has
- * no room for the tools beside the path, finds them there too.
+ * not the step itself: the topic's numbers and what it covers, its neighbours, rewriting its content, and rename.
  */
 export function TopicActions({ courseId, topicId, name, about, previous, next }: { courseId: string; topicId: string; name: string; about: TopicAboutProps; previous: TopicNeighbourLink | null; next: TopicNeighbourLink | null }) {
   const router = useRouter()
@@ -165,12 +164,6 @@ export function TopicActions({ courseId, topicId, name, about, previous, next }:
                 <IconButton label="More actions" icon={<DotsThree weight="bold" />} size="sm" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {TOOL_VIEWS.map((id) => (
-                  <DropdownMenuItem key={id} className="sm:hidden" aria-current={view === id ? 'page' : undefined} onSelect={() => router.push(topicHref(topicId, id), { scroll: false })}>
-                    {VIEW_LABELS[id]}
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuSeparator className="sm:hidden" />
                 <DropdownMenuItem icon={<Info />} onSelect={() => setAboutOpen(true)}>
                   About this topic
                 </DropdownMenuItem>

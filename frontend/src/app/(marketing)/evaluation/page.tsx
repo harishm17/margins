@@ -206,13 +206,8 @@ export default function EvaluationPage() {
     <article className="mx-auto w-full max-w-[660px] px-4 pb-24 pt-10 md:px-8 md:pt-16">
       <h1 className="text-section text-fg">{TITLE}</h1>
       <p className="mt-6 text-reading text-fg-2">
-        {BRAND_NAME} has two evaluations. One measures how well it finds the pages of your course material that explain
-        a topic. The other writes notes, worked examples, practice problems and a quiz for topics from two real courses,
-        then checks the result in code and has a judge, which is another call to an AI model, score it and list its errors.
-      </p>
-      <p className={p}>
-        The runs are from October 20 and 21, 2026. The numbers are copied from the result files in the repository, which
-        are linked at the end.
+        One test measures how well {BRAND_NAME} finds the pages that explain a topic. The other writes study material for
+        two real courses, and a second call to an AI model, the judge, scores it and lists its errors.
       </p>
 
       <section aria-labelledby="for-you" className="mt-8 rounded-card border border-border bg-surface-2 p-4">
@@ -471,7 +466,7 @@ export default function EvaluationPage() {
       ) : null}
 
       <h2 id="raw-results" className={h2}>Result files</h2>
-      <p className={p}>Every table on this page comes from one of the result files in the public repository.</p>
+      <p className={p}>Every table on this page comes from one of the result files in the public repository. The runs are from October 20 and 21, 2026.</p>
       <Disclosure summary="Show the files" of="result files">
       <ul className={ul}>
         <li>

@@ -236,7 +236,7 @@ export function nextActivity(s: TopicLearningState, ctx: NextActivityContext): N
     return {
       kind: 'fix_misconception',
       conceptIds: wrong.map((c) => c.id),
-      reason: 'A wrong idea showed up in your answers. A short drill sorts it out.',
+      reason: 'Try a short exercise on the idea you missed.',
     }
   }
 

@@ -380,6 +380,24 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         </div>
       </section>
 
+      {result.topics.length > 0 ? (
+        <section aria-labelledby="where-to-focus">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="where-to-focus" className="text-heading text-fg">
+              {focus.length > 0 || foldUntested ? 'Where to focus' : 'Topics in this exam'}
+            </h2>
+            {focus.filter(isScored).length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
+          </div>
+          <ul className="mt-3 border-t border-border">
+            {focus.map((topic) => (
+              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} instead={!isTopicAnswered(topic) ? 'Not answered' : isUngraded(topic) ? 'Needs review' : null} />
+            ))}
+            {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
+            {fullMarks.length > 0 ? <TopicNamesRow label="Full marks in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
+          </ul>
+        </section>
+      ) : null}
+
       {/* One filled button: the weakest topic of this exam. Practising the misses, today's plan and a retake are quiet beside it. */}
       <section aria-labelledby="exam-next" className="flex flex-col gap-4">
         {reviewTopic || result.practice ? (
@@ -423,26 +441,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
             </Button>
           </div>
         </div>
-        <NextToday courseId={result.courseId} quiet={!!reviewTopic || !!result.practice} className="mt-4" />
       </section>
-
-      {result.topics.length > 0 ? (
-        <section aria-labelledby="where-to-focus">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 id="where-to-focus" className="text-heading text-fg">
-              {focus.length > 0 || foldUntested ? 'Where to focus' : 'Topics in this exam'}
-            </h2>
-            {focus.filter(isScored).length > 1 ? <span className="text-small text-fg-3">Weakest first</span> : null}
-          </div>
-          <ul className="mt-3 border-t border-border">
-            {focus.map((topic) => (
-              <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} instead={!isTopicAnswered(topic) ? 'Not answered' : isUngraded(topic) ? 'Needs review' : null} />
-            ))}
-            {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
-            {fullMarks.length > 0 ? <TopicNamesRow label="Full points in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
-          </ul>
-        </section>
-      ) : null}
 
       <section aria-labelledby="exam-questions-review">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -484,6 +483,8 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
           </>
         )}
       </section>
+
+      <NextToday courseId={result.courseId} quiet={!!reviewTopic || !!result.practice} />
     </div>
   )
 }

@@ -29,7 +29,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
             {topic.name}
           </Link>
         </h3>
-        <DueLabel dueAt={topic.dueAt} className="text-small" />
+        <DueLabel daysLate={topic.daysLate} className="text-small" />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-fg-2">
         <MasteryIndicator mastery={topic.mastery} showPercent className="text-small" />

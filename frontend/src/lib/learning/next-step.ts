@@ -32,9 +32,14 @@ export function isReviewDue(dueAt: Date | string | null | undefined, boundary: D
   return Number.isFinite(time) && time < boundary.getTime()
 }
 
+/** Whole calendar days to a review in the student's zone: 0 today, 1 tomorrow, below zero when it is late. */
+export function daysUntil(dueAt: Date | string, now: Date, timeZone: string): number {
+  return daysBetween(localDay(now, timeZone), localDay(new Date(dueAt), timeZone))
+}
+
 /** Whole calendar days a review is late in the student's zone: 0 when it is due today. */
 export function daysOverdue(dueAt: Date | string, now: Date, timeZone: string): number {
-  return Math.max(0, daysBetween(localDay(new Date(dueAt), timeZone), localDay(now, timeZone)))
+  return Math.max(0, -daysUntil(dueAt, now, timeZone))
 }
 
 /** The due topics, most overdue first. */

@@ -324,7 +324,7 @@ function ExampleCard({
             </section>
           ) : null}
 
-          {example.keyConcepts.length > 0 ? (
+          {example.keyConcepts.length > 0 && allShown ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-small text-fg-2">Key ideas</span>
               {example.keyConcepts.map((concept) => (
@@ -503,7 +503,7 @@ function ExamplesBody({ topicId, examples, completed, nextHref, nextLabel, level
           ]}
         />
         <p className="min-w-0 flex-1 basis-56 text-small text-fg-2" data-testid="examples-mode-note">
-          {stepMode ? 'Write a guess before each step or explanation opens.' : 'Every step is shown at once.'}
+          {stepMode ? 'When a box appears, write your guess to reveal the next step.' : 'Every step is shown at once.'}
         </p>
       </div>
 
