@@ -84,7 +84,7 @@ function TopicLink({ courseId, topic, active }: { courseId: string; topic: NavTo
         href={`/courses/${courseId}/topics/${topic.id}`}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex min-h-8 pointer-coarse:min-h-11 items-center gap-2.5 rounded-control px-2.5 py-1 text-[13.5px] text-fg-2',
+          'flex min-h-8 pointer-coarse:min-h-11 items-center gap-2.5 rounded-control px-2.5 py-1 text-small text-fg-2',
           'transition-colors duration-120 hover:bg-surface-2 hover:text-fg',
           active && 'relative bg-surface-2 text-fg before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
         )}
@@ -162,7 +162,7 @@ function TopicList({ course, activeTopicId }: { course: NavCourse; activeTopicId
               }}
               title={unit.weekLabel ? `${unit.weekLabel}: ${unit.title}` : unit.title}
               className={cn(
-                'flex min-h-8 w-full pointer-coarse:min-h-11 items-center gap-2 rounded-control px-2.5 py-1 text-left text-[13.5px] font-medium text-fg',
+                'flex min-h-8 w-full pointer-coarse:min-h-11 items-center gap-2 rounded-control px-2.5 py-1 text-left text-small font-medium text-fg',
                 'transition-colors duration-120 hover:bg-surface-2'
               )}
             >

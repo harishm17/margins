@@ -45,7 +45,7 @@ type Entry = {
 }
 
 const itemClass = cn(
-  'flex min-h-10 pointer-coarse:min-h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-[13.5px] text-fg outline-none',
+  'flex min-h-10 pointer-coarse:min-h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-small text-fg outline-none',
   'data-[selected=true]:bg-surface-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3'
 )
 

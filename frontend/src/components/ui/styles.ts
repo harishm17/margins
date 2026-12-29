@@ -24,7 +24,7 @@ export const touchStandaloneLink = 'pointer-coarse:inline-flex pointer-coarse:mi
 
 /** A row in a menu or list box. */
 export const menuItem =
-  'relative flex min-h-8 pointer-coarse:min-h-11 cursor-default select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-[13.5px] leading-5 outline-none data-[disabled]:pointer-events-none data-[disabled]:text-fg-3 data-[highlighted]:bg-surface-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3'
+  'relative flex min-h-8 pointer-coarse:min-h-11 cursor-default select-none items-center gap-2 rounded-control px-2.5 py-1.5 text-small outline-none data-[disabled]:pointer-events-none data-[disabled]:text-fg-3 data-[highlighted]:bg-surface-2 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3'
 
 /*
  * Disabled is drawn with explicit tokens, not by fading the enabled look: a faded accent button was 1.7:1

@@ -239,7 +239,7 @@ export function CheckYourself({ question, answer, conceptId = null }: { question
           </Button>
           {attempted ? null : (
             <span id={`${id}-hint`} className="text-caption text-fg-3">
-              Write an answer, or tap &ldquo;{DONT_KNOW}&rdquo;, to see the answer.
+              Write an answer, or choose &ldquo;{DONT_KNOW}&rdquo;, to see the answer.
             </span>
           )}
         </div>

@@ -56,8 +56,8 @@
 }
 
 .md-compact {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 
 /* The compact reading style: the text of a question or a worked example, a step smaller than the 17px of notes so a
@@ -104,6 +104,13 @@
 /* A formula and the punctuation or word stuck to it never split across lines (see markdown.tsx). */
 .md .math-bind {
   white-space: nowrap;
+}
+
+/* Running text keeps the shared line length at its own size; tables, code and figures may use the full column. */
+.md p,
+.md li,
+.md blockquote {
+  max-width: var(--container-measure);
 }
 
 /* Paragraph spacing 0.9em between blocks, 0.35em between list items. */
@@ -179,14 +186,14 @@
   letter-spacing: -0.01em;
 }
 .md-compact h3 {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 24px;
 }
 .md-compact h4,
 .md-compact h5,
 .md-compact h6 {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
 }
 .md h2,
 .md h3,
