@@ -91,11 +91,15 @@ export function Conversation({
   // Follow the answer while the student is at the bottom; leave them alone once they scroll up.
   const toEnd = React.useCallback(() => {
     const el = scrollRef.current
-    if (!el || !stickRef.current) return
+    if (!el || !stickRef.current || empty) return
     el.scrollTop = el.scrollHeight
     topRef.current = el.scrollTop
     endRef.current = el.scrollHeight - el.clientHeight
-  }, [])
+  }, [empty])
+  // With no messages yet there is no end to follow: a short screen starts at the heading.
+  React.useEffect(() => {
+    if (empty && scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [empty])
   React.useEffect(() => {
     toEnd()
     drawingRef.current = true

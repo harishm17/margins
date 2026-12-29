@@ -43,7 +43,7 @@ export function MapToolbar({
   const unitKey = (id: string | null) => id ?? NO_UNIT
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div className="min-w-0 flex-1 sm:max-w-[360px]">
+      <div className="min-w-0 flex-1 max-sm:basis-full sm:max-w-[360px]">
         <Select
           aria-label="Unit"
           value={unitKey(unitId)}

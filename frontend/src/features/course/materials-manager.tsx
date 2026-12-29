@@ -356,7 +356,7 @@ function RowShell({
       <td className="whitespace-nowrap px-3 py-2.5 text-small tabular text-fg-2 max-md:hidden">
         {unused ? <span aria-hidden="true" className="text-fg-3">&ndash;</span> : formatBytes(size)}
       </td>
-      <td className="min-w-0 px-3 py-2.5 max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:pl-8"><div className="md:w-64 lg:w-[22rem]">{status}</div></td>
+      <td className="min-w-0 px-3 py-2.5 max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:pl-8"><div className="md:w-52 @min-[860px]:w-[22rem]">{status}</div></td>
       <td className="py-1.5 pl-3 text-right max-md:col-start-2 max-md:row-start-1 max-md:p-0">{menu}</td>
     </tr>
   )
@@ -1113,11 +1113,11 @@ export function MaterialsManager({
           </EmptyState>
         )
       ) : (
-        <div className={cn(inline && 'mt-4')}>
+        <div className={cn('@container', inline && 'mt-4')}>
           {/* Column widths that don't depend on the status: the status changes while a file is read
               ("Reading pages, step 2 of 3, 12s, usually about 35 seconds", then "Ready") and used to
               resize every column and widen the table past the drop zone. The status has a fixed
-              width (RowShell), the name takes what is left and wraps (w-full with max-w-0), and
+              width (RowShell; wider when the table has room), the name takes what is left and wraps (w-full with max-w-0), and
               the short columns fit their words. Not table-fixed: in the setup guide's narrower column
               fixed widths left the name no room. */}
           <table className="w-full text-left max-md:block">

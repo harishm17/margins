@@ -55,7 +55,7 @@ export function StartExamButton({ courseId, examId, resumeSeconds = null, label,
     : (label ?? 'Start exam')
 
   return (
-    <Button variant={variant} size={size} loading={busy} onClick={start} className="tabular">
+    <Button variant={variant} size={size} loading={busy} onClick={start} className="text-left tabular">
       {text}
     </Button>
   )
@@ -100,7 +100,7 @@ export function PracticeMissedButton({
   }
 
   return (
-    <Button variant={variant} size="md" loading={busy} onClick={start} className="tabular">
+    <Button variant={variant} size="md" loading={busy} onClick={start} className="text-left tabular">
       {`Practice ${pluralize(count, 'new question')} on what you missed`}
     </Button>
   )

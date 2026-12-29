@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Exam } from '@phosphor-icons/react/dist/ssr'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { formatDate, formatScore } from '@/lib/format'
@@ -38,7 +39,7 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
               </p>
               {covers ? <p className="mt-0.5 text-small text-fg-3">Covers: {covers}</p> : null}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {exam.inProgress ? (
                 <Badge tone="warning">In progress</Badge>
               ) : exam.bestScore !== null ? (
@@ -56,18 +57,20 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
                 <span className="text-small text-fg-3">Not taken yet</span>
               )}
               {/* What the button does follows where the exam stands; the page's one filled button is "New mock exam". */}
-              {resultsHref ? (
-                <Button asChild size="sm" variant="ghost" className="relative z-10">
-                  <Link href={resultsHref} aria-label={`Latest results for ${name}`}>
-                    Latest results
+              <div className={cn('flex items-center gap-3', resultsHref && 'max-sm:-ml-2.5')}>
+                {resultsHref ? (
+                  <Button asChild size="sm" variant="ghost" className="relative z-10">
+                    <Link href={resultsHref} aria-label={`Latest results for ${name}`}>
+                      Latest results
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button asChild size="sm" variant="secondary" className="relative z-10">
+                  <Link href={href} aria-label={`${action} ${name}`}>
+                    {action}
                   </Link>
                 </Button>
-              ) : null}
-              <Button asChild size="sm" variant="secondary" className="relative z-10">
-                <Link href={href} aria-label={`${action} ${name}`}>
-                  {action}
-                </Link>
-              </Button>
+              </div>
             </div>
           </li>
         )

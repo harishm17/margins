@@ -213,7 +213,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         <div className="mt-1 grid grid-cols-[minmax(0,1fr)_132px] items-start gap-3.5 max-[359px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_176px] sm:gap-8 lg:mt-1.5 lg:block">
           <div>
             <p className="text-body text-fg-2">Move up, down, left or right. Four rooms are locked.</p>
-            <p id="try-question" className="mt-2 text-[17px] font-bold leading-6 text-fg">
+            <p id="try-question" className="mt-2 text-balance text-[17px] font-bold leading-6 text-fg">
               How many different shortest routes are there from A to B?
             </p>
           </div>

@@ -19,7 +19,7 @@ export function Brand({ className, wordmarkClassName }: { className?: string; wo
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <BrandMark />
-      <span className={cn('text-[15px] font-semibold leading-none tracking-[-0.01em] text-fg', wordmarkClassName)}>
+      <span className={cn('whitespace-nowrap text-[15px] font-semibold leading-none tracking-[-0.01em] text-fg', wordmarkClassName)}>
         {BRAND_NAME}
       </span>
     </span>
