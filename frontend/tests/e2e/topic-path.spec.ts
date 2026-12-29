@@ -508,7 +508,7 @@ test.describe('the reader', () => {
     await expect(original).toHaveAttribute('href', `/api/materials/${materialId}/file#page=3`)
     await expect(page.getByRole('link', { name: /Open the original at p\. 6/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Open the original at p\. 7/ })).toBeVisible()
-    await expect(page.getByText(/Text from a PDF can lose its layout and maths/)).toBeVisible()
+    await expect(page.getByText(/Text from a PDF can lose its layout and math/)).toBeVisible()
     // Read to answer: the focus question links to its passage.
     const question = page.getByRole('region', { name: 'Read to answer' })
     await expect(question).toContainText('How are two keys in one bucket handled?')
@@ -576,7 +576,7 @@ test.describe('the reader', () => {
     await expect(first.getByText('In your file')).toHaveCount(0)
     await expect(first.getByRole('button', { name: 'Show the source' })).toBeDisabled()
     // Why it is disabled is on the page, and the button points at it.
-    const why = first.getByText('Write an answer first, or tap "I don\'t know".')
+    const why = first.getByText('Write an answer first, or choose "I don\'t know".')
     await expect(why).toBeVisible()
     await expect(first.getByRole('button', { name: 'Show the source' })).toHaveAccessibleDescription(/Write an answer first/)
     await first.getByRole('textbox').fill('It sends a key to a bucket.')

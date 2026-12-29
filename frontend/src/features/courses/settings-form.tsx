@@ -116,8 +116,8 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
           files you uploaded. It can&apos;t be undone.
         </p>
         <Button
-          variant="danger"
-          className="mt-4"
+          variant="secondary"
+          className="mt-4 text-danger-soft-fg"
           onClick={() => {
             setTypedName('')
             setDeleteOpen(true)

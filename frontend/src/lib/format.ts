@@ -105,9 +105,6 @@ export function homeGreeting({ name, hour, firstVisit }: { name: string | null |
   return first ? `${opening}, ${first}` : opening
 }
 
-/** The line under the Home heading. */
-export const homeIntro = (firstVisit: boolean): string => (firstVisit ? 'Start with the step below.' : "Here's where you left off.")
-
 export const firstName = (name: string | null | undefined): string | null => {
   const first = name?.trim().split(/\s+/)[0]
   return first || null

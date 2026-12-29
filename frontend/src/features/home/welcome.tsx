@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Page, PageIntro } from '@/components/shell/page'
 import { Button } from '@/components/ui/button'
-import { COURSE_STAGES, COURSE_STAGES_SUMMARY } from '@/features/course/course-stages'
+import { COURSE_STAGES } from '@/features/course/course-stages'
 import { AddSampleCourseButton } from './add-sample-course'
 
 /**
@@ -13,7 +13,7 @@ export function Welcome({ sampleCredit }: { sampleCredit?: string | null }) {
     <Page width="focus">
       <PageIntro
         title="Welcome to Margins"
-        description="Margins builds a study plan from your own course files and your exam date. You try each topic before you read it, so what you read sticks."
+        description="Margins builds a study plan from your own course files and your exam date. You try each topic before you read it."
         actions={
           <Button asChild variant="primary">
             <Link href="/courses/new">Add your first course</Link>
@@ -26,9 +26,9 @@ export function Welcome({ sampleCredit }: { sampleCredit?: string | null }) {
             <h2 id="sample-heading" className="text-subheading text-fg">
               Look around first
             </h2>
-            <p className="mt-1 text-small text-fg-2">
+            <p className="mt-1 max-w-measure text-body text-fg-2">
               A finished course to try. Its topics, notes, practice and quizzes are already written, so there is nothing to upload or
-              wait for. Delete it whenever you like.
+              wait for. You can delete it at any time.
             </p>
             <p className="mt-2 text-caption font-normal text-fg-3" data-testid="sample-credit-line">
               Material from {sampleCredit}.
@@ -42,7 +42,6 @@ export function Welcome({ sampleCredit }: { sampleCredit?: string | null }) {
           <h2 id="stages-heading" className="text-heading text-fg">
             Set up your first course
           </h2>
-          <p className="mt-1 text-small text-fg-2">{COURSE_STAGES_SUMMARY}</p>
           <ol className="mt-5 flex flex-col gap-5">
             {COURSE_STAGES.map((stage, index) => (
               <li key={stage.title} className="flex gap-4">
@@ -57,13 +56,12 @@ export function Welcome({ sampleCredit }: { sampleCredit?: string | null }) {
                     {stage.title}
                     <span className="text-caption font-normal text-fg-3">{stage.time}</span>
                   </h3>
-                  <p className="mt-1 text-small text-fg-2">{stage.text}</p>
+                  <p className="mt-1 max-w-measure text-body text-fg-2">{stage.text}</p>
                 </div>
               </li>
             ))}
           </ol>
         </section>
-
       </div>
     </Page>
   )

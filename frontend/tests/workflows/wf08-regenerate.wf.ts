@@ -35,12 +35,12 @@ type Work = { item: string; box: Locator }
 /** The first practice step: what it asks, and its working box, opened. */
 async function practiceStep(page: Page, topicUrl: string): Promise<Work> {
   await page.goto(`${topicUrl}?view=practice`)
-  const toggle = page.getByRole('button', { name: 'Your working (optional)' }).first()
+  const toggle = page.getByRole('button', { name: 'Your work (optional)' }).first()
   await expect(toggle).toBeVisible({ timeout: 4 * 60_000 })
   const step = page.locator('main form').filter({ has: toggle }).first()
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  const item = (await step.innerText()).split('Your working (optional)')[0].replace(/\s+/g, ' ').trim()
-  return { item, box: step.getByRole('textbox', { name: 'Your working (optional)' }) }
+  const item = (await step.innerText()).split('Your work (optional)')[0].replace(/\s+/g, ' ').trim()
+  return { item, box: step.getByRole('textbox', { name: 'Your work (optional)' }) }
 }
 
 /**

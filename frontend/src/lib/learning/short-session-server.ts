@@ -59,7 +59,7 @@ export async function hasFirstQuizOrRecall(userId: string, courseId: string): Pr
 }
 
 /** Said in place of the extras before the first quiz or recall: what opens them. */
-export const SHORT_SESSION_LOCKED_TEXT = 'A 10-minute check opens after your first quiz or recall.'
+export const SHORT_SESSION_LOCKED_TEXT = 'Finish a quiz or a recall and you can take a 10-minute check here.'
 export const REVIEW_EXTRAS_LOCKED_TEXT = 'The 10-minute check and voice practice open after your first quiz or recall.'
 
 /** The short session on offer for a course, or null when there is nothing to offer. */

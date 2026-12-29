@@ -219,13 +219,16 @@ function QuestionRow({
           className="flex min-h-11 w-full items-center gap-3 py-2.5 text-left focus-visible:rounded-control"
         >
           <span className="tabular w-6 shrink-0 text-body-strong text-fg-3">{number}</span>
-          <Badge tone={word.tone} className="shrink-0">
-            {word.label}
-          </Badge>
-          {/* Open, the review below prints the question whole, so the row does not print its start as well. */}
-          <span className="min-w-0 flex-1 text-small text-fg-2">
-            <span className={cn('break-words', open && 'sr-only')}>
-              <MathText>{preview}</MathText>
+          {/* The outcomes stand in a column, so every question starts at one edge; on a phone the question goes under its outcome. */}
+          <span className="flex min-w-0 flex-1 items-center gap-x-3 gap-y-1 max-sm:flex-col max-sm:items-start">
+            <span className="shrink-0 sm:w-28">
+              <Badge tone={word.tone}>{word.label}</Badge>
+            </span>
+            {/* Open, the review below prints the question whole, so the row does not print its start as well. */}
+            <span className="min-w-0 flex-1 text-small text-fg-2">
+              <span className={cn('break-words', open && 'sr-only')}>
+                <MathText>{preview}</MathText>
+              </span>
             </span>
           </span>
           <span className={cn('shrink-0 tabular text-small text-fg-2', !open && 'max-sm:sr-only')}>
@@ -382,7 +385,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
         {reviewTopic || result.practice ? (
           <>
             <h2 id="exam-next" className="text-heading text-fg">
-              From this exam
+              What to do next
             </h2>
             <div className="flex flex-col items-start gap-3">
               {reviewTopic ? (
@@ -401,19 +404,19 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
                     count={result.practice.count}
                     variant={reviewTopic ? 'ghost' : 'primary'}
                   />
-                  {reviewTopic ? <span className="text-small text-fg-2 max-sm:pl-3.5">After that, to check that it stuck.</span> : null}
+                  {reviewTopic ? <span className="text-small text-fg-2 max-sm:pl-3.5">Do this after the review, to check what you remember.</span> : null}
                 </div>
               ) : null}
             </div>
           </>
         ) : (
           <h2 id="exam-next" className="sr-only">
-            From this exam
+            What to do next
           </h2>
         )}
         <div>
           <h3 className="text-caption text-fg-3">Other ways to study</h3>
-          <div className="-ml-2.5 mt-1 flex flex-wrap gap-2">
+          <div className="-ml-3.5 mt-1 flex flex-wrap gap-2">
             <StartExamButton courseId={result.courseId} examId={result.examId} variant="ghost" size="md" label="Retake exam" />
             <Button asChild variant="ghost">
               <Link href={`/courses/${result.courseId}/exams`}>Back to exams</Link>
@@ -436,7 +439,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
               <FocusRow key={topic.topicId ?? topic.topicName} topic={topic} courseId={result.courseId} showScore={result.topics.length > 1} instead={!isTopicAnswered(topic) ? 'Not answered' : isUngraded(topic) ? 'Needs review' : null} />
             ))}
             {foldUntested ? <TopicNamesRow label="Not answered in this exam" topics={untested} courseId={result.courseId} /> : null}
-            {fullMarks.length > 0 ? <TopicNamesRow label="Full marks in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
+            {fullMarks.length > 0 ? <TopicNamesRow label="Full points in this exam" topics={fullMarks} courseId={result.courseId} /> : null}
           </ul>
         </section>
       ) : null}
@@ -446,15 +449,15 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
           <h2 id="exam-questions-review" className="text-heading text-fg">
             Questions
           </h2>
-          <SegmentedControl aria-label="Show questions" value={filter} onValueChange={setFilter} options={options} />
-        </div>
-        {shown.length > 1 ? (
-          <div className="mt-2 -ml-2.5">
-            <Button type="button" size="sm" variant="ghost" onClick={() => setAll(!allOpen)}>
-              {allOpen ? 'Collapse all' : 'Expand all'}
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {shown.length > 1 ? (
+              <Button type="button" size="sm" variant="ghost" className="max-sm:order-last max-sm:-ml-3" onClick={() => setAll(!allOpen)}>
+                {allOpen ? 'Collapse all' : 'Expand all'}
+              </Button>
+            ) : null}
+            <SegmentedControl aria-label="Show questions" value={filter} onValueChange={setFilter} options={options} />
           </div>
-        ) : null}
+        </div>
         {shown.length === 0 ? (
           <p className="mt-6 text-small text-fg-2">
             {filter === 'missed' ? 'No answered question lost points.' : filter === 'blank' ? 'You answered every question.' : 'Nothing needs review.'}
@@ -467,7 +470,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
                   You were sure about these <span className="tabular text-fg-3">({sureWrong.length})</span>
                 </h3>
                 <p className="mt-0.5 text-small text-fg-2">
-                  You felt sure and it was wrong. A miss like this is the one you remember best, so read the answer closely.
+                  These were wrong, so read their answers first.
                 </p>
                 <ol className="mt-2">{sureWrong.map(renderQuestion)}</ol>
               </div>

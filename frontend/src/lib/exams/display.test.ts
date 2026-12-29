@@ -42,9 +42,9 @@ describe('titles by topics covered', () => {
 
 describe('splitExamTitle', () => {
   it('splits a generated title into a short name and the topics it covers', () => {
-    assert.deepEqual(splitExamTitle('Mock exam, Nov 4: Sorting, Hash tables'), { name: 'Mock exam · Nov 4', covers: 'Sorting, Hash tables' })
-    assert.deepEqual(splitExamTitle('Mock exam, Nov 4: Sorting and 3 more (2)'), { name: 'Mock exam · Nov 4 (2)', covers: 'Sorting and 3 more' })
-    assert.deepEqual(splitExamTitle('Mock exam, Nov 4'), { name: 'Mock exam · Nov 4', covers: null })
-    assert.deepEqual(splitExamTitle('Mock exam, Nov 4, 2025: Graphs'), { name: 'Mock exam · Nov 4, 2025', covers: 'Graphs' })
+    assert.deepEqual(splitExamTitle('Mock exam, Nov 4: Sorting, Hash tables'), { name: 'Mock exam, Nov 4', covers: 'Sorting, Hash tables' })
+    assert.deepEqual(splitExamTitle('Mock exam, Nov 4: Sorting and 3 more (2)'), { name: 'Mock exam, Nov 4 (2)', covers: 'Sorting and 3 more' })
+    assert.deepEqual(splitExamTitle('Mock exam, Nov 4'), { name: 'Mock exam, Nov 4', covers: null })
+    assert.deepEqual(splitExamTitle('Mock exam, Nov 4, 2025: Graphs'), { name: 'Mock exam, Nov 4, 2025', covers: 'Graphs' })
   })
 })

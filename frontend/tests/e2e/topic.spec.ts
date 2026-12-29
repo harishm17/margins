@@ -150,7 +150,7 @@ test('the study path: write, read, practise, take a quiz', async ({ page }) => {
   expect(nextTopic).toBeTruthy()
   expect(await jobCount(nextTopic.id, 'concepts')).toBe(0)
   await page.getByRole('button', { name: 'Mark as done' }).click()
-  await expect(page.getByText("You've worked through these examples.")).toBeVisible()
+  await expect(page.getByText("You marked these examples as done.")).toBeVisible()
   // The head start is the next topic's concepts, nothing after them (the chain follows when it is opened).
   // (A topic found by extraction has no mapped text in this stack, so the job may fail; it was started.)
   await expect.poll(() => jobCount(nextTopic.id, 'concepts'), { timeout: 60_000 }).toBe(1)

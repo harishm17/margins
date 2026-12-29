@@ -33,7 +33,7 @@ export function TopicStructureBlock({ courseId, structure }: { courseId: string;
   if (objectives.length === 0 && prerequisites.length === 0 && sources.length === 0) return null
 
   return (
-    <section aria-label="About this topic" className="mt-4 flex max-w-[68ch] flex-col gap-3 border-t border-border pt-4 sm:mt-5">
+    <section aria-label="About this topic" className="mt-4 flex max-w-measure flex-col gap-3 border-t border-border pt-4 sm:mt-5">
       {objectives.length > 0 ? (
         <div>
           <h2 className="text-body-strong text-fg">By the end you can</h2>

@@ -88,7 +88,7 @@ export function AttemptFirst({ title, inputLabel, placeholder, revealLabel, stat
           </Button>
           {attempted ? null : (
             <span id={`${id}-hint`} className="text-small text-fg-2">
-              Write a guess, or tap &ldquo;{DONT_KNOW}&rdquo;, to see it.
+              Write a guess, or choose &ldquo;{DONT_KNOW}&rdquo;, to see it.
             </span>
           )}
         </div>

@@ -388,7 +388,7 @@ function ProblemComplete({
   return (
     <div data-focus-block="" data-testid="problem-complete" className="border-t border-border pt-7">
       <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
-      <p className="mt-2 text-body text-fg-2">
+      <p className="mt-1 max-w-measure text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
         {chooses ? ' The problems left are harder, or try the same idea at this level again.' : ''}

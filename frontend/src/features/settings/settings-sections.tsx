@@ -77,23 +77,20 @@ export function AiAllowance({ timeZone }: { timeZone: string }) {
     <div className="flex flex-col gap-4">
       {!status.available && blocked ? <InlineAlert tone="warning" title={blocked.title}>{blocked.text}</InlineAlert> : null}
       {/* The answer first: whether AI works, how much of today is used and when it resets. How it is counted is a click away. */}
-      <p className="flex flex-wrap items-baseline gap-x-2 text-body text-fg" data-testid="allowance-summary">
-        <span>{status.available ? 'Available' : 'Paused'}</span>
-        <span aria-hidden="true" className="text-fg-3">·</span>
+      <p className="flex flex-wrap items-baseline gap-x-1.5 text-body text-fg" data-testid="allowance-summary">
+        <span>{status.available ? 'Available' : 'Paused'}.</span>
         {view.kind === 'used' ? (
           <>
-            <span>{view.exhausted ? "Today's allowance used" : `${view.percent}% used`}</span>
-            <span aria-hidden="true" className="text-fg-3">·</span>
-            <span className="text-fg-2">resets {resets}</span>
+            <span>{view.exhausted ? "Today's allowance used" : `${view.percent}% used`}.</span>
+            <span className="text-fg-2">Resets {resets}.</span>
           </>
         ) : view.kind === 'exhausted' ? (
           <>
-            <span>Today&apos;s allowance used</span>
-            <span aria-hidden="true" className="text-fg-3">·</span>
-            <span className="text-fg-2">resets {resets}</span>
+            <span>Today&apos;s allowance used.</span>
+            <span className="text-fg-2">Resets {resets}.</span>
           </>
         ) : view.kind === 'unlimited' ? (
-          <span className="text-fg-2">No daily limit on this account</span>
+          <span className="text-fg-2">No daily limit on this account.</span>
         ) : (
           <span className="text-fg-2">Allowance can&apos;t be shown right now</span>
         )}

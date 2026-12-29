@@ -126,7 +126,7 @@ function TopicRowItem({ courseId, topic }: { courseId: string; topic: ListTopic 
       </div>
       <div id={detailId} hidden={!open} className="flex flex-col gap-1.5 px-2 pb-3 pl-[52px]">
         {topic.examRelevant ? <Badge tone="accent" className="self-start sm:hidden">On past exams</Badge> : null}
-        {topic.description ? <p className="max-w-[68ch] text-small text-fg-2">{topic.description}</p> : null}
+        {topic.description ? <p className="max-w-measure text-small text-fg-2">{topic.description}</p> : null}
         <PathStatus path={path} percent={percent} />
       </div>
     </li>
@@ -151,7 +151,7 @@ function UnitGroup({ courseId, group }: { courseId: string; group: Group }) {
         <span className="text-small tabular text-fg-3">{pluralize(topics.length, 'topic')}</span>
         {unit ? <MasteryIndicator mastery={mastery} showPercent emptyLabel={topics.some(started) ? 'In progress' : undefined} className="text-small sm:ml-auto" /> : null}
       </div>
-      {unit?.summary ? <p className="-mt-1 mb-2 max-w-[68ch] px-2 text-small text-fg-2">
+      {unit?.summary ? <p className="-mt-1 mb-2 max-w-measure px-2 text-small text-fg-2">
           <MathText>{unit.summary}</MathText>
         </p> : null}
       <ul

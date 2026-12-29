@@ -99,7 +99,7 @@ export function WarmupView({ topicId, courseId, readHref, quizHref, initial }: P
           <h2 id="warmup-heading" className="text-title text-fg">
             Try a few questions first
           </h2>
-          <p className="mt-1.5 max-w-[60ch] text-body text-fg-2">
+          <p className="mt-1.5 max-w-measure text-body text-fg-2">
             {state.status === 'ready' ? `${pluralize(state.total, 'question')}, a few minutes, before you read. ` : ''}
             Missing some is fine: it shows what to focus on when you read, and it won&apos;t affect your quiz score. Answers and page pointers come at the end.
           </p>
@@ -328,7 +328,7 @@ function Results({ state, readHref, quizHref, focusHeading }: { state: Extract<W
             </Link>
           </Button>
         </div>
-        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:empty:hidden lg:row-span-2')}>
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-6 max-lg:empty:hidden lg:row-span-2')}>
           {focus > 0 ? (
             <Note title={`${pluralize(focus, 'passage')} marked Focus here`}>For the ideas you missed or guessed. Everything is still there to read.</Note>
           ) : null}

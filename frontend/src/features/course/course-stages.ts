@@ -27,6 +27,3 @@ export const COURSE_STAGES = [
  */
 export const TOPIC_STEPS_TEXT =
   'Every topic has five steps: Warm-up (try a few questions first), Read (your own pages), Recall (with the book closed), Practice and a Quiz.'
-
-/** The line under a course's name while it is being set up, and the heading of the same list on Home. */
-export const COURSE_STAGES_SUMMARY = 'Three steps and you’re ready to study.'

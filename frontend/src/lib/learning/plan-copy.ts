@@ -147,12 +147,12 @@ export function dayLabel(day: string, options: { long?: boolean } = {}): string 
   return `${options.long ? weekday : weekday.slice(0, 3)}, ${MONTHS[month - 1]} ${date}`
 }
 
-/** A closed day's line: "Learn Sorting", or "Quiz on Sorting and 2 more tasks" (the count is of tasks, not topics). */
+/** A closed day's line: "Learn Sorting", or "Quiz on Sorting, plus 2 more tasks" (the count is of tasks, not topics). */
 export function daySummary(titles: string[]): string {
   if (titles.length === 0) return 'Nothing planned'
   if (titles.length === 1) return titles[0]
   const more = titles.length - 1
-  return `${titles[0]} and ${more} more ${more === 1 ? 'task' : 'tasks'}`
+  return `${titles[0]}, plus ${more} more ${more === 1 ? 'task' : 'tasks'}`
 }
 
 /** Why the too-long topics are not in the plan. */

@@ -376,7 +376,7 @@ export default function ExamTaker({ courseId, examId, title, questions, attempt 
               Question {current + 1} of {total}
             </h1>
             <Button variant="secondary" size="sm" icon={<SquaresFour />} className="lg:hidden" onClick={() => setNavOpen(true)}>
-              Questions · {answeredSet.size}/{total} answered
+              Questions: {answeredSet.size} of {total} answered
             </Button>
           </div>
           <Progress aria-label="Questions answered" className="mt-3" value={total ? (answeredSet.size / total) * 100 : 0} />

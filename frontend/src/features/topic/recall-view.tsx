@@ -691,7 +691,7 @@ function FeedbackNotes({
         ))
 
   return (
-    <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="flex flex-col gap-[22px] outline-none">
+    <div ref={regionRef} role="region" aria-label="Feedback on your answer" className="flex flex-col gap-6 outline-none">
       {whole.length > 0 ? (
         <Note heading={heading} mark="right" title={complete ? 'You covered every idea this question asks about' : counted(whole.length, 'covered')}>
           <NameList names={whole.map((group) => group.conceptName)} />

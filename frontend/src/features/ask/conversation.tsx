@@ -182,7 +182,7 @@ export function Conversation({
                   </Button>
                 }
               >
-                Answers come only from your files. Upload your lecture notes first, then ask away.
+                Answers come only from your files, so upload your lecture notes first.
               </EmptyState>
             </div>
           ) : empty ? (

@@ -79,7 +79,7 @@ export function deriveSetup(input: CourseSetupInput): CourseSetup {
   // the topics, the content and the progress (only its sources go), so a course that has content
   // stays set up without files; one with nothing written yet is back to step 1, confirmed or not.
   if (input.materialCount === 0 && input.contentBlockCount === 0) {
-    return { mode: 'setup', step: 1, label: 'Upload materials', topics }
+    return { mode: 'setup', step: 1, label: 'Add your materials', topics }
   }
   if (!listConfirmed) return { mode: 'setup', step: 2, label: stepTwoLabel(topics), topics }
   if (input.contentBlockCount === 0) return { mode: 'setup', step: 3, label: 'Start studying', topics }

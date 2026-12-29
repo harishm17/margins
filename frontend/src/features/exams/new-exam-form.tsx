@@ -246,11 +246,14 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
       ) : null}
 
       <section aria-labelledby="exam-topics" className="flex flex-col gap-3">
-        <div className="flex items-end justify-between gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1">
-          <SectionLabel id="exam-topics" hint="Topics you have not mastered yet, or that are due for review, are ticked for you. Topics without source pages are left out until you add some.">
+        <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+          <h2 id="exam-topics" className="text-small font-medium text-fg">
             Topics
-          </SectionLabel>
-          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-2.5">
+          </h2>
+          <p className="col-span-2 row-start-2 max-w-measure text-small text-fg-2">
+            Topics that are due for review, or that you do not know well yet, are already selected. A topic needs source pages to be covered.
+          </p>
+          <div className="-mr-2.5 flex shrink-0 items-center gap-1">
             {/* Neither greys out: a button that disables and re-enables swapped which of the two looked live. */}
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(new Set(topics.map((t) => t.id)))}>
               Select all
@@ -384,7 +387,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
             <span className="min-w-0 flex-1">
               <span className="block">Match my past exams</span>
               <span className="mt-0.5 block text-caption font-normal text-fg-3">
-                Questions follow the wording, task verbs and answer length of the exams you uploaded. The question mix above stays as chosen.
+                Questions follow the wording and answer length of the exams you uploaded. The question mix stays as you set it above.
               </span>
             </span>
           </label>
@@ -394,7 +397,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
       ) : null}
 
         <section aria-labelledby="exam-name" className="flex flex-col gap-2">
-          <SectionLabel id="exam-name" hint="Optional. Without one, it is called Mock exam with today's date.">
+          <SectionLabel id="exam-name" hint="Optional. If you leave it empty, the name is “Mock exam” and today's date.">
             Name
           </SectionLabel>
           <Input
@@ -422,7 +425,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
             size="lg"
             loading={submitting}
             disabled={!canCreate || !!blocked}
-            disabledReason={!canCreate ? (ticked.length === 0 ? 'Pick at least one topic first.' : 'Add source pages to a topic first, or tick one that has pages.') : 'AI is unavailable right now.'}
+            disabledReason={!canCreate ? (ticked.length === 0 ? 'Pick at least one topic first.' : 'Add source pages to a topic first, or select one that has pages.') : 'AI is unavailable right now.'}
           >
             Create exam
           </Button>
@@ -431,7 +434,7 @@ export function NewExamForm({ courseId, topics, preselected, activeJob, examStyl
           </Button>
           {!canCreate ? (
             <span className="text-small text-fg-2">
-              {ticked.length === 0 ? 'Pick at least one topic.' : 'None of the ticked topics has source pages yet.'}
+              {ticked.length === 0 ? 'Pick at least one topic.' : 'None of the selected topics has source pages yet.'}
             </span>
           ) : null}
         </div>

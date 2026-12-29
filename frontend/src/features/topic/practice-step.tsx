@@ -271,7 +271,7 @@ export function ActiveStep({
         )}
 
         {/* The verdict stands with the answer it is about; the margin holds what to read next. */}
-        <div ref={verdictRef} role="status" className="max-w-[62ch] empty:-mt-4">
+        <div ref={verdictRef} role="status" className="max-w-measure empty:-mt-4">
           {feedback === 'correct' ? (
             <Note mark="right" title={outcomeLabel({ correct: true })}>
               {feedbackRight ? <LazyMarkdown variant="compact" className={VERDICT_TEXT}>{feedbackRight}</LazyMarkdown> : null}
@@ -312,7 +312,7 @@ export function ActiveStep({
               onClick={() => setWorkingOpen((current) => !current)}
             >
               <span className="inline-flex items-center gap-1">
-                Your working (optional)
+                Your work (optional)
                 <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', workingShown && 'rotate-180')} />
               </span>
             </Button>
@@ -320,7 +320,7 @@ export function ActiveStep({
               <Textarea
                 rows={2}
                 value={working}
-                aria-label="Your working (optional)"
+                aria-label="Your work (optional)"
                 placeholder="Write down how you are thinking about this step"
                 className="text-ink"
                 onChange={(event) => changeWorking(event.target.value)}

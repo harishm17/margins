@@ -68,6 +68,7 @@ function Attempt({
         <Button
           size="sm"
           variant="ghost"
+          className="-mr-2.5"
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={() => setOpen((current) => !current)}
@@ -147,7 +148,8 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
 
   return (
     <div data-sheet="" className={topicSheet}>
-      <div className={sheet.step.row}>
+      {/* The notes beside it may be taller than the way in: they span both rows, so the past attempts stay close under it. */}
+      <div className={cn(sheet.step.row, 'lg:grid-rows-[auto_1fr]')}>
         <div className={sheet.step.print}>
           {generating ? (
             <>
@@ -157,7 +159,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
           ) : (
             <>
               <h2 className="text-title text-fg">Quiz</h2>
-              <p className="mt-1.5 text-body text-fg-2">
+              <p className="mt-1 text-body text-fg-2">
                 {multipleSets ? null : `${set.label}. `}
                 {pluralize(set.questions.length, 'question')}: {questionMix(set)}
               </p>
@@ -227,7 +229,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
                   </button>
                   <div id={predictedPanelId} hidden={!guessOpen}>
                     <label htmlFor={predictedId} className="text-small text-fg-2">
-                      Expected questions correct (optional)
+                      How many you expect to get right
                     </label>
                     <Select
                       id={predictedId}
@@ -243,7 +245,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
                         })),
                       ]}
                     />
-                    <p className="mt-1.5 text-small text-fg-3">It is compared with your result at the end.</p>
+                    <p className="mt-1.5 text-small text-fg-3">You see it next to your result at the end.</p>
                   </div>
                 </div>
               )}
@@ -251,7 +253,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
           )}
         </div>
 
-        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px]')}>
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-6 lg:row-span-2')}>
           {harder && !generating ? (
             <Note title="A harder quiz">
               {harder.fresh ? (
@@ -283,7 +285,7 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
               </div>
             </Note>
           ) : null}
-          <Note title="When it is marked">Answers are checked when you submit. Short answers are graded with feedback.</Note>
+          <Note title="How it is graded">You see the results when you submit. Short answers get written feedback.</Note>
           {/* One way to a new set at a time: once this set has been taken today, "New questions" is it. */}
           {showNewSet ? (
             <GenerateOptions kind="quiz" mode="regenerate" submitLabel="Create quiz set" align="start">
@@ -293,11 +295,9 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
             </GenerateOptions>
           ) : null}
         </div>
-      </div>
 
-      {attempts.length > 0 ? (
-        <div className={sheet.step.row}>
-          <section aria-labelledby="past-attempts" className={cn(sheet.step.print, 'pb-16 pt-12')}>
+        {attempts.length > 0 ? (
+          <section aria-labelledby="past-attempts" className={cn(sheet.step.print, 'pt-12')}>
             <div className="flex items-baseline justify-between gap-4 border-b border-border pb-2">
               <h3 id="past-attempts" className="text-heading text-fg">
                 Past attempts
@@ -317,8 +317,8 @@ export function QuizLobby({ courseId, topicId, review, sets, attempts, setId, on
               ))}
             </ul>
           </section>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   )
 }

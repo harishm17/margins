@@ -53,14 +53,14 @@ function ReaderNote({ focusCount, hasPdf, onClose }: { focusCount: number; hasPd
       data-testid="reader-note"
       className="flex items-start gap-1 text-small leading-[22px] text-fg-2"
     >
-      <p className="min-w-0 max-w-[62ch] flex-1">
+      <p className="min-w-0 max-w-measure flex-1">
         {focusCount > 0 ? (
           <>
             <Crosshair aria-hidden="true" className="mr-1.5 inline size-4 align-[-3px] text-accent" />
             {focusCount === 1 ? 'One passage is' : `${focusCount} passages are`} marked Focus here, from your warm-up. You still read everything.{' '}
           </>
         ) : null}
-        {hasPdf ? 'Text from a PDF can lose its layout and maths: each page links to the original.' : null}
+        {hasPdf ? 'Text from a PDF can lose its layout and math. Each page links to the original.' : null}
       </p>
       <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="-mt-[5px] shrink-0 pointer-coarse:-mt-3 pointer-coarse:size-11" onClick={onClose} />
     </section>

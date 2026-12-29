@@ -14,7 +14,7 @@ export const FRONTIER_RETRIEVABILITY = WEAK_PREREQUISITE_R
  * suggested. The ring itself tests recall of the confirmed and suggested prerequisites alike (isFrontier); this is the words.
  */
 export function frontierReason(prerequisites: readonly { name: string; suggested: boolean }[]): string {
-  if (prerequisites.length === 0) return 'No prerequisites: start here'
+  if (prerequisites.length === 0) return 'It does not build on any other idea'
   const confirmed = prerequisites.filter((item) => !item.suggested).map((item) => item.name)
   const suggested = prerequisites.filter((item) => item.suggested).map((item) => item.name)
   const parts: string[] = []

@@ -78,7 +78,7 @@ export function NextActivityCard({ next }: { next: { kind: ActivityKind; reason:
         <span className="shrink-0 font-medium text-fg">{next.kind === 'done_for_now' ? 'For now' : 'Next'}</span>
         <span className="min-w-0">{next.reason}</span>
       </p>
-      <Button asChild variant="link" size="sm" className="shrink-0">
+      <Button asChild variant="link" size="sm" className="shrink-0 px-0">
         <Link href={next.href}>
           {activityLabel(next)}
           <ArrowRight aria-hidden="true" className="size-4" />

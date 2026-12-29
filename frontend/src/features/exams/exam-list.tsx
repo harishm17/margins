@@ -46,7 +46,7 @@ export function ExamList({ courseId, exams }: { courseId: string; exams: ExamLis
                   Best score <span className="tabular text-body-strong text-fg">{formatScore(exam.bestScore)}</span>
                   {exam.lastTakenAt ? (
                     <span className="block text-caption font-normal text-fg-3 sm:text-right">
-                      {exam.attemptCount} {exam.attemptCount === 1 ? 'attempt' : 'attempts'} · last taken {formatDate(exam.lastTakenAt)}
+                      {exam.attemptCount} {exam.attemptCount === 1 ? 'attempt' : 'attempts'}, last taken {formatDate(exam.lastTakenAt)}
                     </span>
                   ) : null}
                 </span>

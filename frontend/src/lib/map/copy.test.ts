@@ -6,16 +6,16 @@ import { mapHref, NO_UNIT, parseView } from './params'
 const NOW = new Date('2026-11-10T20:00:00Z')
 
 test('the state reads as words with when it is next due', () => {
-  assert.equal(stateLine('solid', '2026-11-16T20:00:00Z', NOW, 'UTC'), 'Solid · next review in 6 days')
-  assert.equal(stateLine('getting_there', '2026-11-11T08:00:00Z', NOW, 'UTC'), 'Getting there · next review tomorrow')
-  assert.equal(stateLine('fading', '2026-11-09T08:00:00Z', NOW, 'UTC'), 'Fading · review due')
+  assert.equal(stateLine('solid', '2026-11-16T20:00:00Z', NOW, 'UTC'), 'Solid, next review in 6 days')
+  assert.equal(stateLine('getting_there', '2026-11-11T08:00:00Z', NOW, 'UTC'), 'Getting there, next review tomorrow')
+  assert.equal(stateLine('fading', '2026-11-09T08:00:00Z', NOW, 'UTC'), 'Fading, review due')
   assert.equal(stateLine('not_started', null, NOW, 'UTC'), 'Not started')
 })
 
 test('the day count is the student\'s calendar days', () => {
   // 20:00 UTC on the 10th is the 10th in Los Angeles, and 04:00 UTC on the 11th is still the 10th there.
-  assert.equal(stateLine('solid', '2026-11-11T04:00:00Z', NOW, 'America/Los_Angeles'), 'Solid · review due')
-  assert.equal(stateLine('solid', '2026-11-11T04:00:00Z', NOW, 'UTC'), 'Solid · next review tomorrow')
+  assert.equal(stateLine('solid', '2026-11-11T04:00:00Z', NOW, 'America/Los_Angeles'), 'Solid, review due')
+  assert.equal(stateLine('solid', '2026-11-11T04:00:00Z', NOW, 'UTC'), 'Solid, next review tomorrow')
 })
 
 test('map addresses carry the unit, topic, node and view', () => {

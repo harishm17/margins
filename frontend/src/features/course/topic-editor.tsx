@@ -140,10 +140,13 @@ function UnitHeader({
   onDelete: () => void
 }) {
   return (
-    <div className="flex items-center gap-x-3 gap-y-1 pb-1">
-      <h2 className="min-w-0 break-words text-heading text-fg">{unit.title}</h2>
-      {unit.weekLabel ? <Badge>{unit.weekLabel}</Badge> : null}
-      <span className="shrink-0 text-small tabular text-fg-3">{pluralize(count, 'topic')}</span>
+    <div className="flex items-center gap-3 pb-1">
+      {/* On a phone the weeks and the count go under a long unit name instead of squeezing it. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="min-w-0 break-words text-heading text-fg">{unit.title}</h2>
+        {unit.weekLabel ? <Badge>{unit.weekLabel}</Badge> : null}
+        <span className="shrink-0 text-small tabular text-fg-3">{pluralize(count, 'topic')}</span>
+      </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton
@@ -416,7 +419,7 @@ export function TopicEditor({
     setPicked([])
     setKeepId(null)
     setMerging(true)
-    setAnnouncement('Merge mode. Tick two or more topics, then choose the one that stays.')
+    setAnnouncement('Merge mode. Select two or more topics, then choose the one that stays.')
   }
   function stopMerging() {
     setMerging(false)
@@ -684,7 +687,7 @@ export function TopicEditor({
 
       {merging ? (
         <InlineAlert tone="neutral" className="mb-4" title="Selecting topics to merge">
-          Tick two or more topics, choose the one that stays, then merge. Their notes, recall answers, practice progress, quiz history, mastery and review dates move into it.
+          Select two or more topics, choose the one that stays, then merge. Their notes, recall answers, practice progress, quiz history, mastery and review dates move into it.
         </InlineAlert>
       ) : null}
 
@@ -877,7 +880,7 @@ export function TopicEditor({
       ) : null}
 
       {!running ? (
-        <form onSubmit={addTopic} className="mt-3 flex flex-wrap items-center gap-2">
+        <form onSubmit={addTopic} className="mb-6 mt-4 flex flex-wrap items-center gap-2">
           <Input
             ref={addRef}
             aria-label="Add a topic"
@@ -908,11 +911,11 @@ export function TopicEditor({
         </form>
       ) : null}
 
-      <div className="sticky bottom-(--tabbar-height,0px) z-sticky -mx-4 -mb-16 mt-auto border-t border-border bg-surface px-4 py-3 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
+      <div className="sticky bottom-(--tabbar-height,0px) z-sticky -mx-4 -mb-16 mt-auto border-t border-border bg-surface px-4 py-3 md:mx-0 md:bg-canvas md:px-0">
         {merging ? (
           <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-x-4 gap-y-2" role="group" aria-label="Merge topics">
             <p className="min-w-0 flex-1 basis-56 text-small text-fg-2" aria-live="polite">
-              {picked.length < 2 ? 'Tick two or more topics to merge into one.' : `${pluralize(picked.length, 'topic')} picked. Choose the one that stays; the others are merged into it.`}
+              {picked.length < 2 ? 'Select two or more topics to merge into one.' : `${pluralize(picked.length, 'topic')} picked. Choose the one that stays; the others are merged into it.`}
             </p>
             {picked.length >= 2 ? (
               <div className="w-full sm:w-56">
@@ -938,7 +941,7 @@ export function TopicEditor({
           </div>
         ) : (
         <div className="mx-auto flex max-w-[1120px] items-center justify-between gap-4">
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3">
             <p className="text-small tabular text-fg-2">
               {running ? 'Finding topics' : hasUnits ? `${pluralize(items.length, 'topic')} in ${pluralize(unitItems.length, 'unit')}` : pluralize(items.length, 'topic')}
             </p>

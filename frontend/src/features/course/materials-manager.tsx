@@ -1003,7 +1003,7 @@ export function MaterialsManager({
   const problemAction = dismissOnly
     ? `Dismiss ${failedUploads.length === 1 ? 'failed upload' : 'failed uploads'}`
     : failedUploads.length === 0
-      ? `Remove ${pluralize(failedRows.length, 'failed file')}`
+      ? `Remove ${failedRows.length === 1 ? 'failed file' : pluralize(failedRows.length, 'failed file')}`
       : `Dismiss ${pluralize(problemCount, 'failed upload')}`
 
   async function removeFailed() {
@@ -1066,7 +1066,7 @@ export function MaterialsManager({
               options={CATEGORY_OPTIONS}
               value={chosenCategory}
               onValueChange={setCategory}
-              className="min-w-0 flex-wrap justify-center overflow-visible"
+              className="min-w-0 flex-wrap justify-center overflow-visible max-sm:grid max-sm:w-auto max-sm:grid-cols-[auto_auto]"
             />
           </div>
           <p className="text-caption font-normal text-fg-3" aria-live="polite">
@@ -1084,7 +1084,7 @@ export function MaterialsManager({
         <Button variant="secondary" icon={<UploadSimple />} className="sm:hidden" onClick={() => pickFiles()}>
           Choose files
         </Button>
-        <p className="text-small text-fg-2">
+        <p className="max-w-measure text-small text-fg-2">
           PDF, DOCX, PPTX or DOC, up to {maxUploadMb} MB each. Scans and slides saved as pictures are read from their images.
         </p>
         <input

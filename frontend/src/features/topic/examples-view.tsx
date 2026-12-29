@@ -105,8 +105,8 @@ function StepTimeline({ example, shownCount, fade }: { example: SolvedExample; s
             <div className="min-w-0 flex-1 pt-px">
               {predicting ? (
                 <AttemptFirst
-                  title={fade.level === 'problem_first' ? `Step ${index + 1}: your next move` : 'Predict the next step'}
-                  inputLabel="Your prediction"
+                  title={fade.level === 'problem_first' ? `Step ${index + 1}: your guess` : 'Guess the next step'}
+                  inputLabel="Your guess"
                   placeholder="Write what you think comes next"
                   revealLabel="Show step"
                   state={fade.done[key]}
@@ -159,7 +159,7 @@ function useStepMode(): [boolean, (on: boolean) => void] {
 
 /** What the example asks of the student, in a few words (draft copy, spec 18.6): how much of it is worked for them. */
 function levelCaption(level: FadeLevel, hidden: number): string {
-  if (level === 'full') return 'Steps shown, guess each reason first'
+  if (level === 'full') return 'Steps shown'
   if (level === 'problem_first') return 'Your turn first'
   return hidden === 1 ? 'One step left for you' : `${hidden} steps left for you`
 }
@@ -297,11 +297,9 @@ function ExampleCard({
                 <span className="text-caption text-fg-3">{levelCaption(level, fade.hidden.length)}</span>
               </div>
               {level === 'problem_first' ? (
-                <p className="mb-3 text-small text-fg-2">Try it first. Write your next move, then the step opens.</p>
-              ) : fade.hidden.length > 0 ? (
-                <p className="mb-3 text-small text-fg-2">Write a guess for the hidden step, then check it.</p>
-              ) : fade.hideWhy ? (
-                <p className="mb-3 text-small text-fg-2">The steps are shown. Write a guess for why before each explanation opens.</p>
+                <p className="mb-3 text-small text-fg-2">Write what you would do next, and the step opens.</p>
+              ) : fade.hideWhy && fade.hidden.length === 0 ? (
+                <p className="mb-3 text-small text-fg-2">Write your guess for why a step is done, and its explanation opens.</p>
               ) : null}
               <StepTimeline example={example} shownCount={pending ? stop + 1 : visible} fade={fade} />
               {stepMode && visible < example.steps.length && !pending ? (
@@ -507,7 +505,7 @@ function ExamplesBody({ topicId, examples, completed, nextHref, nextLabel, level
           ]}
         />
         <p className="min-w-0 flex-1 basis-56 text-small text-fg-2" data-testid="examples-mode-note">
-          {stepMode ? 'Guess each step before it opens.' : 'Every step is shown at once.'}
+          {stepMode ? 'Write a guess before each step or explanation opens.' : 'Every step is shown at once.'}
         </p>
       </div>
 
@@ -539,7 +537,7 @@ function ExamplesBody({ topicId, examples, completed, nextHref, nextLabel, level
         completed={isCompleted}
         saving={saving}
         markLabel="Mark as done"
-        doneText="You've worked through these examples."
+        doneText="You marked these examples as done."
         nextHref={nextHref}
         nextLabel={nextLabel}
         onMark={mark}

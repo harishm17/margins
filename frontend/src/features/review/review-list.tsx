@@ -71,7 +71,7 @@ function SessionCard({ courseId, dueConceptCount, active }: { courseId: string; 
         <h2 id="session-heading" className="text-task text-fg">
           Today&apos;s review
         </h2>
-        <p className="mt-1 max-w-[60ch] text-body text-fg-2">
+        <p className="mt-1 max-w-measure text-body text-fg-2">
           {dueConceptCount > 0
             ? `${pluralize(dueConceptCount, 'idea')} to bring back, mixed across your topics. A fresh question follows each one you miss.`
             : 'You started a review today. Pick up where you left off.'}

@@ -139,7 +139,7 @@ test('a new course: setup comes first, then confirming topics, then the first to
     timeZone: ZONE,
   })
   assert.equal(setup.kind, 'setup')
-  assert.equal(setup.title, 'Upload materials')
+  assert.equal(setup.title, 'Add your materials')
   assert.equal(setup.dueCount, 0)
   assert.equal(setup.action?.href, '/courses/c1')
 
@@ -169,5 +169,5 @@ test('the last file deleted after Confirm, nothing written yet: upload comes fir
     timeZone: ZONE,
   })
   assert.equal(step.kind, 'setup')
-  assert.equal(step.title, 'Upload materials')
+  assert.equal(step.title, 'Add your materials')
 })

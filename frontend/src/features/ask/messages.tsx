@@ -17,7 +17,7 @@ import type { LiveTurn } from './use-ask-chat'
 export function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2.5 text-[15px] leading-6 text-fg">
+      <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-card bg-surface-2 px-4 py-2.5 text-body text-fg">
         <span className="sr-only">You: </span>
         <TypedText>{text}</TypedText>
       </div>

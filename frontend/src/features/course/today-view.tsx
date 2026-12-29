@@ -37,7 +37,7 @@ function examTitle(exam: TodayData['exam']): string | null {
 function dayCount(next: NextStep): string | null {
   if (next.kind !== 'work') return next.doneToday > 0 ? `${next.doneToday} done` : null
   const time = `${next.minutesLeft} min`
-  return next.doneToday > 0 ? `${next.doneToday} done · ${time} to go` : `${pluralize(1 + next.then.length, 'task')} · ${time}`
+  return next.doneToday > 0 ? `${next.doneToday} done, ${time} to go` : `${pluralize(1 + next.then.length, 'task')}, ${time}`
 }
 
 function TaskRow({ item }: { item: DescribedPlanItem }) {
@@ -45,7 +45,7 @@ function TaskRow({ item }: { item: DescribedPlanItem }) {
     <li className="border-t border-border last:border-b">
       <Link href={item.href} className="group flex min-h-11 items-center gap-4 py-[11px]">
         <span className="min-w-0 flex-1">
-          <span className="block break-words text-[15px] font-medium leading-[22px] text-fg underline-offset-[3px] group-hover:underline">{item.title}</span>
+          <span className="block break-words text-body font-medium text-fg underline-offset-[3px] group-hover:underline">{item.title}</span>
           <span className="block text-small text-fg-2">
             {item.reason}
             {item.partLabel ? ` ${item.partLabel}.` : null}
@@ -64,7 +64,7 @@ function DoneRow({ item }: { item: DescribedPlanItem }) {
   return (
     <li className="flex min-h-11 items-center gap-3 border-t border-border py-[11px] last:border-b">
       <Check aria-hidden="true" weight="bold" className="size-4 shrink-0 text-accent" />
-      <span className="min-w-0 flex-1 break-words text-[15px] leading-[22px] text-fg-2">{item.title}</span>
+      <span className="min-w-0 flex-1 break-words text-body text-fg-2">{item.title}</span>
       <span className="shrink-0 text-small text-fg-3">Done</span>
     </li>
   )
@@ -222,13 +222,13 @@ export function TodayView({ course, today }: { course: CourseShell; today: Today
               <div className="min-w-0">
                 <h1 className="break-words text-title text-fg">{examTitle(today.exam) ?? course.name}</h1>
                 {today.exam ? (
-                  <p className="mt-1 text-[15px] leading-6 text-fg-2">
+                  <p className="mt-1 text-body text-fg-2">
                     {dayLabel(today.exam.date, { long: true })}. You planned for {time} a day.
                   </p>
                 ) : today.examPrompt ? (
                   <ExamDateLine courseId={course.id} className="mt-1" />
                 ) : (
-                  <p className="mt-1 text-[15px] leading-6 text-fg-2">Planned for {time} a day.</p>
+                  <p className="mt-1 text-body text-fg-2">Planned for {time} a day.</p>
                 )}
               </div>
               <CourseMenu courseId={course.id} topicsToPrepare={today.topicsToPrepare} />
