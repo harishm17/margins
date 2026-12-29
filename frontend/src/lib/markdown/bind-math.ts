@@ -51,3 +51,32 @@ export function rehypeBindMathPunctuation() {
     walk(tree)
   }
 }
+
+/** "steps 1–5" or "(6–10)": two numbers joined by an en dash, with the bracket or stop beside them. */
+const NUMBER_RANGE = /[([“"]?\d[\d.,]*–\d+(?:[.,]\d+)*[)\]”".,;:]*/g
+
+/** Keeps a range of numbers on one line: a browser may otherwise break after the dash and leave "5)" on the next line. */
+export function rehypeBindNumberRanges() {
+  return (tree: HastNode) => {
+    const walk = (node: HastNode) => {
+      if (!node.children || node.tagName === 'pre' || node.tagName === 'code' || isElement(node, 'katex')) return
+      node.children = node.children.flatMap((child) => {
+        if (child.type !== 'text' || !child.value?.includes('–')) {
+          walk(child)
+          return [child]
+        }
+        const parts: HastNode[] = []
+        let from = 0
+        for (const match of child.value.matchAll(NUMBER_RANGE)) {
+          if (match.index > from) parts.push({ type: 'text', value: child.value.slice(from, match.index) })
+          parts.push({ type: 'element', tagName: 'span', properties: { className: ['math-bind'] }, children: [{ type: 'text', value: match[0] }] })
+          from = match.index + match[0].length
+        }
+        if (from === 0) return [child]
+        if (from < child.value.length) parts.push({ type: 'text', value: child.value.slice(from) })
+        return parts
+      })
+    }
+    walk(tree)
+  }
+}

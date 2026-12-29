@@ -338,7 +338,7 @@ export function QuizResults({
           <NextToday courseId={courseId} className="mt-8" />
         </div>
 
-        <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:mb-8 max-lg:mt-0')}>
+        <div className={cn(sheet.step.margin, 'flex flex-col gap-6 max-lg:mb-8 max-lg:mt-0')}>
           <ConfidencePrompt topicId={topicId} onSaved={setNextReviewAt} />
           <div aria-live="polite" className="text-small leading-[22px] text-fg-2 empty:hidden">
             <ExpectedMiss surface="quiz_results" summaryMissedShare={1 - result.score / 100} />

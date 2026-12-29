@@ -113,7 +113,7 @@ export async function explainPassage(
   // The attempt comes first: nothing is explained to a student who has written nothing.
   const take = input.cantParse ? CANT_PARSE_TEXT : input.take.trim().slice(0, MAX_TAKE_CHARS)
   if (!input.cantParse && !isAttempt(take)) {
-    return { status: 'invalid', message: `Write at least ${MIN_TAKE_CHARS} characters about what you think this passage says, or tap "${CANT_PARSE_TEXT}".` }
+    return { status: 'invalid', message: `Write at least ${MIN_TAKE_CHARS} characters about what you think this passage says, or choose "${CANT_PARSE_TEXT}".` }
   }
   if ((await repliesToday(userId, topicId, chunkId, input.timeZone)) >= MAX_REPLIES_PER_DAY) return { status: 'limit' }
 
@@ -237,7 +237,7 @@ export async function answerReaderCheck(
 
   // An empty answer is neither an answer nor an "I don't know"; a typed "idk" is the button.
   const typed = (input.answer ?? '').trim().slice(0, MAX_TAKE_CHARS)
-  if (input.dontKnow !== true && typed === '') return { status: 'invalid', message: 'Write an answer, or tap "I don\'t know".' }
+  if (input.dontKnow !== true && typed === '') return { status: 'invalid', message: 'Write an answer, or choose "I don\'t know".' }
   const dontKnow = input.dontKnow === true || isDontKnow(typed)
   const answerText = dontKnow && typed === '' ? CHECK_DONT_KNOW_TEXT : typed
 

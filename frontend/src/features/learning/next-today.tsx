@@ -86,7 +86,7 @@ export function NextToday({ courseId, quiet = false, className }: { courseId: st
         <div className="flex min-h-14 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <div className="min-w-0">
             <h2 id={headingId} className="text-task text-fg">
-              {step?.kind === 'reviews_due' && step.doneToday > 0 ? "Today's plan is done." : step?.kind === 'clear' ? `${step.title}.` : 'Your day is on Today.'}
+              {step?.kind === 'reviews_due' && step.doneToday > 0 ? "Today's plan is done." : step?.kind === 'clear' ? `${step.title}.` : 'Today shows what to do next.'}
             </h2>
             {step?.kind === 'clear' && step.later ? <p className="mt-0.5 text-small text-fg-2">{step.reason}</p> : null}
             {step?.kind === 'reviews_due' && step.action ? (

@@ -24,7 +24,7 @@ export default async function SettingsPage() {
         <SettingsSection
           id="ai-heading"
           title="Today's AI allowance"
-          description="Writing notes and quizzes, Ask, mock exams and voice practice use it. It resets every day."
+          description="Writing notes and quizzes, Ask, mock exams and voice practice use it."
         >
           <AiAllowance timeZone={timeZone} />
         </SettingsSection>

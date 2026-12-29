@@ -1,5 +1,5 @@
-import { formatDueLabel, formatRelative, pluralize } from '@/lib/format'
-import { dueBoundary, isReviewDue } from '@/lib/learning/next-step'
+import { formatDueLabel, pluralize } from '@/lib/format'
+import { daysOverdue, daysUntil, dueBoundary, isReviewDue } from '@/lib/learning/next-step'
 import { type MasteryCounts } from '@/lib/mastery'
 
 /** "12 topics, 4 strong, 2 due for review, exam in 3 days". Parts that are zero or unknown are left out. */
@@ -62,8 +62,9 @@ export function needsWorkOrder<T extends { mastery: number | null; dueAt: string
  */
 export function reviewTiming(dueAt: string | null, now: number, timeZone = 'UTC'): { due: boolean; text: string } | null {
   if (!dueAt) return null
-  if (isReviewDue(dueAt, dueBoundary(new Date(now), timeZone))) return { due: true, text: formatDueLabel(dueAt, now) }
-  return { due: false, text: `Next review ${formatRelative(dueAt, now)}` }
+  if (isReviewDue(dueAt, dueBoundary(new Date(now), timeZone))) return { due: true, text: formatDueLabel(daysOverdue(dueAt, new Date(now), timeZone)) }
+  const days = daysUntil(dueAt, new Date(now), timeZone)
+  return { due: false, text: days === 1 ? 'Next review tomorrow' : `Next review in ${days} days` }
 }
 
 /**

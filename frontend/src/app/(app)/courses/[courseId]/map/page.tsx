@@ -28,7 +28,7 @@ import { requireUser } from '@/server/session'
 import { cn } from '@/lib/utils'
 import { getTimeZone } from '@/server/timezone'
 
-export const metadata: Metadata = { title: 'Idea map' }
+export const metadata: Metadata = { title: 'Map' }
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
 
@@ -58,8 +58,8 @@ export default async function MapPage({
   const widthUnknown = !explicitView && !narrowKnown(narrowCookie)
   const intro = (
     <PageIntro
-      title="Idea map"
-      description="One unit at a time: what builds on what, and where you stand on each idea. The topic pages are the main way through; this is for seeing how ideas connect."
+      title="Map"
+      description="The ideas in one unit, which ones build on others, and how well you know each."
     />
   )
   if (units.length === 0) {

@@ -37,7 +37,7 @@ export const buttonVariants = cva(
       size: {
         sm: 'min-h-7 gap-1.5 px-2.5 py-0.5 text-small pointer-coarse:min-h-11 max-sm:text-body',
         md: 'min-h-[34px] gap-1.5 px-3.5 py-1 text-body pointer-coarse:min-h-11',
-        lg: 'min-h-10 gap-1.5 px-[18px] py-1.5 text-[15px] leading-[22px] pointer-coarse:min-h-11',
+        lg: 'min-h-10 gap-1.5 px-[18px] py-1.5 text-body pointer-coarse:min-h-11',
       },
       fullWidth: { true: 'w-full', false: '' },
     },

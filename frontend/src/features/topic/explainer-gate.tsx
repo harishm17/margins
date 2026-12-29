@@ -76,7 +76,7 @@ export function ExplainerGate({ topicId, recallHref, readHref, canUnlock }: { to
         </div>
       }
     >
-      Writing what you remember first is what makes an explanation stick.
+      Write what you remember about this topic first. Then the explanation opens.
     </EmptyState>
   )
 }

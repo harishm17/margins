@@ -44,7 +44,16 @@ export function NavActions() {
   const signedIn = useSignedIn()
   return (
     <Button asChild>
-      <Link href={signedIn ? '/home' : '/login'}>{signedIn ? `Open ${BRAND_NAME}` : 'Sign in'}</Link>
+      <Link href={signedIn ? '/home' : '/login'}>
+        {signedIn ? (
+          // The narrowest phones have room for the first word only; the name is right beside it in the logo.
+          <span>
+            Open <span className="max-[359px]:sr-only">{BRAND_NAME}</span>
+          </span>
+        ) : (
+          'Sign in'
+        )}
+      </Link>
     </Button>
   )
 }

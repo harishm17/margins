@@ -32,7 +32,7 @@ export function SkeletonPage({
   )
 }
 
-/** A page title (26/32), an optional line under it (14/22) and an optional button, as `PageIntro` draws them. */
+/** A page title (26/32), an optional line under it (15/24) and an optional button, as `PageIntro` draws them. */
 export function SkeletonIntro({
   description = true,
   actions,
@@ -47,7 +47,7 @@ export function SkeletonIntro({
     <div className={cn('mb-8 flex items-start justify-between gap-x-6', className)} aria-hidden="true">
       <div className="min-w-0 flex-1">
         <Skeleton className="h-8 w-48 rounded-chip" />
-        {description ? <Skeleton className="mt-1.5 h-[18px] w-72 max-w-full rounded-chip" /> : null}
+        {description ? <Skeleton className="mt-1 h-6 w-72 max-w-full rounded-chip" /> : null}
       </div>
       {actions ? <Skeleton className={cn('h-[34px] shrink-0 max-sm:hidden', actions)} /> : null}
     </div>
@@ -68,7 +68,7 @@ export function SkeletonRow({
   className?: string
 }) {
   return (
-    <div className={cn('flex items-center gap-4 border-b border-border px-2 py-3', lines === 2 ? 'min-h-14' : 'min-h-12', className)} aria-hidden="true">
+    <div className={cn('flex items-center gap-4 border-b border-border py-3', lines === 2 ? 'min-h-14' : 'min-h-12', className)} aria-hidden="true">
       {lead === 'ring' ? <Skeleton className="size-7 shrink-0 rounded-full" /> : null}
       {lead === 'icon' ? <Skeleton className="size-5 shrink-0 rounded-chip" /> : null}
       <div className="min-w-0 flex-1">

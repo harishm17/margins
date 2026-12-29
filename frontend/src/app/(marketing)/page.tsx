@@ -100,7 +100,7 @@ export default function LandingPage() {
             intro={
               <>
                 <h1 className="max-w-[11ch] text-hero text-fg">{LANDING.heading}</h1>
-                <p className="mt-3 max-w-[54ch] text-pretty text-[16px] leading-[25px] text-fg-2 sm:mt-[22px] sm:text-[18px] sm:leading-[29px]">
+                <p className="mt-3 max-w-measure text-lede text-fg-2 sm:mt-6">
                   {LANDING.lede}
                 </p>
               </>

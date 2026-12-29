@@ -57,7 +57,7 @@ function Step({
   )
 }
 
-const description = 'mt-1 text-small text-fg-2'
+const description = 'mt-1 max-w-measure text-body text-fg-2'
 
 /** A closed disclosure under a step: the detail is there when wanted, and the step stays one line. */
 function Disclosure({ summary, open, children, className }: { summary: React.ReactNode; open?: boolean; children: React.ReactNode; className?: string }) {
@@ -75,7 +75,7 @@ function Disclosure({ summary, open, children, className }: { summary: React.Rea
 /** What the page says under the course name, by where the course is: the status first, not the whole list of steps. */
 function introLine(setup: SetupData): string {
   const { step, materials, plan } = setup
-  if (step === 1) return materials.materials.length === 0 ? "You haven't added any files yet." : 'Margins is reading your files. Three steps and you’re ready to study.'
+  if (step === 1) return materials.materials.length === 0 ? "You haven't added any files yet." : 'Margins is reading your files.'
   if (step === 2) return 'Margins found the topics in your files. Check them, then start studying.'
   return plan.askForExamDate ? 'Your topics are confirmed. Add your exam date if you know it, then start your first topic.' : 'Your course is ready. Start with your first topic.'
 }

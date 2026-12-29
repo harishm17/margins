@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { Check } from '@phosphor-icons/react/dist/ssr'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InlineAlert } from '@/components/ui/inline-alert'
@@ -63,7 +62,7 @@ export function ExamLobbyView({ lobby }: { lobby: ExamLobby }) {
     <div className="flex flex-col gap-10">
       <LobbyRefresh grading={lobby.attempts.some((attempt) => attempt.state === 'grading')} />
       <section aria-label="About this exam" className="flex flex-col gap-5">
-        <dl className="grid grid-cols-3 gap-4 border-y border-border py-4 sm:max-w-md">
+        <dl className="grid grid-cols-3 gap-4 border-y border-border py-4 sm:grid-cols-[repeat(3,8.5rem)]">
           <Fact label="Questions">{lobby.questionCount}</Fact>
           <Fact label="Time limit">{formatMinutes(lobby.durationMinutes)}</Fact>
           <Fact label="Difficulty">{difficultyLabel(lobby.difficulty)}</Fact>
@@ -92,10 +91,9 @@ export function ExamLobbyView({ lobby }: { lobby: ExamLobby }) {
         <h2 id="before-you-start" className="text-heading text-fg">
           Before you start
         </h2>
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className="mt-3 flex max-w-measure list-disc flex-col gap-2 pl-5 marker:text-fg-3">
           {BEFORE_YOU_START.map((line) => (
-            <li key={line} className="flex items-start gap-2.5 text-body text-fg-2">
-              <Check aria-hidden="true" className="mt-[3px] size-4 shrink-0 text-accent" />
+            <li key={line} className="text-body text-fg-2">
               {line}
             </li>
           ))}

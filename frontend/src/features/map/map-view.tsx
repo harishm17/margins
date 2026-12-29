@@ -317,9 +317,9 @@ function MapKey({ nodes, edges }: { nodes: MapNode[]; edges: MapEdge[] }) {
             ))}
           </ul>
         ) : null}
-        {nodes.some((node) => node.frontier) ? <p className="text-caption text-fg-2">{KEY_TWO_MEASURES}</p> : null}
+        {nodes.some((node) => node.frontier) ? <p className="max-w-measure text-caption text-fg-2">{KEY_TWO_MEASURES}</p> : null}
         {nodes.some((node) => node.label === 'inferred') ? (
-          <p className="text-caption text-fg-2">Inferred means credited through a related idea and not yet tested on its own.</p>
+          <p className="max-w-measure text-caption text-fg-2">Inferred means credited through a related idea and not yet tested on its own.</p>
         ) : null}
       </div>
     </KeyDetails>

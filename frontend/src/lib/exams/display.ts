@@ -22,7 +22,7 @@ export function examTitle(name: string, createdAt: string | Date, topics: readon
 
 /**
  * The exam's name for a header with little room (a phone's focus bar): the same short name every other exam page uses
- * ("Mock exam · Nov 4", with "(2)" for a second one that day; a custom name as it is). The topics are not in it: a topic
+ * ("Mock exam, Nov 4", with "(2)" for a second one that day; a custom name as it is). The topics are not in it: a topic
  * name can hold commas and be long, and the Questions list says what the exam covers.
  */
 export function shortExamTitle(title: string): string {
@@ -33,14 +33,14 @@ export function shortExamTitle(title: string): string {
 const FULL_GENERATED_TITLE = /^Mock exam, ([A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)(?:: (.+?))?(?: \((\d+)\))?$/
 
 /**
- * A generated title split into the name to show in a heading or breadcrumb ("Mock exam · Nov 4", with the number that tells two of
+ * A generated title split into the name to show in a heading or breadcrumb ("Mock exam, Nov 4", with the number that tells two of
  * a day apart) and the topics it covers, which are said on their own line. The stored name keeps the full form, so older exams
  * still read right. A name the student gave is returned as it is, with no topics line.
  */
 export function splitExamTitle(title: string): { name: string; covers: string | null } {
   const match = FULL_GENERATED_TITLE.exec(title)
   if (!match) return { name: title, covers: null }
-  return { name: `Mock exam · ${match[1]}${match[3] ? ` (${match[3]})` : ''}`, covers: match[2] ?? null }
+  return { name: `Mock exam, ${match[1]}${match[3] ? ` (${match[3]})` : ''}`, covers: match[2] ?? null }
 }
 
 type TitledExam = { id: string; name: string; createdAt: string | Date; topicsCovered?: readonly string[] }

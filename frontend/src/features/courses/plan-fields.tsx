@@ -16,7 +16,7 @@ type ExamDateFieldProps = {
 /** The exam date, optional: the plan counts back from it, and without one it covers the next two weeks. */
 export function ExamDateField({ examDate, onExamDate, error }: ExamDateFieldProps) {
   return (
-    <Field label="Exam date" optional hint="Margins plans your days up to it." error={error}>
+    <Field label="Exam date" optional hint="Your study plan ends on this date." error={error}>
       <Input name="examDate" type="date" value={examDate} onChange={(event) => onExamDate(event.target.value)} />
     </Field>
   )

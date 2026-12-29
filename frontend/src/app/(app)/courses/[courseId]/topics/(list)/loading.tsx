@@ -10,7 +10,7 @@ export default function TopicsLoading() {
       </div>
       {[2, 2, 1].map((rows, group) => (
         <section key={group} aria-hidden="true" className="mt-4">
-          <div className="flex items-center gap-3 px-2 pb-2">
+          <div className="flex items-center gap-3 pb-2">
             <Skeleton className="h-[26px] w-52 rounded-chip" />
             <Skeleton className="h-5 w-14 rounded-chip" />
           </div>

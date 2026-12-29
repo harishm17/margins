@@ -116,8 +116,8 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
           files you uploaded. It can&apos;t be undone.
         </p>
         <Button
-          variant="danger"
-          className="mt-4"
+          variant="secondary"
+          className="mt-4 text-danger-soft-fg"
           onClick={() => {
             setTypedName('')
             setDeleteOpen(true)
@@ -148,7 +148,7 @@ export function CourseSettingsForm({ course }: CourseSettingsFormProps) {
           // The name to match, on its own line: selectable, and one tap to copy it into the field. Matching stays exact.
           <div>
             <p className="text-caption text-fg-3">Course name</p>
-            <div className="mt-1 flex items-start gap-2 rounded-control bg-surface-2 py-1.5 pl-3 pr-1.5">
+            <div className="mt-1 flex items-center gap-2 rounded-control bg-surface-2 py-1.5 pl-3 pr-1.5">
               <span className="min-w-0 flex-1 select-all py-1 text-body-strong text-fg wrap-anywhere" data-testid="delete-course-name">
                 {course.name}
               </span>

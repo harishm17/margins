@@ -74,14 +74,14 @@ export function sizeShortSession(plan: ShortSessionPlan, size: { ready: number; 
 export const SHORT_SESSION_NAME = 'Quick practice'
 
 /**
- * The one duration statement for the quick practice, "About 5 minutes · up to 3 questions": the time first, then what is in it.
+ * The one duration statement for the quick practice, "About 5 minutes, up to 3 questions": the time first, then what is in it.
  * The card, the Review page and the session header all say it this way (the heading no longer promises ten minutes).
  */
 export function shortSessionLabel(plan: ShortSessionPlan): string {
   const time = `About ${plan.minutes} minutes`
-  if (plan.kind === 'recall') return `${time} · one recall card`
+  if (plan.kind === 'recall') return `${time}, one recall card`
   const count = plan.size?.count ?? plan.limit ?? 0
   const lead = plan.size && !plan.size.exact ? 'up to ' : ''
   const noun = plan.kind === 'review' ? (count === 1 ? 'review' : 'reviews') : count === 1 ? 'question' : 'questions'
-  return `${time} · ${lead}${count} ${noun}`
+  return `${time}, ${lead}${count} ${noun}`
 }

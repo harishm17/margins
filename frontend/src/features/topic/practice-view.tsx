@@ -80,6 +80,8 @@ export function PracticeView({
   const firstOpenStep = statuses.indexOf('open')
   const activeIndex = feedbackIndex >= 0 ? feedbackIndex : firstOpenStep >= 0 ? firstOpenStep : problem.steps.length
   const complete = activeIndex >= problem.steps.length
+  // The names of the ideas are often the answers ("BFS" beside four choices), so they wait for the end of the problem.
+  const concepts = complete ? problem.keyConcepts : []
   const stepsAhead = Math.max(0, problem.steps.length - activeIndex - 1)
 
   const allKeys = problems.flatMap((item) => stepKeys(item))
@@ -178,7 +180,7 @@ export function PracticeView({
           ) : null}
         </div>
         {/* The problem's kind, time and source are one folded line beside it: the problem and its steps come first. */}
-        {problem.difficulty || problem.keyConcepts.length > 0 || problem.minutes || problem.sources.length > 0 ? (
+        {problem.difficulty || concepts.length > 0 || problem.minutes || problem.sources.length > 0 ? (
           <div className="in-margin min-w-0 max-lg:mt-1 lg:col-start-2 lg:pl-7">
             <button
               type="button"
@@ -193,7 +195,7 @@ export function PracticeView({
             <div id={aboutId} hidden={!aboutOpen} className="mt-1 flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {problem.difficulty ? <Badge>{problem.difficulty[0].toUpperCase() + problem.difficulty.slice(1)}</Badge> : null}
-                {problem.keyConcepts.map((concept) => (
+                {concepts.map((concept) => (
                   <ConceptChip key={concept}>{concept}</ConceptChip>
                 ))}
                 {problem.minutes ? <span className="ml-1 text-small text-fg-3">About {problem.minutes} min</span> : null}
@@ -388,7 +390,7 @@ function ProblemComplete({
   return (
     <div data-focus-block="" data-testid="problem-complete" className="border-t border-border pt-7">
       <h3 ref={headingRef} className="text-title text-fg outline-none">Problem complete</h3>
-      <p className="mt-2 text-body text-fg-2">
+      <p className="mt-1 max-w-measure text-body text-fg-2">
         You solved {solved} of {problem.steps.length} steps.
         {next.sameIdea ? (easier ? ' The next problem tries the same idea again, at an easier level.' : ' The next problem tries the same idea again.') : easier ? ' The next problem is an easier one.' : ''}
         {chooses ? ' The problems left are harder, or try the same idea at this level again.' : ''}

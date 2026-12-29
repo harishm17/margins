@@ -71,7 +71,7 @@ test('a novice sees the first example worked with the whys waiting for a guess',
   // In the step itself: the solution below repeats the work, and may be on the page too.
   await expect(page.getByRole('listitem').filter({ hasText: 'Alpha step 3: apply the rule to the next key' }).getByText('Work for Alpha step 3.')).toBeVisible()
   await expect(page.getByText('Reason for Alpha step 1.')).toHaveCount(0)
-  await expect(page.getByText('The steps are shown. Write a guess for why before each explanation opens.')).toBeVisible()
+  await expect(page.getByText('Write your guess for why a step is done, and its explanation opens.')).toBeVisible()
   const whys = page.getByRole('group', { name: 'Why this step? Write your guess' })
   await expect(whys).toHaveCount(3)
 
@@ -79,7 +79,7 @@ test('a novice sees the first example worked with the whys waiting for a guess',
   const first = whys.first()
   // The button that shows the reason appears with the guess (a disabled twin beside the hint said the same thing twice).
   await expect(first.getByRole('button', { name: 'Show why' })).toHaveCount(0)
-  await expect(first.getByText(/Write a guess, or tap/)).toBeVisible()
+  await expect(first.getByText(/Write a guess, or choose/)).toBeVisible()
   await first.getByLabel('Your guess').fill('Because the key landed in a used bucket.')
   await screenshotIfAsked(page, 'e6-faded-novice-1440x900')
   await first.getByRole('button', { name: 'Show why' }).click()
@@ -108,17 +108,17 @@ test('at the partial level an example hides its last step and from the third its
   await page.goto(url('Novice topic', 'partial'))
 
   // The first example is open and hides its last step too; close it to look at the second.
-  await expect(page.getByRole('group', { name: 'Predict the next step' })).toHaveCount(1)
+  await expect(page.getByRole('group', { name: 'Guess the next step' })).toHaveCount(1)
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Alpha' }).getByRole('button').click()
   await openExample(page, 'Beta')
   await expect(page.getByText('Beta step 2: apply the rule to the next key')).toBeVisible()
   // The last step is not on the page until it is predicted.
   await expect(page.getByText('Beta step 3: apply the rule to the next key')).toHaveCount(0)
   await expect(page.getByText('Work for Beta step 3.')).toHaveCount(0)
-  await expect(page.getByRole('group', { name: 'Predict the next step' })).toHaveCount(1)
+  await expect(page.getByRole('group', { name: 'Guess the next step' })).toHaveCount(1)
   // The final answer waits too.
   await expect(page.getByText('Final answer for Beta.')).toHaveCount(0)
-  await page.getByLabel('Your prediction').fill('Put the next key in the bucket.')
+  await page.getByRole('textbox', { name: 'Your guess' }).fill('Put the next key in the bucket.')
   await page.getByRole('button', { name: 'Show step' }).click()
   await expect(page.getByText('Beta step 3: apply the rule to the next key')).toBeVisible()
   await expect(page.getByText('Final answer for Beta.')).toBeVisible()
@@ -126,7 +126,7 @@ test('at the partial level an example hides its last step and from the third its
   await openExample(page, 'Gamma')
   await expect(page.getByText('Gamma step 2: apply the rule to the next key')).toBeVisible()
   await expect(page.getByText('Gamma step 3: apply the rule to the next key')).toHaveCount(0)
-  await page.getByRole('group', { name: 'Predict the next step' }).getByRole('button', { name: "I don't know" }).click()
+  await page.getByRole('group', { name: 'Guess the next step' }).getByRole('button', { name: "I don't know" }).click()
   await expect(page.getByText('Gamma step 3: apply the rule to the next key')).toBeVisible()
   // The last step waits for the one before it.
   await expect(page.getByText('Gamma step 4: apply the rule to the next key')).toHaveCount(0)
@@ -140,20 +140,20 @@ test('at the problem-first level the student gets the problem first and predicts
   const { url } = await world(page, 'fade-ahead')
   await page.goto(url('Ahead topic', 'problem_first'))
 
-  await expect(page.getByText('Try it first. Write your next move, then the step opens.')).toBeVisible()
+  await expect(page.getByText('Your turn first')).toBeVisible()
   await expect(page.getByText('Insert keys into a table for Alpha.')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toHaveCount(0)
-  await expect(page.getByRole('group', { name: 'Step 1: your next move' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Step 2: your next move' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Step 1: your guess' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Step 2: your guess' })).toHaveCount(0)
   await screenshotIfAsked(page, 'e6-faded-ahead-1440x900')
 
   // A prediction typed and not yet revealed survives closing and opening the example.
-  await page.getByLabel('Your prediction').fill('Hash the key and put it in the bucket.')
+  await page.getByRole('textbox', { name: 'Your guess' }).fill('Hash the key and put it in the bucket.')
   await openExample(page, 'Beta')
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Alpha' }).getByRole('button').click()
   await expect(page.getByText('Insert keys into a table for Alpha.')).toHaveCount(0)
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Alpha' }).getByRole('button').click()
-  await expect(page.getByLabel('Your prediction').first()).toHaveValue('Hash the key and put it in the bucket.')
+  await expect(page.getByRole('textbox', { name: 'Your guess' }).first()).toHaveValue('Hash the key and put it in the bucket.')
   await page.getByRole('button', { name: 'Show step' }).first().click()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toBeVisible()
   // This topic's example has no concept ids and the step names none: the grade stays on screen and says so.
@@ -162,7 +162,7 @@ test('at the problem-first level the student gets the problem first and predicts
   // The reason is shown with the step once it is predicted (the whys are for novices).
   await expect(page.getByText('Reason for Alpha step 1.')).toBeVisible()
   // The next step asks in turn.
-  await expect(page.getByRole('group', { name: 'Step 2: your next move' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Step 2: your guess' })).toBeVisible()
   await expect(page.getByText('Final answer for Alpha.')).toHaveCount(0)
 
   await page.setViewportSize(PHONE)
@@ -201,7 +201,7 @@ test('a good warm-up, sure and right, starts the topic at problem first; a guess
     await warmup(0.25, 'guess', new Date(Date.now() - 3_600_000))
   })
   await page.goto(url('Novice topic'))
-  await expect(page.getByText('The steps are shown. Write a guess for why before each explanation opens.')).toBeVisible()
+  await expect(page.getByText('Write your guess for why a step is done, and its explanation opens.')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toBeVisible()
 
   // The same answers, sure of each: the newer warm-up counts, and the topic starts with the problem first.
@@ -228,7 +228,7 @@ test('a good warm-up, sure and right, starts the topic at problem first; a guess
     })
   })
   await page.goto(url('Novice topic'))
-  await expect(page.getByText('Try it first. Write your next move, then the step opens.')).toBeVisible()
+  await expect(page.getByText('Your turn first')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toHaveCount(0)
 })
 
@@ -245,10 +245,10 @@ test('a missed prediction makes the next example more worked', async ({ page }) 
   await expect(page.getByText('Beta step 3: apply the rule to the next key')).toHaveCount(0)
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Beta' }).getByRole('button').click()
   // "I don't know" on Alpha's hidden step counts as Missed at once: Beta moves a level towards fully worked.
-  await page.getByRole('group', { name: 'Predict the next step' }).getByRole('button', { name: "I don't know" }).click()
+  await page.getByRole('group', { name: 'Guess the next step' }).getByRole('button', { name: "I don't know" }).click()
   await openExample(page, 'Beta')
   await expect(page.getByText('Beta step 3: apply the rule to the next key').first()).toBeVisible()
-  await expect(page.getByText('The steps are shown. Write a guess for why before each explanation opens.')).toBeVisible()
-  await expect(page.getByText('Steps shown, guess each reason first', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Write your guess for why a step is done, and its explanation opens.')).toBeVisible()
+  await expect(page.getByText('Steps shown', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Reason for Beta step 1.')).toHaveCount(0)
 })

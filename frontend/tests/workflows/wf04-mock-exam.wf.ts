@@ -238,7 +238,7 @@ test('WF4 mock exam: the form, the wait, taking it, results with blanks', async 
 
     await page.goto(`${courseUrl}/plan`)
     await page.waitForLoadState('networkidle')
-    const day = short.split(' · ')[1] ?? short
+    const day = short.split(', ')[1] ?? short
     const planLine = (await main.innerText()).split('\n').map(squash).find((line) => /mock exam/i.test(line) && line.includes(day))
     names.push({ surface: 'plan', text: planLine ?? '(no line names the exam)' })
 

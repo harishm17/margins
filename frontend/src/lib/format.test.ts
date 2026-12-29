@@ -28,9 +28,9 @@ test('formatDate adds the year only for other years', () => {
 })
 
 test('formatDueLabel', () => {
-  assert.equal(formatDueLabel(new Date(now.getTime() + 3_600_000), now), 'Due today')
-  assert.equal(formatDueLabel(new Date(now.getTime() - 3_600_000), now), 'Due today')
-  assert.equal(formatDueLabel(new Date(now.getTime() - 2 * 86_400_000 - 1000), now), 'Due 2 days ago')
+  assert.equal(formatDueLabel(0), 'Due today')
+  assert.equal(formatDueLabel(1), 'Due yesterday')
+  assert.equal(formatDueLabel(2), 'Due 2 days ago')
 })
 
 test('timers', () => {

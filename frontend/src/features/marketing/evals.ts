@@ -68,7 +68,7 @@ export const GENERATION = {
 /** evals/results/2026-10-21-model-decision.md, "Result". */
 export const MODEL_CHOICE = {
   runs: '2026-10-20 and 2026-10-21',
-  columns: ['Cost per topic', 'Correctness', 'Teaching', 'Quiz question quality', 'Maths errors'],
+  columns: ['Cost per topic', 'Correctness', 'Teaching', 'Quiz question quality', 'Math errors'],
   rows: [
     { label: 'Opus, medium', values: ['$0.62', '4.81', '4.84', '4.38', '0'] },
     { label: 'Sonnet, medium', values: ['$0.24', '4.53', '3.84', '3.25', '6'] },

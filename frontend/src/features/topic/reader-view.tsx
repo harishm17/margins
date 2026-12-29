@@ -53,14 +53,14 @@ function ReaderNote({ focusCount, hasPdf, onClose }: { focusCount: number; hasPd
       data-testid="reader-note"
       className="flex items-start gap-1 text-small leading-[22px] text-fg-2"
     >
-      <p className="min-w-0 max-w-[62ch] flex-1">
+      <p className="min-w-0 max-w-measure flex-1">
         {focusCount > 0 ? (
           <>
             <Crosshair aria-hidden="true" className="mr-1.5 inline size-4 align-[-3px] text-accent" />
             {focusCount === 1 ? 'One passage is' : `${focusCount} passages are`} marked Focus here, from your warm-up. You still read everything.{' '}
           </>
         ) : null}
-        {hasPdf ? 'Text from a PDF can lose its layout and maths: each page links to the original.' : null}
+        {hasPdf ? 'Text from a PDF can lose its layout and math. Each page links to the original.' : null}
       </p>
       <IconButton label="Close this note" icon={<X />} size="sm" variant="ghost" className="-mt-[5px] shrink-0 pointer-coarse:-mt-3 pointer-coarse:size-11" onClick={onClose} />
     </section>
@@ -131,7 +131,7 @@ function originalHref(file: ReaderFile, page: number | null): string {
   return viewerUrl({ materialId: file.materialId, filename: file.filename, pageStart: page })
 }
 
-const LINK = 'inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
+const LINK = 'inline-flex min-h-6 shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
 
 /** The original at a page, or the whole file when the page is not known. */
 function OriginalLink({ file, page }: { file: ReaderFile; page: number | null }) {
@@ -340,9 +340,9 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
                 <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', questionsOpen && 'rotate-180')} />
               </button>
             </h2>
-            <ol id="read-to-answer-list" className={cn('mt-2.5 flex max-w-[660px] list-decimal flex-col gap-2 pl-5 text-body text-fg marker:text-fg-3 max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
+            <ol id="read-to-answer-list" className={cn('mt-2.5 flex list-decimal flex-col gap-2 pl-5 text-body text-fg marker:text-fg-3 max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
               {questions.map((item) => (
-                <li key={`${item.objectiveIndex}:${item.question}`}>
+                <li key={`${item.objectiveIndex}:${item.question}`} className="max-w-measure">
                   {item.chunkId ? (
                     <a
                       href={`#${passageDomId(item.chunkId)}`}

@@ -29,7 +29,7 @@ function DueCard({ courseId, topic, first }: { courseId: string; topic: ReviewTo
             {topic.name}
           </Link>
         </h3>
-        <DueLabel dueAt={topic.dueAt} className="text-small" />
+        <DueLabel daysLate={topic.daysLate} className="text-small" />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-fg-2">
         <MasteryIndicator mastery={topic.mastery} showPercent className="text-small" />
@@ -71,7 +71,7 @@ function SessionCard({ courseId, dueConceptCount, active }: { courseId: string; 
         <h2 id="session-heading" className="text-task text-fg">
           Today&apos;s review
         </h2>
-        <p className="mt-1 max-w-[60ch] text-body text-fg-2">
+        <p className="mt-1 max-w-measure text-body text-fg-2">
           {dueConceptCount > 0
             ? `${pluralize(dueConceptCount, 'idea')} to bring back, mixed across your topics. A fresh question follows each one you miss.`
             : 'You started a review today. Pick up where you left off.'}

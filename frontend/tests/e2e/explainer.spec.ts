@@ -105,7 +105,7 @@ test('explainer locked before recall', async ({ page }) => {
   // The gate is the task and says what is next: the topic's own "next" line does not name another step above it.
   await expect(page.getByRole('region', { name: 'Next on this topic' })).toHaveCount(0)
   // The topic has not been read: the one instruction is Recall, and the way round is a link to the reading (its requirement said once), not a disabled button.
-  await expect(page.getByText('Writing what you remember first is what makes an explanation stick.')).toBeVisible()
+  await expect(page.getByText('Write what you remember about this topic first. Then the explanation opens.')).toBeVisible()
   await expect(unlockButton(page)).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Read the topic first' })).toHaveAttribute('href', /view=read/)
   // None of the lesson is on the page.
@@ -201,7 +201,7 @@ test('check block needs an answer before reveal', async ({ page }) => {
   // Before an answer: the answer is not there, and the button waits.
   await expect(block.getByText('Two keys that land in one bucket.')).toHaveCount(0)
   await expect(reveal).toBeDisabled()
-  await expect(block.getByText('Write an answer, or tap “I don\'t know”, to see the answer.')).toBeVisible()
+  await expect(block.getByText('Write an answer, or choose “I don\'t know”, to see the answer.')).toBeVisible()
   await expect(block.getByRole('group', { name: 'How did you do?' })).toHaveCount(0)
   await block.scrollIntoViewIfNeeded()
   await screenshotIfAsked(page, 'e5-check-before-1440x900')

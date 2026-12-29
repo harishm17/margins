@@ -195,7 +195,7 @@ test.describe('review session', () => {
     await page.goto(`/courses/${course.courseId}/review/session`)
     await expect(page.getByRole('heading', { name: /^Question 1 of 2/ })).toBeVisible({ timeout: 60_000 })
     // The size of the commitment is said before the first answer.
-    await expect(page.getByTestId('session-entry-note')).toContainText(/About \d+ minutes · 2 questions/)
+    await expect(page.getByTestId('session-entry-note')).toContainText(/About \d+ minutes, 2 questions/)
 
     await page.getByRole('radio', { name: 'False' }).click()
     await page.getByRole('button', { name: 'Check answer' }).click()

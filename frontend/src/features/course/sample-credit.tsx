@@ -18,7 +18,7 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
 export function SampleCreditNote({ credit }: { credit: SampleCredit }) {
   const authors = credit.authors.length > 0 ? ` by ${credit.authors.join(', ')}` : ''
   return (
-    <p className="text-caption font-normal text-fg-3" data-testid="sample-credit">
+    <p className="max-w-measure text-caption font-normal text-fg-3" data-testid="sample-credit">
       Sample course. Material from <ExternalLink href={credit.sourceUrl}>{credit.title}</ExternalLink>
       {authors}, <ExternalLink href={credit.licenceUrl}>{credit.licence}</ExternalLink>. {credit.changes}
     </p>

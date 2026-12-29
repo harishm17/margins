@@ -112,7 +112,7 @@ export function CheckCard({ messageId, check, followsReply }: CheckCardProps) {
             <p className="mt-2 text-caption text-fg-3">The answer</p>
             <p className="break-words text-body text-fg"><MathText>{revealed.answer}</MathText></p>
             {revealed.explanation ? (
-              <LazyMarkdown variant="reading" className="mt-1 !text-[14px] !leading-[22px]">
+              <LazyMarkdown variant="reading" className="mt-1 !text-[15px] !leading-6">
                 {revealed.explanation}
               </LazyMarkdown>
             ) : null}
@@ -151,7 +151,7 @@ export function CheckCard({ messageId, check, followsReply }: CheckCardProps) {
           </div>
           {ready ? null : (
             <p id={whyId} className="mt-1.5 text-caption text-fg-3">
-              Write an answer first, or tap &quot;I don&apos;t know&quot;.
+              Write an answer first, or choose &quot;I don&apos;t know&quot;.
             </p>
           )}
         </>

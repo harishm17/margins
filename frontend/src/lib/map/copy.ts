@@ -60,14 +60,14 @@ export function frontierTexts(nodes: readonly { id: string; frontier: boolean }[
   return Object.fromEntries(next.map((node, index) => [node.id, next.length > 1 && index === 0 ? START_HERE_TEXT : FRONTIER_TEXT]))
 }
 
-/** "Solid · next review in 6 days": the state, then when it is due. */
+/** "Solid, next review in 6 days": the state, then when it is due. */
 export function stateLine(label: ConceptLabel, dueAt: string | null, now: Date, timeZone: string): string {
   const state = LABEL_TEXT[label]
   if (!dueAt) return state
   const gap = daysBetween(localDay(now, timeZone), localDay(new Date(dueAt), timeZone))
-  if (gap <= 0) return `${state} · review due`
-  if (gap === 1) return `${state} · next review tomorrow`
-  return `${state} · next review in ${gap} days`
+  if (gap <= 0) return `${state}, review due`
+  if (gap === 1) return `${state}, next review tomorrow`
+  return `${state}, next review in ${gap} days`
 }
 
 const SOURCE_TEXT: Record<string, string> = {
@@ -86,11 +86,11 @@ const SOURCE_TEXT: Record<string, string> = {
   implicit: 'Credit from a related idea',
 }
 
-/** "Quiz · 80%" or "Drill · 40% · with help". */
+/** "Quiz, 80%" or "Drill, 40%, with help". */
 export function eventLine(event: { source: string; score: number; assisted: boolean }): string {
   const parts = [SOURCE_TEXT[event.source] ?? event.source, formatScore(event.score * 100)]
   if (event.assisted) parts.push('with help')
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 /** The question or statement about a link, read from the panel concept's side. A suggested link ends in a question mark. */

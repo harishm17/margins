@@ -14,7 +14,7 @@ import { AiStatusBanner, AiStatusProvider } from '@/features/ai/ai-status'
 
 const navLink =
   'rounded-chip px-2 py-1.5 text-body text-fg-2 transition-colors duration-120 hover:text-fg'
-const footerLink = `${touchRow} rounded-chip text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
+const footerLink = `${touchRow} rounded-chip py-0.5 text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
 const footerHeading = 'text-small font-medium text-fg'
 
 /** Public pages: a 64px nav with the theme switch, the content, and a footer that says where things are. Fully static; sign in state is a client island. */
@@ -50,7 +50,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               <Brand />
               <p className="mt-3 max-w-[32ch] text-small text-fg-2">Study from your own course files, with a plan to your exam date.</p>
             </div>
-            <nav aria-label="Product" className="flex flex-col gap-2.5 max-sm:gap-0">
+            <nav aria-label="Product" className="flex flex-col gap-1.5 max-sm:gap-0">
               <p className={footerHeading}>Product</p>
               {SECTION_LINKS.map((link) => (
                 <SectionLink key={link.section} section={link.section} className={footerLink}>
@@ -64,20 +64,17 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
                 Sign in
               </Link>
             </nav>
-            <nav aria-label="Open source" className="flex flex-col gap-2.5 max-sm:gap-0">
+            <nav aria-label="Open source" className="flex flex-col gap-1.5 max-sm:gap-0">
               <p className={footerHeading}>Open source</p>
               <a href={LINKS.github} className={footerLink} target="_blank" rel="noopener noreferrer">
                 GitHub
-              </a>
-              <a href={LINKS.eval} className={footerLink} target="_blank" rel="noopener noreferrer">
-                Evaluation results
               </a>
               <a href={LINKS.license} className={footerLink} target="_blank" rel="noopener noreferrer">
                 MIT license
               </a>
             </nav>
-            <nav aria-label="Legal and contact" className="flex flex-col gap-2.5 max-sm:gap-0">
-              <p className={footerHeading}>Company</p>
+            <nav aria-label="Legal and contact" className="flex flex-col gap-1.5 max-sm:gap-0">
+              <p className={footerHeading}>Legal and contact</p>
               <Link href="/privacy" className={footerLink}>
                 Privacy
               </Link>
@@ -89,11 +86,13 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               </a>
             </nav>
           </div>
-          <div className="mx-auto w-full max-w-[1280px] border-t border-border px-4 py-5 text-small text-fg-2 md:px-8">
-            &copy; <span className="tabular">{new Date().getFullYear()}</span> {BRAND_NAME}. Built by{' '}
-            <a href={CREDIT_URL} rel="author" className="rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
-              {AUTHOR.name}
-            </a>
+          <div className="mx-auto w-full max-w-[1280px] px-4 md:px-8">
+            <p className="border-t border-border py-5 text-small text-fg-2">
+              &copy; <span className="tabular">{new Date().getFullYear()}</span> {BRAND_NAME}. Built by{' '}
+              <a href={CREDIT_URL} rel="author" className="whitespace-nowrap rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
+                {AUTHOR.name}
+              </a>
+            </p>
           </div>
         </footer>
       </div>

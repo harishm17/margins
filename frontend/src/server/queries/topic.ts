@@ -7,6 +7,7 @@ import { buildReview, type QuizReviewItem } from '@/lib/learning/quiz-review'
 import { masteryLevel, type MasteryLevel } from '@/lib/mastery'
 import type { ConceptLabel } from '@/lib/learning/concept-mastery'
 import { retryOpensAt } from '@/lib/learning/missed'
+import { daysUntil, dueBoundary, isReviewDue } from '@/lib/learning/next-step'
 import { getTimeZone } from '@/server/timezone'
 import { convertTopicIfDue } from '@/lib/learning/backfill'
 import { getLastAttemptAt, getMissedQuestions } from '@/lib/learning/review-server'
@@ -101,7 +102,7 @@ export type TopicPageData = {
     earnedMastery: number | null
     masteryLevel: MasteryLevel
     dueAt: string | null
-    /** Days until the review is due by the server's clock; zero or less means due now. */
+    /** Calendar days until the review in the student's zone; zero is due today, less is late. */
     daysUntilDue: number | null
     progress: { notes: boolean; examples: boolean; quiz: boolean; quizScore: number | null }
     structure: TopicStructure
@@ -322,14 +323,14 @@ export const getTopicPage = cache(async function getTopicPage(
     if (kind) failures[kind] = { message: failure.message, errorCode: failure.errorCode }
   }
 
-  const due = shellTopic.dueAt ? Date.parse(shellTopic.dueAt) <= Date.now() : false
-  const [missed, lastAttemptAt, timeZone] = due
-    ? await Promise.all([getMissedQuestions(userId, topicId), getLastAttemptAt(userId, topicId), getTimeZone()])
-    : [[], null, null]
+  const now = new Date()
+  const timeZone = await getTimeZone()
+  const due = isReviewDue(shellTopic.dueAt, dueBoundary(now, timeZone))
+  const [missed, lastAttemptAt] = due ? await Promise.all([getMissedQuestions(userId, topicId), getLastAttemptAt(userId, topicId)]) : [[], null]
   const review: TopicReview = {
     due,
     missedCount: missed.length,
-    retryOpensAt: due && timeZone ? (retryOpensAt(lastAttemptAt, timeZone, new Date())?.toISOString() ?? null) : null,
+    retryOpensAt: due ? (retryOpensAt(lastAttemptAt, timeZone, now)?.toISOString() ?? null) : null,
   }
 
   const hasConcepts = learningState.concepts.length > 0
@@ -367,7 +368,7 @@ export const getTopicPage = cache(async function getTopicPage(
       earnedMastery: shellTopic.earnedMastery,
       masteryLevel: masteryLevel(shellTopic.mastery),
       dueAt: shellTopic.dueAt,
-      daysUntilDue: shellTopic.dueAt ? (Date.parse(shellTopic.dueAt) - Date.now()) / 86_400_000 : null,
+      daysUntilDue: shellTopic.dueAt ? daysUntil(shellTopic.dueAt, now, timeZone) : null,
       progress: shellTopic.progress,
       structure,
       keywords: structureRow?.keywords ?? [],

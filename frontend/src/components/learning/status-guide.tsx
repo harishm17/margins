@@ -16,7 +16,7 @@ const percent = (fraction: number) => `${Math.round(fraction * 100)}%`
  * What the words and numbers on a course's screens mean, in one place: a topic's status, an idea's status (the Map's states),
  * a finished step and a quiz score. They measure different things and show up together (the overview, the Map, the Topics list,
  * a topic's header), so each of those places uses this one disclosure with the same words, taken from lib/mastery.ts and
- * lib/map/copy.ts. It is closed until asked for: a plain "What these mean" line, then the explanations.
+ * lib/map/copy.ts. It is closed until asked for: a plain "What the levels mean" line, then the explanations.
  *
  *   <StatusGuide />                               all four
  *   <StatusGuide parts={['topic', 'steps']} />    only the ones that are on that screen
@@ -31,10 +31,10 @@ export function StatusGuide({ parts = ALL_PARTS, id = 'status-guide', className 
         id={id}
         className="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-chip text-fg-2 hover:text-fg pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden"
       >
-        What these mean
+        What the levels mean
         <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
       </summary>
-      <dl className="mt-2 flex max-w-[68ch] flex-col gap-3">
+      <dl className="mt-2 flex max-w-measure flex-col gap-3">
         {has('topic') ? (
           <div>
             <dt className="font-medium text-fg">{PROGRESS_MEASURE.topic}</dt>
@@ -58,7 +58,7 @@ export function StatusGuide({ parts = ALL_PARTS, id = 'status-guide', className 
           <div>
             <dt className="font-medium text-fg">A finished step</dt>
             <dd className="mt-0.5">
-              A tick on Warm-up, Read, Recall, Practice or Quiz means you did that step. It shows where you have been, not how well you know the topic.
+              A check mark on Warm-up, Read, Recall, Practice or Quiz means you did that step. It shows where you have been, not how well you know the topic.
             </dd>
           </div>
         ) : null}

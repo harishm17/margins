@@ -11,7 +11,7 @@ import { GoBack } from './go-back'
  * differ only in where the way back leads.
  */
 export function NotFoundPanel({
-  body = 'Check the address, or head back and pick up where you left off.',
+  body = 'The address may have a typo, or the page may have moved.',
   action,
   secondary,
   className,

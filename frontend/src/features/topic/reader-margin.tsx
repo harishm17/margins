@@ -309,7 +309,7 @@ export function MarginPanel({ topicId, chunkId, passageName, notes, toolsShown =
           </label>
           <Textarea id={`take-${chunkId}`} ref={fieldRef} rows={3} maxRows={8} value={text} onChange={(event) => setText(event.target.value)} aria-describedby={`take-help-${chunkId}`} maxLength={2000} />
           <p id={`take-help-${chunkId}`} className="text-caption text-fg-3">
-            The tutor answers after you try. Write at least {MIN_TAKE_CHARS} characters, or tap the button below.
+            The tutor answers after you try. Write at least {MIN_TAKE_CHARS} characters, or use the button below.
           </p>
           <AiBlockedNote />
           <div className="flex flex-wrap gap-2">
