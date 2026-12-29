@@ -69,15 +69,12 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               <a href={LINKS.github} className={footerLink} target="_blank" rel="noopener noreferrer">
                 GitHub
               </a>
-              <a href={LINKS.eval} className={footerLink} target="_blank" rel="noopener noreferrer">
-                Evaluation results
-              </a>
               <a href={LINKS.license} className={footerLink} target="_blank" rel="noopener noreferrer">
                 MIT license
               </a>
             </nav>
             <nav aria-label="Legal and contact" className="flex flex-col gap-2.5 max-sm:gap-0">
-              <p className={footerHeading}>Company</p>
+              <p className={footerHeading}>Legal and contact</p>
               <Link href="/privacy" className={footerLink}>
                 Privacy
               </Link>
@@ -89,11 +86,13 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               </a>
             </nav>
           </div>
-          <div className="mx-auto w-full max-w-[1280px] border-t border-border px-4 py-5 text-small text-fg-2 md:px-8">
-            &copy; <span className="tabular">{new Date().getFullYear()}</span> {BRAND_NAME}. Built by{' '}
-            <a href={CREDIT_URL} rel="author" className="rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
-              {AUTHOR.name}
-            </a>
+          <div className="mx-auto w-full max-w-[1280px] px-4 md:px-8">
+            <p className="border-t border-border py-5 text-small text-fg-2">
+              &copy; <span className="tabular">{new Date().getFullYear()}</span> {BRAND_NAME}. Built by{' '}
+              <a href={CREDIT_URL} rel="author" className="whitespace-nowrap rounded-chip pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center underline underline-offset-2 transition-colors duration-120 hover:text-fg">
+                {AUTHOR.name}
+              </a>
+            </p>
           </div>
         </footer>
       </div>

@@ -25,7 +25,7 @@ export const LANDING = {
   days: {
     heading: `Your next ${daysBetween(SAMPLE_START, SAMPLE_EXAM)} days`,
     // lib/learning/plan.ts: the exam date and the minutes a day decide the plan; a miss shortens the time to the next review.
-    lede: 'Give the date and the time you have. New topics, quizzes, reviews and full mock exams are laid out for you, and what you miss comes back sooner.',
+    lede: 'Enter your exam date and how long you can study each day. Margins lays out new topics, quizzes, reviews and full mock exams, and what you miss comes back sooner.',
     // A sample plan, in the plan page's own words. Its first and last rows are SAMPLE_START and SAMPLE_EXAM.
     rows: [
       { day: 'Thu, Nov 5', work: 'Review Sorting algorithms, quiz on Shortest paths, start Dynamic programming', time: '60 min' },
@@ -41,23 +41,26 @@ export const LANDING = {
         text: 'Only what you answer yourself. Reading a page adds nothing, and an answer with a hint is kept apart from one without.',
       },
       // new-exam-form.tsx, the help text under "Match my past exams".
-      { heading: "Mock exams in your course's style", text: 'Upload past exams and new ones follow their wording, task verbs and answer length.' },
+      { heading: "Mock exams in your course's style", text: 'Upload past exams, and new mock exams follow their wording and answer length.' },
     ],
   },
   sources: {
     heading: 'Files and sources',
     facts: [
+      // The upload copy, and the "files" answer below, which has the limits.
+      { term: 'Files', text: ['PDF, Word and PowerPoint, up to 25\u00a0MB each. Scans and slides saved as pictures are read from the image.'] },
       // Citations open the passage (Ask, notes, results); Ask says when the files do not cover a question.
       {
         term: 'Sources',
-        text: 'Questions, notes and answers name the file and page they came from. Open any citation to read the passage. When your files do not cover a question, Margins says so.',
+        text: ['Questions, notes and answers name the file and page they came from. Open any citation to read the passage. When your files do not cover a question, Margins says so.'],
       },
-      // The upload copy, and the "files" answer below, which has the limits.
-      { term: 'Files', text: 'PDF, Word and PowerPoint, up to 25 MB each. Scans and slides saved as pictures are read from the image.' },
       // The privacy page and the "privacy" answer below.
       {
         term: 'Privacy',
-        text: 'Your files stay in your account. The text of your files, images of the pages Margins cannot read as text, and the questions and answers you write or say are sent to Anthropic to write study material, reply to you and grade your work. Delete a course and its files go with it. We do not sell your data or train AI models on it.',
+        text: [
+          'Your files stay in your account. The text of your files, images of the pages Margins cannot read as text, and the questions and answers you write or say are sent to Anthropic to write study material, reply to you and grade your work.',
+          'Delete a course and its files go with it. We do not sell your data or train AI models on it.',
+        ],
       },
     ],
   },
@@ -110,7 +113,8 @@ export const FAQ_ITEMS: Faq[] = [
     // what a first day costs: finding topics, opening four of them, and some Ask turns (docs/design/DECISIONS.md, 2026-12-03).
     answer: [
       `Yes. ${BRAND_NAME} is free to use, with no paid plan and no card.`,
-      'Each account has a daily allowance for work that needs the AI, sized for a full first day: finding your topics, opening about four of them, and asking questions. If you reach it, or the whole site reaches its own limit, new AI work waits until the reset after midnight UTC. Everything already written stays readable. Voice practice has its own daily time limit.',
+      'Each account has a daily allowance for work that needs the AI, sized for a full first day: finding your topics, opening about four of them, and asking questions.',
+      'If you reach it, or the whole site reaches its own limit, new AI work waits until the reset after midnight UTC. Everything already written stays readable. Voice practice has its own daily time limit.',
     ],
   },
   {
@@ -119,8 +123,8 @@ export const FAQ_ITEMS: Faq[] = [
     // Upload copy: "PDF, DOCX, PPTX or DOC, up to 25 MB each"; a scan is accepted up to VISION_MAX_SCAN_PAGES picture
     // pages (ai-service/app/config.py).
     answer: [
-      'PDF, Word (DOCX or DOC) and PowerPoint (PPTX) files, up to 25 MB each. Pages that are scans, handwriting or slides saved as pictures are read from an image of the page, up to 60 pages in a file; pages with maths or tables can be read from their image too.',
-      'When you upload past exams, choose Past exams. That is what lets mock exams match their style.',
+      'PDF, Word (DOCX or DOC) and PowerPoint (PPTX) files, up to 25\u00a0MB each. Pages that are scans, handwriting or slides saved as pictures are read from an image of the page, up to 60 pages in a file. Pages with math or tables can be read from their image too.',
+      'When you upload past exams, choose Past exams, so that mock exams can match their style.',
     ],
   },
   {
@@ -130,7 +134,7 @@ export const FAQ_ITEMS: Faq[] = [
     // do not cover the question; the eval lists every error the judge found.
     answer: [
       'It can make mistakes, like any AI. Notes and quizzes are written from excerpts of your own files and point back to them, so you can check a claim against the page. Answers in Ask come only from your files, and Ask says so when they do not cover your question.',
-      'We measure this and publish the errors the judge found, not only the scores. For anything that matters, check it against your course materials and your instructor.',
+      'We test this and publish every error the tests find, along with the scores. For anything that matters, check it against your course materials and your instructor.',
     ],
   },
   {
@@ -138,8 +142,10 @@ export const FAQ_ITEMS: Faq[] = [
     question: 'What happens to my files?',
     // Privacy page, "What we store", "How it's used", "Services we use", "Your choices".
     answer: [
-      'They stay in your account and are used only to run Margins for you. The text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write or say are sent to Anthropic to write study material, reply to you and grade your work; Anthropic does not use this data to train its models by default. We do not sell your data, show ads or use your files to train AI models.',
-      `When you delete a course, its files and everything made from them are deleted. You can delete your whole account yourself in Settings (anonymous usage records, without your name or courses, stay under a one-way key so a new account does not restart the day's AI allowance); if you need help, email ${CONTACT_EMAIL}. Voice practice sends your voice to Deepgram to turn it into text; Deepgram does not keep the audio or train on it. You can switch to your browser's own speech recognition before a session.`,
+      'They stay in your account and are used only to run Margins for you. The text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with math or tables), and the questions and answers you write or say are sent to Anthropic to write study material, reply to you and grade your work; Anthropic does not use this data to train its models by default.',
+      'We do not sell your data, show ads or use your files to train AI models.',
+      `When you delete a course, its files and everything made from them are deleted. You can delete your whole account yourself in Settings (anonymous usage records, without your name or courses, stay under a one-way key so a new account does not restart the day's AI allowance); if you need help, email ${CONTACT_EMAIL}.`,
+      `Voice practice sends your voice to Deepgram to turn it into text; Deepgram does not keep the audio or train on it. You can switch to your browser's own speech recognition before a session.`,
     ],
   },
   {
@@ -148,7 +154,7 @@ export const FAQ_ITEMS: Faq[] = [
     // README "Models" and evals/results/2026-10-21-model-decision.md. These are the defaults in ai-service/app/config.py.
     answer: [
       'Claude, from Anthropic, with a model for each job. By default Claude Opus writes the notes, examples, quizzes and exams, plans the course and answers questions in Ask. Claude Sonnet writes the practice tutor\'s replies and grades what you write in recall. Claude Haiku checks uploaded files, grades short answers, sorts Ask messages, checks tutor replies for leaked answers and runs the voice coach.',
-      'We tried Sonnet and Haiku for writing as well. They made maths errors in our eval, so writing stays on Opus.',
+      'We tried Sonnet and Haiku for writing as well. They made math errors in our tests, so writing stays on Opus.',
     ],
   },
   {

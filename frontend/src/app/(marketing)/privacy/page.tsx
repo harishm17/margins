@@ -20,7 +20,7 @@ const SECTIONS = [
 // Pages are sent as images when Margins reads them that way: a scan, a slide saved as a picture, or a page whose maths
 // or table the text read got wrong. The images are not stored; what the model read from them is.
 const ANTHROPIC_TEXT =
-  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with maths or tables), and the questions and answers you write or say, to create study material, reply to you and grade your work. It does not use this data to train its models by default.'
+  'processes the text of your files, images of the pages Margins cannot read as text (scans, handwriting, slides saved as pictures, and pages with math or tables), and the questions and answers you write or say, to create study material, reply to you and grade your work. It does not use this data to train its models by default.'
 
 export default function PrivacyPage() {
   return (
@@ -62,11 +62,20 @@ export default function PrivacyPage() {
         <p>
           When you delete a course, its files and everything created from them are deleted. To delete your account
           entirely, open Settings and choose Delete account: your account, your courses, your files and everything
-          made from them are deleted straight away. What stays is the usage records, without your name, email, courses
+          made from them are deleted straight away.
+        </p>
+        <p>
+          What stays is the usage records, without your name, email, courses
           or files, and a record of when the one-way key was first seen. We keep them so that deleting an account and
           signing up again with the same Google account does not restart the day&apos;s AI allowance or voice minutes;
-          nothing in them identifies you to anyone without your Google account. Copies of everything stay in our encrypted backups until those expire, after at most
-          120 days; if we ever restore a backup, deleted accounts are deleted again before the app reopens. If you can&apos;t sign in or need help, email {CONTACT_EMAIL}.
+          nothing in them identifies you to anyone without your Google account.
+        </p>
+        <p>
+          Copies of everything stay in our encrypted backups until those expire, after at most 120&nbsp;days; if we ever
+          restore a backup, deleted accounts are deleted again before the app reopens.
+        </p>
+        <p>
+          If you can&apos;t sign in or need help, email {CONTACT_EMAIL}.
         </p>
         <p>
           When you delete a single file, the notes you wrote on it stay, with the passage each one sat on, listed under

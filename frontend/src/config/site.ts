@@ -18,7 +18,7 @@ export const CREDIT_URL = `${AUTHOR.url}?ref=margins`
 
 export const DEFAULT_TITLE = `${BRAND_NAME}: study from your own course files`
 export const DEFAULT_DESCRIPTION =
-  'Margins turns your lecture notes and past exams into questions, marks what you answer, and plans every day up to your exam.'
+  'Margins turns your lecture notes and past exams into questions, grades what you answer, and plans every day up to your exam.'
 
 /** Brand colours as hex, for places that cannot read CSS variables (manifest, icons, theme-color). */
 export const BRAND_COLORS = {

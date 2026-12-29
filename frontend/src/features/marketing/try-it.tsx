@@ -114,11 +114,11 @@ const EXPLANATION =
 function Verdict({ attempt }: { attempt: Try }) {
   return (
     <>
-      <p className="flex items-baseline gap-2.5 text-[17px] leading-6">
+      <p className="flex items-baseline gap-2.5 text-copy">
         <span className="text-small text-fg-2">You answered</span>{' '}
         <strong className="font-semibold text-ink">{attempt.said}</strong>
       </p>
-      <p className="mt-3 border-t border-border pt-3 text-pretty text-[15px] leading-6 text-fg">
+      <p className="mt-3 max-w-measure border-t border-border pt-3 text-body text-fg">
         {attempt.result === 'right' ? (
           <strong className="font-semibold text-accent">Correct.</strong>
         ) : attempt.result === 'wrong' ? (
@@ -126,8 +126,8 @@ function Verdict({ attempt }: { attempt: Try }) {
         ) : null}{' '}
         {EXPLANATION}
       </p>
-      <p className="mt-2 text-[15px] leading-6 text-fg-2 max-lg:hidden">Page 4 is open, with the line you need marked.</p>
-      <Button asChild variant="link" className="mt-2 px-0 text-[15px] lg:hidden">
+      <p className="mt-2 text-body text-fg-2 max-lg:hidden">Page 4 is open, with the line you need marked.</p>
+      <Button asChild variant="link" className="mt-2 px-0 text-body lg:hidden">
         <a href="#page-4">
           Read page 4 <ArrowDown aria-hidden="true" className="ml-1 size-4" />
         </a>
@@ -150,8 +150,8 @@ function CoveredPage({ open }: { open: boolean }) {
         <div className="mt-2 grid lg:min-h-[120px]">
           {open ? null : (
             // Still lines and a sentence that says how to see the page: it is covered, not loading.
-            <div data-try-cover className="z-[1] col-start-1 row-start-1 -mx-4 h-[120px] border-b border-border-strong bg-surface px-4 pt-3.5">
-              <p className="flex items-center gap-1.5 text-[15px] font-medium leading-6 text-fg-2">
+            <div data-try-cover className="z-[1] col-start-1 row-start-1 h-[120px] pt-2">
+              <p className="flex items-center gap-1.5 text-body font-medium text-fg-2">
                 Try the question to reveal page 4
                 <ArrowRight aria-hidden="true" className="size-4 shrink-0 max-lg:hidden" />
               </p>
@@ -162,7 +162,7 @@ function CoveredPage({ open }: { open: boolean }) {
               </div>
             </div>
           )}
-          <p data-try-page className={cn('col-start-1 row-start-1 text-pretty font-print text-print text-fg', open ? 'animate-lift' : 'invisible')}>
+          <p data-try-page className={cn('col-start-1 row-start-1 font-print text-print text-fg', open ? 'animate-lift' : 'invisible')}>
             BFS discovers vertices in order of their distance from the source <i>s</i>.{' '}
             <mark className="rounded-[2px] bg-accent-soft box-decoration-clone py-0.5 text-inherit">
               Every vertex at distance <i>k</i> is dequeued before any vertex at distance <i>k</i> + 1
@@ -212,8 +212,8 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
         <p className="text-small text-fg-3">Before you read page 4</p>
         <div className="mt-1 grid grid-cols-[minmax(0,1fr)_132px] items-start gap-3.5 max-[359px]:grid-cols-1 sm:grid-cols-[minmax(0,1fr)_176px] sm:gap-8 lg:mt-1.5 lg:block">
           <div>
-            <p className="text-pretty text-body text-fg-2">Move up, down, left or right. Four rooms are locked.</p>
-            <p id="try-question" className="mt-2 text-pretty text-[17px] font-bold leading-[23px] text-fg">
+            <p className="text-body text-fg-2">Move up, down, left or right. Four rooms are locked.</p>
+            <p id="try-question" className="mt-2 text-[17px] font-bold leading-6 text-fg">
               How many different shortest routes are there from A to B?
             </p>
           </div>
@@ -222,7 +222,7 @@ export function TryIt({ intro, start }: { intro: React.ReactNode; start: React.R
           </div>
         </div>
         <noscript>
-          <p className="mt-4 text-[15px] leading-6 text-fg lg:mt-0">
+          <p className="mt-4 text-body text-fg lg:mt-0">
             {EXPLANATION}
           </p>
         </noscript>
