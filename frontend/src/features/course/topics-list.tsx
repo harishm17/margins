@@ -88,7 +88,7 @@ function TopicRowItem({ courseId, topic }: { courseId: string; topic: ListTopic 
           href={`/courses/${courseId}/topics/${topic.id}`}
           // On a phone the name and the next step wrap (a clipped "Sorting algor..." and "Next: Read the pa..." hid what the row
           // says) and the status moves to a line under them; from sm up it is one line with the status on the right.
-          className="group flex min-h-14 min-w-0 flex-1 items-center gap-x-4 rounded-control px-2 py-2.5 transition-colors duration-120 hover:bg-surface-2 max-sm:grid max-sm:grid-cols-[28px_minmax(0,1fr)] max-sm:items-start max-sm:gap-y-1"
+          className="group -ml-2 flex min-h-14 min-w-0 flex-1 items-center gap-x-4 rounded-control px-2 py-2.5 transition-colors duration-120 hover:bg-surface-2 max-sm:grid max-sm:grid-cols-[28px_minmax(0,1fr)] max-sm:items-start max-sm:gap-y-1"
         >
           <ProgressRing
             size={28}
@@ -124,7 +124,7 @@ function TopicRowItem({ courseId, topic }: { courseId: string; topic: ListTopic 
           onClick={() => setOpen((current) => !current)}
         />
       </div>
-      <div id={detailId} hidden={!open} className="flex flex-col gap-1.5 px-2 pb-3 pl-[52px]">
+      <div id={detailId} hidden={!open} className="flex flex-col gap-1.5 pb-3 pl-11 pr-2">
         {topic.examRelevant ? <Badge tone="accent" className="self-start sm:hidden">On past exams</Badge> : null}
         {topic.description ? <p className="max-w-measure text-small text-fg-2">{topic.description}</p> : null}
         <PathStatus path={path} percent={percent} />
@@ -143,7 +143,7 @@ function UnitGroup({ courseId, group }: { courseId: string; group: Group }) {
   return (
     <section aria-labelledby={headingId}>
       {/* On a phone the title has its own line and what is said about the unit is one line under it, so nothing wraps alone to the right. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-2 pr-2">
         <h2 id={headingId} className="min-w-0 text-heading text-fg max-sm:w-full">
           {unit ? <MathText>{unit.title}</MathText> : 'Not in a unit'}
         </h2>
@@ -151,7 +151,7 @@ function UnitGroup({ courseId, group }: { courseId: string; group: Group }) {
         <span className="text-small tabular text-fg-3">{pluralize(topics.length, 'topic')}</span>
         {unit ? <MasteryIndicator mastery={mastery} showPercent emptyLabel={topics.some(started) ? 'In progress' : undefined} className="text-small sm:ml-auto" /> : null}
       </div>
-      {unit?.summary ? <p className="-mt-1 mb-2 max-w-measure px-2 text-small text-fg-2">
+      {unit?.summary ? <p className="-mt-1 mb-2 max-w-measure text-small text-fg-2">
           <MathText>{unit.summary}</MathText>
         </p> : null}
       <ul

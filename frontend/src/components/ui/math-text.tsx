@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { LazyMarkdownInline } from './lazy-markdown'
 
-// Anything inline markdown or math would change: math, escapes, emphasis, code, links, html, entities.
-const NEEDS_MARKDOWN = /[$\\*_`~[\]<&]/
+// Anything inline markdown or math would change: math, escapes, emphasis, code, links, html, entities, and a range of numbers (kept on one line).
+const NEEDS_MARKDOWN = /[$\\*_`~[\]<&]|\d–\d/
 
 /**
  * A model-written string in running text: titles, chips, options, hints, feedback, explanations.

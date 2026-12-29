@@ -296,9 +296,7 @@ function ExampleCard({
                 <h3 className="text-subheading text-fg">Solution</h3>
                 <span className="text-caption text-fg-3">{levelCaption(level, fade.hidden.length)}</span>
               </div>
-              {level === 'problem_first' ? (
-                <p className="mb-3 text-small text-fg-2">Write what you would do next, and the step opens.</p>
-              ) : fade.hideWhy && fade.hidden.length === 0 ? (
+              {level !== 'problem_first' && fade.hideWhy && fade.hidden.length === 0 ? (
                 <p className="mb-3 text-small text-fg-2">Write your guess for why a step is done, and its explanation opens.</p>
               ) : null}
               <StepTimeline example={example} shownCount={pending ? stop + 1 : visible} fade={fade} />

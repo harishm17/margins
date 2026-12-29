@@ -30,7 +30,7 @@ export function Welcome({ sampleCredit }: { sampleCredit?: string | null }) {
               A finished course to try. Its topics, notes, practice and quizzes are already written, so there is nothing to upload or
               wait for. You can delete it at any time.
             </p>
-            <p className="mt-2 text-caption font-normal text-fg-3" data-testid="sample-credit-line">
+            <p className="mt-2 max-w-measure text-caption font-normal text-fg-3" data-testid="sample-credit-line">
               Material from {sampleCredit}.
             </p>
             <div className="mt-4">

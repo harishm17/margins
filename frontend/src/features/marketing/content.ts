@@ -75,13 +75,11 @@ export const FEATURES = [
   'Answers that name the file and page they came from',
 ]
 
-const EVAL_URL = `${GITHUB_URL}/blob/main/evals/results/2026-10-21-structure.md`
 const MODEL_DECISION_URL = `${GITHUB_URL}/blob/main/evals/results/2026-10-21-model-decision.md`
 
 export const LINKS = {
   github: GITHUB_URL,
   license: `${GITHUB_URL}/blob/main/LICENSE`,
-  eval: EVAL_URL,
   modelDecision: MODEL_DECISION_URL,
   evalReadme: `${GITHUB_URL}/blob/main/evals/README.md`,
   mail: `mailto:${CONTACT_EMAIL}`,

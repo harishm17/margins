@@ -60,13 +60,12 @@ const contentIdOf = (topicId: string) =>
   withPrisma(async (prisma) => (await prisma.topicContent.findUniqueOrThrow({ where: { topicId_contentType: { topicId, contentType: 'interactive_examples' } }, select: { id: true } })).id)
 
 test.describe('practice: help after an attempt', () => {
-  test('I don\'t know opens help, counts as the first check, and the missing-is-expected line shows once', async ({ page }) => {
+  test('I don\'t know opens help, counts as the first check, and the missing-is-expected line waits for a wrong answer', async ({ page }) => {
     test.setTimeout(120_000)
     const { email, topicId } = await open(page, 'q-idk', [problem('Squares', 'medium')], true)
     await page.setViewportSize(DESKTOP)
     await button(page, "I don't know").click()
     await expect(visible(page, "You don't know this one yet")).toBeVisible()
-    await expect(visible(page, 'You can try again, or take a hint.')).toBeVisible()
     await expect(button(page, /Show where to look/)).toBeEnabled()
     await openMoreHelp(page)
     await expect(button(page, 'Show answer')).toBeEnabled()
@@ -95,11 +94,11 @@ test.describe('practice: help after an attempt', () => {
       )
       .toEqual([[1, 0, true]])
 
-    // Try again, then a second miss: the line does not come back the same day.
+    // Try again, then a wrong answer: this is where the missing-is-expected line belongs.
     await button(page, 'Try again').click()
     await check(page, '5')
     await expect(visible(page, 'Not quite')).toBeVisible()
-    await expect(page.getByText('You can try again, or take a hint.')).toHaveCount(0)
+    await expect(visible(page, 'You can try again, or take a hint.')).toBeVisible()
   })
 
   // The verdict sat under the phone's fixed bar, with nothing on the screen to say the check had landed; Next step left the keyboard on the page.

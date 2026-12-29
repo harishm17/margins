@@ -280,9 +280,6 @@ export function ActiveStep({
             // Not knowing is a fine answer: never the word or the mark of a wrong one.
             <Note title="You don't know this one yet">
               <p className="text-body">{afterIdk}</p>
-              <div className="mt-1 empty:hidden">
-                <ExpectedMiss surface="practice_miss" />
-              </div>
             </Note>
           ) : feedback === 'revealed' ? (
             <Note title="The answer is shown, so this step won't count as solved.">

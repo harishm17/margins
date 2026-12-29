@@ -33,7 +33,7 @@ import { protectMathText } from '@/lib/utils/math-text'
 import { statusLabel, useServerDraft } from '@/features/learning/use-server-draft'
 import { explainerCheckKey, parseExplainerCheckDraft, type ExplainerCheckDraft } from '@/lib/drafts/explainer-check-draft'
 import { createSlugger } from '@/lib/markdown-outline'
-import { rehypeBindMathPunctuation } from '@/lib/markdown/bind-math'
+import { rehypeBindMathPunctuation, rehypeBindNumberRanges } from '@/lib/markdown/bind-math'
 import { remarkInlineHtml } from '@/lib/markdown/inline-html'
 import { joinBrokenLists } from '@/lib/markdown/join-broken-lists'
 import { safeComponents } from '@/lib/markdown/safe-components'
@@ -88,6 +88,7 @@ const rehypePlugins = [
   rehypeHeadingIds,
   [rehypeKatex, { throwOnError: false, strict: 'ignore' }],
   rehypeBindMathPunctuation,
+  rehypeBindNumberRanges,
   [
     rehypeHighlight,
     {

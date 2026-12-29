@@ -15,7 +15,7 @@ function Intro({ titleWidth = 'w-24', description = 'w-96' }: { titleWidth?: str
   return (
     <div className="mb-8">
       <Skeleton className={`h-8 ${titleWidth} rounded-chip`} />
-      <Skeleton className={`mt-1 h-[22px] ${description} max-w-full rounded-chip`} />
+      <Skeleton className={`mt-1 h-6 ${description} max-w-full rounded-chip`} />
     </div>
   )
 }
@@ -42,7 +42,7 @@ function Task() {
     <div className="flex justify-between gap-6 border-t-2 border-border-strong py-6">
       <div className="min-w-0 flex-1">
         <Skeleton className="h-7 w-3/5 rounded-chip" />
-        <Skeleton className="mt-1 h-[22px] w-4/5 rounded-chip" />
+        <Skeleton className="mt-1 h-6 w-4/5 rounded-chip" />
       </div>
       <Skeleton className="h-10 w-36 shrink-0 max-sm:hidden" />
     </div>
@@ -54,15 +54,12 @@ export function HomeSkeleton() {
     <Page key="loading-shape" width="focus">
       <div role="status" aria-busy="true" aria-label="Loading">
         <div className="mb-8 flex items-start justify-between gap-6">
-          <div>
-            <Skeleton className="h-8 w-64 rounded-chip" />
-            <Skeleton className="mt-1 h-[22px] w-44 rounded-chip" />
-          </div>
+          <Skeleton className="h-8 w-64 rounded-chip" />
           <Skeleton className="h-[34px] w-32" />
         </div>
         <Task />
         <Skeleton className="mb-3 mt-10 h-6 w-24 rounded-chip" />
-        <Rows count={3} height="h-[67px]" />
+        <Rows count={3} height="h-[69px]" />
       </div>
     </Page>
   )
@@ -90,8 +87,8 @@ export function TodaySkeleton() {
             <div className="mt-4">
               {Array.from({ length: 3 }, (_, index) => (
                 <div key={index} className="border-b border-border py-4 first:pt-0 last:border-b-0">
-                  <Skeleton className="h-[22px] w-2/3 rounded-chip" />
-                  <Skeleton className="mt-1 h-[22px] w-full rounded-chip" />
+                  <Skeleton className="h-6 w-2/3 rounded-chip" />
+                  <Skeleton className="mt-1 h-6 w-full rounded-chip" />
                 </div>
               ))}
             </div>
@@ -110,7 +107,7 @@ export function PlanSkeleton() {
         <div className="mb-8 flex items-start justify-between gap-6">
           <div className="min-w-0 flex-1">
             <Skeleton className="h-8 w-24 rounded-chip" />
-            <Skeleton className="mt-1 h-[22px] w-96 max-w-full rounded-chip" />
+            <Skeleton className="mt-1 h-6 w-96 max-w-full rounded-chip" />
           </div>
           <Skeleton className="h-[34px] w-44 max-sm:hidden" />
         </div>

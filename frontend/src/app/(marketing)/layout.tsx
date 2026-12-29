@@ -14,7 +14,7 @@ import { AiStatusBanner, AiStatusProvider } from '@/features/ai/ai-status'
 
 const navLink =
   'rounded-chip px-2 py-1.5 text-body text-fg-2 transition-colors duration-120 hover:text-fg'
-const footerLink = `${touchRow} rounded-chip text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
+const footerLink = `${touchRow} rounded-chip py-0.5 text-small text-fg-2 transition-colors duration-120 hover:text-fg hover:underline`
 const footerHeading = 'text-small font-medium text-fg'
 
 /** Public pages: a 64px nav with the theme switch, the content, and a footer that says where things are. Fully static; sign in state is a client island. */
@@ -50,7 +50,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               <Brand />
               <p className="mt-3 max-w-[32ch] text-small text-fg-2">Study from your own course files, with a plan to your exam date.</p>
             </div>
-            <nav aria-label="Product" className="flex flex-col gap-2.5 max-sm:gap-0">
+            <nav aria-label="Product" className="flex flex-col gap-1.5 max-sm:gap-0">
               <p className={footerHeading}>Product</p>
               {SECTION_LINKS.map((link) => (
                 <SectionLink key={link.section} section={link.section} className={footerLink}>
@@ -64,7 +64,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
                 Sign in
               </Link>
             </nav>
-            <nav aria-label="Open source" className="flex flex-col gap-2.5 max-sm:gap-0">
+            <nav aria-label="Open source" className="flex flex-col gap-1.5 max-sm:gap-0">
               <p className={footerHeading}>Open source</p>
               <a href={LINKS.github} className={footerLink} target="_blank" rel="noopener noreferrer">
                 GitHub
@@ -73,7 +73,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
                 MIT license
               </a>
             </nav>
-            <nav aria-label="Legal and contact" className="flex flex-col gap-2.5 max-sm:gap-0">
+            <nav aria-label="Legal and contact" className="flex flex-col gap-1.5 max-sm:gap-0">
               <p className={footerHeading}>Legal and contact</p>
               <Link href="/privacy" className={footerLink}>
                 Privacy

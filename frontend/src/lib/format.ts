@@ -35,12 +35,10 @@ export function formatDate(value: DateInput, now: DateInput = new Date()): strin
   return date.getFullYear() === toDate(now).getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date)
 }
 
-/** "3:12 pm". */
-export function formatTime(value: DateInput): string {
-  return clock.format(toDate(value)).replace(/\s?(AM|PM)$/, (_match, period: string) => ` ${period.toLowerCase()}`)
-}
+/** "3:12 PM". */
+export const formatTime = (value: DateInput): string => clock.format(toDate(value))
 
-/** "Oct 20, 3:12 pm". */
+/** "Oct 20, 3:12 PM". */
 export const formatDateTime = (value: DateInput, now: DateInput = new Date()): string =>
   `${formatDate(value, now)}, ${formatTime(value)}`
 

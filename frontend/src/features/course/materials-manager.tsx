@@ -1066,7 +1066,7 @@ export function MaterialsManager({
               options={CATEGORY_OPTIONS}
               value={chosenCategory}
               onValueChange={setCategory}
-              className="min-w-0 flex-wrap justify-center overflow-visible max-sm:grid max-sm:w-auto max-sm:grid-cols-[auto_auto]"
+              className="min-w-0 flex-wrap justify-center overflow-visible max-sm:grid max-sm:w-auto max-sm:grid-cols-[auto_auto] max-[389px]:grid-cols-1"
             />
           </div>
           <p className="text-caption font-normal text-fg-3" aria-live="polite">

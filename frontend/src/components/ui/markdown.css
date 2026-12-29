@@ -101,7 +101,7 @@
   display: inline;
 }
 
-/* A formula and the punctuation or word stuck to it never split across lines (see markdown.tsx). */
+/* A formula and the punctuation or word stuck to it, and a range of numbers, never split across lines (see markdown.tsx). */
 .md .math-bind {
   white-space: nowrap;
 }

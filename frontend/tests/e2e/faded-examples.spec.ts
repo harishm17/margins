@@ -140,7 +140,7 @@ test('at the problem-first level the student gets the problem first and predicts
   const { url } = await world(page, 'fade-ahead')
   await page.goto(url('Ahead topic', 'problem_first'))
 
-  await expect(page.getByText('Write what you would do next, and the step opens.')).toBeVisible()
+  await expect(page.getByText('Your turn first')).toBeVisible()
   await expect(page.getByText('Insert keys into a table for Alpha.')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Step 1: your guess' })).toBeVisible()
@@ -228,7 +228,7 @@ test('a good warm-up, sure and right, starts the topic at problem first; a guess
     })
   })
   await page.goto(url('Novice topic'))
-  await expect(page.getByText('Write what you would do next, and the step opens.')).toBeVisible()
+  await expect(page.getByText('Your turn first')).toBeVisible()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toHaveCount(0)
 })
 
