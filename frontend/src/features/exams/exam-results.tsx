@@ -448,7 +448,7 @@ export function GradedResults({ result, submittedLabel }: { result: Graded; subm
           <h2 id="exam-questions-review" className="text-heading text-fg">
             Questions
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             {shown.length > 1 ? (
               <Button type="button" size="sm" variant="ghost" className="max-sm:order-last max-sm:-ml-3" onClick={() => setAll(!allOpen)}>
                 {allOpen ? 'Collapse all' : 'Expand all'}
