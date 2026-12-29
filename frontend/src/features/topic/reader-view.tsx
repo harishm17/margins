@@ -131,7 +131,7 @@ function originalHref(file: ReaderFile, page: number | null): string {
   return viewerUrl({ materialId: file.materialId, filename: file.filename, pageStart: page })
 }
 
-const LINK = 'inline-flex shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
+const LINK = 'inline-flex min-h-6 shrink-0 items-center gap-1 rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg pointer-coarse:min-h-11'
 
 /** The original at a page, or the whole file when the page is not known. */
 function OriginalLink({ file, page }: { file: ReaderFile; page: number | null }) {
@@ -340,9 +340,9 @@ export function ReaderView({ topicId, reader, completed, nextHref, nextLabel, fo
                 <CaretDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-180', questionsOpen && 'rotate-180')} />
               </button>
             </h2>
-            <ol id="read-to-answer-list" className={cn('mt-2.5 flex max-w-[660px] list-decimal flex-col gap-2 pl-5 text-body text-fg marker:text-fg-3 max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
+            <ol id="read-to-answer-list" className={cn('mt-2.5 flex list-decimal flex-col gap-2 pl-5 text-body text-fg marker:text-fg-3 max-sm:gap-0', !questionsOpen && 'max-sm:hidden')}>
               {questions.map((item) => (
-                <li key={`${item.objectiveIndex}:${item.question}`}>
+                <li key={`${item.objectiveIndex}:${item.question}`} className="max-w-measure">
                   {item.chunkId ? (
                     <a
                       href={`#${passageDomId(item.chunkId)}`}

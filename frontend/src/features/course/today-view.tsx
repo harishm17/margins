@@ -23,7 +23,7 @@ import { ExamDateLine } from './exam-date-line'
 import { RefreshOnFocus } from './refresh-on-focus'
 import { SampleCreditNote } from './sample-credit'
 
-const headingLink = cn('shrink-0 rounded-chip text-small font-medium text-accent-soft-fg underline-offset-[3px] hover:underline', touchStandaloneLink)
+const headingLink = cn('shrink-0 rounded-chip py-0.5 text-small font-medium text-accent-soft-fg underline-offset-[3px] hover:underline', touchStandaloneLink)
 
 /** "16 days to your exam". Null without a date ahead: the course's name is the title then. */
 function examTitle(exam: TodayData['exam']): string | null {

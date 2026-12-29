@@ -311,7 +311,7 @@ export function TopicEditorRow({
               <>
                 <div className={cn(!detailsOpen && 'max-sm:hidden')} id={`details-${topic.id}`}>
                   {topic.description ? (
-                    <p className="mt-0.5 text-small text-fg-2" title={topic.description}>
+                    <p className="mt-0.5 max-w-measure text-small text-fg-2" title={topic.description}>
                       {topic.description}
                     </p>
                   ) : null}

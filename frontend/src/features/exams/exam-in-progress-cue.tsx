@@ -49,7 +49,7 @@ function Cue({ courseId, examId }: { courseId: string; examId: string }) {
       </span>
       <Link
         href={`/courses/${courseId}/exams/${examId}/take`}
-        className={`rounded-chip font-medium underline decoration-1 underline-offset-[3px] hover:no-underline ${touchRow}`}
+        className={`rounded-chip py-0.5 font-medium underline decoration-1 underline-offset-[3px] hover:no-underline ${touchRow}`}
       >
         Back to your mock exam
       </Link>
