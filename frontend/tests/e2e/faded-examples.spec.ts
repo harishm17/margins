@@ -118,7 +118,7 @@ test('at the partial level an example hides its last step and from the third its
   await expect(page.getByRole('group', { name: 'Guess the next step' })).toHaveCount(1)
   // The final answer waits too.
   await expect(page.getByText('Final answer for Beta.')).toHaveCount(0)
-  await page.getByLabel('Your guess').fill('Put the next key in the bucket.')
+  await page.getByRole('textbox', { name: 'Your guess' }).fill('Put the next key in the bucket.')
   await page.getByRole('button', { name: 'Show step' }).click()
   await expect(page.getByText('Beta step 3: apply the rule to the next key')).toBeVisible()
   await expect(page.getByText('Final answer for Beta.')).toBeVisible()
@@ -148,12 +148,12 @@ test('at the problem-first level the student gets the problem first and predicts
   await screenshotIfAsked(page, 'e6-faded-ahead-1440x900')
 
   // A prediction typed and not yet revealed survives closing and opening the example.
-  await page.getByLabel('Your guess').fill('Hash the key and put it in the bucket.')
+  await page.getByRole('textbox', { name: 'Your guess' }).fill('Hash the key and put it in the bucket.')
   await openExample(page, 'Beta')
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Alpha' }).getByRole('button').click()
   await expect(page.getByText('Insert keys into a table for Alpha.')).toHaveCount(0)
   await page.getByRole('heading', { level: 2 }).filter({ hasText: 'Alpha' }).getByRole('button').click()
-  await expect(page.getByLabel('Your guess').first()).toHaveValue('Hash the key and put it in the bucket.')
+  await expect(page.getByRole('textbox', { name: 'Your guess' }).first()).toHaveValue('Hash the key and put it in the bucket.')
   await page.getByRole('button', { name: 'Show step' }).first().click()
   await expect(page.getByText('Alpha step 1: apply the rule to the next key')).toBeVisible()
   // This topic's example has no concept ids and the step names none: the grade stays on screen and says so.
