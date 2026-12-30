@@ -141,13 +141,13 @@ export function YourFiles() {
       margin={
         <>
           <Note heading="How it is evaluated">
-            <p>We publish the results of our tests, with every error they found.</p>
+            <p>We test how well Margins finds the right pages and how good its writing is, and we publish the results with every error the tests found.</p>
             <Link href="/evaluation" className={`${link} self-start`}>
               Read the evaluation
             </Link>
           </Note>
           <Note heading="Open source">
-            <p>MIT licensed. Read the code or run it yourself.</p>
+            <p>The code is MIT licensed, so you can read it or run your own copy.</p>
             <a href={LINKS.github} target="_blank" rel="noopener noreferrer" className={`${link} self-start`}>
               View on GitHub <ArrowUpRight aria-hidden="true" className="size-3.5" />
             </a>
@@ -213,8 +213,8 @@ export function Questions() {
       heading="Questions"
       marginClass="lg:mt-[41px]"
       margin={
-        <Note heading="To start, bring">
-          <p>Your lecture notes, your exam date, and past exams if you have them.</p>
+        <Note heading="To get started">
+          <p>Bring your lecture notes, your exam date and any past exams you have.</p>
           <StartButton className="mt-3" />
         </Note>
       }
