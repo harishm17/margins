@@ -108,7 +108,7 @@ function Rooms({ found }: { found: boolean }) {
 }
 
 const EXPLANATION =
-  'There are 13. The routes to a room are the routes to its neighbors one move closer to A, added up. Breadth-first search finishes every room at one distance before the next, so each count is complete when it is needed.'
+  'There are 13. To count the routes to a room, add up the routes to its neighbors that are one move closer to A. Breadth-first search finishes every room at one distance before it moves on to the next, so each count is complete by the time you need it.'
 
 /** What the visitor said, then the way to the answer. The explanation is the same after any try, so no try is a dead end. */
 function Verdict({ attempt }: { attempt: Try }) {
