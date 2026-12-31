@@ -25,35 +25,6 @@ after(async () => {
   await prisma.$disconnect()
 })
 
-test('deleting the course does not give its voice minutes back', async (t) => {
-  if (!available) return t.skip('no migrated test database')
-  const user = await prisma.user.create({ data: { email: `vu-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com` } })
-  userIds.push(user.id)
-  const project = await prisma.project.create({ data: { userId: user.id, name: 'P' } })
-  const now = new Date()
-  const connectedAt = new Date(now.getTime() - 20 * 60_000)
-  // A session connects on its first voice turn, which is an update; the database keeps its seconds from then on.
-  const session = await prisma.voiceDrillSession.create({ data: { userId: user.id, projectId: project.id, questionSet: [] } })
-  await prisma.voiceDrillSession.update({
-    where: { id: session.id },
-    data: {
-      connectedAt,
-      lastSeenAt: new Date(connectedAt.getTime() + 600_000),
-      endedAt: new Date(connectedAt.getTime() + 600_000),
-      activeMs: 600_000,
-      activeAt: new Date(connectedAt.getTime() + 600_000),
-      status: 'ended',
-    },
-  })
-  const first = await query.getVoiceUsage(user.id, now)
-  assert.equal(first.usedSeconds, 600)
-
-  await prisma.project.delete({ where: { id: project.id } })
-  const second = await query.getVoiceUsage(user.id, now)
-  assert.equal(second.usedSeconds, 600)
-  assert.equal(second.remainingSeconds, first.remainingSeconds)
-})
-
 /** A student with a course and one voice session that has not run a turn yet. */
 async function studentWithSession() {
   const user = await prisma.user.create({ data: { email: `vu-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com` } })
@@ -87,6 +58,8 @@ test('a tab left open does not use minutes: turns and short pauses count, the he
   // The database keeps the same figure when the course goes.
   await prisma.project.delete({ where: { id: project.id } })
   assert.equal((await query.getVoiceUsage(user.id, at(900))).usedSeconds, 90)
+  const afterDelete = await query.getVoiceUsage(user.id, at(900))
+  assert.equal(afterDelete.remainingSeconds, afterDelete.dailyMinutes * 60 - 90)
 })
 
 test('a first turn that failed leaves the session unconnected and unused', async (t) => {

@@ -4,8 +4,8 @@
  *
  * References are found by reading `prisma/schema.prisma`: columns, `Json` fields, `*Ids String[]` arrays and keys that
  * carry an id (`TutorState.scopeKey`, job `targetKey`s). `references.test.ts` fails when a column of those kinds is in
- * neither `REFERENCES` nor `NOT_REFERENCES`, when an entry has no rule, and when a foreign key's `onDelete` is not the
- * one its rule needs. Add the entry in the change that adds the column.
+ * neither `REFERENCES` nor `NOT_REFERENCES`, when a rule not carried out yet has no reason, and when a foreign key's
+ * `onDelete` is not the one its rule needs. Add the entry in the change that adds the column.
  *
  * The three rules:
  * - `remove`: the pointer, and what only exists because of it, goes (a claim taken from the file, a chunk, a mapping).
@@ -27,7 +27,6 @@ import type { Prisma } from '@prisma/client'
 import { lockCourses, lockCourseTopics } from '@/lib/topics/lock-topics'
 
 export type Rule = 'keep-and-mark' | 're-anchor-by-text' | 'remove'
-export const RULES: readonly Rule[] = ['keep-and-mark', 're-anchor-by-text', 'remove']
 
 /** How the rule is carried out: by a foreign key, by code in this module (`explicit`), by leaving the value as it is (`left-in-place`; the readers cope), or not yet. */
 export type How = 'fk-cascade' | 'fk-set-null' | 'explicit' | 'left-in-place' | 'not-yet'

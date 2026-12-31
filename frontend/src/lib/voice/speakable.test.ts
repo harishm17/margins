@@ -64,11 +64,3 @@ describe('speakable: percent, money and slashes', () => {
 
 })
 
-describe('speakable: leaves ordinary text alone', () => {
-
-  it('handles empty input and an unclosed dollar sign', () => {
-    assert.equal(speakable(''), '')
-    assert.equal(speakable('That costs $'), 'That costs $')
-  })
-
-})

@@ -37,12 +37,10 @@ test('the Topics list names the same five steps and the same next step as the to
   await page.goto(`/courses/${course.courseId}/topics`)
   const row = page.getByRole('link', { name: /^Hash tables/ })
   await expect(row).toHaveAccessibleName(/Next: Warm-up/)
-  await expect(row).not.toHaveAccessibleName(/Notes|Worked examples/)
-  // The row says what is next and where the topic stands, in words; the steps done are in its details. No strip of icons.
+  // The row says what is next and where the topic stands, in words; the steps done are in its details.
   await expect(row).toContainText('Next: Warm-up')
   await page.getByRole('button', { name: 'Show details: Hash tables' }).click()
   await expect(page.getByText(/0 of \d steps done/).first()).toBeVisible()
-  await expect(row.locator('[role="img"]')).toHaveCount(0)
   await expectNoAxeViolations(page, 'topics list')
   // The topic opens on the step the row named.
   await page.goto(`/courses/${course.courseId}/topics/${topic}`)

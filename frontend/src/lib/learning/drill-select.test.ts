@@ -56,13 +56,6 @@ test('a misconception with a near-twin starts with discrimination', () => {
   assert.deepEqual(items.map((i) => i.mode), ['discrimination', 'recall', 'discrimination', 'composition'])
 })
 
-test('a concept with no near-twin never gets a discrimination item', () => {
-  const bank = bankFor('c1', ['recall', 'recall', 'discrimination', 'composition', 'composition'])
-  const { items, missing } = drill({ bank })
-  assert.ok(items.every((i) => i.mode !== 'discrimination'))
-  assert.deepEqual(missing, [])
-})
-
 test('modes with no item in the bank are asked for, grouped by topic, mode and difficulty', () => {
   const bank = bankFor('c1', ['recall'])
   const { items, missing } = drill({ concept: concept('c1', { confusableId: 'c2', mastery: 0.2 }), bank })

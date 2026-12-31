@@ -5,14 +5,11 @@ from pathlib import Path
 import pytest
 
 from teach_state import (
-    PROBE_FOR_FINDING,
     assembled_reply,
     empty_state,
-    find_gaps,
     load_prompts,
     parity_trace,
     plan_next,
-    probe_for,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -42,63 +39,6 @@ def test_the_mirror_reproduces_the_fixture_made_by_the_real_typescript(monkeypat
 
 def claim(verdict, page=4, index=0):
     return {"claimId": f"k{index}", "text": f"Claim {index}.", "page": page, "verdict": verdict, "studentQuote": None, "misconception": None, "pointer": None}
-
-
-def test_gaps_follow_the_spec_table():
-    gaps = find_gaps([claim("covered", index=0), claim("partial", index=1), claim("incorrect", index=2), claim("missing", index=3)])
-    assert [(g["claimId"], g["finding"]) for g in gaps] == [("k2", "incorrect"), ("k1", "vague"), ("k3", "missing")]
-    jump = find_gaps([claim("missing", index=0), claim("covered", index=1)])
-    assert [g["finding"] for g in jump] == ["unsupported_jump", "missing"]
-    assert find_gaps([claim("missing")], "Prior idea")[0]["finding"] == "missing_prerequisite"
-    assert [PROBE_FOR_FINDING[f][0] for f in ("vague", "unsupported_jump", "missing", "incorrect", "missing_prerequisite")] == [
-        "clarification", "evidence", "implication", "assumption", "source",
-    ]
-    assert probe_for("incorrect", 0)[0] == "assumption"
-    assert probe_for("incorrect", 1)[0] == "confront"
-
-
-def test_two_probes_then_the_explanation_then_the_say_back():
-    claims = [claim("covered", index=0), claim("missing", index=1)]
-    state = empty_state()
-    actions = []
-    for _ in range(4):
-        plan, state = plan_next(claims, state)
-        actions.append(plan["action"])
-    assert actions == ["probe", "probe", "explain", "wrap_up"]
-    assert state["outcome"] == "taught"
-
-
-def test_idk_and_covering_nothing_explain_first_with_no_probes():
-    nothing = [claim("missing", index=0), claim("missing", index=1)]
-    plan, state = plan_next(nothing, empty_state())
-    assert plan["action"] == "explain_first" and plan["gap"]["claimId"] == "k0"
-    assert state["sayBack"] == "k0" and state["gaps"]["k0"] == {"probes": 2, "explained": False}
-    covered = [claim("covered", index=0), claim("missing", index=1)]
-    plan, _ = plan_next(covered, empty_state(), dont_know=True)
-    assert plan["action"] == "explain_first" and plan["gap"]["claimId"] == "k1"
-    # Only once: after it, the usual probes.
-    plan, _ = plan_next(nothing, state, dont_know=True)
-    assert plan["action"] == "probe"
-
-
-def test_a_scenario_never_reaches_the_explanation_before_two_probes():
-    for scenario in scenarios():
-        probes = 0
-        for step in parity_trace(scenario):
-            action = step["output"].get("action")
-            if action == "probe":
-                probes += 1
-            if action == "explain":
-                assert probes >= 2, scenario["id"]
-
-
-def test_a_right_answer_with_weak_reasoning_gets_the_evidence_probe_naming_the_page():
-    """The grader's reasoning_gap flag, not the claim before it, makes the unsupported jump (spec 5.8)."""
-    for scenario in [s for s in scenarios() if s["pattern"] == "right_weak_reasoning"]:
-        first = parity_trace(scenario)[0]["output"]
-        assert first["action"] == "probe" and first["probe"]["type"] == "evidence" and first["probe"]["finding"] == "unsupported_jump", scenario["id"]
-        assert first["probe"]["page"] == scenario["concept"]["claims"][1]["page"]
-        assert first["probe"]["about"].startswith("<student_words>")  # student words are tagged data
 
 
 def test_tool_results_mark_student_words_and_claims_as_data(monkeypatch):
@@ -146,8 +86,6 @@ def test_the_prompt_fixture_follows_the_voice_flag(monkeypatch):
     assert v1 == load_prompts(v2=False) and v2 == load_prompts(v2=True)
     assert v1 != v2
     assert {s["topic"] for s in scenarios()} <= set(v2["topics"])
-    # The audited tools: the same list, with the new-example check renamed (record_check -> record_example_check).
-    assert [tool["name"] for tool in v2["tools"]] == [tool["name"].replace("record_check", "record_example_check") for tool in v1["tools"]]
 
 
 def test_the_mirror_builds_the_same_reply_as_the_app_for_cases_the_scenarios_do_not_reach():

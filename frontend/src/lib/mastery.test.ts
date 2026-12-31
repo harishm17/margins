@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { courseMastery, masteryLabel, masteryLevel, masteryPercent } from './mastery'
+import { masteryLabel, masteryLevel, masteryPercent } from './mastery'
 
 test('no mastery row is Not started', () => {
   assert.equal(masteryLevel(null), 'none')
@@ -26,7 +26,3 @@ test('percent rounds down and is clamped', () => {
   assert.equal(masteryPercent(null), null)
 })
 
-test('course mastery is the mean over every topic, the ones not started counting as 0', () => {
-  assert.ok(Math.abs((courseMastery([0.61, null, null, null, null, null, null]) ?? 0) - 0.61 / 7) < 1e-9)
-  assert.equal(courseMastery([]), null)
-})

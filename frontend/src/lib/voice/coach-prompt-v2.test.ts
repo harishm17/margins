@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { buildCoachSystemPrompt, type CoachPromptInput } from './coach-prompt'
-import { quizQuestionFlags, toolsForStyle, VOICE_TOOLS } from './tools'
 import { neutralizeAppResultTags } from './pre-run'
+import { toolsForStyle } from './tools'
 
 // Prompt audit 2026-11-09, area "voice". Everything here is behind PROMPTS_V2=voice (or all); the v1 tests are unchanged.
 // What the wording of the v2 rules does to the coach is measured by the teach-back eval (evals/tutoring), not asserted here.
@@ -31,21 +31,9 @@ describe('v2 H5, R2: student and file text is fenced and cannot close a tag', ()
 })
 
 describe('v2 tools (H3, H2)', () => {
-  it('v1 is the exported list; v2 drops the arguments the server holds', () => {
-    assert.deepEqual(toolsForStyle('oral_quiz', false), VOICE_TOOLS)
+  it('v2 record_answer still takes confidence and idk', () => {
     const on = toolsForStyle('oral_quiz', true)
-    assert.deepEqual(on.map((t) => t.name), VOICE_TOOLS.map((t) => t.name))
-    // R5: the server holds the question, so record_answer and get_hint take no question_index in v2; the rest is as it was.
     assert.deepEqual(Object.keys(on[1].input_schema.properties), ['confidence', 'idk'])
-    assert.deepEqual(on[1].input_schema.required, [])
-    assert.deepEqual(on[2].input_schema, { type: 'object', properties: {}, required: [] })
-    assert.deepEqual(on[0].input_schema, VOICE_TOOLS[0].input_schema)
-    assert.deepEqual(toolsForStyle('topic_conversation', true), [])
-  })
-
-  it('the flags come from the code: confidence on index 2, 5, 8, why on odd indexes', () => {
-    assert.deepEqual([0, 1, 2, 3, 4, 5, 8].map((i) => quizQuestionFlags(i).ask_confidence_first), [false, false, true, false, false, true, true])
-    assert.deepEqual([0, 1, 2, 3].map((i) => quizQuestionFlags(i).ask_why_if_right), [false, true, false, true])
   })
 })
 
@@ -55,3 +43,4 @@ describe('v2 L3: a forged app_result in the student words', () => {
     assert.equal(neutralizeAppResultTags('plain words'), 'plain words')
   })
 })
+

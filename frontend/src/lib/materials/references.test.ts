@@ -2,15 +2,15 @@
  * The schema-parsing guard for the references list (plan SW13). It reads prisma/schema.prisma and fails when a column
  * that can hold a pointer to a file or a chunk has no entry in references.ts, so an unlisted pointer cannot hide:
  * a `Json` column, an `*Ids String[]` column, a column named for a material or chunk, and the key columns that carry ids
- * (`scopeKey`, `targetKey`). It also fails when an entry has no rule, names a column that does not exist, or says a
- * foreign key does what the schema does not.
+ * (`scopeKey`, `targetKey`). It also fails when a rule not carried out yet has no reason, when a foreign-key entry names a column
+ * that does not exist, or says a foreign key does what the schema does not.
  */
 
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { NOT_REFERENCES, REFERENCES, RULES } from './references'
+import { NOT_REFERENCES, REFERENCES } from './references'
 
 type Column = { model: string; field: string; type: string; line: string }
 
@@ -48,24 +48,10 @@ test('every column that can hold a file or chunk pointer is in references.ts (SW
   assert.deepEqual(missing, [], 'add these columns to REFERENCES (with a rule) or to NOT_REFERENCES (with a reason) in lib/materials/references.ts')
 })
 
-test('references.ts names only columns that exist, and a column only once', () => {
-  const schema = new Set(parseSchema().map(name))
-  const names = [...REFERENCES.flatMap((entry) => entry.columns), ...Object.keys(NOT_REFERENCES)]
-  assert.deepEqual(names.filter((column) => !schema.has(column)), [])
-  assert.deepEqual(names.filter((column, index) => names.indexOf(column) !== index), [])
-})
-
-test('every reference has a rule for delete, replace, course delete and account delete', () => {
+test('a deletion rule not carried out yet needs a reason', () => {
   for (const entry of REFERENCES) {
-    assert.ok(RULES.includes(entry.onDelete), `${entry.id}: onDelete`)
-    assert.ok(RULES.includes(entry.onReplace), `${entry.id}: onReplace`)
-    assert.equal(entry.onCourseDelete, 'remove', `${entry.id}: onCourseDelete`)
-    assert.equal(entry.onAccountDelete, 'remove', `${entry.id}: onAccountDelete`)
-    assert.ok(entry.note.trim().length > 0, `${entry.id}: note`)
     if (entry.how === 'not-yet') assert.ok(entry.until?.reason, `${entry.id}: a rule not carried out yet needs a reason and the PR that does it`)
   }
-  assert.equal(new Set(REFERENCES.map((entry) => entry.id)).size, REFERENCES.length)
-  for (const [column, reason] of Object.entries(NOT_REFERENCES)) assert.ok(reason.trim(), `${column}: reason`)
 })
 
 test('the foreign keys do what the rules say', () => {

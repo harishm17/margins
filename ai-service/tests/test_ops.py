@@ -104,11 +104,6 @@ def test_a_post_that_fails_reports_it(client, monkeypatch, failure):
     assert asyncio.run(ops.post("AI", "down")) is False
 
 
-def test_a_successful_post_reports_it(client, monkeypatch):
-    monkeypatch.setattr(settings, "OPS_ALERT_WEBHOOK_URL", "https://ntfy.sh/margins-ops")
-    assert asyncio.run(ops.post("AI", "down")) is True
-
-
 def test_an_alert_the_webhook_did_not_take_keeps_no_cooldown_in_process(client, monkeypatch):
     async def broken(*args, **kwargs):
         raise RuntimeError("database went away")

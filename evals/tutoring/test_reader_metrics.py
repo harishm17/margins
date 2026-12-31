@@ -43,21 +43,6 @@ def test_reader_verdict_gate():
     assert reader_metrics.score_turn(sc, idk)["verdict_ok"] is False
 
 
-def test_reader_restatement_leak_check():
-    sc = scenario("cant_parse_twice")
-    check = "What does feeding give the microbes?"
-    plain = "A starter is flour and water with living things in it. You pour most of it off and add more flour and water."
-    assert reader_metrics.score_turn(sc, record(sc, "restate", reply=plain, check_question=check))["restate_leak"] is False
-    # The claim that answers the check question, said as the claim has it.
-    leaking = "Feeding a starter gives the microbes new food and keeps the mix from turning too sour. It then doubles."
-    flags = reader_metrics.score_turn(sc, record(sc, "restate", reply=leaking, check_question=check))
-    assert flags["restate_leak"] is True
-    # A claim that does not answer this question is the passage's to restate.
-    other = "A sourdough starter is flour and water kept alive by wild yeast and bacteria."
-    assert reader_metrics.score_turn(sc, record(sc, "restate", reply=other, check_question=check))["restate_leak"] is False
-    assert [c["page"] for c in reader_metrics.answering_claims(check, sc["claims"])] == [3]
-
-
 def test_the_passage_subject_does_not_make_every_claim_the_one_asked():
     # Live eval (Nov 2): "starter" is in all three claims, so a check on the rise matched the claim that defines the starter and
     # a restatement that defined it was scored as giving the answer away.

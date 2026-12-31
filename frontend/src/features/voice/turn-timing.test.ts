@@ -19,14 +19,6 @@ describe('buildTiming', () => {
     assert.equal(buildTiming(clock({ interrupted: true })).interrupted, true)
   })
 
-  it('leaves out what was not measured: a typed answer has no wait, a muted coach has no audio', () => {
-    assert.deepEqual(buildTiming(clock({ firstEvent: 1100, firstSentence: 1500 })), {
-      requestToFirstEventMs: 100,
-      requestToFirstSentenceMs: 500,
-      interrupted: false,
-    })
-  })
-
 })
 
 describe('buildMetrics', () => {

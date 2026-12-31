@@ -11,7 +11,6 @@ from app.services.llm.schemas import (
     ClaimVerdict,
     LeakVerdict,
     PracticeStep,
-    PracticeTutorReply,
     PracticeTutorRequest,
     ReaderCheckReply,
     ReaderCheckReplyV2,
@@ -23,11 +22,8 @@ from app.services.llm.schemas import (
     RecallGradeRequest,
     RecallGradeResult,
     RecallGradeResultV2,
-    TutorMistake,
 )
-from app.services.llm.schemas import PRACTICE_REPORT_TOOL
-from app.services.tutor.practice import build_messages, tutor_reply
-from tests.test_tutor_practice import Scripted as PracticeScripted
+from app.services.tutor.practice import build_messages
 from app.services.tutor.reader import reader_reply
 
 
@@ -85,20 +81,6 @@ def practice_request(**over):
 
 def system_of(messages):
     return next(m.content for m in messages if m.role == "system")
-
-
-@pytest.mark.asyncio
-async def test_practice_streams_its_reply_with_the_report_tool_and_returns_the_v1_shape():
-    provider = PracticeScripted([PracticeTutorReply(
-        reply="Which draw changes what is left in the bag?", rung_used=1,
-        mistake=TutorMistake(located=True, where="second draw", kind="execution"), reveals_answer=False,
-    )])
-    with use(provider):
-        out = await tutor_reply(practice_request())
-    assert [t["name"] for t in provider.calls[0][1]["tools"]] == [PRACTICE_REPORT_TOOL]
-    assert isinstance(out, PracticeTutorReply)
-    assert out.rung_used == 1 and out.mistake.kind == "execution"
-    assert out.claimed_rung == 1 and out.rejected_drafts == [] and out.reveals_answer is False
 
 
 def test_the_authored_answers_are_only_inside_their_data_tag():

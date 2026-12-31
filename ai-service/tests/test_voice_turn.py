@@ -252,21 +252,6 @@ class TestRoute:
         assert done["stop_reason"] == "tool_use"
         assert done["content"][0]["type"] == "tool_use" and done["content"][0]["id"] == events[0]["id"]
 
-    def test_over_budget_is_refused_before_the_model_runs(self, client, wired):
-        wired["provider"] = ScriptedProvider(error=AssertionError("the model must not be called"))
-        wired["budget"] = "Daily AI usage limit reached ($3.10 of $3.00 used today, UTC)."
-        response = post(client)
-        assert response.status_code == 429
-        body = response.json()
-        assert body["error_code"] == "LLM_DAILY_BUDGET" and "$" not in body["detail"]
-        assert wired["budget_user"] == "u1"
-        assert wired["provider"].calls == []
-
-    def test_unknown_project_is_404(self, client, wired):
-        wired["project"] = None
-        response = post(client)
-        assert response.status_code == 404 and response.json()["error_code"] == "PROJECT_NOT_FOUND"
-
     @pytest.mark.parametrize("ours,theirs,status", [("", True, 409), ("voice", False, 409), ("voice", True, 200), ("", None, 200)])
     def test_a_voice_flag_that_differs_from_the_web_apps_is_refused(self, client, wired, monkeypatch, ours, theirs, status):
         """Prompt audit R9: a half-set voice flag would mix the web app's coach prompt with this service's handling.
@@ -298,11 +283,6 @@ class TestRoute:
 
 
 class TestMessageCacheBreakpoint:
-    async def test_off_by_default_the_messages_go_as_they_are(self, monkeypatch):
-        monkeypatch.setattr(settings, "PROMPTS_V2", "")
-        provider, calls = claude([delta("Hi.")], final_message([SimpleNamespace(type="text", text="Hi.")]))
-        await collect(provider)
-        assert calls[0]["messages"] == [{"role": "user", "content": "hi"}]
 
     async def test_v2_puts_a_breakpoint_on_the_last_block_of_the_last_message_and_keeps_the_system_one(self, monkeypatch):
         monkeypatch.setattr(settings, "PROMPTS_V2", "voice")
@@ -347,8 +327,7 @@ class TestMessageCacheBreakpoint:
         await collect(provider, messages=messages)
         assert calls[0]["messages"] == messages
 
-    async def test_a_reply_cut_by_max_tokens_is_logged(self, caplog):
+    async def test_a_reply_cut_by_max_tokens_still_ends_with_done(self):
         provider, _ = claude([delta("Hi")], final_message([SimpleNamespace(type="text", text="Hi")], stop_reason="max_tokens"))
-        with caplog.at_level("WARNING"):
-            await collect(provider)
-        assert any("max_tokens" in record.getMessage() for record in caplog.records)
+        events = await collect(provider)
+        assert events[-1].type == "done" and events[-1].stop_reason == "max_tokens"

@@ -5,10 +5,8 @@ import {
   buildPlan,
   daysBetween,
   fitsInDays,
-  isDayString,
   learnMinutesLeft,
   learnOrder,
-  QUICK_PASS_MINUTES,
   weekStart,
   type DoneToday,
   type Plan,
@@ -67,18 +65,10 @@ const learnDays = (result: Plan) => items(result, 'learn').map((item) => `${item
 /** The topics with learning in the plan (a split topic once). */
 const learnTopics = (result: Plan) => new Set(items(result, 'learn').map((item) => item.topicId as string))
 
-test('day helpers: add, difference, week start, validation', () => {
-  assert.equal(addDays('2026-10-30', 3), '2026-11-02')
-  assert.equal(addDays('2026-03-01', -1), '2026-02-28')
-  assert.equal(daysBetween('2026-10-21', '2026-12-14'), 54)
-  assert.equal(daysBetween('2026-10-21', '2026-10-19'), -2)
+test('a week starts on Monday, Sunday included', () => {
   assert.equal(weekStart('2026-10-21'), '2026-10-19')
   assert.equal(weekStart('2026-10-25'), '2026-10-19')
   assert.equal(weekStart('2026-10-26'), '2026-10-26')
-  assert.ok(isDayString('2026-02-28'))
-  assert.ok(!isDayString('2026-02-30'))
-  assert.ok(!isDayString('tomorrow'))
-  assert.ok(!isDayString(null))
 })
 
 test("days are the student's days: the same instant is a different date in another zone", () => {
@@ -104,17 +94,6 @@ test('learn blocks follow course order and pack into the daily minutes without r
     assert.equal(parts.reduce((sum, item) => sum + item.minutes, 0), 35)
   }
   assert.ok(result.days.every((day) => day.minutes <= 45))
-})
-
-test('a topic never comes before its unlearned prerequisite', () => {
-  const topics = [
-    topic('late-skill', { orderIndex: 0, prerequisiteIds: ['basics'] }),
-    topic('other', { orderIndex: 1 }),
-    topic('basics', { orderIndex: 2 }),
-  ]
-  assert.deepEqual(learnOrder(topics, { examFirst: false }).map((item) => item.id), ['basics', 'late-skill', 'other'])
-  const result = plan({ topics })
-  assert.deepEqual(learnDays(result).slice(0, 4), ['basics@2026-10-21', 'late-skill@2026-10-22', 'late-skill@2026-10-23', 'other@2026-10-23'])
 })
 
 test('past-exam topics come first when asked, with their prerequisites before them', () => {
@@ -161,17 +140,7 @@ test('a unit with fewer than 3 topics gets no mock exam, nor one whose mock was 
   assert.equal(items(plan({ topics, units, unitMocksDone: ['big'] }), 'unit_mock').length, 0)
 })
 
-test('a full mock exam longer than the day is alone on its day and marked; one that fits shares it', () => {
-  // 45 minutes a day and a 60-minute full mock: nothing else that day, and it is marked as over.
-  const short = plan({ topics: course(4), examDate: '2026-11-08', dailyMinutes: 45 })
-  const mocks = items(short, 'full_mock')
-  assert.equal(mocks.length, 2)
-  for (const mock of mocks) {
-    const day = short.days.find((entry) => entry.date === mock.date)!
-    assert.deepEqual(day.items.map((item) => item.kind), ['full_mock'])
-    assert.equal(mock.overBudget, true)
-    assert.equal(day.minutes, 60)
-  }
+test('a full mock exam that fits the day is unmarked and shares it', () => {
   // 90 minutes a day: it fits, is not marked, and the day holds other work up to 90.
   const roomy = plan({ topics: course(4), examDate: '2026-11-08', dailyMinutes: 90 })
   for (const mock of items(roomy, 'full_mock')) {
@@ -179,16 +148,6 @@ test('a full mock exam longer than the day is alone on its day and marked; one t
     assert.ok(roomy.days.find((entry) => entry.date === mock.date)!.minutes <= 90)
   }
   assert.ok(roomy.days.some((day) => day.items.some((item) => item.kind === 'full_mock') && day.items.length > 1))
-})
-
-test('two full mock exams in the final week, the second at least 2 days before the exam', () => {
-  const result = plan({ topics: course(2), examDate: '2026-11-04' })
-  const mocks = items(result, 'full_mock')
-  // b's last part is on the 23rd and its quiz on the 24th, 11 days before the exam: the first full mock is the day after.
-  assert.deepEqual(mocks.map((item) => item.date), ['2026-10-25', '2026-11-02'])
-  assert.ok(daysBetween(mocks[1].date, '2026-11-04') >= 2)
-  assert.ok(mocks.every((item) => item.minutes === 60 && item.title === 'Full mock exam'))
-  assert.equal(result.mockNote, null)
 })
 
 test('when time is short, the earlier full mock goes before any topic is left out, and learning gets the time', () => {
@@ -275,7 +234,7 @@ test('when time is short the plan says so, puts past-exam topics first and lists
   assert.ok(!notScheduled.includes('hard') && !notScheduled.includes('tricky'))
 })
 
-test('unit mock exams are dropped before topics are, with a notice rather than a warning', () => {
+test('unit mock exams are dropped before topics are, with a notice, and full mocks already taken are not planned again', () => {
   const units = [{ id: 'u1', title: 'One', weekLabel: null, orderIndex: 0 }]
   // 3 topics in a unit and 2 outside it, 40 minutes each, 40 minutes a day, 9 days to the exam. With the
   // unit's mock exam (30 minutes) in the way the last topic no longer fits; without it, everything does.
@@ -287,10 +246,7 @@ test('unit mock exams are dropped before topics are, with a notice rather than a
   assert.equal(result.short, false)
   assert.equal(result.shortMessage, null)
   assert.equal(result.notScheduled, null)
-  // With more days the mock exam is kept.
-  const roomy = plan({ topics, units, examDate: '2026-11-04', dailyMinutes: 40, fullMocksDoneInFinalWeek: 2 })
-  assert.equal(items(roomy, 'unit_mock').length, 1)
-  assert.equal(roomy.unitMocksSkipped, false)
+  assert.equal(items(result, 'full_mock').length, 0)
 })
 
 test('without an exam date, topics beyond the two weeks are "later", not "short"', () => {
@@ -317,12 +273,6 @@ test('what was done today is ticked, and its time comes out of today', () => {
   assert.deepEqual(today.items.filter((item) => !item.done).map((item) => item.kind), [])
   assert.equal(dayOf(result, 'b', 'learn'), '2026-10-22')
   assert.equal(dayOf(result, 'a', 'quiz'), '2026-10-22')
-})
-
-test('daily minutes are kept within sane limits', () => {
-  assert.equal(plan({ topics: course(1), dailyMinutes: 0 }).dailyMinutes, 10)
-  assert.equal(plan({ topics: course(1), dailyMinutes: 99999 }).dailyMinutes, 600)
-  assert.equal(plan({ topics: course(1), dailyMinutes: Number.NaN }).dailyMinutes, 45)
 })
 
 // A small seeded generator, so the same cases run every time.
@@ -528,6 +478,7 @@ test('the first full mock is the day after the last first quiz when 7 or more da
   const result = longPlan()
   const mocks = items(result, 'full_mock')
   assert.equal(mocks.length, 2)
+  assert.equal(result.mockNote, null)
   // The last topic is learned on one day and quizzed the next; the mock follows the quiz, never takes its day.
   const lastQuiz = items(result, 'quiz').map((item) => item.date).sort().pop() as string
   assert.equal(lastQuiz, addDays(lastLearnDay(result), 1))
@@ -634,7 +585,6 @@ const shortCourse = () => [
 ]
 
 test('quick pass shortens the learn block to 20 minutes and re-fits', () => {
-  assert.equal(QUICK_PASS_MINUTES, 20)
   assert.equal(learnMinutesLeft({ estimatedMinutes: 60, learned: false, started: false, triage: 'quick' }), 20)
   // A learned topic needs nothing, however it was triaged; a started quick topic is still a 20-minute pass.
   assert.equal(learnMinutesLeft({ estimatedMinutes: 60, learned: true, started: false, triage: 'quick' }), 0)

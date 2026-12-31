@@ -122,7 +122,7 @@ test.describe('a course built to be edited', () => {
       data: readFileSync(FIXTURE_PDF),
       headers: { 'content-type': 'application/pdf' },
     })
-    expect(upload.ok()).toBeTruthy()
+    await expect(upload).toBeOK()
     await page.goto(`/courses/${courseId}/materials`)
     const row = page.getByRole('row', { name: /notes\.pdf/ })
     await expect(row.getByText('Lecture notes', { exact: true }).filter({ visible: true })).toBeVisible()

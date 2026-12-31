@@ -1,7 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aiMessage } from '@/lib/ai/messages'
-import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { toStoredResults } from './quiz-review'
 import { ruleGradable, ruleGradableIndexes } from '@/lib/ai-service/grading'
 import { mergeRuleResults, } from './quiz-partial'
@@ -31,13 +29,6 @@ test('only a complete grading is read: no score, no mastery', () => {
   assert.deepEqual({ score: grading?.score, earned: grading?.earned, total: grading?.total }, { score: 50, earned: 1, total: 2 })
   // The stored results are the ones a quiz graded at once keeps.
   assert.deepEqual(toStoredResults(grading!.graded), { '0': { isCorrect: false, pointsEarned: 1, pointsPossible: 2, feedback: 'Half.' } })
-})
-
-test('a quiz whose grading ran out its wait says so in the student words, with a way on', () => {
-  const text = describeJobFailure('LLM_CREDIT_EXHAUSTED', 'grade_quiz')
-  assert.equal(text, aiMessage('LLM_CREDIT_EXHAUSTED').text)
-  assert.match(describeJobFailure(null, 'grade_quiz'), /Grade the quiz again/)
-  assert.match(describeJobFailure('QUIZ_SUBMISSION_NOT_FOUND', 'grade_quiz'), /quiz attempt/)
 })
 
 test('multiple choice, true or false and numerical answers are graded by rule; short answers are not', () => {

@@ -118,7 +118,7 @@ test('explainer locked before recall', async ({ page }) => {
   expect(asked.status()).toBe(403)
   expect((await asked.json()).code).toBe('EXPLAINER_LOCKED')
   const listed = await page.request.get(`/api/topics/${topicId('Hash tables')}/content`)
-  expect(listed.ok()).toBeTruthy()
+  await expect(listed).toBeOK()
   expect(JSON.stringify(await listed.json())).not.toContain('Some notes to read.')
   expect((await page.request.get(`/api/topics/${topicId('Hash tables')}/explainer`)).status()).toBe(403)
   expect((await page.request.post(`/api/topics/${topicId('Hash tables')}/explainer`, { data: { action: 'viewed' } })).status()).toBe(403)
@@ -166,7 +166,7 @@ test('thin source unlock needs read', async ({ page }) => {
     expect(progress.recallAt).toBeNull()
   })
   // And the server now sends the notes.
-  expect((await page.request.get(`/api/topics/${topicId('Hash tables')}/content?type=section_notes`)).ok()).toBeTruthy()
+  await expect(await page.request.get(`/api/topics/${topicId('Hash tables')}/content?type=section_notes`)).toBeOK()
   // It stays open after a reload.
   await page.reload()
   await expect(page.locator('#main').getByText('Some notes to read.')).toBeVisible()
@@ -280,7 +280,7 @@ test('gap explainer covers what the recall missed, and each gap ends with a chec
 
   // A recall answer (the mock grader: the first claim covered, the second missing, the third wrong).
   const graded = await page.request.post(`/api/topics/${topicId('Hash tables')}/recall`, { data: { kind: 'recall', objectiveIndex: 0, answer: ANSWER } })
-  expect(graded.ok()).toBeTruthy()
+  await expect(graded).toBeOK()
   const attemptId = (await graded.json()).feedback.attemptId as string
 
   // The recall opened the explainer; the gaps are written in the background.

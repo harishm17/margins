@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, type BrowserContext, type Page } from '@playwright/test'
+import { test } from './page-loads'
 import { withPrisma } from './db'
 import { waitForFiles, waitForTopics } from './course-jobs'
 import { FIXTURE_PDF } from './seed-demo'
@@ -23,13 +24,12 @@ export async function setZoneCookie(context: BrowserContext, zone = ZONE) {
   await context.addCookies([{ name: 'margins_tz', value: encodeURIComponent(zone), domain: 'localhost', path: '/' }])
 }
 
-let account: { email: string } | null = null
+let account: { email: string; testId: string } | null = null
 
 /**
- * Signs in as the spec file's account; the first sign-in makes it. One account serves every spec in
- * the file (each makes its own course). With `own`, a new account is made for this call alone and the
- * shared one is left as it was, for a spec that counts across the whole account (Home counts every
- * course the account has, and shows the one touched last).
+ * Signs in as the test's account; the first sign-in makes it. Each test has its own, because the app allows an account
+ * 120 changes a minute and one shared by a whole spec file came close to that, so a call was refused now and then. With
+ * `own`, one more account is made for this call alone, and the test's own is left as it was.
  */
 export async function signUpAndIn(page: Page, label: string, options: { own?: boolean } = {}): Promise<{ email: string }> {
   if (options.own) {
@@ -37,7 +37,8 @@ export async function signUpAndIn(page: Page, label: string, options: { own?: bo
     await signIn(page, own.email)
     return own
   }
-  account ??= { email: `${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com` }
+  const { testId } = test.info()
+  if (account?.testId !== testId) account = { email: `${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`, testId }
   await signIn(page, account.email)
   return account
 }
@@ -68,7 +69,7 @@ export async function createCourse(
   let courseId = existingCourseId
   if (!courseId) {
     const created = await page.request.post('/api/projects', { data: { name, ...settings } })
-    expect(created.ok()).toBeTruthy()
+    await expect(created).toBeOK()
     courseId = (await created.json()).project.id as string
     // A confirmed course has files: with none and nothing written there is nothing to study from, so
     // setup is back at step 1 and there is no plan (lib/course-setup.ts). A file row is enough for the
@@ -76,13 +77,13 @@ export async function createCourse(
     await addFileRow(courseId)
   } else if (settings.examDate || settings.dailyMinutes) {
     const patched = await page.request.patch(`/api/projects/${courseId}`, { data: settings })
-    expect(patched.ok()).toBeTruthy()
+    await expect(patched).toBeOK()
   }
 
   const units: Record<string, string> = {}
   for (const title of [...new Set(topics.flatMap((topic) => (topic.unit ? [topic.unit] : [])))]) {
     const response = await page.request.post(`/api/projects/${courseId}/units`, { data: { title } })
-    expect(response.ok()).toBeTruthy()
+    await expect(response).toBeOK()
     units[title] = (await response.json()).unit.id as string
   }
 
@@ -91,7 +92,7 @@ export async function createCourse(
     const response = await page.request.post(`/api/projects/${courseId}/topics`, {
       data: { name: spec.name, ...(spec.unit ? { unitId: units[spec.unit] } : {}) },
     })
-    expect(response.ok()).toBeTruthy()
+    await expect(response).toBeOK()
     ids[spec.name] = (await response.json()).topic.id as string
   }
   for (const spec of topics) {
@@ -101,9 +102,9 @@ export async function createCourse(
         ...(spec.after ? { prerequisiteIds: [ids[spec.after]] } : {}),
       },
     })
-    expect(patch.ok()).toBeTruthy()
+    await expect(patch).toBeOK()
   }
-  expect((await page.request.post(`/api/projects/${courseId}/topics/confirm`)).ok()).toBeTruthy()
+  await expect(await page.request.post(`/api/projects/${courseId}/topics/confirm`)).toBeOK()
   return { courseId, topics: ids, units }
 }
 
@@ -198,17 +199,17 @@ export async function addMaterial(page: Page, courseId: string) {
     data: readFileSync(FIXTURE_PDF),
     headers: { 'content-type': 'application/pdf' },
   })
-  expect(upload.ok()).toBeTruthy()
+  await expect(upload).toBeOK()
   await waitForFiles(page.request, courseId, 1)
   await waitForTopics(page.request, courseId)
   const { topics } = await (await page.request.get(`/api/projects/${courseId}/topics`)).json()
-  for (const topic of topics as { id: string }[]) expect((await page.request.delete(`/api/topics/${topic.id}`)).ok()).toBeTruthy()
+  for (const topic of topics as { id: string }[]) await expect(await page.request.delete(`/api/topics/${topic.id}`)).toBeOK()
 }
 
 /** An empty course, to add a material to before its topics exist. */
 export async function createEmptyCourse(page: Page, name: string): Promise<string> {
   const created = await page.request.post('/api/projects', { data: { name } })
-  expect(created.ok()).toBeTruthy()
+  await expect(created).toBeOK()
   return (await created.json()).project.id as string
 }
 

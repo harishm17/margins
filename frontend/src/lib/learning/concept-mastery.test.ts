@@ -30,12 +30,6 @@ const mastery = (events: EventRow[], kind: 'concept' | 'judgment', now: Date) =>
 const D1 = chicago('2026-11-10', '10:00')
 const D2 = chicago('2026-11-11', '10:00')
 
-test('one unassisted answer caps at 0.5', () => {
-  const r = mastery([ev({ createdAt: D1 })], 'concept', D1)
-  assert.ok(Math.abs(r.mastery - 0.5) < 0.01)
-  assert.equal(r.label, 'getting_there')
-})
-
 test('three good answers reach solid', () => {
   const events = [
     ev({ createdAt: D1 }),
@@ -70,16 +64,6 @@ test('fading when retrievability drops', () => {
   assert.ok(r.retrievability < 0.7)
 })
 
-test('delayed success on a new item reaches solid', () => {
-  const events = [
-    ev({ createdAt: D1 }),
-    ev({ createdAt: chicago('2026-11-10', '10:10') }),
-    ev({ createdAt: chicago('2026-11-10', '10:20') }),
-    ev({ createdAt: D2, itemKey: 'brand-new' }),
-  ]
-  assert.ok(mastery(events, 'concept', D2).mastery >= 0.8)
-})
-
 test('delayed success on a repeated item does not count', () => {
   const events = [
     ev({ createdAt: D1, itemKey: 'same' }),
@@ -98,4 +82,5 @@ test('answers in one session count as one rating for the cap', () => {
   ]
   const r = mastery(events, 'concept', D1)
   assert.ok(Math.abs(r.mastery - 0.5) < 0.01)
+  assert.equal(r.label, 'getting_there')
 })

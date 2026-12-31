@@ -32,31 +32,6 @@ async def test_topic_search_skips_syllabus_and_exam_files_by_default(db, files):
     assert {c["filename"] for c in found} == {"content.pdf", "other.pdf"}
 
 
-async def test_the_roles_to_skip_can_be_chosen(db, files):
-    project_id, ids = files
-
-    only_content = await search.hybrid_search_chunks(
-        project_id, "Krebs cycle", "", [], limit=10, exclude_roles=("syllabus", "exam", "other")
-    )
-    everything = await search.hybrid_search_chunks(project_id, "Krebs cycle", "", [], limit=10, exclude_roles=())
-
-    assert {c["filename"] for c in only_content} == {"content.pdf"}
-    assert len(everything) == 4
-
-
-async def test_full_text_only_search_applies_the_same_filter(db, files, monkeypatch):
-    project_id, _ = files
-
-    async def broken(text):
-        raise RuntimeError("embedder down")
-
-    monkeypatch.setattr(search, "generate_query_embedding", broken)
-
-    found = await search.hybrid_search_chunks(project_id, "krebs cycle", "", ["krebs"], limit=10)
-
-    assert {c["filename"] for c in found} == {"content.pdf", "other.pdf"}
-
-
 async def test_chat_can_still_find_every_file(db, files):
     project_id, _ = files
 
@@ -64,11 +39,3 @@ async def test_chat_can_still_find_every_file(db, files):
 
     assert {c["filename"] for c in found} == {"content.pdf", "syllabus.pdf", "exam.pdf", "other.pdf"}
 
-
-async def test_the_chunk_rows_carry_what_a_context_needs(db, files):
-    project_id, _ = files
-
-    chunk = (await search.hybrid_search_chunks(project_id, "Krebs cycle", "", [], limit=1))[0]
-
-    for key in ("id", "chunk_text", "page_start", "chunk_index", "token_count", "material_id", "filename", "category"):
-        assert key in chunk

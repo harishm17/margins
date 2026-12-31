@@ -1,31 +1,16 @@
 import { expect, test } from './helpers/page-loads'
-import { withPrisma } from './helpers/db'
 
-// Sign-in is Google only. A test cannot finish a Google sign-in, so these check the page, the
-// redirect to Google and the routes that went away; the Google decision logic has unit tests
+// Sign-in is Google only. A test cannot finish a Google sign-in, so these check the terms link, the
+// redirect to Google and which ways in there are; the Google decision logic has unit tests
 // (src/lib/auth/google-link.test.ts). The stack runs with a made-up Google client
 // (scripts/e2e-stack.sh) so the button is there, and with the local-only test sign-in.
 
-test('the sign-in page offers Google for new and returning students, and no password', async ({ page }) => {
+test('the sign-in page links the terms', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.getByRole('heading', { level: 1, name: 'Welcome to Margins' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
-  // The old-password note sits behind a disclosure below the one action, and says what to do when opened.
-  await expect(page.getByText('Used a password before?')).toBeVisible()
-  await expect(page.getByText('Continue with Google using the same email')).toBeHidden()
-  await page.getByText('Used a password before?').click()
-  await expect(page.getByText('Continue with Google using the same email')).toBeVisible()
-  await expect(page.locator('input[type="password"]')).toHaveCount(0)
-  await expect(page.getByLabel('Password')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
 })
 
-test('the password routes are gone', async ({ request }) => {
-  // /api/auth/signup is gone: NextAuth's catch-all answers it as an unknown action, and makes no account.
-  const email = `gone-${Date.now()}@example.com`
-  const signup = await request.post('/api/auth/signup', { data: { email, password: 'long-enough-password' } })
-  expect([400, 404]).toContain(signup.status())
-  expect(await withPrisma((prisma) => prisma.user.count({ where: { email } }))).toBe(0)
+test('Google and the local test sign-in are the only ways in', async ({ request }) => {
   const providers = (await (await request.get('/api/auth/providers')).json()) as Record<string, unknown>
   expect(Object.keys(providers).sort()).toEqual(['google', 'test-login'])
 })

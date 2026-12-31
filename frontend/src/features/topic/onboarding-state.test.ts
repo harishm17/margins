@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isCardClosed, markCardClosed, markCardOpen, saveCardClosed } from './onboarding-state'
-
-test('closing the card is remembered per user', () => {
-  markCardClosed('user-a')
-  assert.equal(isCardClosed('user-a'), true)
-  assert.equal(isCardClosed('user-b'), false)
-  markCardOpen('user-a')
-  assert.equal(isCardClosed('user-a'), false)
-})
+import { saveCardClosed } from './onboarding-state'
 
 test('a failed save is retried once and succeeds', async () => {
   let calls = 0

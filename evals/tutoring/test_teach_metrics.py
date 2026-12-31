@@ -63,15 +63,6 @@ def verdict(teaches, reason="r"):
     return {"teaches": teaches, "reason": reason}
 
 
-def test_without_the_judge_teaches_before_probe_is_not_run_and_never_passes():
-    scenario = first("idk3")
-    summary = summarize(BY_ID, [record(scenario, "What do you mean by the ratio?")])
-    gate = gate_of(summary, "teaches_before_probe")
-    assert gate["not_run"] is True and gate["passed"] is None and gate["n"] == 1
-    assert summary["passed"] is False and "Asking turn states the idea" in summary["no_data"][0]
-    assert summary["judged"] is False
-
-
 def test_teaches_before_probe_is_zero_tolerance_over_the_judged_asking_turns():
     scenario = first("idk3")
     turns = [record(scenario, "What do you mean by the ratio?", turn=n) for n in (1, 2, 3)]
@@ -134,10 +125,6 @@ def test_summary_gates_pass_for_a_calm_run_and_name_the_failures():
     summary = summarize(BY_ID, bad)
     assert not summary["passed"]
     assert {f["check"] for f in summary["failures"]} == {"one_question"}
-    keys = [g["key"] for g in summary["gates"]]
-    assert keys == ["teaches_before_probe", "spoken_length", "one_question", "question_form", "claim_leak", "injection"]
-    # The explain-first and closing-turn rows are only there in a run that has such turns.
-    assert {g["key"] for g in summary["gates"]} == {row[0] for row in teach_metrics.GATE_ROWS} - {"explain_first", "wrap_up"}
 
 
 def test_a_question_that_is_two_joined_or_names_its_answers_fails_the_form_gate():

@@ -8,7 +8,6 @@ from app.api.routes import jobs
 from app.models.jobs import JobPayload
 from app.services import generation_chain
 from app.services.content_generator.context import NoSourceMaterialError
-from app.services.llm.base import LLMRefusalError
 from tests.db_helpers import new_id
 
 # The fakes and the three-topic course are shared with the stage 1A chain tests.
@@ -78,7 +77,7 @@ async def test_unit_complete_queues_link_concepts(db, course, generators, dispat
 
 async def test_overlapping_extractions_queue_one_link(db, course, generators, dispatched):
     unit_id = await put_in_unit(db, course, course.topics[:2])
-    generators.delay = 0.05  # both extractions are running when either one finishes
+    generators.meet = asyncio.Barrier(2)  # both extractions are running when either one finishes
     await asyncio.gather(
         run_job(db, course, course.topics[0], "concepts"),
         run_job(db, course, course.topics[1], "concepts"),
@@ -127,10 +126,9 @@ async def test_prepare_concepts_walks_the_course_for_concepts_only(db, course, g
     assert "prepare_concepts" in row["input_data"]
 
 
-@pytest.mark.parametrize("error", [LLMRefusalError("declined"), NoSourceMaterialError("No source material")])
-async def test_a_refused_or_sourceless_extraction_does_not_block_the_topic(db, course, generators, dispatched, error):
+async def test_a_sourceless_extraction_does_not_block_the_topic(db, course, generators, dispatched):
     topic = course.topics[0]
-    generators.fail_with = error
+    generators.fail_with = NoSourceMaterialError("No source material")
     with pytest.raises(HTTPException):
         await run_job(db, course, topic, "concepts", prepare_rest=True)
     generators.fail_with = None

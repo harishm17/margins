@@ -1,14 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  formatBytes,
-  formatClock,
-  formatDate,
-  formatDueLabel,
-  formatElapsed,
-  formatScore,
-  homeGreeting,
-} from './format'
+import { formatBytes, formatClock, formatDate, formatDueLabel, formatElapsed, formatScore, homeGreeting } from './format'
 
 const now = new Date('2026-10-20T15:00:00')
 

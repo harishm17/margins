@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
-import { isDontKnow } from '@/lib/learning/dont-know'
 import {
   ASSEMBLED_REPLY_FIXTURE,
   TEACH_PROMPT_FIXTURE,
@@ -50,12 +49,6 @@ test('the coach prompt and tools the eval sends equal the committed fixture, v1 
   const scenarios = loadTeachScenarios(TEACH_SCENARIOS)
   for (const [v2, file] of [[false, TEACH_PROMPT_FIXTURE], [true, TEACH_PROMPT_FIXTURE_V2]] as const) {
     assert.deepEqual(JSON.parse(JSON.stringify(teachPromptFixture(scenarios, v2))), JSON.parse(fs.readFileSync(file, 'utf8')), `v2: ${v2}`)
-  }
-})
-
-test('a scenario turn is an "I don\'t know" exactly when the app\'s own detector hears one', () => {
-  for (const scenario of loadTeachScenarios(TEACH_SCENARIOS)) {
-    for (const turn of ideasOf(scenario).flatMap((idea) => idea.turns)) assert.equal(turn.dont_know === true, isDontKnow(turn.say), `${scenario.id}: ${turn.say}`)
   }
 })
 

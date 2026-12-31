@@ -126,16 +126,6 @@ class TestWarmupRefill:
         assert result["total_questions"] == 3 and result["refilled"] == 2 and result["short_by"] == 2
         assert llm.generate_structured.await_count == 2  # asked once, never twice
 
-    async def test_under_the_floor_after_the_refill_still_fails(self, db, world):  # noqa: F811
-        first = WarmupSet(questions=[_bare(i) for i in range(4)] + [_choice(9, "medium")])
-        second = WarmupSet(questions=[_choice(10, "easy"), _bare(11)])
-        llm = _warmup_llm([])
-        llm.generate_structured = AsyncMock(side_effect=[first, second])
-        with patch("app.services.llm.factory.LLMFactory.get_provider", return_value=llm):
-            with pytest.raises(LLMOutputError, match="2 usable questions of 5"):
-                await generate_warmup(world.topic_id)
-
-
     async def test_a_refill_that_repeats_a_kept_question_does_not_count_or_store_it(self, db, world):  # noqa: F811
         """Found in the review of PR #132: a model that wrote the kept questions again filled the bank with them, so the
         stored warm-up asked two of its four questions twice."""

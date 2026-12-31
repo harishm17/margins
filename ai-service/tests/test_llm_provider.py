@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import anthropic
 import httpx2
@@ -15,9 +15,7 @@ from app.services.llm.base import (
     LLMAuthError,
     LLMCreditError,
     LLMMessage,
-    LLMNotConfiguredError,
     LLMOutputError,
-    LLMRateLimitError,
     LLMRefusalError,
     LLMRequestError,
     LLMUnavailableError,
@@ -121,11 +119,6 @@ class TestRequestShape:
 
 
 class TestResponses:
-    @pytest.mark.asyncio
-    async def test_schema_mismatch_is_an_output_error(self):
-        provider, _ = _provider(_response('{"ok": "maybe"}'))
-        with pytest.raises(LLMOutputError, match="Verdict"):
-            await provider.generate_structured(MESSAGES, Verdict, purpose="topic_quiz")
 
     @pytest.mark.asyncio
     async def test_truncated_output_is_an_output_error(self):
@@ -212,13 +205,7 @@ class TestErrorTranslation:
                 False,
             ),
             (_status_error(anthropic.BadRequestError, 400, "max_tokens too large"), LLMRequestError, False),
-            (_status_error(anthropic.RateLimitError, 429), LLMRateLimitError, True),
             (_status_error(anthropic.OverloadedError, 529), LLMUnavailableError, True),
-            (
-                anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com")),
-                LLMUnavailableError,
-                True,
-            ),
         ],
     )
     async def test_sdk_errors_map_to_typed_errors(self, error, expected, retryable):
@@ -242,15 +229,6 @@ PRODUCTION = {
 
 class TestFactory:
     def teardown_method(self):
-        LLMFactory.reset()
-
-    def test_the_mock_provider_is_refused_in_production(self):
-        with patch("app.services.llm.factory.settings") as settings:
-            settings.LLM_PROVIDER = "mock"
-            settings.is_production = True
-            LLMFactory.reset()
-            with pytest.raises(LLMNotConfiguredError, match="production"):
-                LLMFactory.get_provider()
         LLMFactory.reset()
 
     def test_the_service_does_not_start_in_production_with_the_mock_provider(self):

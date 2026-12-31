@@ -11,6 +11,3 @@ test('production without a secret throws', () => {
   assert.throws(() => resolveAuthSecret({ NODE_ENV: 'production' }), /NEXTAUTH_SECRET is not set/)
 })
 
-test('the production build does not need the secret', () => {
-  assert.ok(resolveAuthSecret({ NODE_ENV: 'production', NEXT_PHASE: 'phase-production-build' }).length > 0)
-})

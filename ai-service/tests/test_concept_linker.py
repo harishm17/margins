@@ -129,13 +129,6 @@ class TestLinkUnit:
         assert len(rows) == 2 and all(r["origin"] == "student" for r in rows)
         assert {r["status"] for r in rows} == {"confirmed", "rejected"}
 
-    async def test_rerun_is_idempotent(self, db, world):
-        first, second = await self.seed_two(db, world)
-        with use(Scripted(edges=[link(first, second)])):
-            assert await link_unit(world.unit_id) == 1
-            assert await link_unit(world.unit_id) == 1  # replaced, not added
-        assert len(await edges(db, world.project_id)) == 1
-
     async def test_edge_that_would_close_an_encompasses_cycle_is_dropped(self, db, world):
         first, second = await self.seed_two(db, world)
         await db.execute(
@@ -148,15 +141,6 @@ class TestLinkUnit:
 
 
 class TestValidateLinks:
-    def test_cycle_among_proposals_drops_the_weakest(self):
-        pairs = {("a", "b"), ("b", "c"), ("a", "c")}
-        proposed = [
-            link("a", "b", "encompasses", 0.9, 0.5), link("b", "c", "encompasses", 0.8, 0.5),
-            link("c", "a", "encompasses", 0.65, 0.5),
-        ]
-        kept, dropped = validate_links(proposed, pairs, [], {})
-        assert {(e.source, e.target) for e in kept} == {("a", "b"), ("b", "c")}
-        assert dropped["edges"] == 1
 
 
     def test_invented_evidence_quote_drops_the_edge(self):

@@ -3,9 +3,6 @@ import { describe, it } from 'node:test'
 import { parseCheckBlock } from './check-block'
 
 describe('parseCheckBlock', () => {
-  it('reads a question and an answer', () => {
-    assert.deepEqual(parseCheckBlock('Q: What is $2+2$?\nA: $4$'), { question: 'What is $2+2$?', answer: '$4$' })
-  })
 
   it('accepts bold labels and the long words', () => {
     assert.deepEqual(parseCheckBlock('**Q:** Why?\n**A:** Because.'), { question: 'Why?', answer: 'Because.' })

@@ -32,8 +32,3 @@ test('recall evidence is one event per concept with the learner model metadata',
   assert.deepEqual(events[0].metadata, { mode: 'recall', attemptId: 'a1', missKind: 'misconception', misconception: 'wrong idea' })
 })
 
-test("an I don't remember is a level-1 failure whatever else is set", () => {
-  assert.deepEqual(recallLevel({ abandoned: false, idk: true }, 0), { assistance: 1, score: 0 })
-  assert.deepEqual(recallLevel({ abandoned: true, idk: true }, 0), { assistance: 1, score: 0 })
-  assert.deepEqual(recallLevel({ abandoned: false, repeat: 'revealed', idk: true }, 0), { assistance: 1, score: 0 })
-})

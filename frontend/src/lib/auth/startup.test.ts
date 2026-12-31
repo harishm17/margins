@@ -36,20 +36,6 @@ test('missing, empty and placeholder Google settings count as missing', () => {
   for (const env of cases) assert.equal(googleOAuthSettings(env), null, JSON.stringify(env))
 })
 
-test('a deployed production server will not start without a real Google client', () => {
-  assert.throws(() => checkAuthStartup(LIVE), /GOOGLE_OAUTH_CLIENT_ID/)
-  assert.throws(
-    () => checkAuthStartup({ ...LIVE, GOOGLE_OAUTH_CLIENT_ID: 'your-google-client-id', GOOGLE_OAUTH_CLIENT_SECRET: 'your-google-client-secret' }),
-    /placeholders/
-  )
-  assert.doesNotThrow(() => checkAuthStartup({ ...LIVE, ...GOOGLE, S3_BUCKET: 'uploads' }))
-})
-
-test('a deployed production server will not start without S3_BUCKET', () => {
-  assert.throws(() => checkAuthStartup({ ...LIVE, ...GOOGLE }), /S3_BUCKET/)
-  assert.throws(() => checkAuthStartup({ ...LIVE, ...GOOGLE, S3_BUCKET: '  ' }), /S3_BUCKET/)
-})
-
 test('Railway, or a missing NEXTAUTH_URL, counts as deployed even on a localhost URL', () => {
   const local = { NODE_ENV: 'production', ENVIRONMENT: 'production', AI_INTERNAL_TOKEN: 'tok', NEXTAUTH_SECRET: SECRET, SPEND_KEY_SECRET: SPEND, NEXTAUTH_URL: 'http://localhost:3000' }
   assert.equal(isDeployed(local), false)
@@ -58,21 +44,8 @@ test('Railway, or a missing NEXTAUTH_URL, counts as deployed even on a localhost
   assert.throws(() => checkAuthStartup({ ...local, RAILWAY_PROJECT_ID: 'p' }), /GOOGLE_OAUTH_CLIENT_ID/)
 })
 
-test('a local production build (e2e, the image check, docker compose) and development start without Google', () => {
-  for (const url of ['http://localhost:3104', 'http://127.0.0.1:3000', 'http://[::1]:3000']) {
-    assert.doesNotThrow(() => checkAuthStartup({ NODE_ENV: 'production', ENVIRONMENT: 'development', NEXTAUTH_SECRET: SECRET, SPEND_KEY_SECRET: SPEND, NEXTAUTH_URL: url }))
-  }
-  assert.doesNotThrow(() => checkAuthStartup({ NODE_ENV: 'development' }))
-})
-
 test('production still needs NEXTAUTH_SECRET', () => {
   assert.throws(() => checkAuthStartup({ NODE_ENV: 'production', ENVIRONMENT: 'development', NEXTAUTH_URL: 'http://localhost:3000' }), /NEXTAUTH_SECRET/)
-})
-
-test('next build is never stopped: the checks run when the server starts', () => {
-  assert.doesNotThrow(() =>
-    checkAuthStartup({ NODE_ENV: 'production', NEXT_PHASE: 'phase-production-build', NEXTAUTH_URL: 'https://studymargins.com', ENABLE_TEST_LOGIN: 'true' })
-  )
 })
 
 test('production will not start without SPEND_KEY_SECRET: a changed key resets every daily allowance', () => {

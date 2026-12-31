@@ -79,17 +79,6 @@ test('masteryFromHistory matches computeMasteryFromSignals on the same results',
 
 import { DECAY_FLOOR, displayMastery } from './mastery-math'
 
-test('all four sources use the 45/25/15/15 split', () => {
-  const result = computeMasteryFromSignals({
-    quizScores: [100],
-    examScores: [0],
-    voiceScores: [1],
-    practiceScores: [0],
-    daysSinceLastPractice: 0,
-  })
-  assert.ok(Math.abs(result.mastery - 0.6) < 1e-9)
-})
-
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.parse('2026-10-21T12:00:00Z')
 

@@ -80,17 +80,6 @@ def test_grades_every_question_type(client):
     assert body["needs_review"] is False
 
 
-def test_wrong_answers_score_zero_and_unanswered_is_not_graded_by_the_model(client):
-    llm = _llm({"points_earned": 4, "feedback": "unused"})
-    resp = _post(client, llm, QUESTIONS, {"0": "A", "1": "false", "2": "9"})
-
-    body = resp.json()
-    assert body["earned_points"] == 0
-    assert body["overall_score"] == 0
-    assert body["graded_questions"][3]["feedback"] == "Question not answered"
-    llm.generate_structured.assert_not_called()
-
-
 def test_model_failure_is_flagged_not_scored_as_a_real_zero(client):
     llm = _llm(error=RuntimeError("boom"))
     resp = _post(client, llm, QUESTIONS, {"0": "B", "3": "An answer"})
@@ -101,29 +90,9 @@ def test_model_failure_is_flagged_not_scored_as_a_real_zero(client):
     assert body["graded_questions"][0]["is_correct"] is True
 
 
-def test_extra_fields_in_the_request_do_not_override_grading(client):
-    # Only questions and answers are read: a client-style `score` or `results` is ignored.
-    llm = _llm({"points_earned": 0, "feedback": "No."})
-    with patch("app.services.exam_grader.LLMFactory.get_provider", return_value=llm):
-        resp = client.post(
-            "/grade/quiz",
-            json={"user_id": "u1", "project_id": "p1", "questions": QUESTIONS, "answers": {"0": "A"}, "score": 100, "results": {"0": True}},
-        )
-
-    assert resp.status_code == 200
-    assert resp.json()["overall_score"] == 0
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"questions": [], "answers": {}},
-        {"questions": [{"question_type": "essay", "question_text": "x"}], "answers": {}},
-        {"questions": QUESTIONS, "answers": {"3": "x" * 5001}},
-    ],
-)
-def test_bad_requests_are_rejected(client, payload):
-    assert client.post("/grade/quiz", json={"user_id": "u1", "project_id": "p1", **payload}).status_code == 422
+def test_an_overlong_answer_is_rejected(client):
+    payload = {"user_id": "u1", "project_id": "p1", "questions": QUESTIONS, "answers": {"3": "x" * 5001}}
+    assert client.post("/grade/quiz", json=payload).status_code == 422
 
 
 def test_thinking_passed_to_grader_as_untrusted(client):

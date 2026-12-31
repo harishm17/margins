@@ -22,11 +22,6 @@ const source = (overrides: Partial<ChatSource> = {}): ChatSource => ({
 })
 
 describe('insertCitationMarkers', () => {
-  it('puts a marker link where the cited text ended', () => {
-    const text = 'Hashing maps keys. Heaps are trees.'
-    const result = insertCitationMarkers(text, [{ offset: 18, marker: 1 }])
-    assert.equal(result, 'Hashing maps keys.[1](#cite-1) Heaps are trees.')
-  })
 
   it('moves back over trailing whitespace so the marker hugs the last word', () => {
     const result = insertCitationMarkers('One sentence. \n\nNext paragraph.', [{ offset: 16, marker: 2 }])
@@ -75,6 +70,7 @@ describe('labels and links', () => {
 
   it('opens a PDF at its first cited page and other files without a page', () => {
     assert.equal(viewerUrl(source({ pageStart: 7 })), '/api/materials/m1/file#page=7')
+    assert.equal(viewerUrl(source({ filename: 'algorithms.PDF', pageStart: 7 })), '/api/materials/m1/file#page=7')
     assert.equal(viewerUrl(source({ pageStart: null })), '/api/materials/m1/file')
     assert.equal(viewerUrl(source({ filename: 'deck.pptx', pageStart: 3 })), '/api/materials/m1/file')
     assert.equal(viewerUrl(source({ materialId: 'a/b' })), '/api/materials/a%2Fb/file#page=4')

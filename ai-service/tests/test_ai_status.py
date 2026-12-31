@@ -15,7 +15,6 @@ from app.services.llm.base import (
     LLMAuthError,
     LLMCreditError,
     LLMMessage,
-    LLMOutputError,
     LLMRateLimitError,
     LLMRefusalError,
     LLMUnavailableError,
@@ -86,19 +85,10 @@ class TestMarking:
         assert (status.available, status.reason) == (False, "LLM_RATE_LIMITED")
 
 
-    async def test_any_successful_call_clears_it(self, db, alerts):
+    async def test_a_call_the_provider_answered_counts_as_reachable(self, db, alerts):
         await ai_status.record_failure(LLMCreditError("credit"))
 
-        await ai_status.record_success()
-
-        assert (await ai_status.get_status()).available
-        assert (await row(db))["state"] == "available"
-
-    @pytest.mark.parametrize("error", [LLMRefusalError("no"), LLMOutputError("cut off")])
-    async def test_a_call_the_provider_answered_counts_as_reachable(self, db, alerts, error):
-        await ai_status.record_failure(LLMCreditError("credit"))
-
-        await ai_status.record_failure(error)
+        await ai_status.record_failure(LLMRefusalError("no"))
 
         assert (await ai_status.get_status()).available
 

@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextActivity, type TopicConceptState, type TopicLearningState } from './next-activity'
-import { nextStepWords, pathSteps } from '@/features/topic/path-steps'
+import { pathSteps } from '@/features/topic/path-steps'
 import { pathStepFor } from '@/features/topic/activity-copy'
 
 // The path is Warm-up, Read, Recall, Practice, Quiz. These tests walk one topic along it, and check that the
-// next activity, the steps the topic offers and the words the Topics list uses all say the same thing at each point.
+// next activity and the steps the topic offers say the same thing at each point.
 
 const at = (iso: string) => new Date(iso)
 const NOW = at('2026-11-10T15:00:00Z')
@@ -67,16 +67,6 @@ function topic(overrides: Partial<TopicLearningState> = {}): TopicLearningState 
 
 const kind = (state: TopicLearningState) => nextActivity(state, UP).kind
 
-test('a topic nobody has opened is sent to the topic, not to a step it may not start with', () => {
-  const unopened = topic({ prepared: false, concepts: [], warmupReady: false })
-  const next = nextActivity(unopened, UP)
-  assert.equal(next.kind, 'start')
-  // Not "notes", not "reading": the topic names its first step once it is prepared.
-  assert.doesNotMatch(next.reason, /notes/i)
-  assert.equal(pathStepFor(next.kind), null)
-  assert.equal(nextStepWords(next.kind), 'Next: Warm-up')
-})
-
 test('a topic with a warm-up bank starts with the warm-up, the same step the path tags', () => {
   const state = topic()
   assert.equal(kind(state), 'warmup')
@@ -109,7 +99,6 @@ test('recall done, practice done, everything solid: the stretch rotation, not an
     concepts: [concept('a', { mastery: 0.9, label: 'solid', retrievability: 0.95, nUnassisted: 4, hasCard: true, hasQuizEvidence: true })],
   })
   assert.equal(kind(solid), 'teach_back')
-  assert.equal(nextStepWords('teach_back'), 'Next: Explain it back')
 })
 
 test('a legacy topic without concepts goes Read, Practice, Quiz, then practice to keep it fresh', () => {

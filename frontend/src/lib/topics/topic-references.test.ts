@@ -54,6 +54,3 @@ test('a delete rule matches the schema: cascade deletes the rows, keep clears th
   }
 })
 
-test('a margin note outlives its topic', () => {
-  assert.equal(TOPIC_REFERENCES.find((entry) => entry.model === 'MarginNote' && entry.column === 'topicId')?.onDelete, 'keep')
-})

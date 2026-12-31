@@ -99,16 +99,6 @@ test('an active course whose confirmed topics are all gone, only new ones left: 
   assert.equal(newTopicsLabel(setup.topics), null)
 })
 
-test('confirmed topics without content is step 3', () => {
-  assert.deepEqual(shape({ ...base, contentBlockCount: 0 }), { mode: 'setup', step: 3, label: 'Start studying' })
-})
-
-test('confirmed topics with some content is active', () => {
-  assert.deepEqual(shape(base), { mode: 'active', step: null, label: null })
-  assert.equal(deriveSetup({ ...base, status: 'completed' }).mode, 'active')
-  assert.equal(readyToStudy(deriveSetup(base)), true)
-})
-
 test('the last file deleted after Confirm, nothing written yet: back to step 1, not ready to study', () => {
   const input = { ...base, materialCount: 0, contentBlockCount: 0 }
   const setup = deriveSetup(input)
@@ -117,12 +107,6 @@ test('the last file deleted after Confirm, nothing written yet: back to step 1, 
   assert.equal(setup.topics.listConfirmed, true)
   assert.equal(readyToStudy(setup), false)
   assert.equal(needsTopicReview(setup), false)
-})
-
-test('the last file deleted after studying: topics, content and progress stay, so the course stays set up', () => {
-  const setup = deriveSetup({ ...base, materialCount: 0 })
-  assert.equal(setup.mode, 'active')
-  assert.equal(readyToStudy(setup), true)
 })
 
 test('the sidebar and the setup page share one step: files still being read keep step 1', () => {

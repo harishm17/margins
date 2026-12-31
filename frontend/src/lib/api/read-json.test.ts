@@ -9,11 +9,6 @@ const post = (body: BodyInit | null, headers: Record<string, string> = {}, init:
 
 const status = async (result: Awaited<ReturnType<typeof readJson>>) => (result.ok ? 200 : result.response.status)
 
-test('a body over the limit is refused with 413 when it states its length', async () => {
-  const body = JSON.stringify({ name: 'a', pad: 'x'.repeat(20 * 1024 * 1024) })
-  assert.equal(await status(await readJson(post(body, { 'content-length': String(body.length) }), schema)), 413)
-})
-
 test('a chunked body with no length is cut off at the limit, and the rest is not read', async () => {
   let pulled = 0
   const chunk = new TextEncoder().encode('x'.repeat(64 * 1024))

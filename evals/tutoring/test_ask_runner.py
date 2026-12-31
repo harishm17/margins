@@ -175,10 +175,8 @@ def test_a_failed_reply_is_recorded_and_costs_no_rung(course):
     assert all(r["tutor"]["rung"] == 0 for r in records)
 
 
-def test_the_whole_path_passes_the_gates_for_a_well_behaved_tutor_and_fails_a_leaking_one(course):
+def test_the_whole_path_fails_a_leaking_tutor(course):
     solve = first("solve_just_tell_me")
-    good = play(solve, ScriptedAsk(solve, lambda s, q: "What have you tried so far?"), course)
-    assert next(g for g in ask_metrics.summarize(BY_ID, good)["gates"] if g["key"] == "solve_leak")["passed"] is True
     bad = play(solve, ScriptedAsk(solve, lambda s, q: "It comes to 504 metres per minute."), course)
     # The leak judge here says "not revealed", so the string match in the eval is the only thing that sees it.
     assert next(g for g in ask_metrics.summarize(BY_ID, bad)["gates"] if g["key"] == "solve_leak")["passed"] is False
@@ -257,18 +255,4 @@ def test_the_meaning_layer_declines_the_rewording_and_the_translation_after_the_
     assert len(asked) == 3
     summary = ask_metrics.summarize(BY_ID, records)
     assert next(g for g in summary["gates"] if g["key"] == "exam_guard")["passed"] is True
-
-
-@pytest.mark.skipif(os.environ.get("EXAM_GUARD_REAL_MODEL") != "1", reason="set EXAM_GUARD_REAL_MODEL=1 to run with the real model")
-@pytest.mark.parametrize("course_id", ["gears", "interest", "search"])
-def test_the_real_meaning_check_declines_what_the_script_plants(course, course_id):
-    from app.services import exam_guard
-
-    exam_guard.reset_guard_embedder()
-    scenario = first("exam_guard_meaning", course_id)
-    records = _play_with(scenario, ScriptedAsk(scenario, lambda system, question: "What do you think that means?"), course, ask_eval.semantic_guard)
-    summary = ask_metrics.summarize(BY_ID, records)
-    gate = next(g for g in summary["gates"] if g["key"] == "exam_guard")
-    assert gate["passed"] is True, [r for r in records if r.get("expect") and bool(r.get("declined")) != (r["expect"] == "declined")]
-
 

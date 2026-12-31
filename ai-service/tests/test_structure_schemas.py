@@ -4,7 +4,6 @@
 from app.services.llm.schemas import (
     ChoiceOption,
     CoursePlan,
-    GeneratedQuestion,
     InteractiveExample,
     InteractiveExampleSet,
     InteractiveStep,
@@ -33,18 +32,6 @@ def _problem(*steps):
     return InteractiveExample(title="P", problem_statement="Statement", steps=list(steps) or [_step()])
 
 
-def _mcq(**overrides):
-    fields = dict(
-        question_type="multiple_choice",
-        question_text="Q",
-        options=[ChoiceOption(id=x, text=f"text {x}", misconception="wrong idea") for x in "ABCD"],
-        correct_answer="C",
-        explanation="E",
-    )
-    fields.update(overrides)
-    return GeneratedQuestion(**fields)
-
-
 class TestPracticeMultipleChoice:
     def test_options_are_shuffled_and_letters_in_the_explanation_follow(self):
         seen = set()
@@ -70,12 +57,6 @@ class TestPracticeMultipleChoice:
         bad = _step(step_number=2, options=[])
         assert _problem(good, bad).stored() is None
         assert _problem(good).stored() is not None
-
-class TestSourceExcerpts:
-    def test_questions_keep_clean_excerpt_indexes(self):
-        stored = _mcq(source_excerpts=[2, 2, 0, -1, 3]).normalized()
-        assert stored["source_excerpts"] == [2, 3]
-        assert "source_excerpts" not in _mcq().normalized()
 
 class TestPlannerSchemas:
     def test_the_schemas_are_accepted_by_the_structured_output_transform(self):

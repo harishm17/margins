@@ -181,7 +181,7 @@ describe('cloudRecognitionClass', () => {
     }
   })
 
-  it('holds once per segment, so steady noise cannot keep the turn open', async () => {
+  it('holds once per segment, so steady noise cannot keep the turn open', async (t) => {
     const capture = fakeCapture()
     const Recognition = cloudRecognitionClass({
       capture,
@@ -199,10 +199,11 @@ describe('cloudRecognitionClass', () => {
     socket.readyState = 1
     socket.message({ type: 'Begin' })
     socket.message(turn(0, 'It doubles.', true, 900))
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const loud = new Int16Array(1600).fill(8000)
     for (let i = 0; i < 4; i += 1) capture.emit(loud)
     assert.equal(emits, 2)
-    await new Promise((resolve) => setTimeout(resolve, 2100))
+    t.mock.timers.tick(2000)
     // The hold ran out (3 emits); the noise goes on, and no second hold starts for the same segment.
     for (let i = 0; i < 10; i += 1) capture.emit(loud)
     assert.equal(emits, 3)

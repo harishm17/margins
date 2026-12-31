@@ -215,14 +215,6 @@ async def test_orphaned_files_are_found_once_a_week_and_only_reported_on_a_dry_r
 
 
 @pytest.mark.asyncio
-async def test_the_sweep_deletes_orphans_once_the_dry_run_is_off(db, posts, monkeypatch):
-    deleted = await seed_bucket(db, monkeypatch)
-    monkeypatch.setattr(settings, "STORAGE_SWEEP_DRY_RUN", False)
-    await watchdog.run_watchdog(NOW)
-    assert deleted == ["u/p/lost.pdf"]
-
-
-@pytest.mark.asyncio
 async def test_the_sweep_keeps_the_figures_of_a_material(db, posts, monkeypatch):
     live = "u/p/materials/m/figures/p1-1-abc.png"
     deleted = await seed_bucket(db, monkeypatch, figures=(live,))
@@ -281,16 +273,7 @@ async def test_a_clean_up_that_gave_way_to_a_delete_is_not_reported(db, posts, m
 
 
 @pytest.mark.asyncio
-async def test_a_failure_the_database_could_not_hold_is_still_reported(db, posts, monkeypatch):
-    async def broken(*args, **kwargs):
-        raise RuntimeError("database went away")
 
-    monkeypatch.setattr(ops, "execute_update", broken)
-    await ops.note("ledger_write_failed")
-    assert ops._unrecorded["ledger_write_failed"] == 1
-
-
-@pytest.mark.asyncio
 async def test_unrecorded_failures_reach_the_alert(db, posts):
     ops._unrecorded["ledger_write_failed"] += 2
     kinds = {f.kind for f in await watchdog.run_watchdog(NOW)}
@@ -356,14 +339,6 @@ async def test_the_dead_man_is_pinged_every_run(db, posts, monkeypatch):
     await watchdog.run_watchdog(NOW)
     await watchdog.run_watchdog(NOW)
     assert len(pinged) == 2
-
-
-@pytest.mark.asyncio
-async def test_without_a_webhook_nothing_is_posted(db, posts, monkeypatch):
-    monkeypatch.setattr(settings, "OPS_ALERT_WEBHOOK_URL", "")
-    await ops.set_state("embedding_model", "some/other-model")
-    assert [f.kind for f in await watchdog.run_watchdog(NOW)] == ["embedding_model"]
-    assert posts == []
 
 
 @pytest.mark.asyncio

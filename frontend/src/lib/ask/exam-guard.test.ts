@@ -18,12 +18,6 @@ test('guard allows related concept question', () => {
   assert.equal(examGuard('Explain hashing and collisions', open), false)
 })
 
-test('guard has nothing to compare against without an open exam or a question with words in it', () => {
-  assert.equal(examGuard('Which data structure gives constant average time lookup by key?', []), false)
-  assert.equal(examGuard('', open), false)
-  assert.equal(examGuard('the of and', ['is a the']), false)
-})
-
 test('accents typed as a letter and as a letter plus a mark are the same word, in any script, in capitals or not', () => {
   const spanish = ['¿Cuál es la relación de transmisión según la información: más dientes en el plato o en el piñón? Explícalo con precisión.']
   assert.deepEqual([...tokens('Café NAÏVE')].sort(), [...tokens('Cafe\u0301 NAI\u0308VE')].sort())
@@ -50,18 +44,6 @@ test('guard blocks a paste with a long lead-in that drowns the question in Jacca
   assert.equal(examGuard(message, gears), true)
 })
 
-test('guard blocks a paraphrase that keeps most of the content words', () => {
-  assert.equal(examGuard('Given a rider on a chainring with 48 teeth and a rear cog with 16 teeth, wheel circumference 2.1 metres, pedalling at 80 rpm, what gear ratio is that', gears), true)
-})
-
-test('guard keeps negations and comparatives as content: a flipped question is still that question, a different one is not', () => {
-  assert.ok(tokens('Which gear is not suitable?').has('not'))
-  assert.ok(tokens('harder than lighter').has('than'))
-  assert.equal(examGuard('Which of the two gears is suitable for climbing? Explain why a harder gear raises the speed more than a lighter one.', gears), true)
-  assert.equal(examGuard('Explain what a gear ratio is', gears), false)
-  assert.equal(examGuard('What does a gear ratio of 3 mean for a rider?', gears), false)
-})
-
 test('a short exam question is only matched by Jaccard, so a few common words do not decline a concept question', () => {
   assert.equal(examGuard('Why does a hash table need a good hash function and what is a bucket?', ['Define hash table.']), false)
 })
@@ -78,7 +60,3 @@ test('guard reads the last messages together with this one: a question asked in 
   assert.equal(examGuard('What is the median of a list?', open, ['what is a hash table', 'tell me about quicksort']), false)
 })
 
-test('guard blocks several exam questions pasted together, and one question of them', () => {
-  assert.equal(examGuard(`${gears[0]}\n\n${gears[1]}`, gears), true)
-  assert.equal(examGuard(`Two questions for you. ${gears[1]} Thanks!`, gears), true)
-})

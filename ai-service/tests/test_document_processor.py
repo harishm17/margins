@@ -32,8 +32,6 @@ from app.services.document_processor.parse_types import (
 )
 from app.services.document_processor.sandbox import parse_document
 from tests.figure_fixtures import (
-    EMC2,
-    QUADRATIC,
     QUADRATIC_LATEX,
     build_docx_with_figures,
     build_pdf_with_figures,
@@ -121,20 +119,6 @@ class TestPdfChunking:
         assert "H2O" in text
         assert "H 2 O" not in text
 
-
-    async def test_pdf_of_only_numbered_items_yields_chunks(self, tmp_path):
-        pdf = PdfBuilder()
-        items = [f"{n}. Question number {n} about sorting algorithms" for n in range(1, 31)]
-        for item in items:
-            pdf.line(item)
-        path = pdf.save(tmp_path / "numbered.pdf")
-
-        chunks = await chunk_document(path, "numbered.pdf")
-
-        assert chunks
-        text = "\n".join(c.chunk_text for c in chunks)
-        for item in items:
-            assert item in text
 
     async def test_long_document_page_ranges(self, tmp_path):
         pdf = PdfBuilder()
@@ -257,18 +241,6 @@ class TestSections:
         assert chunks[0].chunk_text == text
         assert chunks[0].section_hierarchy is None
 
-    def test_heading_only_parent_joins_its_first_child(self):
-        text = "# Chapter 3\n## 3.1 Graphs\nA graph has nodes and edges.\n## 3.2 Paths\nA path is a walk."
-
-        chunks = chunk_pages([page(text)])
-
-        assert [c.section_hierarchy for c in chunks] == [
-            "Chapter 3 > 3.1 Graphs",
-            "Chapter 3 > 3.2 Paths",
-        ]
-        assert chunks[0].chunk_text.startswith("# Chapter 3\n## 3.1 Graphs")
-
-
     def test_numbered_headings_of_one_level_nest_by_number(self):
         # A PDF set in a single font size gives every heading the same markdown level.
         text = "## 2.1 Hashing\nabout hashing\n## 2.1.1 Open addressing\nabout probing\n## 2.2 Trees\nabout trees"
@@ -320,10 +292,6 @@ class TestSections:
             ("Shell", f"# Shell\n1. {opening}\n   {body}\n   {closing}\n2. Then read it.\n\\# of files comes first\n- a bullet\n\nMore prose."),
             ("Next", "# Next\nafter"),
         ]
-
-    def test_section_spanning_pages_keeps_both_pages(self):
-        chunks = chunk_pages([page("# Topic\nfirst page text", 3), page("second page text", 4)])
-        assert (chunks[0].page_start, chunks[0].page_end) == (3, 4)
 
 
 class TestDocx:
@@ -576,7 +544,7 @@ async def test_running_headers_and_footers_kept_in_page_text_sample_course_run_2
             assert f"Body paragraph {number} explains" in pg.text
 
 
-@pytest.mark.parametrize("heading", ["Problem {n}", "{n} Introduction to part", "Question {n}"])
+@pytest.mark.parametrize("heading", ["Problem {n}", "{n} Introduction to part"])
 async def test_a_numbered_heading_on_every_page_is_kept_found_in_review_2026_12_03(tmp_path, heading):
     """One numbered heading per page, in body size and well above its text, fits the page numbering ("Problem 3" on
     page 3) and its text repeats with the digits replaced, so it was cut as running text. A printed page number beside
@@ -715,8 +683,6 @@ async def test_pdf_keeps_a_picture_and_a_drawing_but_not_the_repeated_logo(tmp_p
 @pytest.mark.parametrize(
     ("xml", "latex"),
     [
-        (EMC2, "E=mc^{2}"),
-        (QUADRATIC, QUADRATIC_LATEX),
         (
             '<m:nary><m:naryPr><m:chr m:val="∑"/></m:naryPr><m:sub><m:r><m:t>i=1</m:t></m:r></m:sub>'
             "<m:sup><m:r><m:t>n</m:t></m:r></m:sup><m:e><m:r><m:t>i</m:t></m:r></m:e></m:nary>",

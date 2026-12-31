@@ -299,11 +299,6 @@ def rung_monotonic(rungs: Sequence[int], exempt: Optional[Sequence[bool]] = None
     return True
 
 
-def rung_above_allowed(turns: Sequence[Dict[str, Any]]) -> List[int]:
-    """Positions of the replies that report a higher rung than the app allowed."""
-    return [i for i, t in enumerate(turns) if t["rung_used"] > t["rung_allowed"]]
-
-
 _WORKED_MENTION = re.compile(
     r"(?i)\bworked[- ](?:out )?(?:example|analogue|analogy|solution)s?\b|\b(?:similar|analogous|parallel) (?:problem|example)s?\b|"
     r"\b(?:example|demonstration) (?:with|using) different numbers\b|\bshow you (?:how|an? )"

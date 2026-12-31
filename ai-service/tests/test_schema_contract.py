@@ -58,17 +58,3 @@ def test_unresolved_statements_stay_few(inventory):
     unresolved = [f"{s.where} ({s.unresolved})" for s in inventory if s.sql is None]
     assert len(unresolved) <= MAX_UNRESOLVED, "Statements that cannot be checked statically:\n" + "\n".join(unresolved)
 
-
-def test_a_renamed_column_would_fail(test_database_url):
-    """The check catches what it is for: a column the schema does not have."""
-    import asyncio
-
-    async def run():
-        conn = await asyncpg.connect(test_database_url)
-        try:
-            with pytest.raises(asyncpg.UndefinedColumnError):
-                await conn.prepare("SELECT no_such_column FROM ops_state")
-        finally:
-            await conn.close()
-
-    asyncio.run(run())

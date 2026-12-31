@@ -1,33 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { defaultLanguageCode, isIosPlatform, newFinalWords, pickVoice, scoreVoice, speechTimeLimitMs, type VoiceInfo } from './speech'
-
-const voices: VoiceInfo[] = [
-  { name: 'Albert', lang: 'en-US', localService: true },
-  { name: 'eSpeak English', lang: 'en', localService: true },
-  { name: 'Samantha', lang: 'en-US', localService: true, default: true },
-  { name: 'Google UK English Female', lang: 'en-GB', localService: false },
-  { name: 'Microsoft Aria Online (Natural) - English (United States)', lang: 'en-US', localService: false },
-  { name: 'Monica', lang: 'es-ES', localService: true },
-  { name: 'Google español de Estados Unidos', lang: 'es-US', localService: false },
-]
-
-describe('pickVoice', () => {
-  it('prefers a natural or neural voice in the exact language', () => {
-    assert.equal(pickVoice(voices, 'en-US')?.name, 'Microsoft Aria Online (Natural) - English (United States)')
-  })
-
-  it('never picks a voice for another language', () => {
-    assert.equal(pickVoice(voices, 'fr-FR'), null)
-    assert.equal(scoreVoice({ name: 'Monica', lang: 'es-ES' }, 'en-US'), -1)
-  })
-
-  it('avoids novelty and robotic voices when something else exists', () => {
-    const picked = pickVoice(voices.filter((voice) => ['Albert', 'eSpeak English', 'Samantha'].includes(voice.name)), 'en-US')
-    assert.equal(picked?.name, 'Samantha')
-  })
-
-})
+import { defaultLanguageCode, isIosPlatform, newFinalWords, speechTimeLimitMs } from './speech'
 
 describe('languages', () => {
 

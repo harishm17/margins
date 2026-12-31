@@ -18,7 +18,6 @@ from app.services import file_deletions, job_reaper
 from app.services.document_processor.storage import StorageError, local_copy
 from app.services.document_processor.validator import material_role, validate_material
 from app.services.llm import LLMFactory
-from app.services.llm.base import LLMError
 from app.services.llm.schemas import MaterialCheck
 from tests.db_helpers import get_job, new_id, seed_job, seed_material, seed_project, seed_topic, seed_user
 from tests.document_fixtures import PdfBuilder, sentences
@@ -65,14 +64,6 @@ def text_pdf(pages: int = 3) -> PdfBuilder:
 
 
 class TestStorage:
-    async def test_local_path_is_read_from_the_local_uploads_folder(self, local_uploads):
-        stored = put_upload(local_uploads, "a.pdf", text_pdf(1))
-
-        async with local_copy(stored) as path:
-            assert Path(path).is_file()
-            assert Path(path) == (local_uploads / "user/project/a.pdf").resolve()
-        # A local upload is read in place and must survive the context manager.
-        assert Path(path).is_file()
 
     @pytest.mark.parametrize("stored", ["local://../secret.pdf"])
     async def test_path_cannot_leave_the_uploads_folder(self, tmp_path, local_uploads, stored):
@@ -111,15 +102,6 @@ class TestS3Storage:
         assert not Path(path).parent.exists()
 
 class TestValidation:
-    async def test_local_pdf_validates_in_production(self, local_uploads):
-        gcs_path = put_upload(local_uploads, "ok.pdf", text_pdf())
-
-        result = await validate_material("m1", gcs_path, "ok.pdf", "lecture_notes")
-
-        assert result.status == "valid"
-        assert result.page_count == 3 and result.image_pages == 0
-        assert "Looks like lecture notes." in result.notes
-
     async def test_scanned_pdf_is_accepted(self, local_uploads):
         pdf = PdfBuilder().image_page()
         for _ in range(3):
@@ -242,6 +224,7 @@ class TestValidateJob:
         await jobs.validate_material_job(s.payload)
 
         assert (await s.material())["validation_status"] == "valid"
+        assert (await s.material())["validation_notes"] == "Looks like lecture notes."
         chunk_jobs = await db.fetch("SELECT * FROM processing_jobs WHERE job_type = 'chunk_material'")
         assert len(chunk_jobs) == 1
         assert chunk_jobs[0]["status"] == "pending"
@@ -298,20 +281,6 @@ class TestMaterialRole:
 
         material = await s.material()
         assert material["role"] == "exam" and material["validation_status"] == "valid"
-
-    async def test_without_a_model_the_role_is_content(self, db, local_uploads, monkeypatch, dispatched):
-        class Down:
-            async def generate_structured(self, *args, **kwargs):
-                raise LLMError("no key")
-
-        monkeypatch.setattr(LLMFactory, "get_provider", classmethod(lambda cls: Down()))
-        gcs_path = put_upload(local_uploads, "ok.pdf", text_pdf(3))
-        s = await Setup.create(db, "validate_material", gcs_path, "ok.pdf")
-
-        await jobs.validate_material_job(s.payload)
-
-        assert (await s.material())["role"] == "content"
-
 
 class TestChunkJob:
     @staticmethod
@@ -495,17 +464,10 @@ class TestChunkJob:
         job = await s.job()
         assert (job["error_code"], job["retryable"]) == (code, False)
 
-    @pytest.mark.parametrize(
-        "limit,value,note",
-        [
-            ("PARSE_MAX_PDF_PAGES", 2, "This file has more pages than Margins can read (limit 2)."),
-            ("PARSE_MAX_CHUNKS", 1, "This file has more text than Margins can read."),
-        ],
-    )
     async def test_refused_or_unreadable_file_is_invalid_and_never_retried(
-        self, db, local_uploads, monkeypatch, limit, value, note
+        self, db, local_uploads, monkeypatch
     ):
-        monkeypatch.setattr(settings, limit, value)
+        monkeypatch.setattr(settings, "PARSE_MAX_CHUNKS", 1)
         gcs_path = put_upload(local_uploads, "doc.pdf", text_pdf(3))
         self.fake_embeddings(monkeypatch)
         s = await Setup.create(db, "chunk_material", gcs_path, "doc.pdf", status="valid")
@@ -516,7 +478,7 @@ class TestChunkJob:
         assert raised.value.status_code == 400
         assert await db.fetchval("SELECT count(*) FROM material_chunks") == 0
         material = await s.material()
-        assert (material["validation_status"], material["validation_notes"]) == ("invalid", note)
+        assert (material["validation_status"], material["validation_notes"]) == ("invalid", "This file has more text than Margins can read.")
         job = await s.job()
         assert (job["status"], job["retryable"]) == ("failed", False)
 

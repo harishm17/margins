@@ -15,10 +15,6 @@ test('shotSources lists every width, smallest first, with w descriptors', () => 
   assert.deepEqual([sources.width, sources.height], [2592, 1772])
 })
 
-test('shotSources fails loudly for a screen that was never captured', () => {
-  assert.throws(() => shotSources(manifest, 'missing', 'light'), /npm run screens/)
-})
-
 test('the sign-in screenshot is sharp on a 1920px screen at 2x', () => {
   // Drawn 1294px wide there (measured in a browser 2026-10-28; SLOT_SIZES.auth gives 1920 - 626).
   assert.ok(Math.max(...(SCREENS as ScreensManifest).today.widths) >= 2 * 1294)

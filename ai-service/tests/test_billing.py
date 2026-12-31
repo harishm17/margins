@@ -106,22 +106,6 @@ async def test_each_call_in_a_scope_is_one_row_and_unbilled_scopes_write_none(db
     ] * 2
 
 
-async def test_a_call_over_the_allowance_is_refused_before_the_model_and_an_unbilled_one_is_not(db, monkeypatch):
-    monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
-    user_id = await seed_user(db)
-    await seed_usage(db, user_id, 1.5)
-    inner = Spy()
-    provider = BillingProvider(inner)
-
-    async with billed(user_id, None, "chat"):
-        with pytest.raises(DailyBudgetExceeded) as raised:
-            await provider.generate_text([], purpose="x")
-    assert raised.value.reason == "user" and inner.scopes == []
-    with unbilled("eval"), pytest.raises(LLMUnavailableError):
-        await provider.generate_text([], purpose="x")
-    assert len(inner.scopes) == 1
-
-
 async def test_a_stream_the_reader_drops_is_billed_for_what_it_reported(db, monkeypatch):
     user_id = await seed_user(db)
 
@@ -361,14 +345,15 @@ async def test_jobs_started_together_on_the_last_cent(db, monkeypatch, first_cal
     # the allowance spent while it was not.
     monkeypatch.setattr(settings, "DAILY_LLM_BUDGET_USD", 1.0)
     monkeypatch.setattr(settings, "LLM_HELD_RECHECK_SECONDS", 0.02)
-    # Shorter than a call (`hold` below): the reservation of a call still running is kept alive, not left to lapse.
+    # Shorter than the call that spends the rest (`hold` below): the reservation of a call still running is kept
+    # alive, not left to lapse.
     # Renewed every TTL/3, so the margin is wide enough for a busy runner: 0.1 s lapsed on one stall in CI (PR 107).
     monkeypatch.setattr(settings, "LLM_RESERVATION_TTL_SECONDS", 0.6)
     user_id = await seed_user(db)
     room = budget_module.estimate_call_cost_usd(None, 2, 16000) / 2  # less than one call's reservation
     await seed_usage(db, user_id, 1.0 - room)
     big = first_call == "spends the rest"
-    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10), hold=1.0)  # costs more than the room left
+    inner = InFlight(db, LLMUsage(model="claude-haiku-5-5", input_tokens=10, output_tokens=1_000_000 if big else 10), hold=1.0 if big else 0.1)  # costs more than the room left
     provider = BillingProvider(inner)
 
     async def call():

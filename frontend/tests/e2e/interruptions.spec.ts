@@ -265,10 +265,10 @@ test.describe('ask', () => {
     const question = `Double send ${Date.now()}`
     const send = () => page.request.post(`/api/projects/${demoIds().course}/chat`, { data: { question, clientRequestId: requestId } })
     const first = await send()
-    expect(first.ok()).toBe(true)
+    await expect(first).toBeOK()
     await first.text()
     const second = await send()
-    expect(second.ok()).toBe(true)
+    await expect(second).toBeOK()
     expect(await second.json()).toMatchObject({ duplicate: true })
     expect(await withPrisma((prisma) => prisma.chatMessage.count({ where: { content: question } }))).toBe(1)
     const lookup = await page.request.get(`/api/projects/${demoIds().course}/chat/threads?requestId=${requestId}`)

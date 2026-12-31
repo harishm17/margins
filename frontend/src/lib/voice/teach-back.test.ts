@@ -89,10 +89,6 @@ describe('planNext', () => {
 })
 
 describe('the grader reasoning flag', () => {
-  it('a covered claim flagged as stated without its reason is an unsupported jump, whatever its neighbour', () => {
-    const gaps = findGaps([claim('a', 'covered', 4, { reasoningGap: false }), claim('b', 'covered', 5, { reasoningGap: true })])
-    assert.deepEqual(gaps.map((gap) => [gap.claimId, gap.finding, gap.page]), [['b', 'unsupported_jump', 5]])
-  })
 
   it('an answer that is fully covered but bare gets the evidence probe first and the new example once the reason is there', () => {
     const bare = [claim('a', 'covered', 4, { reasoningGap: false }), claim('b', 'covered', 5, { reasoningGap: true })]

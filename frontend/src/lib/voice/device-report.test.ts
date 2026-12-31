@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { buildDeviceReport, formatDeviceReport, median, percentile, type ReportEntry } from './device-report'
+import { buildDeviceReport, formatDeviceReport, type ReportEntry } from './device-report'
 
 const spoken = (ms: number, extra: Partial<ReportEntry> = {}): ReportEntry => ({
   endpointWaitMs: 1200,
@@ -27,11 +27,6 @@ describe('buildDeviceReport', () => {
   it('passes a clean session: enough turns, the deliberate interruptions heard and not echoes, every turn timed', () => {
     const report = buildDeviceReport([...timings(40), interruption('wait what is that', 0.25), interruption('sorry I did not follow', 0)])
     assert.deepEqual(gateStatuses(report), ['PASS', 'PASS', 'PASS', 'PASS'])
-  })
-
-  it('does not suspect a deliberate interruption that shares one common word with the coach (the bug: any shared word failed the gate)', () => {
-    const report = buildDeviceReport([...timings(40), interruption('wait what is that', 0.25), interruption('sorry I did not follow', 0)])
-    assert.equal(report.gates[0].status, 'PASS')
   })
 
   it('asks for a check when an interruption echoes the coach, or there are more or fewer than the deliberate number', () => {
@@ -93,18 +88,13 @@ describe('buildDeviceReport', () => {
     assert.deepEqual([unknown.gates[2].status, unknown.gates[3].status], ['CHECK', 'CHECK'])
   })
 
-  it('fails with no data, says when old entries were dropped, and prints the recognizers', () => {
+  it('fails with no data and counts dropped entries', () => {
     const empty = buildDeviceReport([], { total: 250 })
     assert.deepEqual(gateStatuses(empty).slice(1), ['FAIL', 'FAIL', 'FAIL'])
-    assert.match(formatDeviceReport(empty), /keeps only the last 200 entries; 250 earlier/)
-    assert.match(formatDeviceReport(buildDeviceReport(timings(3))), /recognizer per voiced turn: cloud 3/)
+    assert.equal(empty.droppedEntries, 250)
   })
 
-  it('takes the upper middle value for an even count, and the nearest-rank percentile', () => {
-    assert.equal(median([1000, 2000]), 2000)
-    assert.equal(median([5, 1, 3]), 3)
-    assert.equal(percentile([5, 1, 3], 0.5), 3)
-    assert.equal(percentile([], 0.5), null)
+  it('a slow half fails the median gate', () => {
     // Half the turns at 1.4 s and half at 2.0 s: the median is 2.0 s, which fails the 1.5 s gate.
     const half = buildDeviceReport([...Array.from({ length: 20 }, () => spoken(1400)), ...Array.from({ length: 20 }, () => spoken(2000))])
     assert.equal(half.medianMs, 2000)

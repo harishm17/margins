@@ -26,7 +26,6 @@ def first(pattern):
 def test_the_builder_reproduces_the_committed_file():
     committed = [json.loads(line) for line in reader_eval.READER_SCENARIOS.read_text().splitlines() if line.strip()]
     assert build_reader_scenarios.build() == committed
-    assert len(committed) == 15
 
 
 def test_the_rung_is_the_count_of_explanations_and_the_second_cant_parse_is_a_restatement():

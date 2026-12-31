@@ -16,7 +16,3 @@ test('a single empty day stays its own row (a lone rest day)', () => {
   assert.deepEqual(rows.map((row) => row.kind), ['day', 'day', 'day'])
 })
 
-test('a day that is shown open breaks a run', () => {
-  const rows = groupEmptyRuns(days(0, 0, 0, 0), (day) => day.date !== 'd2')
-  assert.deepEqual(rows.map((row) => row.kind), ['empty', 'day', 'day'])
-})

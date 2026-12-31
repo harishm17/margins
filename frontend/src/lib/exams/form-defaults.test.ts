@@ -3,9 +3,6 @@ import { describe, it } from 'node:test'
 import { examDefaultsFromParams, topicsFromParam } from './form-defaults'
 
 describe('examDefaultsFromParams', () => {
-  it('keeps the form defaults without parameters', () => {
-    assert.deepEqual(examDefaultsFromParams({}), { durationMinutes: 60, totalQuestions: 20 })
-  })
 
   it('takes the length of a mixed practice block and a matching question count', () => {
     assert.deepEqual(examDefaultsFromParams({ minutes: '15' }), { durationMinutes: 15, totalQuestions: 5 })

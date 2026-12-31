@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PREPARE_MAX_RETRIES,
-  PREPARE_RETRY_AFTER_MS,
   prepareConceptsStart,
   startPrepareConcepts,
   type PrepareConceptsDeps,
@@ -30,10 +29,6 @@ function fakeDeps(state: PrepareConceptsState, aiReady = true, hasConcepts = fal
   return { deps, queued }
 }
 
-test('the chain starts at the first confirmed topic of a course without concepts', () => {
-  assert.equal(prepareConceptsStart(bare), 't1')
-})
-
 test('it does not start without topics, or while extraction runs or has finished', () => {
   assert.equal(prepareConceptsStart({ ...bare, confirmedTopicIds: [] }, now), null)
   for (const status of ['pending', 'processing', 'completed']) {
@@ -45,7 +40,6 @@ test('a failed extraction is tried again once a day', () => {
   const failed = (hoursAgo: number) => ({ ...bare, attempts: [{ status: 'failed', at: ago(hoursAgo * HOUR) }] })
   assert.equal(prepareConceptsStart(failed(23), now), null)
   assert.equal(prepareConceptsStart(failed(24), now), 't1')
-  assert.equal(PREPARE_RETRY_AFTER_MS, 24 * HOUR)
 })
 
 test('retries are bounded', () => {

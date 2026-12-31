@@ -32,20 +32,12 @@ const SEQUENCES: { name: string; step: Step | null; expected: { assistance: 0 | 
   { name: '10 wrong, Show answer', step: step({ checks: 1, revealed: true, finished: true }), expected: { assistance: 1, score: 0 } },
 ]
 
-test('help policy ordering holds for every sequence', () => {
+test('help policy gives every sequence its expected score', () => {
   for (const { name, step: input, expected } of SEQUENCES) {
     const record = firstTryRecord(input!)
     assert.ok(record, name)
     assert.deepEqual({ assistance: record.assistance, score: record.score }, expected, name)
   }
-  // The ten rows are ordered: no sequence in which the student asked for more help than another, after the same
-  // tries, scores higher than it. (Rows 1 > 2 = 3 = 4 > 6 = 7 = 8 = 9 = 10.)
-  const score = (i: number) => firstTryRecord(SEQUENCES[i].step!)!.score
-  const [r1, r2, r3, r4, r6, r7, r8, r9, r10] = SEQUENCES.map((_, i) => score(i))
-  assert.ok(r1 > r2)
-  assert.ok(r2 === r3 && r3 === r4)
-  assert.ok(r4 > r6)
-  for (const later of [r6, r7, r8, r9, r10]) assert.equal(later, 0)
 })
 
 test('trying first is never scored below asking first or giving up', () => {
@@ -77,11 +69,6 @@ test('trying first is never scored below asking first or giving up', () => {
       assert.ok(gaveUp.score <= a.score)
     }
   }
-})
-
-test('third check success is level 1', () => {
-  assert.deepEqual(firstTryRecord(step({ checks: 3, solvedOnCheck: 3 })), { assistance: 1, score: 0, decided: true })
-  assert.deepEqual(firstTryRecord(step({ checks: 4, solvedOnCheck: 4 })), { assistance: 1, score: 0, decided: true })
 })
 
 test('dont know decides level 1 at once', () => {

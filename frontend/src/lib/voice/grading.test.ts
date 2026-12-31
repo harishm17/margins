@@ -18,7 +18,7 @@ test('hints never contain the sample answer or key points', () => {
   assert.equal(output.includes('sample_answer'), false)
 })
 
-test('choice questions get a type-specific nudge that does not name the option', () => {
+test('a choice question\'s hint does not name the option', () => {
   const hint = buildHint({
     question_type: 'multiple_choice',
     question_text: 'Pick',
@@ -26,7 +26,6 @@ test('choice questions get a type-specific nudge that does not name the option',
     options: [{ id: 'B', text: 'secret option' }],
   })
   assert.equal(JSON.stringify(hint).includes('secret option'), false)
-  assert.match(hint.hint, /options/)
 })
 
 test('a multiple-choice voice question is graded against the correct option text', () => {

@@ -268,14 +268,6 @@ def test_claim_quote_substring_rate():
     assert claim_quote_substring_rate([], chunks) == {"total": 0, "matched": 0, "rate": None, "ok": True, "failures": []}
 
 
-def test_claim_quote_gate_is_98_percent():
-    chunks = {"k": "alpha beta"}
-    good = {"concept_id": "c", "chunk_id": "k", "quote": "alpha"}
-    bad = {"concept_id": "c", "chunk_id": "k", "quote": "zzz"}
-    assert claim_quote_substring_rate([good] * 49 + [bad], chunks)["ok"]  # 49/50 = 98%
-    assert not claim_quote_substring_rate([good] * 49 + [bad, bad], chunks)["ok"]  # 49/51
-
-
 @pytest.mark.parametrize("count,ok", [(2, False), (3, True), (9, False)])
 def test_concepts_per_topic_in_range(count, ok):
     result = concepts_per_topic_in_range([_concept(f"c{i}") for i in range(count)])

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import { examTitle, examTitles, splitExamTitle } from './display'
+
+// Titles leave out the year only while it is the current one, so the current date is fixed.
+beforeEach(() => mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00Z') }))
+afterEach(() => mock.timers.reset())
 
 describe('examTitle', () => {
   it('names generated exams "Mock exam" by date and keeps custom names', () => {

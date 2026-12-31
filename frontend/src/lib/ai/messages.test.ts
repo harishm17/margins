@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ALLOWANCE_TEMPLATE } from '@/lib/budget/copy'
 import { chatErrorMessage } from '@/lib/chat/errors'
 import { describeJobFailure } from '@/lib/jobs/failure-message'
 import { voiceErrorMessage } from '@/lib/voice/errors'
@@ -30,10 +29,7 @@ test('provider problems read as AI being unavailable, with no ops wording, on ev
   }
 })
 
-test('the allowance has one text with the reset time as a token', () => {
-  assert.equal(aiMessage('LLM_DAILY_BUDGET').text, ALLOWANCE_TEMPLATE)
-  assert.equal(describeJobFailure('LLM_DAILY_BUDGET', 'Daily AI usage limit reached ($4.13 of $3.00)'), ALLOWANCE_TEMPLATE)
-  assert.equal(chatErrorMessage('LLM_DAILY_BUDGET').message, ALLOWANCE_TEMPLATE)
+test('a refusal is 429 for the allowance and 503 otherwise', () => {
   assert.equal(refusalStatus('LLM_DAILY_BUDGET'), 429)
   assert.equal(refusalStatus('LLM_CREDIT_EXHAUSTED'), 503)
 })

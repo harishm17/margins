@@ -333,11 +333,11 @@ test.describe('attempt-first Ask', () => {
     expect(refused.status()).toBe(400)
     expect(await refused.text()).not.toContain('Keys divided')
     const granted = await page.request.post('/api/ask-checks/reveal', { data: { messageId: message!.id, idk: true } })
-    expect(granted.ok()).toBe(true)
+    await expect(granted).toBeOK()
     expect(Object.keys(await granted.json()).sort()).toEqual(['answer', 'explanation'])
     // And a grade is of an answer that was given: with no attempt there is none (here one was just stored, so it counts).
     const graded = await page.request.post('/api/ask-checks', { data: { messageId: message!.id, grade: 'missed', idk: true } })
-    expect(graded.ok()).toBe(true)
+    await expect(graded).toBeOK()
   })
 
   test('ask declines while mock exam in progress', async ({ page }) => {

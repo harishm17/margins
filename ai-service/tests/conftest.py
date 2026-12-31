@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import zlib
 from pathlib import Path
 
 import asyncpg
@@ -27,6 +28,9 @@ def pytest_configure():
     os.environ["ANTHROPIC_API_KEY"] = "test-key"
     os.environ["LLM_PROVIDER"] = "anthropic"
     os.environ["OPENAI_API_KEY"] = ""
+    # No embedding model is fetched either (`_words_for_embeddings`): one that is asked for all the same fails at once.
+    if os.environ.get("EXAM_GUARD_REAL_MODEL") != "1":
+        os.environ["HF_HUB_OFFLINE"] = "1"
     # The logging production sets up when app.main is imported: every record passes the scrub filter. Without
     # this, a test that checks the log stays clean passed only when an earlier file had imported app.main.
     from app.logging_utils import configure_logging
@@ -51,6 +55,30 @@ def _slots_on(monkeypatch):
     from app.services.llm import slot
 
     monkeypatch.setattr(slot, "_forced", True)
+
+
+@pytest.fixture(autouse=True)
+def _words_for_embeddings(monkeypatch):
+    """Embeddings without the model: a text's vector counts its words, so texts that share words are close. With the real
+    one, the first search of each process fetched it from Hugging Face, which refuses a busy address (429): the search
+    waited 12 s for its retries, fell back to words alone, and tests with a time limit failed."""
+    from app.services import exam_guard
+    from app.services.embeddings import generator
+
+    class Words(generator.Embedder):
+        name = "words"
+
+        async def embed_documents(self, texts):
+            return [await self.embed_query(text) for text in texts]
+
+        async def embed_query(self, text):
+            vector = [0.0] * generator.EMBEDDING_DIMENSIONS
+            for word in re.findall(r"\w+", text.lower()):
+                vector[zlib.crc32(word.encode()) % len(vector)] += 1.0
+            return generator.unit_vector(vector)
+
+    monkeypatch.setattr(generator, "_embedder", Words())
+    monkeypatch.setattr(exam_guard, "_embedder", Words())
 
 
 # ---- A real Postgres for the job tests ----------------------------------------------------

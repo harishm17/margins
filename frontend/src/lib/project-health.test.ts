@@ -36,4 +36,5 @@ test('readiness steps: topics to confirm, then in progress', () => {
   const ok = { materialsMissing: false, contentReady: true, voiceReady: true }
   assert.equal(healthReadiness({ ...ok, listConfirmed: false }).readiness, 'needs_topic_confirmation')
   assert.equal(healthReadiness({ ...ok, listConfirmed: true, contentReady: false }).readiness, 'in_progress')
+  assert.deepEqual(healthReadiness({ ...ok, listConfirmed: true }), { blockers: [], readiness: 'ready' })
 })

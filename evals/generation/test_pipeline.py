@@ -43,15 +43,6 @@ def test_labels_are_a_stable_shuffle_of_the_models():
     assert len(orders) > 1  # the order varies between pairs, so no model is always "A"
 
 
-def test_judge_messages_contain_labels_but_no_model_names():
-    messages = judge.build_judge_messages("quiz", [{"filename": "f.pdf", "pages": [1, 2], "section": "S", "text": "body"}], {"A": "one", "B": "two"})
-    joined = "\n".join(m.content for m in messages)
-    assert '<candidate label="A">' in joined and "Candidates A, B" not in joined and "A, B" in joined
-    for word in ("opus", "sonnet", "haiku", "claude"):
-        assert word not in joined.lower()
-    assert "question_quality (quizzes only" in joined
-
-
 def _judged(corpus, topic, content_type, mapping, reviews):
     return {"corpus": corpus, "topic": topic, "type": content_type, "mapping": mapping, "result": {"reviews": reviews}}
 

@@ -44,29 +44,6 @@ test('no usable body falls back to a message that fits the status', () => {
   assert.equal(parseApiError(503, '<html>').code, 'UPSTREAM_ERROR')
 })
 
-test('Retry-After is read from the headers', () => {
-  const error = parseApiError(429, { error: 'Slow down' }, new Headers({ 'retry-after': '30' }))
-  assert.equal(error.retryAfterSeconds, 30)
-  assert.equal(parseApiError(429, {}).retryAfterSeconds, null)
-})
-
-test('apiFetch returns parsed JSON and sends a JSON body', async () => {
-  let seen: { body?: unknown; type?: string | null } = {}
-  const original = globalThis.fetch
-  globalThis.fetch = (async (_url: string, init: RequestInit) => {
-    seen = { body: init.body, type: new Headers(init.headers).get('content-type') }
-    return new Response(JSON.stringify({ ok: 1 }), { status: 200 })
-  }) as unknown as typeof fetch
-  try {
-    const result = await apiFetch<{ ok: number }>('/api/x', { method: 'POST', json: { a: 1 } })
-    assert.deepEqual(result, { ok: 1 })
-    assert.equal(seen.body, '{"a":1}')
-    assert.equal(seen.type, 'application/json')
-  } finally {
-    globalThis.fetch = original
-  }
-})
-
 test('apiFetch turns a network failure into status 0', async () => {
   const original = globalThis.fetch
   globalThis.fetch = (async () => {

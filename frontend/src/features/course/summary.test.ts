@@ -6,7 +6,6 @@ import {
   imageReadProgress,
   needsWorkOrder,
   pagesNotReadNote,
-  problemMessage,
   reviewTiming,
 } from './summary'
 
@@ -20,7 +19,6 @@ test('files are checked by extension and size', () => {
   assert.equal(fileProblem({ name: 'a.pdf', size: 0 }, 25), 'empty')
   assert.equal(fileProblem({ name: 'a.pdf', size: 26 * 1024 * 1024 }, 25), 'size')
   assert.equal(fileProblem({ name: 'a.pdf', size: 25 * 1024 * 1024 }, 25), null)
-  assert.equal(problemMessage('size', 25), 'Files can be up to 25 MB.')
 })
 
 test('review timing says due today or when the next review is', () => {

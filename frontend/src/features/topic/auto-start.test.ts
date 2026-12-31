@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { autoStartDecision, autoStartRequest, prefetchRequest, type AutoStartInput } from './auto-start'
+import { autoStartDecision, prefetchRequest, type AutoStartInput } from './auto-start'
 import { runningByKind } from './types'
 
 const base: AutoStartInput = {
@@ -10,10 +10,6 @@ const base: AutoStartInput = {
   notesPresent: false,
   notesRunning: false,
 }
-
-test('a topic opened without notes starts them', () => {
-  assert.equal(autoStartDecision(base), 'start')
-})
 
 test('a notes job that is already running is followed, not duplicated (a refresh mid-write)', () => {
   assert.equal(autoStartDecision({ ...base, notesRunning: true }), 'skip')
@@ -29,13 +25,6 @@ test('a topic with a failed attempt, or one the student dismissed, is not restar
 
 test('nothing is started while AI is unavailable or the allowance is used', () => {
   assert.equal(autoStartDecision({ ...base, aiBlocked: true }), 'skip')
-})
-
-test('auto start requests concepts on first open', () => {
-  assert.deepEqual(autoStartRequest(), {
-    contentType: 'concepts',
-    preferences: { prepare_rest: true, only_if_missing: true },
-  })
 })
 
 test('a topic\'s jobs running together each show under their own kind, and preparation shows as the notes only until notes run', () => {

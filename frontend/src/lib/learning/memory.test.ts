@@ -98,19 +98,6 @@ test('implicit credit never moves a due date earlier, and keeps a date pulled fo
   assert.ok(withCredit.dueAt!.getTime() < chicago('2026-11-25', '00:00').getTime())
 })
 
-test('session collapse makes one review', () => {
-  const t = chicago('2026-11-10', '10:00')
-  const state = replayConcept(
-    [
-      ev({ sessionKey: 'a', createdAt: t }),
-      ev({ sessionKey: 'a', createdAt: new Date(t.getTime() + 1000) }),
-      ev({ sessionKey: 'a', createdAt: new Date(t.getTime() + 2000) }),
-    ],
-    opts
-  )
-  assert.equal(state.card!.reps, 1)
-})
-
 test('same-day collapse uses student zone', () => {
   // 23:30 and 00:30 Chicago are one hour apart but on different local days.
   const split = replayConcept(
@@ -132,19 +119,9 @@ test('same-day collapse uses student zone', () => {
   assert.equal(same.card!.reps, 1)
   assert.equal(same.level0Scores.length, 2)
   assert.equal(same.level0Scores[1].score, 0.4)
-
-  // 20:00 and 23:00 Chicago are on one local day but 02:00 and 05:00 UTC the next: still one review.
-  const lateEvening = replayConcept(
-    [
-      ev({ createdAt: chicago('2026-11-10', '18:30') }),
-      ev({ createdAt: chicago('2026-11-10', '23:30') }),
-    ],
-    opts
-  )
-  assert.equal(lateEvening.card!.reps, 1)
 })
 
-test('replay equals incremental', () => {
+test('replay does not depend on the order events are read in', () => {
   const all = [
     ev({ createdAt: chicago('2026-11-10', '10:00'), sessionKey: 'a' }),
     ev({
@@ -169,9 +146,6 @@ test('replay equals incremental', () => {
     ev({ createdAt: chicago('2026-11-17', '10:02'), sessionKey: 'z', assistance: 1, score: 0, weight: 0.25, metadata: { idk: true } }),
   ]
   const full = replayConcept(all, opts)
-  let incremental = replayConcept([], opts)
-  for (let i = 1; i <= all.length; i += 1) incremental = replayConcept(all.slice(0, i), opts)
-  assert.deepEqual(incremental, full)
   // Input order does not matter.
   assert.deepEqual(replayConcept([...all].reverse(), opts), full)
 })

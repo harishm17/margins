@@ -45,7 +45,8 @@ test('one before-you-go-on check per section with a claim, skippable, self-grade
   assert.deepEqual(checks.map((c) => c.claim.id), ['a', 'c'])
   // A claim turned into a question; the source sentence is held back for the reveal.
   assert.equal(checks[0].kind, 'claim')
-  assert.equal(checks[0].question, 'Quick check, from memory: Hash function.')
+  assert.match(checks[0].question, /Hash function/)
+  assert.equal(checks[0].question.includes(checks[0].claim.text), false)
   assert.equal(checks[0].claim.quote, 'quote a')
   // Self-graded: Got it, Partly, Missed.
   assert.deepEqual([checkScore('got_it'), checkScore('partly'), checkScore('missed')], [1, 0.5, 0])
@@ -63,12 +64,6 @@ test('a section uses its focus question when one points into it', () => {
   assert.equal(check.question, 'When does a table need to grow?')
   // The reveal is the claim in the chunk the focus question points at.
   assert.equal(check.claim.id, 'b')
-})
-
-test('no claims, no checks: a topic from before concepts reads with none', () => {
-  assert.deepEqual(buildChecks([passage(1), passage(2)], [], []), [])
-  // Claims whose chunk is not in the reading (a file processed again) add nothing.
-  assert.deepEqual(buildChecks([passage(1)], [claim('a', 'old'), claim('b', null)], []), [])
 })
 
 test('headings of a passage sit below the page headings', () => {

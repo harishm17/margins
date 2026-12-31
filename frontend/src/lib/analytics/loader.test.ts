@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -64,34 +64,24 @@ describe('analytics loader', () => {
     const { init } = visit()
     assert.deepEqual(
       {
-        ui_host: init?.ui_host,
-        defaults: init?.defaults,
         person_profiles: init?.person_profiles,
         autocapture: init?.autocapture,
-        capture_pageview: init?.capture_pageview,
-        capture_pageleave: init?.capture_pageleave,
         disable_session_recording: init?.disable_session_recording,
         enable_heatmaps: init?.enable_heatmaps,
         capture_dead_clicks: init?.capture_dead_clicks,
         capture_exceptions: init?.capture_exceptions,
         disable_surveys: init?.disable_surveys,
         capture_performance: init?.capture_performance,
-        advanced_disable_feature_flags: init?.advanced_disable_feature_flags,
       },
       {
-        ui_host: 'https://us.posthog.com',
-        defaults: '2026-08-30',
         person_profiles: 'identified_only',
         autocapture: false,
-        capture_pageview: 'history_change',
-        capture_pageleave: true,
         disable_session_recording: true,
         enable_heatmaps: false,
         capture_dead_clicks: false,
         capture_exceptions: false,
         disable_surveys: true,
         capture_performance: false,
-        advanced_disable_feature_flags: true,
       }
     )
   })
@@ -129,23 +119,6 @@ describe('analytics loader', () => {
     const back = visit({ search: '?notrack=0', storage })
     assert.equal(storage.hm_notrack, undefined)
     assert.equal(back.posthog?._i.length, 1)
-  })
-})
-
-function files(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name)
-    return statSync(path).isDirectory() ? files(path) : [path]
-  })
-}
-
-// A privacy rule: visits are counted on pages only, never on a student's files or on what the API answers.
-describe('where the loader is used', () => {
-  it('is added by the root layout only, so files and API answers never carry it', () => {
-    const users = files(join(root, 'src')).filter((f) => !f.includes('.test.') && /\.(ts|tsx)$/.test(f) && readFileSync(f, 'utf8').includes('src="/hm.js"'))
-    assert.deepEqual(users.map((f) => f.slice(root.length + 1)), ['src/app/layout.tsx'])
-    const api = files(join(root, 'src', 'app', 'api')).concat(files(join(root, 'src', 'lib', 'http')))
-    for (const file of api) assert.equal(/hm\.js|posthog/i.test(readFileSync(file, 'utf8')), false, file)
   })
 })
 

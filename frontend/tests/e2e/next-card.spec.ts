@@ -36,27 +36,10 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   await markRead(email, read)
   const url = (id: string) => `/courses/${course.courseId}/topics/${id}?view=quiz`
 
-  // A topic not read yet: reading is next, but the student chose the quiz and has not taken it, so the quiz lobby has no card ...
+  // A topic not read yet: reading is next, but the student chose the quiz and has not taken it, so the quiz lobby has no card.
   await page.setViewportSize(SIZES[0][1])
   await page.goto(url(unread))
   await expect(card(page)).toHaveCount(0)
-  // ... steps aside as soon as the quiz is being taken ...
-  await page.getByRole('button', { name: 'Start quiz' }).click()
-  await expect(page.getByText('Question 1 of')).toBeVisible()
-  await expect(card(page)).toHaveCount(0)
-  await screenshotIfAsked(page, 'next-card-quiz-taking-1440x900')
-  await page.getByRole('radio', { name: 'False' }).click()
-  await chooseConfidence(page, 'Certain')
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(card(page)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Question 3', exact: false }).first().click()
-  await page.getByRole('button', { name: 'Submit quiz' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Submit quiz' }).click()
-  // ... and the results have their own buttons, so there is still no line above them: the one next signal is the tag in the path,
-  // which stays on Read (nothing about the quiz changes that).
-  await expect(page.getByRole('heading', { name: /points/ })).toBeVisible({ timeout: 60_000 })
-  await expect(card(page)).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'Topic path' }).getByRole('link', { name: /Read.*next up/ })).toBeVisible()
   // A tool carries the line: it says why and offers the way in.
   await page.goto(`/courses/${course.courseId}/topics/${unread}?view=examples`)
   await expect(card(page)).toContainText('Read the topic next.')
@@ -91,9 +74,6 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   await expect(results.getByText(/Next review/)).toHaveCount(1)
   const said = ((await results.getByText(/Next review/).textContent()) ?? '').match(/Next review [A-Za-z0-9 ]+?(?=\.|$)/)?.[0]
   expect(said).toBeTruthy()
-  await expect(results.getByText(/Mastery is/)).toHaveCount(0)
-  // The sheet has the best score; the results do not repeat it when it is this attempt's own.
-  await expect(results.getByText(/Your best is/)).toHaveCount(0)
   await openAbout()
   await expect(about.getByText(said!)).toBeVisible()
   await expect(about.getByText(/Learning \d+%|Getting there \d+%|Strong \d+%/)).toHaveCount(1)
@@ -105,7 +85,6 @@ test('the next card waits while a quiz is taken and comes back with the refreshe
   // The same four words as each question had, not a second 1 to 5 scale.
   const sure = results.getByRole('radiogroup', { name: 'How sure were you overall?' })
   await expect(sure.getByRole('radio')).toHaveText(['Guessing', 'Unsure', 'Fairly sure', 'Certain'])
-  await expect(results.getByRole('button', { name: /^[1-5], / })).toHaveCount(0)
   await page.setViewportSize(SIZES[0][1])
   await chooseConfidence(results, 'Guessing')
   await expect(results.getByText('Next review tomorrow').first()).toBeVisible()

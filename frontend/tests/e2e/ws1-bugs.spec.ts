@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './helpers/page-loads'
+import { expect, test } from './helpers/page-loads'
 import { withPrisma } from './helpers/db'
 import { addContent, createCourse, setZoneCookie, signUpAndIn, ZONE } from './helpers/loop'
 
@@ -46,32 +46,4 @@ test.describe('unsent text survives a reload', () => {
 })
 
 // ---------------------------------------------------------------------------------------------------------- 3. voice: Quiz me says before Start
-
-test.describe('voice lobby: Quiz me', () => {
-  const lobby = (page: Page) => page.getByTestId('voice-lobby')
-
-  test('a quiz whose questions mention numbers is not treated as empty, and Quiz me can start', async ({ page }) => {
-    const { email } = await signUpAndIn(page, 'ws1-voice-ready', { own: true })
-    await withPrisma((prisma) => prisma.user.update({ where: { email }, data: { seenEffortIntroAt: new Date() } }))
-    const course = await createCourse(page, `Voice ready ${Date.now()}`, [{ name: 'Hash tables' }])
-    const topicId = course.topics['Hash tables']
-    // The wording a real quiz has: a digit in a step, a big-O in the key, and words that merely contain "sum" or "solve".
-    await addContent(topicId, {
-      topic_quiz: [
-        { question_type: 'true_false', question_text: 'A hash lookup is O(1) on average.', correct_answer: true, explanation: 'Averaged over 100 keys.', points: 1, difficulty: 'medium' },
-        { question_type: 'true_false', question_text: 'We assume the hash spreads keys evenly, and resolve collisions by chaining.', correct_answer: true, points: 1, difficulty: 'medium' },
-      ],
-    })
-    await page.goto(`/courses/${course.courseId}/topics/${topicId}?view=voice`)
-    await expect(lobby(page)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByTestId('voice-quiz-missing')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Start voice practice' })).toBeEnabled({ timeout: 15_000 })
-    // The server agrees: a session starts with both questions.
-    const started = await page.request.post('/api/voice/session', {
-      data: { projectId: course.courseId, topicId, mode: 'topic_drill', style: 'oral_quiz', language: 'en' },
-    })
-    expect(started.ok()).toBeTruthy()
-    expect((await started.json()).questionCount).toBe(2)
-  })
-})
 

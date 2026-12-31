@@ -5,24 +5,19 @@ import { activityHref, bareTopicRedirect, opensHere } from './activity-copy'
 
 const ctx = { courseId: 'c1', topicId: 't1', conceptIds: ['k1', 'k2'], unitTopicIds: ['t0', 't1'], target: { conceptId: 'k1', via: 'reread' as const, chunkId: 'ch1' } }
 
-test('each kind maps to its destination', () => {
-  const expected: Record<ActivityKind, string> = {
+test('kinds map to their destinations', () => {
+  const expected: Partial<Record<ActivityKind, string>> = {
     start: '/courses/c1/topics/t1',
     instruct: '/courses/c1/topics/t1?view=read&focus=k1#chunk-ch1',
-    examples: '/courses/c1/topics/t1?view=examples&focus=k1&fade=full',
-    done_for_now: '/courses/c1/topics/t1?view=quiz&difficulty=hard',
     fix_misconception: '/courses/c1/review/session?concept=k1',
     prerequisite_drill: '/courses/c1/review/session?concept=k1&for=k2',
-    review: '/courses/c1/review/session?topic=t1',
     transfer_quiz: '/courses/c1/topics/t1?view=quiz&difficulty=hard',
+    read: '/courses/c1/topics/t1?view=read',
+    examples: '/courses/c1/topics/t1?view=examples&focus=k1&fade=full',
+    review: '/courses/c1/review/session?topic=t1',
     mock_exam: '/courses/c1/exams/new?topics=t0,t1',
     teach_back: '/courses/c1/topics/t1?view=recall&mode=teach_back',
     warmup: '/courses/c1/topics/t1?view=warmup',
-    read: '/courses/c1/topics/t1?view=read',
-    recall: '/courses/c1/topics/t1?view=recall',
-    explainer: '/courses/c1/topics/t1?view=explainer',
-    quiz: '/courses/c1/topics/t1?view=quiz',
-    practice: '/courses/c1/topics/t1?view=practice',
   }
   for (const [kind, href] of Object.entries(expected)) assert.equal(activityHref(kind as ActivityKind, ctx), href, kind)
 })

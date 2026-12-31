@@ -30,13 +30,13 @@ test('settings shows the account and allowance; deleting the account removes its
 
   // A course with an uploaded file.
   const created = await page.request.post('/api/projects', { data: { name: 'Course to delete' } })
-  expect(created.ok()).toBeTruthy()
+  await expect(created).toBeOK()
   const courseId = (await created.json()).project.id as string
   const upload = await page.request.post(`/api/projects/${courseId}/materials?category=lecture_notes&filename=algorithms.pdf`, {
     data: readFileSync(FIXTURE_PDF),
     headers: { 'content-type': 'application/pdf' },
   })
-  expect(upload.ok()).toBeTruthy()
+  await expect(upload).toBeOK()
   const material = await withPrisma((prisma) => prisma.material.findFirstOrThrow({ where: { projectId: courseId } }))
   const storedFile = path.join(UPLOADS, material.gcsPath.replace(/^(local:\/\/|gs:\/\/[^/]+\/)/, ''))
   expect(existsSync(storedFile)).toBe(true)

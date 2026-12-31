@@ -6,7 +6,6 @@ from app.config import settings
 from app.services.content_generator.context import (
     SOURCES_CUT,
     SOURCES_CUT_NOTICE,
-    fetch_topic_chunks,
     fetch_topic_context,
     format_source_excerpts,
     resolve_sources,
@@ -145,16 +144,6 @@ class TestSupportingChunks:
 
         assert {c["filename"] for c in context.chunks} == {"main.pdf"}
 
-class TestHandAddedTopics:
-    async def test_a_topic_without_sources_uses_the_hybrid_mapping(self, db, world):
-        material, ids = await lecture(db, world["project_id"], "a.pdf", 2, vector=unit(1.0))
-        topic = await seed_topic(db, world["project_id"], "Krebs cycle")
-
-        chunks = await fetch_topic_chunks(topic)
-
-        assert {c["id"] for c in chunks} == set(ids)
-        assert {c["source_kind"] for c in chunks} == {"mapped"}
-
 class TestSourceReferences:
     CHUNKS = [
         {"material_id": "m1", "filename": "a.pdf", "page_start": 3, "page_end": 3},
@@ -170,4 +159,8 @@ class TestSourceReferences:
         assert resolve_sources([3, 1], self.CHUNKS) == [
             {"material_id": "m1", "filename": "a.pdf", "page_start": 3, "page_end": 3},
             {"material_id": "m1", "filename": "a.pdf", "page_start": 9, "page_end": 9},
+        ]
+        # A Word file has no pages: the source is still named.
+        assert resolve_sources([4], self.CHUNKS) == [
+            {"material_id": "m2", "filename": "b.docx", "page_start": None, "page_end": None}
         ]

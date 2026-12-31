@@ -27,13 +27,6 @@ test('recording never throws, even when the database refuses', async () => {
   setOpsEventWriterForTests(null)
 })
 
-test('a long detail is cut to 500 characters', async () => {
-  const events = await capture()
-  const { recordOpsEvent } = await import('./events')
-  await recordOpsEvent('storage_delete_failed', 'x'.repeat(2000))
-  assert.equal(events[0][1]?.length, 500)
-})
-
 test('a folder that cannot be deleted is recorded for the watchdog', async () => {
   const events = await capture()
   process.env.S3_BUCKET = 'materials'

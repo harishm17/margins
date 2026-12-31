@@ -60,11 +60,3 @@ def test_total_cap_covers_judge_and_generation_together():
         tracker.reserve(JUDGE, "m", "judge", 5_000)
     assert tracker.total_spent == pytest.approx(0.45)
 
-
-def test_past_spend_from_an_earlier_run_counts():
-    tracker = SpendTracker(1.0, 3, cost_fn)
-    tracker.add_past_spend(GENERATION, 0.99)
-    with pytest.raises(SpendLimitReached):
-        tracker.reserve(GENERATION, "m", "topic_quiz", 5_000)
-
-

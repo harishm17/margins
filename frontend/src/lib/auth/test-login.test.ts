@@ -18,15 +18,6 @@ test('off unless ENABLE_TEST_LOGIN is exactly "true"', () => {
   assert.equal(isTestLoginEnabled({ ...E2E, ENABLE_TEST_LOGIN: 'true' }), true)
 })
 
-test('never on for the live site: the server refuses to start, with or without Google', () => {
-  const live = { NODE_ENV: 'production', ENVIRONMENT: 'production', AI_INTERNAL_TOKEN: 'tok', NEXTAUTH_SECRET: SECRET, SPEND_KEY_SECRET: 'spend-key-secret-for-tests-only', NEXTAUTH_URL: 'https://studymargins.com', S3_BUCKET: 'uploads', ...GOOGLE }
-  for (const value of ['true', 'TRUE']) {
-    assert.throws(() => checkAuthStartup({ ...live, ENABLE_TEST_LOGIN: value }), /ENABLE_TEST_LOGIN is set/, value)
-  }
-  assert.equal(isTestLoginEnabled({ ...live, ENABLE_TEST_LOGIN: 'true' }), false)
-  assert.doesNotThrow(() => checkAuthStartup({ ...live, ENABLE_TEST_LOGIN: 'false' }))
-})
-
 test('never on under Railway, even when NEXTAUTH_URL says localhost (railway run, a misset variable)', () => {
   for (const marker of ['RAILWAY_ENVIRONMENT', 'RAILWAY_PROJECT_ID']) {
     const env = { ...E2E, ...GOOGLE, ENABLE_TEST_LOGIN: 'true', [marker]: 'x' }

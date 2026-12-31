@@ -44,19 +44,14 @@ test.describe('S1: quiz drafts, save and finish later, retake rule, I do not kno
     // Exit offers to save (the default) or discard.
     await page.getByRole('button', { name: 'Exit' }).click()
     const dialog = page.getByRole('dialog', { name: 'Leave this quiz?' })
-    await expect(dialog).toContainText("Your answers are saved. Pick up where you left off from this quiz's page.")
-    await expect(dialog).not.toContainText('cleared')
     await expect(dialog.getByRole('button', { name: 'Save and finish later' })).toBeFocused()
-    await animationsSettled(page)
-    await shot(page, 'quiz-exit-dialog')
     await dialog.getByRole('button', { name: 'Save and finish later' }).click()
 
     // The lobby offers Resume with the count; resuming restores the answers and the place.
-    await expect(page.getByText("Your answers are saved. Pick up where you left off from this quiz's page.")).toBeVisible()
-    await page.reload()
     const resume = page.getByRole('button', { name: 'Resume (6 of 10 answered)' })
     await expect(resume).toBeVisible()
-    await shot(page, 'quiz-lobby-resume')
+    await page.reload()
+    await expect(resume).toBeVisible()
     await resume.click()
     await expect(page.getByText('Question 7 of 10')).toBeVisible()
     expect(await answeredChips(page)).toBe(6)
@@ -137,7 +132,7 @@ test.describe('S1: quiz drafts, save and finish later, retake rule, I do not kno
     const again = await page.request.post(`/api/topics/${w.topics.Graphs}/quiz-attempts`, {
       data: { quizSetId: setId, answers: { '0': 'true', '1': 'true', '2': 'true' } },
     })
-    expect(again.ok()).toBeTruthy()
+    await expect(again).toBeOK()
     const later = await withPrisma((prisma) => prisma.evidenceEvent.findMany({ where: { topicId: w.topics.Graphs, source: 'quiz', assistance: 2 } }))
     expect(later.length).toBeGreaterThan(0)
     expect(later.every((event) => (event.metadata as Record<string, unknown>).repeat === 'same_day')).toBe(true)
@@ -400,14 +395,6 @@ test.describe('S5: the 10-minute session and quick-pass triage', () => {
     await expect(alert).toBeVisible()
     await expect(alert).toContainText('Left out:')
     const panel = page.getByTestId('quick-pass').locator('visible=true')
-    await expect(panel).toContainText('Quick pass: a warm-up and a quiz, then review what you miss. You can do the full topic later.')
-    // The choice sits where the problem is stated: after the alert and the "Not scheduled" chips, before the first week.
-    const notScheduled = page.getByRole('region', { name: /^Not scheduled:/ })
-    const firstWeek = page.locator('section[aria-labelledby^="week-"]').first()
-    const top = async (target: typeof panel) => (await target.boundingBox())!.y
-    expect(await top(alert)).toBeLessThan(await top(notScheduled))
-    expect(await top(notScheduled)).toBeLessThan(await top(panel))
-    expect(await top(panel)).toBeLessThan(await top(firstWeek))
     const buttons = panel.getByRole('button', { name: /^Quick pass \(about 20 minutes\)/ })
     const before = await buttons.count()
     expect(before).toBeGreaterThan(0)

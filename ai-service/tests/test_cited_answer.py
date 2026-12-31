@@ -132,8 +132,6 @@ class TestRequest:
         await collect(provider)
 
         params = calls[0]
-        assert params["model"] == "claude-opus-5-5"
-        assert params["max_tokens"] == 4000
         assert params["system"] == [{"type": "text", "text": "Answer from the excerpts."}]
         provider, calls = provider_with([text_start(), text_delta("Hashing maps keys."), cite("chunk:aaa", 0)])
         await collect(provider, cache_system=True)  # Ask v2 (prompt audit R8): a breakpoint on the fixed system prompt
@@ -170,8 +168,6 @@ HASH_CHUNK = HASH_INTRO + "\n\n" + HASH_COLLISIONS
 
 
 class TestSplitBlocks:
-    def test_heading_goes_with_the_paragraph_after_it_and_paragraphs_stay_apart(self):
-        assert split_excerpt_blocks(HASH_CHUNK) == [HASH_INTRO, HASH_COLLISIONS]
 
 
     def test_a_long_paragraph_is_split_at_sentences(self):

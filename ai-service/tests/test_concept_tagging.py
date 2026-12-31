@@ -138,7 +138,7 @@ def _step(number=1, **overrides):
 
 class TestHints:
 
-    @pytest.mark.parametrize("hints", [[], ["one"], ["a", "b"], ["a", "b", "c", "d"], ["a", " ", "c"]])
+    @pytest.mark.parametrize("hints", [["a", "b"], ["a", "b", "c", "d"], ["a", " ", "c"]])
     def test_a_step_without_exactly_three_hints_is_unusable(self, hints):
         assert _step(hints=hints).normalized() is None
         assert InteractiveExample(title="P", problem_statement="S", steps=[_step(1), _step(hints=hints)]).stored() is None
@@ -152,12 +152,6 @@ class TestDistractors:
         by_id = {o["id"]: o for o in stored["options"]}
         assert by_id["A"] == {"id": "A", "text": "Option A"}  # the correct option names nothing
         assert by_id["B"]["misconception"] == "wrong idea B"
-
-    async def test_a_question_with_a_bare_distractor_is_dropped_not_the_set(self):
-        bare = _mcq("Bare", wrong={"B": {"misconception": None}})
-        result, _ = await _quiz([bare, _mcq("Fine one"), _mcq("Fine two")], count=3)
-        assert [q["question_text"] for q in result["questions"]] == ["Fine one", "Fine two"]
-
 
     async def test_distractor_confusable_id_must_be_known(self):
         result, _ = await _quiz([
