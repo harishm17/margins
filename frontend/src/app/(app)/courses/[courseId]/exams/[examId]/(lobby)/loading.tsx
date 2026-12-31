@@ -11,7 +11,7 @@ export default function ExamLobbyLoading() {
             {[0, 1, 2].map((item) => (
               <div key={item}>
                 <Skeleton className="h-4 w-16 rounded-chip" />
-                <Skeleton className="mt-1 h-[22px] w-12 rounded-chip" />
+                <Skeleton className="mt-1 h-6 w-12 rounded-chip" />
               </div>
             ))}
           </div>

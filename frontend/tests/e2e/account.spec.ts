@@ -62,7 +62,7 @@ test('settings shows the account and allowance; deleting the account removes its
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
   await expect(page.getByTestId('account-email')).toHaveText(email)
   await expect(page.getByRole('heading', { name: "Today's AI allowance" })).toBeVisible()
-  await expect(page.getByText('Available', { exact: true })).toBeVisible()
+  await expect(page.getByText(/^Available\b/).first()).toBeVisible()
   await expect(page.getByRole('progressbar', { name: "Today's AI allowance used" })).toBeVisible()
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
 

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatBytes, formatClock, formatDate, formatElapsed, formatScore, homeGreeting } from './format'
+import { formatBytes, formatClock, formatDate, formatDueLabel, formatElapsed, formatScore, homeGreeting } from './format'
 
 const now = new Date('2026-10-20T15:00:00')
 
@@ -17,6 +17,12 @@ test('formatBytes', () => {
 test('formatDate adds the year only for other years', () => {
   assert.equal(formatDate(new Date('2026-10-20T12:00:00'), now), 'Oct 20')
   assert.equal(formatDate(new Date('2025-03-02T12:00:00'), now), 'Mar 2, 2025')
+})
+
+test('formatDueLabel', () => {
+  assert.equal(formatDueLabel(0), 'Due today')
+  assert.equal(formatDueLabel(1), 'Due yesterday')
+  assert.equal(formatDueLabel(2), 'Due 2 days ago')
 })
 
 test('timers', () => {

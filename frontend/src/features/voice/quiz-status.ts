@@ -27,7 +27,7 @@ export function quizMissingCopy(mode: 'topic' | 'sprint', quiz: Extract<VoiceQui
     }
   }
   return {
-    title: 'Quiz me needs a quiz first',
+    title: mode === 'sprint' ? 'Voice practice needs a quiz first' : 'Quiz me needs a quiz first',
     text:
       (mode === 'sprint' ? 'None of these topics has a quiz yet.' : "This topic doesn't have a quiz yet, so there are no questions to ask.") +
       ` Write one, then come back.${others}`,

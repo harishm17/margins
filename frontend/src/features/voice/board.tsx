@@ -23,7 +23,7 @@ export function Board({ board, className }: { board: BoardItem | null; className
   return (
     <section aria-label="On the board" data-testid="voice-board" data-kind={board.kind} className={cn('rounded-card border border-border bg-surface p-4 md:p-5', className)}>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-caption font-medium uppercase tracking-wide text-fg-3">{LABEL[board.kind]}</p>
+        <p className="text-caption text-fg-3">{LABEL[board.kind]}</p>
         {page ? (
           <a
             href={page.href}
@@ -65,7 +65,7 @@ export function Board({ board, className }: { board: BoardItem | null; className
       </div>
       {board.question ? (
         <div className="mt-3 border-t border-border pt-3" data-testid="voice-board-check">
-          <p className="text-caption font-medium uppercase tracking-wide text-fg-3">Check</p>
+          <p className="text-caption text-fg-3">Check</p>
           <p className="mt-1 text-body text-fg">
             <MathText>{board.question}</MathText>
           </p>

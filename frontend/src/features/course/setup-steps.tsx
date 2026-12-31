@@ -83,7 +83,7 @@ export function CheckTopicsStep({
 
   // Every state below sits in the same frame, tall enough for the tallest (a line and a button), so
   // the step under it does not move when the state changes from waiting to topics found.
-  const frame = 'mt-3 min-h-24'
+  const frame = 'mt-1 min-h-24'
 
   if (extraction.running || extraction.failed) {
     return (
@@ -108,19 +108,19 @@ export function CheckTopicsStep({
       <div ref={foundRef} className={`${frame} flex flex-col gap-3`}>
         {failureAlert}
         <div role="status">
-          <p className="text-small text-fg-2">
+          <p className="max-w-measure text-body text-fg-2">
             {topicOriginSentence(topics)} {next}
           </p>
           {topicPreview.length > 0 ? (
             // The first names, so the list can be judged before opening the editor.
-            <ul aria-label="Topics found" className="mt-2 flex flex-col gap-0.5 text-small text-fg">
+            <ul aria-label="Topics found" className="mt-2 flex flex-col gap-0.5 text-body text-fg">
               {topicPreview.map((name) => (
                 <li key={name} className="flex min-w-0 gap-2">
                   <span aria-hidden="true" className="text-fg-3">&bull;</span>
                   <span className="min-w-0 wrap-anywhere">{name}</span>
                 </li>
               ))}
-              {topicCount > topicPreview.length ? <li className="pl-4 text-fg-2">+{topicCount - topicPreview.length} more</li> : null}
+              {topicCount > topicPreview.length ? <li className="text-fg-2">and {topicCount - topicPreview.length} more</li> : null}
             </ul>
           ) : null}
           <Button asChild variant="primary" className="mt-3">
@@ -134,7 +134,7 @@ export function CheckTopicsStep({
   if (filesProcessing) {
     return (
       <div className={frame}>
-        <p className="text-small text-fg-2">
+        <p className="max-w-measure text-body text-fg-2">
           Waiting for your files: <span className="tabular">{filesRead}</span> of <span className="tabular">{filesTotal}</span> read.
           Topics are found as soon as the last one is.
         </p>
@@ -158,7 +158,7 @@ export function CheckTopicsStep({
 
   return (
     <div className={frame}>
-      <p className="text-small text-fg-2">Margins reads your files and suggests a topic list.</p>
+      <p className="max-w-measure text-body text-fg-2">Margins reads your files and suggests a topic list.</p>
       <Button variant="primary" className="mt-3" onClick={extraction.start} loading={extraction.starting} disabled={!!extraction.blocked}>
         Find topics
       </Button>

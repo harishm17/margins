@@ -9,6 +9,8 @@ const twMerge = extendTailwindMerge({
       text: [
         'hero',
         'section',
+        'lede',
+        'copy',
         'question',
         'task',
         'print',

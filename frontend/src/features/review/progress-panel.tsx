@@ -29,7 +29,6 @@ function WeeklyScore({ weekly }: { weekly: Progress['weekly'] }) {
   return (
     <div>
       <h3 className="text-body-strong text-fg">Average score by week</h3>
-      <p className="mt-0.5 text-small text-fg-2">Your average score on first tries, week by week.</p>
       <svg
         viewBox={`0 0 ${CHART.width} ${CHART.height}`}
         role="img"
@@ -141,7 +140,7 @@ export function ProgressPanel({ progress }: { progress: Progress }) {
       <h2 id="progress-heading" className="text-heading text-fg">
         Progress
       </h2>
-      <p className="mt-1 text-small text-fg-2">Only what you answered yourself counts here.</p>
+      <p className="mt-1 text-small text-fg-2">Your first tries, without help.</p>
       {isEarlyWeeks(progress) ? (
         <div aria-live="polite" className="mt-1">
           <ExpectedMiss surface="progress_early" />
@@ -186,7 +185,7 @@ export function ProgressPanel({ progress }: { progress: Progress }) {
           <li>Chart: the top line is 100% and the bottom line is 0%. A gap is a week with too few tries.</li>
           <li>Help: a hint, a tutor turn, a revealed answer or a worked example all count as help.</li>
           <li>
-            Confidence: answers without help in the last {CALIBRATION_DAYS} days that had a confidence tap. Answers where you chose not to rate
+            Confidence: answers without help in the last {CALIBRATION_DAYS} days that you rated your confidence on. Answers where you chose not to rate
             are not counted.
           </li>
         </ul>

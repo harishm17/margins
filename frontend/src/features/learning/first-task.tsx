@@ -20,11 +20,11 @@ export function FirstTask({ next, course }: { next: NextStep; /** Named above th
             <Link href={`/courses/${course.id}`} className={cn('break-words rounded-chip text-fg underline-offset-[3px] hover:underline', touchStandaloneLink)}>
               {course.name}
             </Link>
-            {next.exam.label ? <span className="text-fg-3"> · {next.exam.label}</span> : null}
+            {next.exam.label ? <span className="text-fg-3">, {next.exam.label.charAt(0).toLowerCase() + next.exam.label.slice(1)}</span> : null}
           </p>
         ) : null}
         <Heading className="break-words text-task text-fg">{next.title}</Heading>
-        <p className="mt-1 max-w-[60ch] text-body text-fg-2">
+        <p className="mt-1 max-w-measure text-body text-fg-2">
           {next.reason}
           {next.partLabel ? ` ${next.partLabel}.` : null}
         </p>

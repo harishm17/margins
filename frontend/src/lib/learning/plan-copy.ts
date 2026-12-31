@@ -1,3 +1,4 @@
+import { formatDueLabel } from '@/lib/format'
 import { masteryPercent } from '@/lib/mastery'
 import { EXAM_DAY_REVIEWS, FINAL_DAY_REVIEWS, MIN_PART_MINUTES, type Plan, type PlanItem } from './plan'
 import { questionsForMinutes, snapMinutes } from '../exams/form-defaults'
@@ -83,8 +84,7 @@ function reviewReason(item: PlanItem): string {
   // Nothing to say at 0%: a topic with no answers of its own yet is ranked as 0 too.
   const mastery = item.mastery ? `topic progress ${percent(item.mastery)}` : null
   if (late) {
-    const days = Number(late[1])
-    const when = days === 1 ? 'Due yesterday' : `Due ${days} days ago`
+    const when = formatDueLabel(Number(late[1]))
     return mastery ? `${when}, ${mastery}.` : `${when}.`
   }
   if (item.note === 'One of your weakest topics') return mastery ? `One of your weakest topics, ${mastery}.` : 'One of your weakest topics.'
@@ -147,12 +147,12 @@ export function dayLabel(day: string, options: { long?: boolean } = {}): string 
   return `${options.long ? weekday : weekday.slice(0, 3)}, ${MONTHS[month - 1]} ${date}`
 }
 
-/** A closed day's line: "Learn Sorting", or "Quiz on Sorting and 2 more tasks" (the count is of tasks, not topics). */
+/** A closed day's line: "Learn Sorting", or "Quiz on Sorting, plus 2 more tasks" (the count is of tasks, not topics). */
 export function daySummary(titles: string[]): string {
   if (titles.length === 0) return 'Nothing planned'
   if (titles.length === 1) return titles[0]
   const more = titles.length - 1
-  return `${titles[0]} and ${more} more ${more === 1 ? 'task' : 'tasks'}`
+  return `${titles[0]}, plus ${more} more ${more === 1 ? 'task' : 'tasks'}`
 }
 
 /** Why the too-long topics are not in the plan. */

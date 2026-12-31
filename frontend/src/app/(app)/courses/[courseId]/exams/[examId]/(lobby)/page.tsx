@@ -23,7 +23,7 @@ export default async function ExamLobbyPage({ params }: { params: Promise<{ cour
   return (
     <Page width="focus">
       <PageHeader crumbs={examCrumbs({ id: course.id, name: course.name }, { id: lobby.id, name })} />
-      <PageIntro title={name} description="A timed mock exam built from your topics." />
+      <PageIntro title={name} />
       <ExamLobbyView lobby={lobby} />
     </Page>
   )

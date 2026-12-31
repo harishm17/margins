@@ -275,7 +275,7 @@ export function ReviewSession({ courseId, topicId, conceptId, forConceptId, sess
             </h1>
             <p>
               {PHASE_LABEL[item.phase] ? <span className="font-medium text-fg-2">{PHASE_LABEL[item.phase]}: </span> : null}
-              <span data-session-context="">{[item.topicName, ...item.conceptNames].filter(Boolean).join(' · ')}</span>
+              <span data-session-context="">{[item.topicName, item.conceptNames.join(', ')].filter(Boolean).join(': ')}</span>
             </p>
           </div>
           <Progress aria-label="Questions answered" value={(answeredCount / total) * 100} />
@@ -302,7 +302,7 @@ export function ReviewSession({ courseId, topicId, conceptId, forConceptId, sess
                 {/* The size of the commitment first; a drill also says what it is for. */}
                 <Note
                   heading="p"
-                  title={`${session.short ? `${SHORT_SESSION_NAME} · ` : session.kind === 'drill' ? 'One idea that needs another look · ' : ''}About ${itemMinutes(total, 'up')} minutes · ${pluralize(total, 'question')}`}
+                  title={`${session.short ? `${SHORT_SESSION_NAME}. ` : session.kind === 'drill' ? 'One idea that needs another look. ' : ''}About ${itemMinutes(total, 'up')} minutes, ${pluralize(total, 'question')}`}
                 >
                   {session.closingRetests ? 'Anything you miss comes back once at the end.' : null}
                 </Note>
@@ -593,7 +593,7 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, asi
           onClick={() => setExtrasOpen((open) => !open)}
           className="mt-4 hidden min-h-11 items-center gap-1 rounded-chip text-small text-fg-2 hover:text-fg max-sm:inline-flex"
         >
-          Add confidence or working (optional)
+          Add confidence or your work (optional)
           <CaretDown className={cn('size-3.5 transition-transform duration-180', extrasOpen && 'rotate-180')} aria-hidden />
         </button>
         <div className={cn(!extrasOpen && 'max-sm:hidden')}>
@@ -636,7 +636,7 @@ function Step({ courseId, sessionId, position, motion, item, result, isLast, asi
           </Button>
         ) : null}
       </div>
-      <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px] max-lg:order-first max-lg:mb-6 max-lg:mt-0 max-lg:empty:hidden')}>{aside}</div>
+      <div className={cn(sheet.step.margin, 'flex flex-col gap-6 max-lg:order-first max-lg:mb-6 max-lg:mt-0 max-lg:empty:hidden')}>{aside}</div>
     </div>
   )
 }
@@ -755,7 +755,7 @@ function Summary({ courseId, session, summary, conceptId, forConceptId }: { cour
           <NextToday courseId={courseId} className="mt-10" />
         </div>
         {notes ? (
-          <div className={cn(sheet.step.margin, 'flex flex-col gap-[22px]')}>
+          <div className={cn(sheet.step.margin, 'flex flex-col gap-6')}>
             {summary.recovered.length > 0 ? (
               <Note heading="h2" mark="right" title="Back on track">
                 {list(summary.recovered)}

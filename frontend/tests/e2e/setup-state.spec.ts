@@ -136,7 +136,7 @@ test('failed topic finding, topics added by hand, then Confirm finishes setup ev
   )
   await expect(await page.request.delete(`/api/materials/${materialId}`)).toBeOK()
   await page.goto('/home')
-  await expect(upNext(page)).toContainText('Upload materials')
+  await expect(upNext(page)).toContainText('Add your materials')
   await page.goto(`${base}/plan`)
   await expect(page.getByRole('heading', { level: 2, name: 'Your plan starts with your topics' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Add materials' })).toBeVisible()

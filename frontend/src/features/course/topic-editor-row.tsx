@@ -11,7 +11,7 @@ import {
   PencilSimple,
   Trash,
 } from '@phosphor-icons/react/dist/ssr'
-import { SourceIcon } from '@/components/learning/source-link'
+import { SourceIcon, SourceName } from '@/components/learning/source-link'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -88,13 +88,13 @@ function SourcesNote({ topic }: { topic: EditorTopic }) {
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:inline-block max-sm:py-3"
+                  className="rounded-chip text-fg-2 underline decoration-border-strong underline-offset-[3px] hover:text-fg max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3 max-sm:after:content-['']"
                 >
-                  {sourceText(source)}
+                  <SourceName source={source} />
                   <span className="sr-only"> (opens the file in a new tab)</span>
                 </a>
               ) : (
-                sourceText(source)
+                <SourceName source={source} />
               )}
             </React.Fragment>
           )
@@ -311,7 +311,7 @@ export function TopicEditorRow({
               <>
                 <div className={cn(!detailsOpen && 'max-sm:hidden')} id={`details-${topic.id}`}>
                   {topic.description ? (
-                    <p className="mt-0.5 text-small text-fg-2" title={topic.description}>
+                    <p className="mt-0.5 max-w-measure text-small text-fg-2" title={topic.description}>
                       {topic.description}
                     </p>
                   ) : null}

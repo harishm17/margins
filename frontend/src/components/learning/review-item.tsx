@@ -206,8 +206,9 @@ export function ReviewItem({
     </span>
   )
   const question = (
-    <div className="flex min-w-0 items-start gap-2 text-fg">
-      <span className={cn('tabular text-fg-3', whole || titled ? 'sr-only' : 'text-body')}>{number}</span>
+    <div className="flex min-w-0 items-start text-fg">
+      {/* As wide for "1" as for "10": the question, the answer and the verdict under it share one left edge. */}
+      <span className={cn('tabular text-fg-3', whole || titled ? 'sr-only' : 'w-6 shrink-0 text-body')}>{number}</span>
       <div className="min-w-0 flex-1">
         <div
           id={questionId}
@@ -239,7 +240,7 @@ export function ReviewItem({
   )
   // The student's own words are the only blue on the page; an option they picked is Margins' text, so it is not.
   const answer = (
-    <div className={cn(!whole && !titled && 'pl-[18px]')}>
+    <div className={cn(!whole && !titled && 'pl-6')}>
       <p className="text-small text-fg-3">Your answer</p>
       <div className="mt-0.5">
         {studentAnswer ? (
@@ -341,7 +342,7 @@ export function ReviewItem({
             {question}
             {answer}
             {/* The verdict and what was missing stand under the answer they are about; the margin says why and where to look. */}
-            <div className={cn('flex max-w-[68ch] flex-col gap-3', !whole && !titled && 'pl-[18px]')}>
+            <div className={cn('flex max-w-measure flex-col gap-3', !whole && !titled && 'pl-6')}>
               <div className="flex items-center gap-3">
                 {verdict}
                 {score}
@@ -366,7 +367,7 @@ export function ReviewItem({
       {topic}
       {question}
       {answer}
-      <div className={cn('flex flex-col gap-3.5 empty:hidden', !titled && 'pl-[18px]')}>
+      <div className={cn('flex max-w-measure flex-col gap-3.5 empty:hidden', !titled && 'pl-6')}>
         {result}
         {notes}
       </div>

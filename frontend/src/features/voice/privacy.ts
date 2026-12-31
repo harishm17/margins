@@ -9,7 +9,7 @@ export const PRIVACY_LINES: Record<SpeechDestination, string> = {
 }
 
 /** After the line: how to avoid the service altogether. */
-export const PRIVACY_TYPING = 'Typing avoids it.'
+export const PRIVACY_TYPING = 'You can type your answers instead.'
 
 /** The lobby's choice of recognizer when Margins offers cloud recognition (spec 19.12). Draft copy. */
 export const CLOUD_TOGGLE_LABEL = 'Better speech recognition'

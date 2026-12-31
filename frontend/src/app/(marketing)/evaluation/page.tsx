@@ -2,10 +2,12 @@ import * as React from 'react'
 import type { Metadata } from 'next'
 import { ArrowUpRight, CaretDown } from '@phosphor-icons/react/dist/ssr'
 import { touchInlineHit } from '@/components/ui/styles'
+import { cn } from '@/lib/utils'
 import { BRAND_NAME } from '@/config/brand'
 import { AUTHOR, GITHUB_URL, SITE_URL } from '@/config/site'
 import { EVAL_FACTS, LEARNING_V3_EVAL_DRAFT, type DraftCheck } from '@/features/marketing/content'
 import { EVAL_FILES, GENERATION, MODEL_CHOICE, RETRIEVAL } from '@/features/marketing/evals'
+import { LegalContents } from '@/features/marketing/legal-page'
 
 /**
  * DRAFT FOR HARISH. Shows the learning v3 sections from LEARNING_V3_EVAL_DRAFT. Keep this false until the eval
@@ -16,9 +18,9 @@ const SHOW_LEARNING_V3_DRAFT = false
 const PATH = '/evaluation'
 const TITLE = 'How Margins is evaluated'
 const DESCRIPTION =
-  'The method and latest results of the two Margins evaluations: finding the right pages in course files, and the quality of the notes and quizzes it writes. Sample sizes, limits and failed checks included.'
+  'How we test whether Margins finds the right pages in course files and how good its notes and quizzes are, with the latest results, sample sizes, limits and failed checks.'
 const PUBLISHED = '2026-10-28'
-const MODIFIED = '2026-11-04'
+const MODIFIED = '2026-12-30'
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -52,7 +54,7 @@ const jsonLd = {
   publisher: { '@type': 'Organization', '@id': `${SITE_URL}/#organization`, name: BRAND_NAME, url: SITE_URL },
 }
 
-const h2 = 'mt-14 scroll-mt-20 text-reading-h2 text-fg'
+const h2 = 'mt-14 scroll-mt-4 text-reading-h2 text-fg'
 const h3 = 'mt-8 text-heading text-fg'
 const p = 'mt-4 text-reading text-fg-2'
 const ul = 'mt-4 flex list-disc flex-col gap-3 pl-6 text-reading text-fg-2 marker:text-fg-3'
@@ -61,10 +63,10 @@ const th = 'px-3 py-2 text-left text-small font-medium text-fg'
 const td = 'px-3 py-2 text-small text-fg-2 tabular'
 
 const CONTENTS = [
-  { id: 'retrieval', label: 'Retrieval' },
-  { id: 'generation', label: 'Generation quality' },
-  { id: 'model-choice', label: 'Model choice' },
-  { id: 'raw-results', label: 'Raw results' },
+  { id: 'retrieval', heading: 'Finding the right pages' },
+  { id: 'generation', heading: 'Quality of the study material' },
+  { id: 'model-choice', heading: 'Model choice' },
+  { id: 'raw-results', heading: 'Result files' },
 ]
 
 function External({ href, children }: { href: string; children: React.ReactNode }) {
@@ -97,18 +99,20 @@ function DataTable({
   rows: { label: string; values: Cell[] }[]
   minWidth?: number
 }) {
+  // A column of bare figures sits on the right under its name; nothing in the table breaks inside a word or a number.
+  const figures = columns.map((_, i) => rows.every((row) => /^[$\d.,%]+$/.test(cellText(row.values[i]))))
   return (
     <>
       <div role="region" aria-label={caption} tabIndex={0} className="mt-5 hidden overflow-x-auto rounded-control border border-border sm:block">
-        <table className="w-full border-collapse" style={{ minWidth }}>
+        <table className="w-full border-collapse [overflow-wrap:normal]" style={{ minWidth }}>
           <caption className="px-3 pb-1 pt-3 text-left text-small text-fg-2">{caption}</caption>
           <thead>
             <tr className="border-b border-border">
               <th scope="col" className={th}>
                 {rowHeader}
               </th>
-              {columns.map((column) => (
-                <th key={column} scope="col" className={th}>
+              {columns.map((column, i) => (
+                <th key={column} scope="col" className={cn(th, figures[i] && 'text-right')}>
                   {column}
                 </th>
               ))}
@@ -121,7 +125,7 @@ function DataTable({
                   {row.label}
                 </th>
                 {row.values.map((value, i) => (
-                  <td key={columns[i]} className={`${td} ${cellStrong(value) ? 'font-medium text-fg' : ''}`}>
+                  <td key={columns[i]} className={cn(td, figures[i] && 'text-right', cellStrong(value) && 'font-medium text-fg')}>
                     {cellText(value)}
                   </td>
                 ))}
@@ -155,11 +159,14 @@ function DataTable({
 }
 
 /** Method, tables and limits sit behind one closed disclosure per section: the page reads as a summary first. */
-function Disclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
+function Disclosure({ summary, of, children }: { summary: string; /** The section it belongs to, for a screen reader's list of controls. */ of: string; children: React.ReactNode }) {
   return (
     <details className="group mt-5 rounded-card border border-border">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 py-2 text-small font-medium text-fg hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
-        {summary}
+        <span>
+          {summary}
+          <span className="sr-only">: {of}</span>
+        </span>
         <CaretDown aria-hidden="true" className="size-4 shrink-0 text-fg-3 transition-transform duration-180 group-open:rotate-180" />
       </summary>
       <div className="px-4 pb-5">{children}</div>
@@ -196,89 +203,91 @@ function DraftSection({
 
 export default function EvaluationPage() {
   return (
-    <article className="mx-auto w-full max-w-[760px] px-4 pb-24 pt-10 md:px-8 md:pt-16">
-      <h1 className="text-title text-fg">{TITLE}</h1>
-      <section aria-labelledby="for-you" className="mt-6 rounded-card border border-border bg-surface-2 p-4 md:p-5">
+    <article className="mx-auto w-full max-w-[660px] px-4 pb-24 pt-10 md:px-8 md:pt-16">
+      <h1 className="text-section text-fg">{TITLE}</h1>
+      <p className="mt-6 text-reading text-fg-2">
+        We run two tests. The first measures how well {BRAND_NAME} finds the pages that explain a topic. In the second,{' '}
+        {BRAND_NAME} writes study material for two real courses, and an AI model acting as the judge scores it and lists
+        the errors it finds.
+      </p>
+
+      <section aria-labelledby="for-you" className="mt-8 rounded-card border border-border bg-surface-2 p-4">
         <h2 id="for-you" className="text-heading text-fg">
           What this means for you
         </h2>
-        <ul className="mt-3 flex flex-col gap-2 text-reading text-fg-2">
-          <li>
-            <strong className="font-medium text-fg">How often an answer is wrong.</strong> In the latest check the judge
-            scored correctness {EVAL_FACTS.correctness} out of 5 and listed {GENERATION.errors} errors in{' '}
-            {GENERATION.topics} topics, {GENERATION.mathErrors} of them in maths. The judge is the model that writes the
-            text, so this is a limited check.
-          </li>
-          <li>
-            <strong className="font-medium text-fg">What is checked.</strong> Whether the right pages are found for a
-            topic, and whether the notes, examples, practice and quizzes are correct, complete and based on the pages.
-          </li>
-          <li>
-            <strong className="font-medium text-fg">What is not shown here.</strong> Whether the practice tutor, Ask
-            and the voice coach give the answer away is checked with scripted students, and those results are in{' '}
-            <a href={`${GITHUB_URL}/tree/main/evals/results`} className={link}>the repository</a>, not on this page yet.
-            How pages are read from their images is checked on its own (December 3, 2026, 20 pages): on scans and
-            handwriting no words were dropped or made up, and 61% of printed formulas and 56% of handwritten ones came
-            out exactly; on typed pages with maths, 94 to 100% of formulas and 98% of table cells. Not checked at all:
-            how often the recall grader agrees with hand labels, and whether students learn more with {BRAND_NAME}.
-          </li>
-        </ul>
-      </section>
-      <p className={p}>
-        {BRAND_NAME} has two evaluations. A retrieval eval measures how well the app maps a topic to the chunks of the
-        course material that explain it. A generation eval runs the app&apos;s real generators (notes, worked examples,
-        practice problems, quiz) on two real courses, then checks the output two ways: automatic checks in code, and
-        scores from a model judge.
-      </p>
-      <p className={p}>
-        The numbers on this page are copied from the result files in the repository, which are linked at the end. The
-        runs are from October 20 and 21, 2026. The tutoring checks were run on November 2, 2026, and their numbers are not on this page yet.
-      </p>
-
-      <nav aria-label="On this page" className="mt-8 rounded-card border border-border bg-surface-2 px-4 py-3">
-        <p className="text-small font-medium text-fg">On this page</p>
-        <ul className="mt-1 flex flex-col sm:flex-row sm:flex-wrap sm:gap-x-5">
-          {CONTENTS.map((item) => (
-            <li key={item.id}>
-              <a href={`#${item.id}`} className="flex min-h-11 items-center rounded-chip text-small text-accent underline underline-offset-4 hover:text-accent-hover sm:min-h-8">
-                {item.label}
+        <dl className="mt-3 flex flex-col gap-4 text-copy text-fg-2">
+          <div>
+            <dt className="font-medium text-fg">Mistakes in the study material</dt>
+            <dd>
+              In the latest run, the judge gave the material {EVAL_FACTS.correctness} out of 5 for correctness and found{' '}
+              {GENERATION.errors} errors across {GENERATION.topics} topics, {GENERATION.mathErrors} of them in math. The judge
+              is the same model that writes the text, so treat this as a limited check.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-fg">Pages read from an image</dt>
+            <dd>
+              We checked these separately, on 20 pages, on December 3, 2026. On scans and handwriting, no words were dropped or
+              made up, but only 61% of printed formulas and 56% of handwritten ones came out exactly right. On typed pages with
+              math, 94 to 100% of formulas and 98% of table cells did.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-fg">The practice tutor, Ask and the voice coach</dt>
+            <dd>
+              On November 2, 2026, we ran scripted conversations to see whether they give the answer away. Those results
+              aren&apos;t on this page yet, but you can read them in{' '}
+              <a href={`${GITHUB_URL}/tree/main/evals/results`} className={link}>
+                the repository
               </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+              .
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-fg">Not checked</dt>
+            <dd>
+              We don&apos;t yet know how often the recall grader agrees with a person grading the same answer, or whether
+              students learn more with {BRAND_NAME}.
+            </dd>
+          </div>
+        </dl>
+      </section>
 
-      <h2 id="retrieval" className={h2}>Retrieval</h2>
+      <div className="mt-8">
+        <LegalContents sections={CONTENTS} />
+      </div>
+
+      <h2 id="retrieval" className={h2}>Finding the right pages</h2>
       <p className={p}>
-        Finding the right pages for a topic. Hybrid search with fusion, the search the app uses now, put the first right
-        page near the top for {RETRIEVAL.topics} topics (MRR {RETRIEVAL.rows[0].values[1]} out of 1, where 1 means first),
-        against {RETRIEVAL.rows[2].values[1]} for the old search. Limits: a small, tidy textbook corpus, and topics
-        written by one person.
+        We searched for {RETRIEVAL.topics} topics and scored how high the first right page came in the results. The search the app
+        uses now scored {RETRIEVAL.rows[0].values[1]}, where 1 means the right page always comes first, and the old search
+        scored {RETRIEVAL.rows[2].values[1]}. The files were chapters from three textbooks, which are tidier than most course
+        files, and one person wrote all the topics.
       </p>
-      <Disclosure summary="Retrieval: method, results and limits">
+      <Disclosure summary="Method, results and limits" of="finding the right pages">
       <p className={p}>
-        When the extract-topics job finds a topic, it looks up that topic&apos;s source chunks, keeps the top{' '}
-        {RETRIEVAL.k} and stores them. Every notes, quiz and exam generator later reads only those chunks. If the right
-        chunks are not in the stored {RETRIEVAL.k}, the generated material cannot be grounded in them.
+        Margins splits your files into short passages, called chunks. When it finds a topic, it looks up the chunks about it
+        and keeps the top {RETRIEVAL.k}. It writes the notes, quizzes and exams for that topic from those chunks only, so if a
+        right chunk isn&apos;t among them, nothing in it can be used.
       </p>
       <p className={p}>
-        The harness answers: for a topic whose answer we know the location of, how many of the right chunks are in that
-        top {RETRIEVAL.k}, and how high are they ranked?
+        For topics where we already know the right pages, the test asks how many of the right chunks made it into the top{' '}
+        {RETRIEVAL.k} and how high they were ranked.
       </p>
 
       <h3 className={h3}>Method</h3>
       <ul className={ul}>
         <li>
-          The corpus is chapters from three OpenStax textbooks (CS, science, social science): {RETRIEVAL.chunks} chunks,
-          ingested through the app&apos;s real chunker and real embedder.
+          The files are chapters from three OpenStax textbooks, in computer science, science and social science. The app&apos;s
+          own chunker and embedder turned them into {RETRIEVAL.chunks} chunks.
         </li>
         <li>
-          There are {RETRIEVAL.topics} topics, each with a name, a description and keywords, shaped like what the topic
-          extractor produces. Each lists the section whose chunks count as relevant.
+          There are {RETRIEVAL.topics} topics. Each has a name, a description and keywords, like the ones the topic extractor
+          produces, and lists the textbook section whose chunks count as right.
         </li>
         <li>
-          For every topic the harness calls the app&apos;s retrieval the way the app does, with the same arguments and
-          the same number of results. Relevance is binary and averaged over topics.
+          The test calls the search exactly the way the app does, with the same arguments and the same number of results. A
+          chunk is either right or wrong, and the scores are averaged over the topics.
         </li>
       </ul>
 
@@ -286,12 +295,12 @@ export default function EvaluationPage() {
       {/* The column names are the field's own; each gets one plain line here, before the numbers. */}
       <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-1 text-small text-fg-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
         <dt className="font-medium text-fg">recall@{RETRIEVAL.k}</dt>
-        <dd className="mb-2 sm:mb-0">Of the right chunks, the share that made it into the top {RETRIEVAL.k}.</dd>
+        <dd className="mb-2 sm:mb-0">The share of the right chunks that made it into the top {RETRIEVAL.k}.</dd>
         <dt className="font-medium text-fg">MRR</dt>
-        <dd className="mb-2 sm:mb-0">How high the first right chunk ranks. 1 means it is first.</dd>
+        <dd className="mb-2 sm:mb-0">How high the first right chunk ranks, where 1 means it is always first.</dd>
         <dt className="font-medium text-fg">nDCG@{RETRIEVAL.k}</dt>
         <dd className="mb-2 sm:mb-0">
-          Normalised discounted cumulative gain: how well all the right chunks are ordered, with the highest ones counting most.
+          Normalized discounted cumulative gain: how well all the right chunks are ordered, with the highest ones counting most.
         </dd>
         <dt className="font-medium text-fg">hit@5</dt>
         <dd>Whether at least one right chunk is in the first five.</dd>
@@ -303,62 +312,61 @@ export default function EvaluationPage() {
         rows={RETRIEVAL.rows}
       />
       <p className={p}>
-        The old search found nearly all the relevant chunks within {RETRIEVAL.k} but ranked them badly. Fusion is the
-        large change. Against vector search only the gap is smaller: MRR 0.961 against 0.934, and nDCG 0.932 against
-        0.917.
+        The old search found nearly all the right chunks within its top {RETRIEVAL.k} but ranked them badly, and adding fusion
+        made the biggest difference. The gain over vector search alone is smaller. MRR went from 0.934 to 0.961, and nDCG from
+        0.917 to 0.932.
       </p>
       <p className={p}>
-        recall@24 is high for almost any method on this corpus, so the useful signal is in the ordering (MRR, nDCG and
-        hit@5).
+        Almost any method gets a high recall@24 on these files, so the scores worth comparing are the ones about order, which are
+        MRR, nDCG and hit@5.
       </p>
 
       <h3 className={h3}>Limits</h3>
       <ul className={ul}>
         <li>
-          <strong className="font-medium text-fg">Small corpus.</strong> About 300 chunks across three documents, and
-          K = {RETRIEVAL.k} is 8% of it. The corpus is also tidy: well-structured textbook prose, not scanned slides or
-          lecture notes.
+          <strong className="font-medium text-fg">Small corpus.</strong> There are only about 300 chunks across three
+          documents, so the top {RETRIEVAL.k} is 8% of everything. The text is also tidy textbook prose, with no scanned slides
+          or lecture notes.
         </li>
         <li>
-          <strong className="font-medium text-fg">{RETRIEVAL.topics} topics, one writer.</strong> The topics were
-          written by one person, not generated by the topic extractor, so they are cleaner than real extractor output.
-          Per-topic numbers are noisy.
+          <strong className="font-medium text-fg">{RETRIEVAL.topics} topics, one writer.</strong> One person wrote
+          the topics, so they are cleaner than what the topic extractor really produces. The numbers for any single topic are
+          noisy.
         </li>
         <li>
-          <strong className="font-medium text-fg">Relevance by section is an approximation.</strong> A chunk in another
-          section that also explains the topic is counted as wrong.
+          <strong className="font-medium text-fg">Relevance by section is an approximation.</strong> If a chunk in another section
+          also explains the topic, it still counts as wrong.
         </li>
         <li>
-          <strong className="font-medium text-fg">Tuned on this corpus.</strong> The similarity floor and the full-text
-          query were chosen by looking at these {RETRIEVAL.topics} topics. A different corpus may want a different floor.
+          <strong className="font-medium text-fg">Tuned on this corpus.</strong> We chose the similarity floor and the full-text
+          query by looking at these {RETRIEVAL.topics} topics. Other files may need a different floor.
         </li>
         <li>
-          <strong className="font-medium text-fg">One embedder, English only.</strong> Results are for the default local
-          embedding model, and the full-text search is English only.
+          <strong className="font-medium text-fg">One embedder, English only.</strong> We only tested the default
+          local embedding model, and the full-text search only handles English.
         </li>
       </ul>
 
       </Disclosure>
 
-      <h2 id="generation" className={h2}>Generation quality</h2>
+      <h2 id="generation" className={h2}>Quality of the study material</h2>
       <p className={p}>
-        Whether the notes, examples, practice and quizzes are right. In the latest run the judge scored correctness{' '}
-        {EVAL_FACTS.correctness} out of 5 and listed {GENERATION.errors} errors, and two automatic checks failed (the
-        notes were missing expected sections and fell outside the word band). Limits: one sample per topic, two
-        courses, and the judge is the model that wrote the content.
+        The judge gave the material {EVAL_FACTS.correctness} out of 5 for correctness. Two automatic checks failed, because the
+        notes were missing some of the sections we expect and their length was outside the range we asked for. The material
+        covers {GENERATION.topics} topics from two courses, each written once.
       </p>
-      <Disclosure summary="Generation quality: method, results and limits">
+      <Disclosure summary="Method, results and limits" of="quality of the study material">
       <p className={p}>
-        The latest run is from October 21, 2026. It generated {GENERATION.topics} topics ({GENERATION.topicsPerCourse}{' '}
-        from MIT 18.05, probability and statistics, and {GENERATION.topicsPerCourse} from MIT 6.006, algorithms) with
-        Claude Opus at medium effort. Each topic got notes, worked examples, practice problems and a quiz: 3 examples of
-        each kind, 10 quiz questions, medium difficulty. The topics came from the app&apos;s course planner.
+        In the latest run, on October 21, 2026, Claude Opus at medium effort wrote material for {GENERATION.topics} topics that
+        the app&apos;s course planner had picked. {GENERATION.topicsPerCourse} came from MIT 18.05, probability and statistics,
+        and {GENERATION.topicsPerCourse} from MIT 6.006, algorithms. Each topic got notes, 3 worked examples, 3 practice
+        problems and a quiz of 10 questions, all at medium difficulty.
       </p>
 
       <h3 className={h3}>Automatic checks</h3>
       <p className={p}>
-        These involve no model. They are lexical heuristics: they find things worth reading, they do not show content is
-        right. The ones below include every check the output failed; the report has the rest.
+        These checks are plain code that looks for patterns in the text. They point to things worth reading, but passing them
+        doesn&apos;t show that the content is right. The table has every check that failed, and the report has the rest.
       </p>
       <DataTable
         caption={`Automatic checks, run of October 21, 2026, over ${GENERATION.topics} topics.`}
@@ -370,15 +378,15 @@ export default function EvaluationPage() {
         }))}
       />
       <p className={p}>
-        The recall-copy check was tightened after the run. On the stored outputs it now finds 4 of 32 numeric quiz
-        questions (12%) that restate a worked example. The report&apos;s own table still shows the earlier 50%.
+        After the run we tightened the check for quiz questions that restate a worked example. Run again on the same quizzes, it
+        finds 4 of the 32 numeric questions (12%). The report&apos;s own table still shows the earlier figure of 50%.
       </p>
 
       <h3 className={h3}>Judge scores</h3>
       <p className={p}>
-        The judge is Claude Opus at medium effort, the same model that wrote the content. It sees the source excerpts
-        and is not told which model wrote what, but a model grading its own output is not an independent reviewer, so
-        read the judge scores as limited evidence.
+        The judge is Claude Opus at medium effort, the same model that wrote the content. It sees the source excerpts and
+        isn&apos;t told which model wrote what. Even so, a model grading its own work isn&apos;t an independent reviewer, so
+        these scores are limited evidence.
       </p>
       <DataTable
         caption={`Judge scores out of 5, mean over ${GENERATION.judgedItems} judged items (topic and content type pairs).`}
@@ -388,33 +396,32 @@ export default function EvaluationPage() {
         minWidth={0}
       />
       <p className={p}>
-        The judge listed {GENERATION.errors} errors, {GENERATION.mathErrors} of them mathematical: a heap-building
-        explanation that gave about 1.44n swaps where the exact total is at most n - 1, and an index range that was off
-        by one. The report lists all {GENERATION.errors}. The judge can be wrong, so check an error before relying on
-        it.
+        The judge listed {GENERATION.errors} errors, and {GENERATION.mathErrors} of them were in the math. One explanation of heap
+        building gave about 1.44n swaps, when the exact total is at most n - 1, and one index range was off by one. The report
+        lists all {GENERATION.errors}. The judge can be wrong too, so check an error before relying on it.
       </p>
       <p className={p}>
-        Cost per topic, all four content types: {GENERATION.costPerTopic}. The run cost {GENERATION.totalSpend} in
-        total, with the judge.
+        All four kinds of content together cost {GENERATION.costPerTopic} a topic, and the whole run cost{' '}
+        {GENERATION.totalSpend}, including the judge.
       </p>
 
       <h3 className={h3}>Limits</h3>
       <ul className={ul}>
         <li>
-          <strong className="font-medium text-fg">One sample per cell.</strong> Each topic, model and content type is
-          generated once. Model output varies run to run.
+          <strong className="font-medium text-fg">One sample per cell.</strong> Each kind of content was
+          written once per topic and model, and a model&apos;s output varies from run to run.
         </li>
         <li>
-          <strong className="font-medium text-fg">Small corpora.</strong> Two MIT OpenCourseWare courses, four topics
-          each.
+          <strong className="font-medium text-fg">Small corpora.</strong> The test covers two MIT OpenCourseWare courses, with
+          four topics from each.
         </li>
         <li>
-          <strong className="font-medium text-fg">Excerpts, not the whole course.</strong> The judge and the grounding
-          check see only the 24 excerpts each topic is mapped to.
+          <strong className="font-medium text-fg">Excerpts, not the whole course.</strong> The judge and the
+          grounding check only see the 24 excerpts chosen for each topic.
         </li>
         <li>
-          <strong className="font-medium text-fg">Checks are lexical.</strong> Zero hits means none were found, not that
-          none exist.
+          <strong className="font-medium text-fg">Checks look for patterns.</strong> A check that finds nothing
+          only means its pattern didn&apos;t come up, so there can still be mistakes.
         </li>
       </ul>
 
@@ -422,15 +429,16 @@ export default function EvaluationPage() {
 
       <h2 id="model-choice" className={h2}>Model choice</h2>
       <p className={p}>
-        Only Claude Opus passes the quality rule for every kind of content, so notes, examples, practice, quizzes and
-        exams stay on Opus at medium effort.
+        We compared three Claude models, and only Opus met our quality rule for every kind of content. That is why Opus, at medium
+        effort, writes the notes, examples, practice, quizzes and exams.
       </p>
-      <Disclosure summary="Model choice: the rule and the comparison">
+      <Disclosure summary="The rule and the comparison" of="model choice">
       <p className={p}>
-        Before the run, a rule was set: per purpose, the cheapest model whose judge correctness mean is at least 4.5 with
-        no mathematical error, and whose teaching and question-quality mean is within 0.3 of Opus. The runs used the
-        same two courses ({GENERATION.topicsPerCourse} topics each) and the same Opus judge, which is also one of the
-        three models.
+        We set the rule before the run. For each kind of content we use the cheapest model that averages at least 4.5 for
+        correctness, makes no math errors and stays within 0.3 of Opus for teaching and question quality. The runs used the same
+        two courses, with {GENERATION.topicsPerCourse} topics from each, and the same judge. The judge is Opus, which is also one
+        of the three models being compared. These runs are separate from the latest run above, so the numbers for Opus differ a
+        little.
       </p>
       <DataTable
         caption={`Model choice, runs of ${MODEL_CHOICE.runs}. Only Opus passes the rule for every content type. Cost per topic covers the four content types.`}
@@ -439,13 +447,12 @@ export default function EvaluationPage() {
         rows={MODEL_CHOICE.rows}
       />
       <p className={p}>
-        Sonnet and Haiku fail the rule for every content type: maths errors in notes, worked examples and quizzes, and
-        teaching about a point below Opus. Opus at low effort costs $0.52 per topic (16% less), but its sample was
-        partial and its teaching mean was lower, so it is not used.
+        Sonnet and Haiku failed the rule for every kind of content. They made math errors in notes, worked examples and quizzes,
+        and scored about a point below Opus for teaching. Opus at low effort costs $0.52 a topic, which is 16% less, but we only
+        have part of a sample for it and it scored lower for teaching, so we don&apos;t use it.
       </p>
       <p className={p}>
-        Notes, worked examples, practice, quizzes and exams stay on Claude Opus at medium effort. Cost is controlled by
-        generating on demand, when a student opens a topic, rather than by a weaker model.
+        To keep costs down without switching to a weaker model, Margins only writes the material for a topic when a student opens it.
       </p>
       </Disclosure>
 
@@ -459,9 +466,9 @@ export default function EvaluationPage() {
         </>
       ) : null}
 
-      <h2 id="raw-results" className={h2}>Raw results</h2>
-      <p className={p}>Every table on this page comes from one of the result files in the public repository.</p>
-      <Disclosure summary="The result files">
+      <h2 id="raw-results" className={h2}>Result files</h2>
+      <p className={p}>Every table on this page comes from a result file in the public repository. The runs were on October 20 and 21, 2026.</p>
+      <Disclosure summary="Show the files" of="result files">
       <ul className={ul}>
         <li>
           <External href={EVAL_FILES.retrieval}>Finding the right pages: the search the app uses now (2026-10-20)</External>
@@ -489,17 +496,10 @@ export default function EvaluationPage() {
         </li>
       </ul>
       <p className={p}>
-        The courses are MIT OpenCourseWare materials and the textbooks are from OpenStax, both under CC BY-NC-SA 4.0, so
-        the source text is not committed to the repository.
+        The courses are from MIT OpenCourseWare and the textbooks from OpenStax. Both are under CC BY-NC-SA 4.0, so we don&apos;t
+        keep the source text in the repository.
       </p>
       </Disclosure>
-      <p className={p}>
-        Margins was built by{' '}
-        <a href={AUTHOR.url} className={link}>
-          {AUTHOR.name}
-        </a>
-        .
-      </p>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
     </article>
   )

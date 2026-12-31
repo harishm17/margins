@@ -6,12 +6,12 @@ import type { ExpectedMissSurface } from './expected-miss-rules'
  */
 export const EXPECTED_MISS_COPY: Record<ExpectedMissSurface, string> = {
   warmup_results: "You haven't read this yet, so misses here are expected. They mark where to look.",
-  practice_miss: 'Missing a step is part of practice. The next try, or a hint, is where it sticks.',
+  practice_miss: 'You can try again, or take a hint.',
   practice_none_solved: 'None of these came easily, which is common the first time. Read p. {page} again, or try a similar problem.',
   recall_idk: "That's fine. Here's where to look.",
   review_summary: "That was a hard set, and that's normal at this stage. Here's what to look at.",
   quiz_results: 'A low first score is common, and useful: the misses show where to spend your time.',
-  progress_early: 'Early weeks are usually low; this measures first tries only.',
+  progress_early: 'Scores are usually low in the first weeks.',
 }
 
 // Used when no page is known for the passage.

@@ -36,18 +36,18 @@ function Part({
         <h2 id={headingId} data-section-heading tabIndex={-1} className="text-section text-fg">
           {heading}
         </h2>
-        {lede ? <p className="mt-3.5 max-w-[54ch] text-pretty text-[17px] leading-7 text-fg-2">{lede}</p> : null}
+        {lede ? <p className="mt-4 max-w-measure text-lede text-fg-2">{lede}</p> : null}
       </div>
       <div className={cn(sheet.landing.print, 'mt-6')}>{children}</div>
-      <div className={cn(sheet.landing.margin, 'flex flex-col gap-[22px]', marginClass)}>{margin}</div>
+      <div className={cn(sheet.landing.margin, 'flex flex-col gap-6', marginClass)}>{margin}</div>
     </section>
   )
 }
 
 function Note({ heading, icon, className, children }: { heading: string; icon?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn('flex flex-col gap-[3px] text-body text-fg-2', className)}>
-      <h3 className="flex items-center gap-[7px] font-semibold text-fg">
+    <div className={cn('flex max-w-measure flex-col gap-1 text-body text-fg-2', className)}>
+      <h3 className="flex items-center gap-2 font-semibold text-fg">
         {icon}
         {heading}
       </h3>
@@ -86,8 +86,8 @@ export function WriteWhatYouRemember() {
       }
     >
       <div className="border-t border-border-strong pt-[18px]">
-        <p className="max-w-[46ch] text-[18px] font-medium leading-[27px] text-fg">What does a back edge tell you in a depth-first search?</p>
-        <p className="mt-2.5 text-pretty text-[20px] leading-9 text-ink lg:text-[27px] lg:leading-[54px]">
+        <p className="max-w-measure text-lede font-medium text-fg">What does a back edge tell you in a depth-first search?</p>
+        <p className="mt-2.5 text-[20px] leading-9 text-ink lg:text-[27px] lg:leading-[54px]">
           You classify each edge when you explore it. A back edge goes to a <span className="mark-wrong">descendant</span>
           <span className="sr-only"> (marked not right)</span> of the vertex you are on. If the search finds one, the directed graph has a cycle.
         </p>
@@ -116,14 +116,14 @@ export function UpToTheExam() {
           <li
             key={day}
             className={cn(
-              'grid grid-cols-[92px_minmax(0,1fr)_auto] gap-x-3 border-b border-border py-[13px] text-[15px] leading-6 text-fg',
+              'grid grid-cols-[92px_minmax(0,1fr)_auto] gap-x-3 border-b border-border py-3 text-copy text-fg',
               'max-[359px]:grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[116px_minmax(0,1fr)_auto] sm:gap-x-5',
               index === last && 'font-semibold'
             )}
           >
             <span className={cn('max-[359px]:col-span-2', index === 0 ? 'font-semibold' : index === last ? '' : 'text-fg-2')}>{day}</span>
             <span className={time || index === last ? undefined : 'text-fg-2'}>{work}</span>
-            {time ? <span className="text-small leading-6 text-fg-3">{time}</span> : null}
+            {time ? <span className="text-small leading-[26px] text-fg-3">{time}</span> : null}
           </li>
         ))}
       </ol>
@@ -140,14 +140,14 @@ export function YourFiles() {
       marginClass="lg:mt-[42px]"
       margin={
         <>
-          <Note heading="Checked in the open">
-            <p>We publish our test results, including every error they found.</p>
+          <Note heading="How it is evaluated">
+            <p>We test how well Margins finds the right pages and how good its writing is, and we publish the results with every error the tests found.</p>
             <Link href="/evaluation" className={`${link} self-start`}>
               Read the evaluation
             </Link>
           </Note>
           <Note heading="Open source">
-            <p>MIT licensed. Read the code or run it yourself.</p>
+            <p>The code is MIT licensed, so you can read it or run your own copy.</p>
             <a href={LINKS.github} target="_blank" rel="noopener noreferrer" className={`${link} self-start`}>
               View on GitHub <ArrowUpRight aria-hidden="true" className="size-3.5" />
             </a>
@@ -155,20 +155,24 @@ export function YourFiles() {
         </>
       }
     >
-      <dl className="border-t border-border-strong text-[15px] leading-6">
+      <dl className="border-t border-border-strong text-copy">
         {LANDING.sources.facts.map(({ term, text }) => (
           <div key={term} className="grid gap-x-5 gap-y-0.5 border-b border-border py-4 sm:grid-cols-[180px_minmax(0,1fr)]">
             <dt className="font-semibold text-fg">{term}</dt>
-            <dd className="text-fg-2">
-              {text}
-              {term === 'Privacy' ? (
-                <>
-                  {' '}
-                  <Link href="/privacy" className={`${touchInlineHit} rounded-chip text-accent`}>
-                    Privacy policy
-                  </Link>
-                </>
-              ) : null}
+            <dd className="flex max-w-measure flex-col gap-3 text-fg-2">
+              {text.map((paragraph, index) => (
+                <p key={paragraph}>
+                  {paragraph}
+                  {term === 'Privacy' && index === text.length - 1 ? (
+                    <>
+                      {' '}
+                      <Link href="/privacy" className={`${touchInlineHit} whitespace-nowrap rounded-chip text-accent`}>
+                        Privacy policy
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
+              ))}
             </dd>
           </div>
         ))}
@@ -209,8 +213,8 @@ export function Questions() {
       heading="Questions"
       marginClass="lg:mt-[41px]"
       margin={
-        <Note heading="To start, bring">
-          <p>Your lecture notes, your exam date, and past exams if you have them.</p>
+        <Note heading="To get started">
+          <p>Bring your lecture notes, your exam date and any past exams you have.</p>
           <StartButton className="mt-3" />
         </Note>
       }
@@ -218,11 +222,11 @@ export function Questions() {
       <div className="border-t border-border-strong">
         {FAQ_ITEMS.map((item, index) => (
           <details key={item.id} className="group border-b border-border" name="faq" open={index === 0}>
-            <summary className="flex list-none items-center justify-between gap-6 rounded-chip py-[15px] text-[16px] font-medium leading-6 text-fg marker:hidden [&::-webkit-details-marker]:hidden">
+            <summary className="flex list-none items-center justify-between gap-6 rounded-chip py-4 text-copy font-medium text-fg marker:hidden [&::-webkit-details-marker]:hidden">
               {item.question}
               <OpenMark />
             </summary>
-            <div className="flex max-w-[66ch] flex-col gap-3 pb-5 text-[15px] leading-[25px] text-fg-2">
+            <div className="flex max-w-measure flex-col gap-3 pb-6 text-copy text-fg-2">
               {item.answer.map((paragraph) => (
                 <p key={paragraph}>{paragraph}</p>
               ))}

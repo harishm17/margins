@@ -188,7 +188,7 @@ export function Lobby({
     : blocked
       ? 'AI features are paused right now.'
       : quizBlocked
-        ? 'Quiz me needs a quiz first. The note above says how to make one.'
+        ? 'This topic has no quiz to ask from yet. The note above says how to make one.'
         : usage === null
           ? 'Checking your minutes for today.'
           : undefined
@@ -215,7 +215,7 @@ export function Lobby({
     <div className="flex max-w-[640px] flex-col gap-6" data-testid="voice-lobby">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-4">
-          <h2 className="text-heading text-fg">{mode === 'sprint' ? 'Voice practice: quick round' : 'Voice practice'}</h2>
+          <h2 className="text-heading text-fg">{mode === 'sprint' ? 'Quick round' : 'Before you start'}</h2>
           <div className="flex h-[26px] shrink-0 items-center" aria-live="polite">
             {usage === null ? (
               <Skeleton className="h-4 w-28 rounded-chip" />
@@ -357,7 +357,7 @@ export function Lobby({
           >
             {busyElsewhere ? 'Start here instead' : 'Start voice practice'}
           </Button>
-          {note ? <p className="max-w-[34ch] text-small text-fg-2">{note}</p> : null}
+          {note ? <p className="w-full text-small text-fg-2">{note}</p> : null}
         </div>
         {writesQuestions ? (
           <p className="text-small text-fg-2" role="status" data-testid="voice-writing-questions">

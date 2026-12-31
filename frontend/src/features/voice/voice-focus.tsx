@@ -27,7 +27,7 @@ export function VoiceFocus({
       <FocusHeader title={courseName} />
       <div className="mx-auto min-h-[calc(100dvh-var(--topbar-height))] w-full max-w-[720px] px-4 pb-16 pt-8 md:px-6">
         <h1 className="text-title text-fg">Voice practice</h1>
-        <p className="mt-1 mb-8 text-body text-fg-2">{description}</p>
+        <p className="mt-1 mb-8 max-w-measure text-body text-fg-2">{description}</p>
         <VoiceReview courseId={courseId} mode="sprint" quiz={quiz} sprint={sprint} />
       </div>
     </>

@@ -75,7 +75,7 @@ export function TopicAbout({
   onOpenChange,
 }: TopicAboutProps & { name: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   // Why the ring is lower than the last score: mastery fades while a review is late.
-  const fade = daysUntilDue !== null && daysUntilDue < 0 ? fadeNote({ earned: earnedMastery, shown: mastery, daysLate: Math.floor(-daysUntilDue) }) : null
+  const fade = daysUntilDue !== null && daysUntilDue < 0 ? fadeNote({ earned: earnedMastery, shown: mastery, daysLate: -daysUntilDue }) : null
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {/* It is something to read: focus starts on the sheet itself, not on its first link. */}
@@ -96,7 +96,7 @@ export function TopicAbout({
             </Fact>
             {bestQuiz !== null ? <Fact label="Best quiz">{formatScore(bestQuiz)}</Fact> : null}
             {dueAt && daysUntilDue !== null ? (
-              <Fact label="Review">{daysUntilDue <= 0 ? <DueLabel dueAt={dueAt} /> : nextReviewText}</Fact>
+              <Fact label="Review">{daysUntilDue <= 0 ? <DueLabel daysLate={-daysUntilDue} /> : nextReviewText}</Fact>
             ) : null}
             {structure.estimatedMinutes ? <Fact label="Time">About {structure.estimatedMinutes} min</Fact> : null}
             {structure.unit ? (

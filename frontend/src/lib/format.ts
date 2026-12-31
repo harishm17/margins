@@ -35,12 +35,10 @@ export function formatDate(value: DateInput, now: DateInput = new Date()): strin
   return date.getFullYear() === toDate(now).getFullYear() ? dayMonth.format(date) : dayMonthYear.format(date)
 }
 
-/** "3:12 pm". */
-export function formatTime(value: DateInput): string {
-  return clock.format(toDate(value)).replace(/\s?(AM|PM)$/, (_match, period: string) => ` ${period.toLowerCase()}`)
-}
+/** "3:12 PM". */
+export const formatTime = (value: DateInput): string => clock.format(toDate(value))
 
-/** "Oct 20, 3:12 pm". */
+/** "Oct 20, 3:12 PM". */
 export const formatDateTime = (value: DateInput, now: DateInput = new Date()): string =>
   `${formatDate(value, now)}, ${formatTime(value)}`
 
@@ -56,12 +54,13 @@ export function formatRelative(value: DateInput, now: DateInput = new Date()): s
   return relative.format(Math.round(diff / DAY), 'day')
 }
 
-/** A review due by the end of today: "Due today", or "Due 2 days ago" once it is a day or more late. */
-export function formatDueLabel(dueAt: DateInput, now: DateInput = new Date()): string {
-  const lateBy = toDate(now).getTime() - toDate(dueAt).getTime()
-  if (lateBy < DAY) return 'Due today'
-  const days = Math.floor(lateBy / DAY)
-  return days === 1 ? 'Due yesterday' : `Due ${days} days ago`
+/**
+ * "Due today", "Due yesterday", "Due 2 days ago", from the calendar days a review is late in the student's zone
+ * (`daysOverdue`). It takes days and not a date, so no screen counts them its own way.
+ */
+export function formatDueLabel(daysLate: number): string {
+  if (daysLate <= 0) return 'Due today'
+  return daysLate === 1 ? 'Due yesterday' : `Due ${daysLate} days ago`
 }
 
 /** A timer: "41:07", or "1:05:09" past an hour. */
@@ -104,9 +103,6 @@ export function homeGreeting({ name, hour, firstVisit }: { name: string | null |
   const opening = firstVisit ? 'Welcome' : hour === null ? 'Welcome back' : greetingForHour(hour)
   return first ? `${opening}, ${first}` : opening
 }
-
-/** The line under the Home heading. */
-export const homeIntro = (firstVisit: boolean): string => (firstVisit ? 'Start with the step below.' : "Here's where you left off.")
 
 export const firstName = (name: string | null | undefined): string | null => {
   const first = name?.trim().split(/\s+/)[0]

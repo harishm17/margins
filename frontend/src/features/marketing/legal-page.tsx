@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { touchRow } from '@/components/ui/styles'
 
-/** A legal page: a 680px reading column, the last updated date, then h2 sections. */
+/** A legal page: a 660px reading column, the last updated date, then h2 sections. */
 export function LegalPage({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <article className="mx-auto w-full max-w-[680px] px-4 pb-24 pt-10 md:px-8 md:pt-16">
-      <h1 className="text-title text-fg">{title}</h1>
+    <article className="mx-auto w-full max-w-[660px] px-4 pb-24 pt-10 md:px-8 md:pt-16">
+      <h1 className="text-section text-fg">{title}</h1>
       <div className="mt-6 flex flex-col gap-5 text-reading text-fg-2">{children}</div>
     </article>
   )
@@ -46,8 +46,8 @@ export function LegalContents({ sections }: { sections: { id: string; heading: s
 
 export function LegalSection({ heading, id, children }: { heading: string; id?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="flex scroll-mt-20 flex-col gap-4">
-      <h2 className="mt-5 text-reading-h2 text-fg">{heading}</h2>
+    <section id={id} className="flex scroll-mt-4 flex-col gap-4">
+      <h2 className="mt-9 text-reading-h2 text-fg">{heading}</h2>
       {children}
     </section>
   )

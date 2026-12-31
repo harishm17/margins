@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { File, FileDoc, FilePdf, FilePpt } from '@phosphor-icons/react/dist/ssr'
 import { viewerUrl } from '@/lib/chat/citations'
-import { mergeSources, sourceText, type SourceRef } from '@/lib/topics/sources'
+import { formatPages, mergeSources, placeUnit, type SourceRef } from '@/lib/topics/sources'
 import { cn } from '@/lib/utils'
 
 /** The file-type icon for a file name (PDF, Word, slides, anything else). */
@@ -17,9 +17,20 @@ export function SourceIcon({ filename }: { filename: string }) {
 const linkClass =
   'relative rounded-chip pointer-coarse:py-3.5 underline decoration-border-strong decoration-1 underline-offset-[3px] transition-colors duration-120 hover:text-fg hover:decoration-fg-3 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-1/2 pointer-coarse:after:h-11 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-[""]'
 
+/** "lecture3.pdf, pp. 4-9", the words of `sourceText` with the pages kept on one line. */
+export function SourceName({ source }: { source: Pick<SourceRef, 'filename' | 'pageStart' | 'pageEnd'> }) {
+  const pages = formatPages(source.pageStart, source.pageEnd, placeUnit(source.filename))
+  if (!pages) return source.filename
+  return (
+    <>
+      {source.filename}, <span className="whitespace-nowrap">{pages}</span>
+    </>
+  )
+}
+
 /** "lecture3.pdf, pp. 4-9" as a link to the file viewer at that page (plain text for a file with no id). */
 export function SourceLink({ source, className }: { source: SourceRef; className?: string }) {
-  const text = sourceText(source)
+  const text = <SourceName source={source} />
   if (!source.materialId) return <span className={className}>{text}</span>
   return (
     <a

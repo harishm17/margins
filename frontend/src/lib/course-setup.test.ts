@@ -31,7 +31,7 @@ const shape = (input: CourseSetupInput) => {
 }
 
 test('no materials is step 1', () => {
-  assert.deepEqual(shape({ ...fresh, materialCount: 0 }), { mode: 'setup', step: 1, label: 'Upload materials' })
+  assert.deepEqual(shape({ ...fresh, materialCount: 0 }), { mode: 'setup', step: 1, label: 'Add your materials' })
 })
 
 test('materials and no topics: step 2, named after the latest search for topics', () => {
@@ -102,7 +102,7 @@ test('an active course whose confirmed topics are all gone, only new ones left: 
 test('the last file deleted after Confirm, nothing written yet: back to step 1, not ready to study', () => {
   const input = { ...base, materialCount: 0, contentBlockCount: 0 }
   const setup = deriveSetup(input)
-  assert.deepEqual(shape(input), { mode: 'setup', step: 1, label: 'Upload materials' })
+  assert.deepEqual(shape(input), { mode: 'setup', step: 1, label: 'Add your materials' })
   // The list itself stays confirmed (the Topics page shows it, not the editor), but nothing can be written from it.
   assert.equal(setup.topics.listConfirmed, true)
   assert.equal(readyToStudy(setup), false)

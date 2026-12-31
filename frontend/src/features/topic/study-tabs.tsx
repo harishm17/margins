@@ -95,7 +95,7 @@ function useTopicShortcuts(hrefs: { views: string[]; previous: string | null; ne
 /**
  * The topic path (spec §5): Warm-up, Read, Recall, Practice, Quiz as links with ?view=, each with a tick once done.
  * Every step ends in its own way on, so the step to do next is named here for a screen reader only. The tools sit at the
- * right on a wide screen and in the topic's "…" menu on a phone. Sticky under the top bar.
+ * right on a wide screen and under the steps in the phone's sheet. Sticky under the top bar.
  */
 export function StudyTabs({
   courseId,
@@ -215,6 +215,7 @@ export function StudyTabs({
       <PhonePath
         steps={phoneSteps}
         view={view}
+        base={base}
         className="sticky top-(--topbar-height) z-sticky -mx-4 bg-canvas px-4 group-data-[attempt]/topic:hidden sm:hidden"
       />
       <Tabs

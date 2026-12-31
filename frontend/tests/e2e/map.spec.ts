@@ -70,7 +70,7 @@ test.describe('knowledge map', () => {
     const w = await world(page, 'map-show')
     await open(page, mapUrl(w))
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Idea map' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Map', exact: true })).toBeVisible()
     // Today's plan starts in the first unit, so it is the one shown.
     await expect(page.getByRole('combobox', { name: 'Unit' })).toHaveText(/Hashing/)
     const unit = page.getByRole('group', { name: /^Hashing: 4 ideas$/ })
@@ -158,15 +158,15 @@ test.describe('knowledge map', () => {
     await panel.getByRole('button', { name: 'Back to the map' }).click()
     await expect(nodeLink(page, 'Hash function')).toBeFocused()
     await expect(panel.getByText('Hash function.', { exact: true })).toBeVisible()
-    await expect(panel.getByText(/^(Shaky|Fading|Getting there|Solid)( · .*)?$/)).toBeVisible()
+    await expect(panel.getByText(/^(Shaky|Fading|Getting there|Solid)(, .*)?$/)).toBeVisible()
     // The claim, with a link to its page.
     await expect(panel.getByText('A hash function maps a key to a bucket index.')).toBeVisible()
     await expect(panel.getByRole('link', { name: 'notes.pdf, p. 4' })).toHaveAttribute('href', /\/file#page=4$/)
     // The last five answers, newest first, with whether help was used.
     const answers = panel.getByRole('heading', { level: 3, name: 'Your last answers' }).locator('xpath=following-sibling::ul[1]/li')
     await expect(answers).toHaveCount(5)
-    await expect(answers.nth(0)).toContainText('Drill · 50% · with help')
-    await expect(answers.nth(1)).toContainText('Quiz · 100%')
+    await expect(answers.nth(0)).toContainText('Drill, 50%, with help')
+    await expect(answers.nth(1)).toContainText('Quiz, 100%')
     await expect(panel.getByText('Needed by Collisions').or(panel.getByText('Collisions needs this'))).toBeVisible()
     // Out loud goes to the voice lobby for this idea (one of the other ways to study, behind one button).
     await panel.getByRole('button', { name: 'Other ways to study' }).click()

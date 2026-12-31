@@ -8,7 +8,6 @@ import { FirstTask } from '@/features/learning/first-task'
 import { ShortSessionCard } from '@/features/home/short-session-card'
 import { Greeting } from '@/features/home/greeting'
 import { Welcome } from '@/features/home/welcome'
-import { homeIntro } from '@/lib/format'
 import { creditLine, sampleOffer } from '@/lib/sample-course/bundle'
 import { SHORT_SESSION_LOCKED_TEXT, hasFirstQuizOrRecall, shortSessionOffer } from '@/lib/learning/short-session-server'
 import { continueAction, hasStudied } from '@/server/queries/continue'
@@ -53,7 +52,6 @@ export default async function HomePage() {
     <Page width="focus">
       <PageIntro
         title={<Greeting name={user.name} firstVisit={firstVisit} />}
-        description={homeIntro(firstVisit)}
         actions={
           <Button asChild variant="secondary" icon={<Plus />}>
             <Link href="/courses/new">New course</Link>

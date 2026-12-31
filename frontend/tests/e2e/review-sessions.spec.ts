@@ -70,7 +70,7 @@ test.describe('review sessions', () => {
     const topics = new Set<string>()
     for (let n = 1; n <= 3; n++) {
       await expect(page.getByRole('heading', { level: 1, name: `Question ${n} of 3` })).toBeVisible()
-      topics.add((await page.locator('[data-session-context]').innerText()).split(' · ')[0].trim())
+      topics.add((await page.locator('[data-session-context]').innerText()).split(': ')[0].trim())
       await checkTrue(page, { confidence: n === 1 ? 'Fairly sure' : undefined })
     }
     // Every concept was right the first time: nothing to retest, so the summary follows.
@@ -227,7 +227,7 @@ test.describe('review sessions', () => {
     await page.goto(`/courses/${course.courseId}/review/session?concept=${joins}`)
     await expect(page.getByRole('heading', { level: 1, name: 'Question 1 of 5' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('Before this')).toBeVisible()
-    await expect(page.locator('[data-session-context]')).toHaveText('Hash tables · Hashing')
+    await expect(page.locator('[data-session-context]')).toHaveText('Hash tables: Hashing')
     for (let n = 1; n <= 5; n++) {
       await expect(page.getByRole('heading', { level: 1, name: `Question ${n} of 5` })).toBeVisible()
       await checkTrue(page)

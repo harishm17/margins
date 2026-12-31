@@ -131,7 +131,7 @@ export async function readSurfaces(page: Page, at: { courseUrl: string; topicUrl
     // The topic's standing and its minutes are in "About this topic", behind its menu.
     await page.getByRole('button', { name: 'More actions' }).click()
     await page.getByRole('menuitem', { name: 'About this topic' }).click()
-    const header = squash(await page.getByRole('dialog').innerText()).match(/Topic progress (.*?)(?= What these mean|$)/)?.[0] ?? ''
+    const header = squash(await page.getByRole('dialog').innerText()).match(/Topic progress (.*?)(?= What the levels mean|$)/)?.[0] ?? ''
     await page.keyboard.press('Escape')
     readings.push({
       surface: 'topic path and About sheet',
@@ -157,8 +157,8 @@ export async function readSurfaces(page: Page, at: { courseUrl: string; topicUrl
   const reading: Reading = { surface: 'course overview' }
   if (await overview.count()) {
     const lines = (await overview.innerText()).split('\n').map(squash)
-    // The day's first task ends at its button ("Start · 15 min"); the rows after it are other tasks.
-    const button = lines.findIndex((line) => /^Start.* · /.test(line))
+    // The day's first task ends at its button ("Start (15 min)"); the rows after it are other tasks.
+    const button = lines.findIndex((line) => /^Start.* \(/.test(line))
     const current = button === -1 ? lines : lines.slice(0, button + 1)
     const about = reasonFor(current, topic)
     if (about) Object.assign(reading, { next: stepOf(about), said: about, minutes: minutesOf(lines[button] ?? '') })

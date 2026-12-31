@@ -223,7 +223,7 @@ export function ReaderCheck({ topicId, check, filename, materialId, pdf }: { top
               {statusLabel(draft.status) && ready ? <p className="mt-1.5 text-caption text-fg-3">{statusLabel(draft.status)}</p> : null}
               {ready ? null : (
                 <p id={whyId} className="mt-1.5 text-caption text-fg-3">
-                  Write an answer first, or tap &quot;I don&apos;t know&quot;.
+                  Write an answer first, or choose &quot;I don&apos;t know&quot;.
                 </p>
               )}
             </>

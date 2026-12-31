@@ -60,7 +60,7 @@ function ItemRow({ item, next }: { item: DescribedPlanItem; /** The first task s
           data-inline-hit
           href={item.href}
           className={cn(
-            'inline-flex items-center gap-2 rounded-chip text-[15px] font-medium leading-[22px] underline-offset-[3px] after:absolute after:inset-0 hover:underline',
+            'inline-flex items-center gap-2 rounded-chip text-body font-medium underline-offset-[3px] after:absolute after:inset-0 hover:underline',
             item.done ? 'text-fg-2' : 'text-fg'
           )}
         >

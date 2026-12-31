@@ -181,7 +181,7 @@ export function Summary({ style, summary, reason, alert, back, practiceHref, onR
                           Show the answer
                           <CaretDown aria-hidden="true" className="size-3.5 transition-transform duration-180 group-open:rotate-180" />
                         </summary>
-                        <p className="mb-1 max-w-[60ch] border-l-2 border-border pl-3" data-testid="voice-revisit-answer">
+                        <p className="mb-1 max-w-measure border-l-2 border-border pl-3" data-testid="voice-revisit-answer">
                           <MathText>{question.answer}</MathText>
                         </p>
                       </details>
@@ -237,7 +237,7 @@ function nextStepFor(style: VoiceStyle, summary: SessionSummary): { text: string
     return { text: pages ? 'Practice what came up short while it is fresh, then check the pages above.' : 'Practice what came up short while it is fresh.', practice: true }
   }
   if (style === 'teach_back' && summary.explained.length > 0) {
-    return { text: 'Explain it again tomorrow, from memory. Saying it twice, a day apart, is what makes it stick.', practice: false }
+    return { text: 'Explain it again tomorrow, from memory.', practice: false }
   }
   // Ended before anything began: the way on is the same button as always, with a line that says what it does.
   if (style === 'teach_back') return { text: 'Start again to explain the first idea in your own words.', practice: false }
