@@ -42,6 +42,9 @@ export type CreatedSession = Partial<VoiceSessionTerms> & {
  */
 let closing: Promise<unknown> = Promise.resolve()
 
+/** An update that hangs is given up after this long, so the lobby never waits on one for good. */
+const PATCH_TIMEOUT_MS = 10_000
+
 export async function getVoiceUsage(signal?: AbortSignal): Promise<VoiceUsage> {
   await closing
   return apiFetch<VoiceUsage>('/api/voice/usage', { signal })
@@ -106,6 +109,7 @@ export function patchVoiceSession(patch: SessionPatch, options: { keepalive?: bo
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(patch),
     keepalive: options.keepalive ?? false,
+    signal: AbortSignal.timeout(PATCH_TIMEOUT_MS),
   }).then(
     () => undefined,
     () => undefined

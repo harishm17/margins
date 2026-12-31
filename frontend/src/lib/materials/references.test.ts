@@ -2,7 +2,7 @@
  * The schema-parsing guard for the references list (plan SW13). It reads prisma/schema.prisma and fails when a column
  * that can hold a pointer to a file or a chunk has no entry in references.ts, so an unlisted pointer cannot hide:
  * a `Json` column, an `*Ids String[]` column, a column named for a material or chunk, and the key columns that carry ids
- * (`scopeKey`, `targetKey`). It also fails when a rule not carried out yet has no reason, when an entry names a column
+ * (`scopeKey`, `targetKey`). It also fails when a rule not carried out yet has no reason, when a foreign-key entry names a column
  * that does not exist, or says a foreign key does what the schema does not.
  */
 
